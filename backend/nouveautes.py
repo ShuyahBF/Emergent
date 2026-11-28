@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "503.2", "date": "2026-11-28",
+        "titre": "🖥️ Serveur local : les noms courts de machine sont acceptés",
+        "description": "Dans les adresses du serveur local d'un téléphone Loois Mobile, on peut saisir le NOM COURT de la machine (SERVEUR, WENDSERVEUR:8750) au lieu de son IP : il reste valable quand l'IP change (DHCP). Un nom sans point, jamais un domaine en http://.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "503.1", "date": "2026-11-28",
         "titre": "🛠️ Avis Claude : la page ne plante plus sur une réponse inattendue",
         "description": "Si le serveur répond autre chose que les réglages attendus (service en redéploiement par exemple), la rubrique affiche « Réponse inattendue du serveur » et se relit toute seule au lieu de faire planter la page des Paramètres (« Cannot read properties of undefined (reading 'depots') »).",

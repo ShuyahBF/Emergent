@@ -73,7 +73,12 @@ def application_de_la_zone(zone: str) -> str:
     return "biolog" if z.startswith("docx=") else "aizenta" if z.startswith("doc=") else ""
 
 
-_RE_URL_LOCALE = re.compile(r"^(https://[A-Za-z0-9.-]+(:\d{1,5})?(/.*)?|http://(10|172|192)\.[0-9.]+(:\d{1,5})?(/.*)?)$")
+# Lot 503.2 : en plus de https://… et de http://<IP du réseau local>, un NOM COURT de machine du réseau local (« SERVEUR », « WENDSERVEUR ») est accepté, car l'IP d'un serveur
+# en DHCP peut changer. Nom court = UN SEUL mot (lettres, chiffres, tiret, souligné ; au moins une lettre : pas de « 3232235777 », forme numérique d'une IP), sans point :
+# il ne peut donc pas désigner une machine d'Internet. http:// reste réservé à ces noms et aux IP 10.x / 172.x / 192.x.
+_NOM_COURT = r"(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{1,63}"
+_RE_URL_LOCALE = re.compile(r"^(https://[A-Za-z0-9.-]+(:\d{1,5})?(/.*)?|http://(10|172|192)\.[0-9.]+(:\d{1,5})?(/.*)?|http://" + _NOM_COURT + r"(:\d{1,5})?(/.*)?)$")
+_RE_NOM_SEUL = re.compile(r"^" + _NOM_COURT + r"(:\d{1,5})?(/.*)?$")            # « WENDSERVEUR », « WENDSERVEUR:8750 » saisis sans « http:// »
 _RE_BASE = re.compile(r"^[A-Za-z0-9_.-]{1,60}$")
 _RE_CLIENT = re.compile(r"^[A-Za-z0-9_-]{1,30}$")
 
@@ -163,10 +168,12 @@ def valider_modifications(donnees: Dict[str, Any]) -> Tuple[Dict[str, Any], str]
         urls: List[str] = []
         for u in brutes:
             url = nettoyer(u, 120).rstrip("/")
+            if url and _RE_NOM_SEUL.match(url):
+                url = "http://" + url                      # lot 503.2 : un nom court saisi sans « http:// » est complété (« SERVEUR » → « http://SERVEUR »)
             if not url or url in urls:
                 continue                                   # ligne vide ou adresse répétée : ignorée
             if not _RE_URL_LOCALE.match(url):
-                return {}, f"Adresse du serveur local invalide : « {url} » (https://…, ou http:// seulement pour une adresse du réseau local 10.x, 172.x, 192.168.x)."
+                return {}, f"Adresse du serveur local invalide : « {url} » (https://…, ou http:// seulement pour un nom court du réseau local comme SERVEUR, ou une adresse 10.x, 172.x, 192.168.x)."
             urls.append(url)
         if len(urls) > MAX_URLS_LOCALES:
             return {}, f"Adresses du serveur local : {MAX_URLS_LOCALES} au maximum."

@@ -43,9 +43,13 @@ export default function AvisClaudeSection() {
   const charger = useCallback(async () => {
     try {
       const r = (await apiClient.get("/admin/avis-claude")).data;
+      // Lot 503.1 : réponse inattendue (page HTML d'un service en redéploiement, objet vide…) : on la refuse ICI, dans le try, au lieu de laisser
+      // planter l'affichage (la fonction donnée à setReglages s'exécute pendant le rendu, hors de ce try/catch : « Cannot read properties of undefined (reading 'depots') »).
+      if (!r || typeof r !== "object" || !r.reglages || typeof r.reglages !== "object") throw new Error("Réponse inattendue du serveur");
       setDonnees(r);
-      setReglages((avant) => avant || { ...r.reglages, depotsTexte: Object.entries(r.reglages.depots || {}).map(([c, d]) => `${c}=${d}`).join("\n") });
-    } catch (e) { toast.error(e?.response?.data?.detail || "Avis Claude indisponible"); setDonnees({ demandes: [], reglages: {} }); }
+      const depotsTexte = Object.entries(r.reglages.depots || {}).map(([c, d]) => `${c}=${d}`).join("\n");   // calculé tout de suite, jamais dans la fonction de mise à jour
+      setReglages((avant) => avant || { ...r.reglages, depotsTexte });
+    } catch (e) { toast.error(e?.response?.data?.detail || e?.message || "Avis Claude indisponible"); setDonnees((avant) => avant || { demandes: [], reglages: {} }); }
   }, []);
   useEffect(() => { charger(); const t = setInterval(charger, 30_000); return () => clearInterval(t); }, [charger]);
 
@@ -59,7 +63,7 @@ export default function AvisClaudeSection() {
     const attente = toast.loading("Patientez…");
     try {
       const r = (await apiClient.put("/admin/avis-claude/reglages", { actif: !!reglages.actif, modele: reglages.modele, email: reglages.email, depots })).data;
-      setReglages({ ...r, depotsTexte: Object.entries(r.depots || {}).map(([c, d]) => `${c}=${d}`).join("\n") });
+      setReglages({ ...(r || {}), depotsTexte: Object.entries((r && r.depots) || {}).map(([c, d]) => `${c}=${d}`).join("\n") });
       toast.success("Réglages enregistrés", { id: attente });
     } catch (e) { toast.error(e?.response?.data?.detail || "Enregistrement impossible", { id: attente }); }
   };

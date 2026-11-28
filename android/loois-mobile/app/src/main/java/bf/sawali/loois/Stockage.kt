@@ -53,6 +53,11 @@ class Stockage(contexte: Context) {
         get() = lireSecret("ticket_local")
         set(v) { if (v.isNullOrBlank()) prefs.edit().remove("secret_ticket_local").apply() else ecrireSecret("ticket_local", v) }
 
+    /** Lot M10 : zone choisie au lancement (téléphone à plusieurs zones) ; vide = zone principale de l'appareil. Envoyée à SAWALI dans l'en-tête X-Zone. */
+    var zoneChoisie: String
+        get() = prefs.getString("zone_choisie", "") ?: ""
+        set(v) = prefs.edit().putString("zone_choisie", v.trim()).apply()
+
     /** Dernier statut connu (zone, base, utilisateur — rien de secret) : permet de se connecter sans Internet. */
     var dernierStatut: String
         get() = prefs.getString("dernier_statut", "") ?: ""

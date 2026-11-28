@@ -101,7 +101,8 @@ def setup_appareils_android_routes(*, db, api, get_current_user) -> None:
         return {"appareil_id": fiche["id"], "jeton": jeton, **aa.reponse_statut(fiche)}
 
     @api.post("/android/appareil/statut", tags=["Loois mobile (appareils Android)"])
-    async def statut(request: Request, corps: DemandeStatut = Body(default_factory=DemandeStatut), authorization: Optional[str] = Header(default=None)):
+    async def statut(request: Request, corps: DemandeStatut = Body(default_factory=DemandeStatut), authorization: Optional[str] = Header(default=None),
+                     x_zone: Optional[str] = Header(default=None)):
         ip = ip_reelle(request)
         if _depassee("statut", ip, LIMITE_STATUT) or _depassee("faux", ip, LIMITE_JETON_FAUX, ajouter=False):
             raise HTTPException(status_code=429, detail="Trop de demandes, réessayez plus tard.")
@@ -110,7 +111,9 @@ def setup_appareils_android_routes(*, db, api, get_current_user) -> None:
             _depassee("faux", ip, LIMITE_JETON_FAUX)             # compte un jeton faux
             raise HTTPException(status_code=401, detail="Appareil non reconnu : enregistrez-le de nouveau.")
         await aa.noter_connexion(db, fiche["id"], ip, corps.version_app, "autorise" if fiche.get("etat") == "autorise" else "interdit")
-        return {**aa.reponse_statut(fiche), **(await _acces_local(fiche))}
+        # Lot 501 : zone choisie au lancement (en-tête X-Zone) ; une zone non permise est ignorée (le téléphone reçoit la liste et sa zone principale)
+        choisie, acceptee = aa.zone_effective(fiche, x_zone)
+        return {**aa.reponse_statut(choisie), "zone_refusee": not acceptee, **(await _acces_local(choisie))}
 
     # ------------------------------------------------------------------------------------------------------------------ côté administrateur
     @api.get("/admin/android-appareils", tags=["Loois mobile (appareils Android)"])

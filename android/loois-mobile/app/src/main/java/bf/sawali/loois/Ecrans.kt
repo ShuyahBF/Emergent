@@ -19,6 +19,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Login
@@ -57,6 +59,7 @@ fun Racine(vm: AppViewModel, pvm: PointageVM? = null) {
             when (e.ecran) {
                 Ecran.DEMARRAGE -> EcranDemarrage()
                 Ecran.ATTENTE_AUTORISATION -> EcranAttente(e, vm)
+                Ecran.CHOIX_ZONE -> EcranChoixZone(e, vm)          // lot M10
                 Ecran.CONNEXION -> EcranConnexion(e, vm)
                 Ecran.MENU -> EcranMenu(e, vm)
                 Ecran.HISTORIQUE -> EcranListe(e, vm, corrections = false)
@@ -146,6 +149,43 @@ fun EcranAttente(e: UiEtat, vm: AppViewModel) {
     }
 }
 
+// ================================================================================================================ lot M10 : choix de la zone au lancement
+/** Écran « Choisir la zone » : affiché au lancement d'un téléphone autorisé à plusieurs zones (liste établie par l'administrateur SAWALI).
+ *  La dernière zone choisie est proposée en premier ; « Continuer » relit le statut de CETTE zone puis ouvre la connexion. */
+@Composable
+fun EcranChoixZone(e: UiEtat, vm: AppViewModel) {
+    val zones = e.statut?.zones.orEmpty()
+    var choisie by remember(zones) { mutableStateOf(vm.zoneProposee()) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(4.dp), modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp)) {
+            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Filled.Storage, null, tint = Couleurs.BleuCiel, modifier = Modifier.size(48.dp))
+                Text("Choisir la zone", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("Zone et base sur lesquelles vous allez vous connecter", color = Couleurs.Gris, fontSize = 12.sp, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(12.dp))
+                zones.forEach { z ->
+                    val selectionnee = z.zone == choisie
+                    // Ligne entière cliquable ; la zone retenue est marquée par le bouton radio ET par le fond (jamais la couleur seule)
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                            .background(if (selectionnee) Couleurs.BleuCiel.copy(alpha = 0.12f) else Color.Transparent, RoundedCornerShape(10.dp))
+                            .selectable(selected = selectionnee, onClick = { choisie = z.zone }, role = Role.RadioButton).padding(8.dp)) {
+                        RadioButton(selected = selectionnee, onClick = null)
+                        Spacer(Modifier.width(8.dp))
+                        Column { Text(z.libelle, fontWeight = FontWeight.SemiBold); Text("/${z.zone} · base ${z.base}", fontSize = 12.sp, color = Couleurs.Gris) }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                BoutonAction("Continuer", Icons.Filled.Check, !e.enCours && choisie.isNotBlank()) { vm.choisirZone(choisie) }
+                Spacer(Modifier.height(4.dp))
+                Row { TextButton(onClick = { vm.rafraichirStatut() }) { Icon(Icons.Filled.Refresh, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Actualiser") }
+                    TextButton(onClick = { vm.aller(Ecran.PARAMETRES) }) { Icon(Icons.Filled.Settings, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Paramètres") } }
+            }
+        }
+        PiedVersion()
+    }
+}
+
 // ================================================================================================================ connexion
 @Composable
 fun EcranConnexion(e: UiEtat, vm: AppViewModel) {
@@ -167,6 +207,9 @@ fun EcranConnexion(e: UiEtat, vm: AppViewModel) {
                 e.statut?.let { s ->
                     // Zone et base imposées par l'administrateur : affichées, jamais modifiables ici (comme le choix grisé de Loois)
                     AssistChip(onClick = {}, enabled = false, label = { Text("Zone /${s.zone} · base ${s.base}", fontSize = 12.sp) }, leadingIcon = { Icon(Icons.Filled.Storage, null, Modifier.size(16.dp)) })
+                    // Lot M10 : téléphone autorisé à plusieurs zones (super-administrateur) : on peut revenir au choix de la zone
+                    if (s.zones.isNotEmpty()) TextButton(onClick = { vm.changerZone() }, enabled = !e.enCours) {
+                        Icon(Icons.Filled.SwapHoriz, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Changer de zone") }
                     if (s.nomUtilisateur.isNotBlank()) Text("Appareil de ${s.nomUtilisateur}", fontSize = 12.sp, color = Couleurs.Gris)
                 }
                 Spacer(Modifier.height(8.dp))

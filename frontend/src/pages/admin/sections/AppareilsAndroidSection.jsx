@@ -5,9 +5,11 @@
 // Un appareil qui s'enregistre arrive « Interdit » (badge « Nouveau ») : l'administrateur le renseigne puis l'autorise. Modification dans une FENÊTRE MODALE (règle 20) ;
 // listes finies = listes déroulantes avec « Autre… » en fin de liste (règle 10) ; colonnes triables (règle 19) ; « Actualiser » avec toasts (règle 17).
 // Backend : GET /api/admin/android-appareils, PUT …/{id}, POST …/{id}/reinitialiser, DELETE …/{id} (administrateur seul). L'APK utilise /api/android/appareil/*.
+// Lot 501 : « Choix de la zone au lancement » — pour un téléphone de super-administrateur, liste des AUTRES zones permises (zone + base + code client) ; l'APK
+// affiche alors un écran « Choisir la zone » au démarrage. Case décochée = zone unique, comme avant.
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, KeyRound, Pencil, RefreshCw, Save, Smartphone, Trash2, XCircle, ShieldCheck, ShieldOff } from "lucide-react";
+import { CheckCircle2, KeyRound, Pencil, Plus, RefreshCw, Save, Smartphone, Trash2, X, XCircle, ShieldCheck, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import { useTri } from "@/lib/tri";
@@ -44,7 +46,20 @@ export default function AppareilsAndroidSection() {
     nom: (a) => a.nom_utilisateur, modele: (a) => a.modele, etat: (a) => a.etat, zone: (a) => a.zone, base: (a) => a.base, ip: (a) => a.ip_derniere, derniere: (a) => a.derniere_connexion || "",
   });
 
-  const ouvrir = (a) => { setEdition({ ...a }); setAutreZone(!!a.zone && !zones.some((z) => z.cle === a.zone)); };
+  const ouvrir = (a) => {
+    // Lot 501 : la case « Choix de la zone au lancement » est cochée quand l'appareil a déjà des zones au choix
+    setEdition({ ...a, zones_choix: (a.zones_choix || []).map((z) => ({ ...z })), choixZone: (a.zones_choix || []).length > 0 });
+    setAutreZone(!!a.zone && !zones.some((z) => z.cle === a.zone));
+  };
+  // Lot 501 : une ligne de la liste des zones au choix (zone connue → sa base est proposée, modifiable)
+  const majZoneChoix = (i, champ, valeur) => setEdition((e) => {
+    const liste = e.zones_choix.map((z, j) => {
+      if (j !== i) return z;
+      if (champ === "zone") { const connue = zones.find((x) => x.cle === valeur); return { ...z, zone: valeur, base: connue ? connue.base : z.base }; }
+      return { ...z, [champ]: champ === "client_code" ? valeur.toUpperCase() : valeur };
+    });
+    return { ...e, zones_choix: liste };
+  });
   // Choisir une zone connue propose sa base (modifiable) ; « Autre… » ouvre la saisie libre
   const choisirZone = (v) => {
     if (v === AUTRE) { setAutreZone(true); return; }
@@ -56,8 +71,10 @@ export default function AppareilsAndroidSection() {
   const enregistrer = async () => {
     setEnCours(true); toast("Enregistrement en cours…");
     try {
-      const { nom_utilisateur, zone, base, client_code, etat, notes, profil } = edition;
-      await apiClient.put(`/admin/android-appareils/${edition.id}`, { nom_utilisateur, zone, base, client_code, etat, notes, profil: profil || "agent" });
+      const { nom_utilisateur, zone, base, client_code, etat, notes, profil, choixZone } = edition;
+      // Lot 501 : case décochée = plus aucune zone au choix (zone unique) ; lignes sans zone ignorées
+      const zones_choix = choixZone ? (edition.zones_choix || []).filter((z) => z.zone) : [];
+      await apiClient.put(`/admin/android-appareils/${edition.id}`, { nom_utilisateur, zone, base, client_code, etat, notes, profil: profil || "agent", zones_choix });
       toast.success("Appareil enregistré."); setEdition(null); await charger(false);
     } catch (e) { toast.error(e?.response?.data?.detail || "Enregistrement impossible"); }
     finally { setEnCours(false); }
@@ -140,7 +157,7 @@ export default function AppareilsAndroidSection() {
                 <td className="p-2 font-semibold text-sky-800">{a.nom_utilisateur || <span className="italic text-slate-400">à renseigner</span>}{a.nouveau && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-900">NOUVEAU</span>}</td>
                 <td className="p-2"><span className="flex items-center gap-1"><Smartphone className="h-4 w-4 text-slate-500" />{a.modele || "—"}</span><span className="text-[11px] text-slate-500">v{a.version_app || "?"} · {a.id}{a.profil === "client" && <span className="ml-1 rounded bg-sky-100 px-1 font-bold text-sky-800">CLIENT</span>}</span></td>
                 <td className="p-2"><Etat etat={a.etat} /></td>
-                <td className="p-2">{a.zone ? <code>/{a.zone}</code> : "—"}</td>
+                <td className="p-2">{a.zone ? <code>/{a.zone}</code> : "—"}{(a.zones_choix || []).length > 0 && <span className="ml-1 rounded bg-indigo-100 px-1 text-[11px] font-bold text-indigo-800" title={`Zones au choix : ${a.zones_choix.map((z) => "/" + z.zone).join(", ")}`}>+{a.zones_choix.length} au choix</span>}</td>
                 <td className="p-2 font-medium text-indigo-800">{a.base || "—"}</td>
                 <td className="whitespace-nowrap p-2 tabular-nums">{a.ip_derniere || "—"}</td>
                 <td className="whitespace-nowrap p-2 tabular-nums">{quand(a.derniere_connexion)}</td>
@@ -222,6 +239,29 @@ export default function AppareilsAndroidSection() {
                 <input value={edition.base || ""} onChange={(e) => setEdition({ ...edition, base: e.target.value })} placeholder="myAizenta-CMC" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" data-testid="appareil-base" /></label>
               <label className="block font-semibold text-slate-700">Code client (SQL à distance)
                 <input value={edition.client_code || ""} onChange={(e) => setEdition({ ...edition, client_code: e.target.value.toUpperCase() })} placeholder="CMC" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" data-testid="appareil-client" /></label>
+              {/* Lot 501 : choix de la zone au lancement (téléphone du super-administrateur) */}
+              <div className="rounded-lg border border-slate-200 p-2" data-testid="appareil-choix-zone">
+                <label className="flex items-center gap-2 font-semibold text-slate-700">
+                  <input type="checkbox" checked={!!edition.choixZone} data-testid="appareil-choix-zone-case"
+                    onChange={(e) => setEdition({ ...edition, choixZone: e.target.checked, zones_choix: e.target.checked && !(edition.zones_choix || []).length ? [{ zone: "", base: "", client_code: "" }] : edition.zones_choix })} />
+                  Choix de la zone au lancement</label>
+                <p className="mt-1 text-xs text-slate-500">Au démarrage de Loois Mobile, l'utilisateur choisit entre la zone de lancement ci-dessus et les zones listées ici. SAWALI vérifie la zone à chaque appel.</p>
+                {edition.choixZone && (
+                  <div className="mt-2 space-y-2">
+                    {(edition.zones_choix || []).map((z, i) => (
+                      <div key={i} className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_4.5rem_auto] gap-1">
+                        <select value={z.zone} onChange={(e) => majZoneChoix(i, "zone", e.target.value)} aria-label="Zone au choix" className="w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5" data-testid={`appareil-choix-zone-${i}`}>
+                          <option value="">— Zone —</option>
+                          {zones.filter((x) => x.cle !== edition.zone).map((x) => <option key={x.cle} value={x.cle}>{x.libelle} (/{x.cle})</option>)}</select>
+                        <input value={z.base || ""} onChange={(e) => majZoneChoix(i, "base", e.target.value)} placeholder="myAurora" aria-label="Base de données" className="w-full min-w-0 rounded-lg border border-slate-300 px-2 py-1.5" />
+                        <input value={z.client_code || ""} onChange={(e) => majZoneChoix(i, "client_code", e.target.value)} placeholder="PHL" aria-label="Code client" className="w-full min-w-0 rounded-lg border border-slate-300 px-2 py-1.5" />
+                        <button type="button" onClick={() => setEdition({ ...edition, zones_choix: edition.zones_choix.filter((_, j) => j !== i) })} title="Retirer cette zone" aria-label="Retirer cette zone"
+                          className="inline-flex items-center justify-center rounded-full border border-slate-300 px-2 py-1.5 text-slate-600"><X className="h-4 w-4" /></button>
+                      </div>))}
+                    <button type="button" onClick={() => setEdition({ ...edition, zones_choix: [...(edition.zones_choix || []), { zone: "", base: "", client_code: "" }] })}
+                      className="inline-flex items-center gap-1 rounded-full border border-slate-300 px-3 py-1 text-xs font-semibold" data-testid="appareil-choix-zone-ajouter"><Plus className="h-3.5 w-3.5" /> Ajouter une zone</button>
+                  </div>)}
+              </div>
               <label className="block font-semibold text-slate-700">Notes
                 <textarea value={edition.notes || ""} onChange={(e) => setEdition({ ...edition, notes: e.target.value })} rows={2} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
               {(edition.journal || []).length > 0 && (

@@ -15,7 +15,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Écrans de l'application. */
-enum class Ecran { DEMARRAGE, ATTENTE_AUTORISATION, CONNEXION, MENU, HISTORIQUE, DETAIL, CORRECTIONS, TABLEAU, RAPIDE, PARAMETRES, POINTAGE }   // POINTAGE : lot M9
+enum class Ecran { DEMARRAGE, ATTENTE_AUTORISATION, CHOIX_ZONE, CONNEXION, MENU, HISTORIQUE, DETAIL, CORRECTIONS, TABLEAU, RAPIDE, PARAMETRES, POINTAGE }   // POINTAGE : lot M9 ; CHOIX_ZONE : lot M10
 
 /** Tout ce que l'interface affiche (un seul objet : l'écran se redessine quand il change). */
 data class UiEtat(
@@ -58,6 +58,7 @@ data class UiEtat(
     val mode: String = "auto",
     val serveursLocaux: List<String> = emptyList(),   // passerelles locales du client, reçues de SAWALI (rien à saisir)
     val ticketExpire: String = "",                    // « 30/11/2026 14:05 » : fin de l'accès sans Internet
+    val zoneConfirmee: Boolean = false,               // lot M10 : la zone a été choisie pour cette ouverture de l'application (téléphone à plusieurs zones)
 )
 
 /**
@@ -209,6 +210,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         stockage.serveursLocaux = if (s.autorise) s.serveursLocaux else emptyList()
         stockage.ticketLocal = if (s.autorise) s.ticketLocal else null
         stockage.dernierStatut = statutVersJson(s)
+        // Lot M10 : zone refusée par SAWALI, ou appareil repassé en zone unique : on oublie la zone choisie (retour à la zone principale)
+        if (s.zoneRefusee || (s.autorise && s.zones.isEmpty())) stockage.zoneChoisie = ""
         // Mémorisation PAR ZONE : dès que la zone est connue, on retrouve son identifiant, ses méthodes rapides et ses réglages réseau
         if (s.autorise && s.zone.isNotBlank()) {
             val p = stockage.profil(s.zone)
@@ -221,9 +224,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun mettreAJourStatut(s: StatutAppareil, id: String) = maj {
-        it.copy(statut = s, appareilId = id, messageAttente = s.message,
-            ecran = if (s.autorise) (if (it.ecran == Ecran.DEMARRAGE || it.ecran == Ecran.ATTENTE_AUTORISATION) Ecran.CONNEXION else it.ecran) else Ecran.ATTENTE_AUTORISATION)
+        it.copy(statut = s, appareilId = id, messageAttente = s.message, ecran = ecranApresStatut(it.ecran, s, it.zoneConfirmee))
     }
+
+    // ------------------------------------------------------------------------------------------------------------ lot M10 : choix de la zone au lancement
+    /** Zone choisie : mémorisée (dernière zone proposée en premier au prochain lancement), session fermée, statut relu pour CETTE zone (base, passerelles, profil). */
+    fun choisirZone(zone: String) {
+        stockage.zoneChoisie = zone
+        api.session = null
+        maj { it.copy(zoneConfirmee = true, utilisateur = null, droits = null, historique = null, corrections = null, detail = null, tableau = null, semaine = null, selection = null) }
+        rafraichirStatut()
+    }
+
+    /** Revient à l'écran « Choisir la zone » (bouton « Changer de zone ») : l'utilisateur est déconnecté. */
+    fun changerZone() {
+        api.session = null
+        maj { it.copy(zoneConfirmee = false, ecran = Ecran.CHOIX_ZONE, utilisateur = null, droits = null, historique = null, corrections = null, detail = null, tableau = null, semaine = null, selection = null) }
+    }
+
+    /** Zone mise en avant à l'écran de choix : la dernière choisie si elle est encore permise, sinon la zone principale. */
+    fun zoneProposee(): String = zoneProposee(_etat.value.statut, stockage.zoneChoisie)
 
     // ------------------------------------------------------------------------------------------------------------ connexion de l'utilisateur
     fun connecter(login: String, motDePasse: String, memoriser: Boolean = true) {
@@ -510,4 +530,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         maj { it.copy(urlSawali = stockage.urlSawali, urlLocale = stockage.urlLocale, mode = stockage.mode, profil = stockage.profil(zone()), message = "Paramètres enregistrés.") }
         verifierServeur()
     }
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------- lot M10 : choix de la zone (logique pure, testée)
+/** Écran à afficher après un statut : un appareil autorisé à plusieurs zones passe par « Choisir la zone » tant que la zone n'est pas confirmée. */
+fun ecranApresStatut(actuel: Ecran, s: StatutAppareil, zoneConfirmee: Boolean): Ecran = when {
+    !s.autorise -> Ecran.ATTENTE_AUTORISATION
+    s.zones.isNotEmpty() && !zoneConfirmee -> Ecran.CHOIX_ZONE
+    actuel == Ecran.DEMARRAGE || actuel == Ecran.ATTENTE_AUTORISATION || actuel == Ecran.CHOIX_ZONE -> Ecran.CONNEXION
+    else -> actuel
+}
+
+/** Zone proposée à l'écran de choix : la dernière choisie si elle est encore dans la liste, sinon la première (zone principale). */
+fun zoneProposee(s: StatutAppareil?, derniere: String): String {
+    val zones = s?.zones.orEmpty()
+    return zones.firstOrNull { it.zone == derniere }?.zone ?: zones.firstOrNull()?.zone ?: (s?.zone ?: "")
 }

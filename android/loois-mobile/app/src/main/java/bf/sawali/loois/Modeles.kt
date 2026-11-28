@@ -14,7 +14,10 @@ data class StatutAppareil(val etat: String, val autorise: Boolean, val nomUtilis
                           val reglages: Reglages? = null, val profilAppareil: String = "agent")                  // lot M11 : réglages décidés dans SAWALI
 
 /** Lot M11 : réglages réseau décidés par le super-administrateur dans SAWALI (le téléphone ne les modifie plus). */
-data class Reglages(val mode: String, val urlLocale: String)
+data class Reglages(val mode: String, val urlsLocales: List<String>) {
+    /** Lot M12 : adresse principale (la première de la liste). */
+    val urlLocale: String get() = urlsLocales.firstOrNull() ?: ""
+}
 
 /** Lot M10 : une zone que l'appareil peut choisir au lancement (liste établie par l'administrateur SAWALI dans la fiche du téléphone). */
 data class ZoneChoix(val zone: String, val libelle: String, val base: String)
@@ -85,8 +88,10 @@ fun lireStatut(j: JSONObject) = StatutAppareil(j.texte("etat"), j.optBoolean("au
 fun lireReglages(j: JSONObject?): Reglages? {
     if (j == null || !j.has("mode")) return null
     val mode = j.texte("mode").takeIf { it in setOf("auto", "internet", "local") } ?: "auto"
-    val url = j.texte("url_locale").trim().trimEnd('/').takeIf { it.isNotBlank() && urlAutorisee(it) } ?: ""
-    return Reglages(mode, url)
+    // Lot M12 : jusqu'à 5 adresses du serveur local (liste « urls_locales » ; « url_locale » seule pour un serveur SAWALI plus ancien)
+    val brutes = j.optJSONArray("urls_locales")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: listOf(j.texte("url_locale"))
+    val urls = brutes.map { it.trim().trimEnd('/') }.filter { it.isNotBlank() && urlAutorisee(it) }.distinct().take(5)
+    return Reglages(mode, urls)
 }
 
 /** Lot M10 : zones au choix du statut ({zone, libelle, base}) ; une ligne sans zone est ignorée, sans doublon. */
@@ -105,7 +110,7 @@ fun statutVersJson(s: StatutAppareil): String = JSONObject().put("etat", s.etat)
     .put("client_code", s.client).put("message", s.message).put("profil", s.profilAppareil)
     .put("zones", JSONArray().apply { s.zones.forEach { put(JSONObject().put("zone", it.zone).put("libelle", it.libelle).put("base", it.base)) } })
     .put("serveurs_locaux", JSONArray().apply { s.serveursLocaux.forEach { put(JSONObject().put("url", it)) } })
-    .apply { s.reglages?.let { put("reglages", JSONObject().put("mode", it.mode).put("url_locale", it.urlLocale)) } }.toString()
+    .apply { s.reglages?.let { put("reglages", JSONObject().put("mode", it.mode).put("url_locale", it.urlLocale).put("urls_locales", JSONArray(it.urlsLocales))) } }.toString()
 
 fun statutDepuisJson(texte: String): StatutAppareil? = try { if (texte.isBlank()) null else lireStatut(JSONObject(texte)) } catch (e: Exception) { null }
 

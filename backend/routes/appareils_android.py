@@ -130,6 +130,20 @@ def setup_appareils_android_routes(*, db, api, get_current_user) -> None:
         return {"appareils": fiches, "zones": aa.ZONES, "applications": aa.APPLICATIONS, "maximum": aa.MAX_APPAREILS,
                 "peut_modifier": est_super_admin(user)}                 # lot 502 : l'écran se met en lecture seule pour les autres administrateurs
 
+    # Lot 503 : liste PARTAGÉE des zones au choix (la même pour tous les téléphones au profil « Super-administrateur »)
+    @api.get("/admin/android-zones-partagees", tags=["Loois mobile (appareils Android)"])
+    async def zones_partagees(user: dict = Depends(_admin)):
+        zones, enregistree = await aa.lire_zones_partagees(db)
+        return {"zones": zones, "enregistree": enregistree, "maximum": aa.MAX_ZONES_CHOIX, "applications": aa.APPLICATIONS, "peut_modifier": est_super_admin(user)}
+
+    @api.put("/admin/android-zones-partagees", tags=["Loois mobile (appareils Android)"])
+    async def enregistrer_zones_partagees(corps: Dict[str, Any] = Body(...), _: dict = Depends(_super_admin)):
+        zones, erreur = aa.valider_zones_choix(corps.get("zones"))
+        if erreur:
+            raise HTTPException(status_code=422, detail=erreur)
+        await aa.ecrire_zones_partagees(db, zones)
+        return {"zones": zones, "enregistree": True}
+
     @api.post("/admin/android-appareils/nettoyer", tags=["Loois mobile (appareils Android)"])
     async def nettoyer(corps: Dict[str, Any] = Body(default_factory=dict), _: dict = Depends(_super_admin)):
         """Supprime les appareils « Nouveau » (interdits, jamais renseignés) — tous, ou seulement d'un modèle (« modele »). `apercu` vrai = compte sans supprimer."""

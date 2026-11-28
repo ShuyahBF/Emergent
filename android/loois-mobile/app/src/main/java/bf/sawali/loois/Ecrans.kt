@@ -538,7 +538,8 @@ fun EcranParametres(e: UiEtat, vm: AppViewModel) {
             Text("Quand une connexion Internet est détectée, l'essentiel des transactions passe par SAWALI (SQL distantes). Sinon, l'application utilise le serveur local.", color = Couleurs.Gris, fontSize = 13.sp)
             LigneReglage(Icons.Filled.SettingsEthernet, "Mode de connexion", modes[e.mode] ?: e.mode)
             LigneReglage(Icons.Filled.Cloud, "Adresse de SAWALI (Internet)", e.urlSawali)
-            LigneReglage(Icons.Filled.Dns, "Adresse du serveur local", e.urlLocale.ifBlank { "— (passerelles reçues de SAWALI ci-dessous)" })
+            // Lot M12 : jusqu'à 5 adresses, essayées dans l'ordre
+            LigneReglage(Icons.Filled.Dns, "Adresses du serveur local (essayées dans l'ordre)", e.urlLocale.split("\n").filter { it.isNotBlank() }.joinToString("\n").ifBlank { "— (passerelles reçues de SAWALI ci-dessous)" })
             BoutonAction("Tester Le Serveur", Icons.Filled.Refresh, plein = false) { vm.verifierServeur() }
             Text("Serveurs locaux reçus de SAWALI", fontWeight = FontWeight.SemiBold)
             if (e.serveursLocaux.isEmpty()) Text("Aucun pour l'instant : ils arrivent quand l'appareil est autorisé et qu'un service Loois à jour s'est signalé à SAWALI.", color = Couleurs.Gris, fontSize = 12.sp)

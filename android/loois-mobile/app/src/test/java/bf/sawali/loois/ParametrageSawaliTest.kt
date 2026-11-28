@@ -12,9 +12,12 @@ class ParametrageSawaliTest {
         "reglages":{"mode":"local","url_locale":"http://192.168.100.254:4900/"},"serveurs_locaux":[{"url":"http://192.168.0.7:8750"}],"ticket_local":"T.T.T"}"""))
 
     @Test fun reglagesLusDuStatut() {
-        assertEquals(Reglages("local", "http://192.168.100.254:4900"), statut.reglages)
+        assertEquals(Reglages("local", listOf("http://192.168.100.254:4900")), statut.reglages)
+        // Lot M12 : jusqu'à 5 adresses, doublons et adresses refusées retirés
+        assertEquals(listOf("http://192.168.0.7:8750", "http://10.0.0.2:8750"),
+            lireReglages(JSONObject("""{"mode":"auto","urls_locales":["http://192.168.0.7:8750/","http://41.1.1.1:8750","http://192.168.0.7:8750","http://10.0.0.2:8750"]}"""))!!.urlsLocales)
         assertEquals("super_admin", statut.profilAppareil)
-        assertEquals(Reglages("auto", ""), lireReglages(JSONObject("""{"mode":"wifi","url_locale":"http://41.138.1.2:8750"}""")))   // mode inconnu, adresse publique en http : refusés
+        assertEquals(Reglages("auto", emptyList()), lireReglages(JSONObject("""{"mode":"wifi","url_locale":"http://41.138.1.2:8750"}""")))   // mode inconnu, adresse publique en http : refusés
         assertNull(lireReglages(JSONObject("{}")))                                                                                   // ancien serveur : rien à appliquer
     }
 

@@ -88,7 +88,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------------------------------------------------ réseau : Internet ou serveur local
     /** Adresses des passerelles locales à essayer : celle saisie à la main (Paramètres), puis celles reçues de SAWALI ; sans doublon. */
-    private fun basesLocales(): List<String> = (listOf(stockage.urlLocale) + stockage.serveursLocaux).map { it.trim().trimEnd('/') }.filter { it.isNotEmpty() && urlAutorisee(it) }.distinct()
+    // Lot M12 : « urlLocale » peut contenir jusqu'à 5 adresses (une par ligne), réglées par le super-administrateur dans SAWALI, essayées dans l'ordre
+    private fun basesLocales(): List<String> = (stockage.urlLocale.split("\n") + stockage.serveursLocaux).map { it.trim().trimEnd('/') }.filter { it.isNotEmpty() && urlAutorisee(it) }.distinct()
 
     /** Adresses à essayer, dans l'ordre, selon le mode choisi et la connexion détectée : Internet (SAWALI, SQL distantes) si Internet est détecté, sinon les passerelles locales. */
     private fun bases(): List<String> {
@@ -221,7 +222,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Mémorisation PAR ZONE : dès que la zone est connue, on retrouve son identifiant, ses méthodes rapides et ses réglages réseau
         if (s.autorise && s.zone.isNotBlank()) maj { it.copy(profil = stockage.profil(s.zone)) }
         // Lot M11 : réglages réseau décidés par le super-administrateur dans SAWALI (le téléphone ne les modifie plus)
-        if (s.autorise) s.reglages?.let { r -> stockage.mode = r.mode; stockage.urlLocale = r.urlLocale; maj { it.copy(mode = r.mode, urlLocale = r.urlLocale) } }
+        if (s.autorise) s.reglages?.let { r -> val urls = r.urlsLocales.joinToString("\n"); stockage.mode = r.mode; stockage.urlLocale = urls; maj { it.copy(mode = r.mode, urlLocale = urls) } }
         maj { it.copy(serveursLocaux = stockage.serveursLocaux, ticketExpire = expirationTicket(stockage.ticketLocal)?.let { x -> dateHeureDepuisSecondes(x) } ?: "") }
         mettreAJourStatut(s, id)
     }

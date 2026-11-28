@@ -9,7 +9,11 @@ import java.time.format.DateTimeFormatter
 // ============================================================================ modèles (réponses de SAWALI)
 
 data class StatutAppareil(val etat: String, val autorise: Boolean, val nomUtilisateur: String, val zone: String, val base: String, val client: String, val message: String,
-                          val serveursLocaux: List<String> = emptyList(), val ticketLocal: String = "")
+                          val serveursLocaux: List<String> = emptyList(), val ticketLocal: String = "",
+                          val zones: List<ZoneChoix> = emptyList(), val zoneRefusee: Boolean = false)   // lot M10 : zones au choix (vide = zone unique)
+
+/** Lot M10 : une zone que l'appareil peut choisir au lancement (liste établie par l'administrateur SAWALI dans la fiche du téléphone). */
+data class ZoneChoix(val zone: String, val libelle: String, val base: String)
 
 data class Droits(val administrateur: Boolean, val laboratoire: Boolean, val voirTousLesRecus: Boolean, val caisse: Boolean, val corrections: Boolean, val consultationSeule: Boolean,
                   val tableauDeBord: Boolean = false)
@@ -70,7 +74,12 @@ private fun JSONObject.texte(cle: String) = optString(cle, "")
 private fun JSONObject.entierOuNul(cle: String): Int? = if (isNull(cle) || !has(cle)) null else optInt(cle)
 
 fun lireStatut(j: JSONObject) = StatutAppareil(j.texte("etat"), j.optBoolean("autorise"), j.texte("nom_utilisateur"), j.texte("zone"), j.texte("base"), j.texte("client_code"), j.texte("message"),
-    adressesLocales(j.optJSONArray("serveurs_locaux")), j.texte("ticket_local"))
+    adressesLocales(j.optJSONArray("serveurs_locaux")), j.texte("ticket_local"), lireZones(j.optJSONArray("zones")), j.optBoolean("zone_refusee"))
+
+/** Lot M10 : zones au choix du statut ({zone, libelle, base}) ; une ligne sans zone est ignorée, sans doublon. */
+fun lireZones(a: JSONArray?): List<ZoneChoix> =
+    if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+        .map { ZoneChoix(it.texte("zone"), it.texte("libelle").ifBlank { it.texte("zone") }, it.texte("base")) }.filter { it.zone.isNotBlank() }.distinctBy { it.zone }
 
 /** Adresses des passerelles locales : le statut de SAWALI donne des objets {url, poste, serveur_hfsql} ; on ne garde que les adresses autorisées (https, ou http sur réseau local), sans doublon. */
 fun adressesLocales(a: JSONArray?): List<String> =

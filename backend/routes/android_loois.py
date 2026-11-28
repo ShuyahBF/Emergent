@@ -82,12 +82,16 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         return INTERNE
 
     # ------------------------------------------------------------------------------------------------------------------ accès : appareil puis session
-    async def _appareil(request: Request, authorization: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+    async def _appareil(request: Request, authorization: Optional[str] = Header(default=None), x_zone: Optional[str] = Header(default=None)) -> Dict[str, Any]:
         fiche = await aa.trouver_par_jeton(db, (authorization or "").removeprefix("Bearer ").strip())
         if fiche is None:
             raise HTTPException(status_code=401, detail="Appareil non reconnu : enregistrez-le de nouveau.")
         if fiche.get("etat") != "autorise":
             raise HTTPException(status_code=403, detail="Accès interdit : cet appareil n'est pas autorisé par l'administrateur SAWALI.")
+        # Lot 501 : zone choisie au lancement (en-tête X-Zone), vérifiée à CHAQUE appel contre les zones permises de l'appareil
+        fiche, acceptee = aa.zone_effective(fiche, x_zone)
+        if not acceptee:
+            raise HTTPException(status_code=403, detail="Zone non autorisée pour cet appareil : choisissez une zone de la liste.")
         if not (fiche.get("zone") and fiche.get("client_code")):
             raise HTTPException(status_code=403, detail="Appareil incomplet : l'administrateur doit renseigner sa zone et son code client.")
         fiche["_ip"] = ip_reelle(request)
@@ -101,6 +105,8 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
             raise HTTPException(status_code=401, detail="Session expirée : reconnectez-vous.")
         if s.get("aid") != appareil["id"]:
             raise HTTPException(status_code=401, detail="Session d'un autre appareil : reconnectez-vous.")
+        if s.get("zone") and s["zone"] != appareil["zone"]:          # lot 501 : une session ouverte dans une zone ne sert pas dans une autre
+            raise HTTPException(status_code=401, detail="Session ouverte dans une autre zone : reconnectez-vous.")
         return {**s, "appareil": appareil}
 
     # ------------------------------------------------------------------------------------------------------------------ journal d'audit
@@ -210,7 +216,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         peut_supprimer = al.vrai((suppr_v.get("lignes") or [[""]])[0][0])
         d = al.droits(espace, login, groupe, autoriser, peut_supprimer, profil=appareil.get("profil") or "agent")
         secret = await sl.secret_client(db, appareil["client_code"], creer=True)
-        session = sl.creer_session(secret, appareil["id"], login, groupe, d)
+        session = sl.creer_session(secret, appareil["id"], login, groupe, d, zone=appareil["zone"])
         await _journal(appareil, login, "connexion", detail, "ok")
         return {"session": session, "expire_dans_s": sl.SESSION_TTL_H * 3600, "utilisateur": {"login": login, "groupe": groupe, "espace": espace["nom"]}, "droits": d,
                 "appareil": {"zone": appareil["zone"], "base": appareil.get("base", ""), "client": appareil["client_code"]}}

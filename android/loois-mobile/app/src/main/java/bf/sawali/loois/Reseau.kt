@@ -53,6 +53,8 @@ class ClientApi(private val stockage: Stockage) {
             // SAWALI reçoit le jeton de l'appareil ; une passerelle LOCALE (http sur le réseau de l'entreprise) reçoit seulement le ticket local : le jeton secret ne circule jamais en clair sur le réseau local
             if (estServeurLocal(base)) stockage.ticketLocal?.let { cx.setRequestProperty("X-Ticket-Local", it) } else stockage.jeton?.let { cx.setRequestProperty("Authorization", "Bearer $it") }
             if (avecSession) session?.let { cx.setRequestProperty("X-Session", it) }
+            // Lot M10 : zone choisie au lancement, vérifiée par SAWALI à chaque appel (une passerelle locale connaît sa zone par le ticket local)
+            if (!local && stockage.zoneChoisie.isNotBlank()) cx.setRequestProperty("X-Zone", stockage.zoneChoisie)
             if (corps != null) {
                 cx.doOutput = true
                 cx.setRequestProperty("Content-Type", "application/json; charset=utf-8")

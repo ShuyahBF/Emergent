@@ -60,9 +60,12 @@ def lire_ticket(secret: str, ticket: str) -> Optional[Dict[str, Any]]:
     return d if d.get("typ") == "ticket" else None
 
 
-def creer_session(secret: str, appareil_id: str, login: str, groupe: str, droits: Dict[str, Any], maintenant: Optional[datetime] = None) -> str:
+def creer_session(secret: str, appareil_id: str, login: str, groupe: str, droits: Dict[str, Any], maintenant: Optional[datetime] = None, zone: str = "") -> str:
     t = maintenant or datetime.now(timezone.utc)
-    return jwt.encode({"typ": "session", "aid": appareil_id, "login": login, "groupe": groupe, "d": droits, "exp": t + timedelta(hours=SESSION_TTL_H)}, cle_session(secret), algorithm="HS256")
+    corps = {"typ": "session", "aid": appareil_id, "login": login, "groupe": groupe, "d": droits, "exp": t + timedelta(hours=SESSION_TTL_H)}
+    if zone:
+        corps["zone"] = zone          # lot 501 : la session est liée à la zone choisie au lancement (champ ignoré par les passerelles plus anciennes)
+    return jwt.encode(corps, cle_session(secret), algorithm="HS256")
 
 
 def lire_session(secret: str, session: str) -> Optional[Dict[str, Any]]:

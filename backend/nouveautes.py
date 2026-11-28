@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "501", "date": "2026-11-28",
+        "titre": "🔀 Loois Mobile 1.9.0 : choix de la zone au lancement",
+        "description": "Pour un téléphone de super-administrateur : cochez « Choix de la zone au lancement » dans sa fiche et listez les zones permises (zone, base, code client). Au démarrage, Loois Mobile propose ces zones ; SAWALI vérifie la zone à chaque appel.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "500", "date": "2026-11-28",
         "titre": "💳 Souscription au pointage : semaine, mois, année, illimité",
         "description": "Le pointage (web et Loois Mobile) n'est ouvert qu'aux commerces dont la souscription est vérifiée : paiement mobile avec votre code marchand, référence rapprochée automatiquement du SMS de paiement, ou validation d'un clic. Prix et codes marchands à régler ici.",

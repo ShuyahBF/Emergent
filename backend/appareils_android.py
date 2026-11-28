@@ -76,7 +76,7 @@ def nouvelle_fiche(android_id: str, modele: str, version_app: str, ip: str, main
     quand = maintenant or maintenant_iso()
     jeton = secrets.token_urlsafe(32)
     fiche = {"id": uuid.uuid4().hex[:16], "android_id_hash": hash_secret(android_id), "jeton_hash": hash_secret(jeton), "modele": nettoyer(modele, 80),
-             "version_app": nettoyer(version_app, 30), "nom_utilisateur": "", "zone": "", "base": "", "client_code": "", "etat": "interdit", "profil": "agent", "notes": "",
+             "version_app": nettoyer(version_app, 30), "nom_utilisateur": "", "zone": "", "base": "", "client_code": "", "zones_choix": [], "etat": "interdit", "profil": "agent", "notes": "",
              "cree_le": quand, "derniere_connexion": None, "ip_derniere": nettoyer(ip, 64), "ip_premiere": nettoyer(ip, 64), "journal": []}
     return fiche, jeton
 
@@ -117,7 +117,79 @@ def valider_modifications(donnees: Dict[str, Any]) -> Tuple[Dict[str, Any], str]
         if code and not _RE_CLIENT.match(code):
             return {}, "Code client invalide : lettres, chiffres, tiret, souligné."
         sortie["client_code"] = code
+    if "zones_choix" in donnees:
+        zones, erreur = valider_zones_choix(donnees["zones_choix"])
+        if erreur:
+            return {}, erreur
+        sortie["zones_choix"] = zones
     return sortie, ""
+
+
+# ---------------------------------------------------------------------------------------------------------------------------- lot 501 : choix de la zone au lancement
+# Demande du propriétaire (28/11/2026) : « pour moi, super-admin, je veux pouvoir choisir la zone sur laquelle je me connecte dès le lancement de Loois Mobile ».
+# Le choix se fait AVANT la connexion de l'utilisateur : il est donc attaché au TÉLÉPHONE. L'administrateur liste, dans la fiche de l'appareil, les zones
+# supplémentaires permises (zone + base + code client) ; l'APK envoie la zone choisie dans l'en-tête « X-Zone » et SAWALI la vérifie à CHAQUE appel.
+# Un appareil sans zones au choix fonctionne exactement comme avant (zone unique imposée).
+MAX_ZONES_CHOIX = 10
+
+
+def valider_zones_choix(valeur: Any) -> Tuple[List[Dict[str, str]], str]:
+    """(zones nettoyées, message d'erreur) : liste de {zone, base, client_code} ; une zone n'apparaît qu'une fois ; base par défaut = celle de la zone connue."""
+    if valeur in (None, ""):
+        return [], ""
+    if not isinstance(valeur, list):
+        return [], "Zones au choix : une liste est attendue."
+    if len(valeur) > MAX_ZONES_CHOIX:
+        return [], f"Zones au choix : {MAX_ZONES_CHOIX} au maximum."
+    sortie: List[Dict[str, str]] = []
+    for z in valeur:
+        if not isinstance(z, dict):
+            return [], "Zones au choix : chaque ligne doit indiquer la zone, la base et le code client."
+        zone = nettoyer(z.get("zone"), 40)
+        if not zone:
+            continue                                     # ligne vide de l'écran : ignorée
+        if not _RE_ZONE.match(zone):
+            return [], f"Zone au choix invalide : « {zone} » (docx=CMC, doc=PMT, ekol…)."
+        base = nettoyer(z.get("base"), 60) or base_de_la_zone(zone)
+        if not base or not _RE_BASE.match(base):
+            return [], f"Base invalide ou manquante pour la zone « {zone} »."
+        code = nettoyer(z.get("client_code"), 30).upper()
+        if not code or not _RE_CLIENT.match(code):
+            return [], f"Code client invalide ou manquant pour la zone « {zone} »."
+        if any(x["zone"] == zone for x in sortie):
+            return [], f"La zone « {zone} » est listée deux fois."
+        sortie.append({"zone": zone, "base": base, "client_code": code})
+    return sortie, ""
+
+
+def libelle_zone(zone: str) -> str:
+    return next((z["libelle"] for z in ZONES if z["cle"] == zone), zone)
+
+
+def zones_permises(fiche: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Zones que l'appareil peut choisir : sa zone principale d'abord, puis les zones au choix (sans doublon). Vide = pas de choix (zone unique)."""
+    extra = [z for z in (fiche.get("zones_choix") or []) if isinstance(z, dict) and z.get("zone")]
+    if not extra:
+        return []
+    liste: List[Dict[str, str]] = []
+    if fiche.get("zone"):
+        liste.append({"zone": fiche["zone"], "base": fiche.get("base") or "", "client_code": fiche.get("client_code") or ""})
+    for z in extra:
+        if not any(x["zone"] == z["zone"] for x in liste):
+            liste.append({"zone": z["zone"], "base": z.get("base") or "", "client_code": z.get("client_code") or ""})
+    return [{**z, "libelle": libelle_zone(z["zone"])} for z in liste]
+
+
+def zone_effective(fiche: Dict[str, Any], demandee: Optional[str]) -> Tuple[Dict[str, Any], bool]:
+    """(fiche à utiliser, zone acceptée) : sans demande → fiche telle quelle ; demande permise → copie avec zone, base et client de cette zone ;
+    demande non permise → (fiche telle quelle, False). La fiche enregistrée n'est jamais modifiée."""
+    demandee = nettoyer(demandee, 40)
+    if not demandee or demandee == fiche.get("zone"):
+        return fiche, True
+    z = next((x for x in zones_permises(fiche) if x["zone"] == demandee), None)
+    if z is None:
+        return fiche, False
+    return {**fiche, "zone": z["zone"], "base": z["base"], "client_code": z["client_code"]}, True
 
 
 def reponse_statut(fiche: Dict[str, Any]) -> Dict[str, Any]:
@@ -125,6 +197,7 @@ def reponse_statut(fiche: Dict[str, Any]) -> Dict[str, Any]:
     autorise = fiche.get("etat") == "autorise"
     return {"etat": fiche.get("etat"), "autorise": autorise, "profil": fiche.get("profil") or "agent", "nom_utilisateur": fiche.get("nom_utilisateur") or "",
             "zone": fiche.get("zone") if autorise else "", "base": fiche.get("base") if autorise else "", "client_code": fiche.get("client_code") if autorise else "",
+            "zones": [{"zone": z["zone"], "libelle": z["libelle"], "base": z["base"]} for z in zones_permises(fiche)] if autorise else [],
             "message": "" if autorise else "Accès interdit : cet appareil n'est pas encore autorisé par l'administrateur SAWALI."}
 
 

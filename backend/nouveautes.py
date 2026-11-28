@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "503.1", "date": "2026-11-28",
+        "titre": "🛠️ Avis Claude : la page ne plante plus sur une réponse inattendue",
+        "description": "Si le serveur répond autre chose que les réglages attendus (service en redéploiement par exemple), la rubrique affiche « Réponse inattendue du serveur » et se relit toute seule au lieu de faire planter la page des Paramètres (« Cannot read properties of undefined (reading 'depots') »).",
+        "rubrique": "🧠 Avis Claude sur les demandes",
+    },
+    {
         "lot": "503", "date": "2026-11-28",
         "titre": "🗂️ Zones au choix : une liste partagée par les super-administrateurs",
         "description": "Une seule liste de zones (application, base, code client) proposée au lancement de Loois Mobile sur tous les téléphones de super-administrateur ; ligne répétée ignorée, conflit signalé en rouge. Jusqu'à 5 adresses du serveur local par téléphone (Loois Mobile 1.11.0).",

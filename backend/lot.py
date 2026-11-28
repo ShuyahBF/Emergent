@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "503"
-LOT_LIBELLE = "Zones au choix : liste partagée par les super-administrateurs, doublons tolérés ; jusqu'à 5 adresses du serveur local ; Loois Mobile 1.11.0."
+LOT = "503.1"
+LOT_LIBELLE = "Correctif : la rubrique « Avis Claude » des Paramètres ne fait plus planter la page quand le serveur répond de façon inattendue."

@@ -256,11 +256,12 @@ export default function AppareilsAndroidSection() {
               {/* Lot 503 : jusqu'à 5 adresses du serveur local (IP qui change, DNS qui ne retrouve pas le nom de la machine) : le téléphone les essaie dans l'ordre */}
               <div className="space-y-1" data-testid="appareil-urls-locales">
                 <p className="font-semibold text-slate-700">Adresses du serveur local <span className="font-normal text-slate-500">(5 au maximum, essayées dans l'ordre)</span></p>
+                <p className="text-xs text-slate-500">Adresse IP du réseau local (http://192.168.1.10:8750) ou NOM COURT de la machine (SERVEUR, WENDSERVEUR:8750) : le nom reste valable quand l'IP change (DHCP).</p>
                 {(edition.urls_locales || [""]).map((u, i) => (
                   <div key={i} className="flex items-center gap-1">
                     <span className="w-5 text-right text-xs tabular-nums text-slate-500">{i + 1}</span>
                     <input value={u} onChange={(e) => setEdition({ ...edition, urls_locales: edition.urls_locales.map((x, j) => (j === i ? e.target.value.trim() : x)) })}
-                      placeholder="http://192.168.1.10:8750" aria-label={`Adresse du serveur local ${i + 1}`} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-normal" data-testid={`appareil-url-locale-${i}`} />
+                      placeholder="http://192.168.1.10:8750 ou SERVEUR" aria-label={`Adresse du serveur local ${i + 1}`} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-normal" data-testid={`appareil-url-locale-${i}`} />
                     <button type="button" onClick={() => setEdition({ ...edition, urls_locales: edition.urls_locales.filter((_, j) => j !== i) })} title="Retirer cette adresse" aria-label={`Retirer l'adresse ${i + 1}`}
                       className="inline-flex items-center justify-center rounded-full border border-slate-300 px-2 py-1.5 text-slate-600"><X className="h-4 w-4" /></button>
                   </div>))}

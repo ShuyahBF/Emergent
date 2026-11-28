@@ -129,3 +129,13 @@ def test_liste_partagee_entre_super_administrateurs(client_http):
         assert [z["zone"] for z in s["zones"]] == ["docx=IPM", "doc=AMY", "docx=PHL"]
     s = c.post("/api/android/appareil/statut", json={}, headers={"Authorization": f"Bearer {a['jeton']}", "X-Zone": "doc=AMY"}).json()
     assert (s["zone"], s["base"], s["client_code"]) == ("doc=AMY", "myAizenta-AMY", "AMY")
+
+
+def test_noms_courts_du_reseau_local_lot_503_2():
+    """Lot 503.2 : un nom court de machine (IP en DHCP qui change) est accepté ; un nom de domaine en http:// ou une IP numérique restent refusés."""
+    ok, err = aa.valider_modifications({"urls_locales": ["XERVEUR", "http://WENDSERVEUR:8750/", "wend-serveur:4900", "XERVEUR"]})
+    assert err == "" and ok["urls_locales"] == ["http://XERVEUR", "http://WENDSERVEUR:8750", "http://wend-serveur:4900"]
+    assert ok["url_locale"] == "http://XERVEUR"
+    for mauvais in ("http://serveur.exemple.com", "http://3232235777", "http://41.138.1.2:8750", "SERVEUR:99999x", "ftp://SERVEUR", "http://bad name"):
+        assert aa.valider_modifications({"urls_locales": [mauvais]})[1] != "", mauvais
+    assert aa.valider_modifications({"urls_locales": ["https://serveur.exemple.com", "http://192.168.0.7:8750"]})[1] == ""      # formes d'avant inchangées

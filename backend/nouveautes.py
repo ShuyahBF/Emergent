@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "502", "date": "2026-11-28",
+        "titre": "🔒 Téléphones paramétrés dans SAWALI par le super-administrateur",
+        "description": "Profil « Super-administrateur » (aucune restriction liée à l'appareil, choix de la zone au lancement), zone choisie par application (Biolog, Aizenta, eKol) + code client, mode de connexion et serveur local réglés ici : Loois Mobile 1.10.0 les affiche en lecture seule et garde son profil chiffré.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "501", "date": "2026-11-28",
         "titre": "🔀 Loois Mobile 1.9.0 : choix de la zone au lancement",
         "description": "Pour un téléphone de super-administrateur : cochez « Choix de la zone au lancement » dans sa fiche et listez les zones permises (zone, base, code client). Au démarrage, Loois Mobile propose ces zones ; SAWALI vérifie la zone à chaque appel.",

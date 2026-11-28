@@ -50,7 +50,7 @@ def client_http():
     import routes.appareils_android as ra
     ra._limites.clear()
     db = mongomock_motor.AsyncMongoMockClient()["test_lot468"]
-    etat = {"user": {"id": "u1", "role": "admin", "email": "a@x.bf"}}
+    etat = {"user": {"id": "u1", "role": "admin", "email": "admin@sawalismartsystems.com"}}
     app = FastAPI()
     api = APIRouter(prefix="/api")
 
@@ -117,7 +117,7 @@ def test_droits_administrateur_et_suppression(client_http):
     assert c.get("/api/admin/android-appareils").status_code == 403
     assert c.put(f"/api/admin/android-appareils/{d['appareil_id']}", json={"etat": "autorise"}).status_code == 403
     assert c.delete(f"/api/admin/android-appareils/{d['appareil_id']}").status_code == 403
-    etat["user"] = {"id": "u1", "role": "admin", "email": "a@x.bf"}
+    etat["user"] = {"id": "u1", "role": "admin", "email": "admin@sawalismartsystems.com"}
     assert c.put(f"/api/admin/android-appareils/{d['appareil_id']}", json={"zone": "docx=CMC; DROP"}).status_code == 422
     assert c.put("/api/admin/android-appareils/inconnu", json={"etat": "autorise"}).status_code == 404
     assert c.delete(f"/api/admin/android-appareils/{d['appareil_id']}").status_code == 200

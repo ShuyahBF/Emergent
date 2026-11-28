@@ -14,7 +14,7 @@ import pytest
 import appareils_android as aa
 import serveurs_locaux as sl
 
-FICHE = {"id": "a1", "etat": "autorise", "zone": "docx=CMC", "base": "myAurora-CMC", "client_code": "CMC",
+FICHE = {"id": "a1", "etat": "autorise", "profil": "super_admin", "zone": "docx=CMC", "base": "myAurora-CMC", "client_code": "CMC",
          "zones_choix": [{"zone": "docx=PHL", "base": "myAurora", "client_code": "PHL"}, {"zone": "doc=CMC", "base": "myAizenta-CMC", "client_code": "CMC"}]}
 
 
@@ -63,7 +63,7 @@ def client_http():
     app, api = FastAPI(), APIRouter(prefix="/api")
 
     async def utilisateur():
-        return {"id": "u1", "role": "admin", "email": "a@x.bf"}
+        return {"id": "u1", "role": "admin", "email": "admin@sawalismartsystems.com"}
     ra.setup_appareils_android_routes(db=db, api=api, get_current_user=utilisateur)
     app.include_router(api)
     return TestClient(app), db
@@ -73,7 +73,7 @@ def test_statut_avec_choix_de_zone(client_http):
     c, db = client_http
     d = c.post("/api/android/appareil/enregistrer", json={"android_id": "ANDROID-ID-501501", "modele": "Pixel", "version_app": "1.9.0"}).json()
     jeton, aid = d["jeton"], d["appareil_id"]
-    m = c.put(f"/api/admin/android-appareils/{aid}", json={"etat": "autorise", "zone": "docx=CMC", "base": "myAurora-CMC", "client_code": "CMC",
+    m = c.put(f"/api/admin/android-appareils/{aid}", json={"etat": "autorise", "profil": "super_admin", "zone": "docx=CMC", "base": "myAurora-CMC", "client_code": "CMC",
                                                           "zones_choix": [{"zone": "docx=PHL", "client_code": "PHL"}]})
     assert m.status_code == 200 and m.json()["zones_choix"] == [{"zone": "docx=PHL", "base": "myAurora", "client_code": "PHL"}]
     h = {"Authorization": f"Bearer {jeton}"}
@@ -92,7 +92,7 @@ def test_statut_avec_choix_de_zone(client_http):
 def test_connexion_dans_la_zone_choisie_et_session_liee_a_la_zone():
     from tests.test_android_loois_lot475 import construire_banc, entetes
     c, b = construire_banc()
-    asyncio.new_event_loop().run_until_complete(aa.modifier(b["db"], b["fiche"]["id"], {"zones_choix": [{"zone": "docx=IPM", "base": "myAurora-IPM", "client_code": "CMC"}]}))
+    asyncio.new_event_loop().run_until_complete(aa.modifier(b["db"], b["fiche"]["id"], {"profil": "super_admin", "zones_choix": [{"zone": "docx=IPM", "base": "myAurora-IPM", "client_code": "CMC"}]}))
     h = {**entetes(b), "X-Zone": "docx=IPM"}          # le banc simule une base Biolog ; même machine cliente (CMC) pour la zone au choix
     r = c.post("/api/android/connexion", json={"login": "tassembh", "mot_de_passe": "secret123"}, headers=h)
     assert r.status_code == 200 and r.json()["appareil"] == {"zone": "docx=IPM", "base": "myAurora-IPM", "client": "CMC"}

@@ -63,7 +63,7 @@ def construire_banc():
     import routes.serveurs_locaux as rs
     ra._limites.clear(); rs._signaux.clear()
     db = mongomock_motor.AsyncMongoMockClient()["test_lot480"]
-    etat = {"user": {"id": "u1", "role": "admin"}, "cle_ok": True}
+    etat = {"user": {"id": "u1", "role": "admin", "email": "admin@sawalismartsystems.com"}, "cle_ok": True}   # lot 502 : modifier un appareil = super-administrateur
 
     async def utilisateur():
         return etat["user"]
@@ -132,5 +132,5 @@ def test_droits_et_regeneration_inconnue(banc):
     c.post("/api/loois/serveur-local", json=INFOS, headers=H)
     etat["user"] = {"id": "u2", "role": "client"}
     assert c.get("/api/admin/serveurs-locaux").status_code == 403 and c.post("/api/admin/serveurs-locaux/CMC/regenerer").status_code == 403
-    etat["user"] = {"id": "u1", "role": "admin"}
+    etat["user"] = {"id": "u1", "role": "admin", "email": "admin@sawalismartsystems.com"}
     assert c.post("/api/admin/serveurs-locaux/INCONNU/regenerer").status_code == 404

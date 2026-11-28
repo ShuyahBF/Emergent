@@ -379,3 +379,13 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   (`<dépôt>-GRAPH_REPORT.md` et `<dépôt>-graph.json.gz`).
 - Un graphe peut être en retard sur le code : en cas de doute, vérifier dans le code et le dire ; après un gros changement, proposer `graphify update`.
 - Jamais de secret dans un graphe ou un rapport ; un graphe de dépôt privé n'est jamais publié dans un dépôt public.
+
+## Configuration des téléphones : uniquement depuis SAWALI, à partir des données remontées (règle du propriétaire, 28/11/2026 : « Avec la protection de la vie privée personne ne laissera son téléphone même à un super admin pour "configurer" »)
+- Valable pour TOUTE application mobile ou installée chez un client / utilisateur (Loois Mobile, ShuyahStore, applications à venir) : sa configuration se fait
+  UNIQUEMENT dans SAWALI, à partir des données que le téléphone remonte (identifiant d'appareil, modèle, version, IP vue par le serveur, statut). Aucun
+  réglage sensible (zone, base, profil, mode de connexion, adresse du serveur local, droits) ne se modifie sur le téléphone : l'écran de paramètres du
+  téléphone est en LECTURE SEULE.
+- Paramétrage des téléphones réservé au SUPER-ADMINISTRATEUR de SAWALI (`auth.est_super_admin`) ; les autres administrateurs consultent seulement.
+- Le profil reçu de SAWALI est gardé sur le téléphone, CHIFFRÉ (Keystore Android, AES-GCM), pour travailler sans Internet. Sans Internet ET sans profil
+  chiffré lisible : AUCUNE connexion possible (message clair, jamais de valeurs par défaut).
+- Modèle : lot 502 (SAWALI `backend/appareils_android.py`, Paramètres → « Appareils Android — Loois mobile ») et Loois Mobile 1.10.0 (lot M11).

@@ -13,9 +13,9 @@ plugins {
 }
 
 // Version et numéro de lot affichés dans l'application (règle 1 : mis à jour à CHAQUE publication)
-val versionApp = "1.9.0"
-val codeVersion = 15
-val lotApp = "M10"   // numérotation propre à Loois Mobile (préfixe M) : jamais confondue avec les lots de SAWALI (nombres simples) ni de Loois Windows (préfixe L)
+val versionApp = "1.10.0"
+val codeVersion = 16
+val lotApp = "M11"   // numérotation propre à Loois Mobile (préfixe M) : jamais confondue avec les lots de SAWALI (nombres simples) ni de Loois Windows (préfixe L)
 // Date et heure de compilation (heure du Burkina Faso = UTC), affichées « déployée le JJ/MM/AAAA HH:MM » (règle 2)
 val dateCompilation: String = SimpleDateFormat("dd/MM/yyyy HH:mm").apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
 

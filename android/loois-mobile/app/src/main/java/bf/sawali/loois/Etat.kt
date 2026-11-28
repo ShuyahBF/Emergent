@@ -194,10 +194,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Démarre avec le dernier statut connu quand SAWALI est injoignable. Rend faux si ce n'est pas possible (jamais autorisé, ticket absent ou expiré, aucune passerelle connue). */
     private fun demarrerHorsInternet(): Boolean {
+        // Lot M11 : sans Internet, il faut le PROFIL CHIFFRÉ de l'appareil (remonté par SAWALI à la dernière connexion) ; absent ou illisible = aucune connexion
         val s = statutDepuisJson(stockage.dernierStatut)
+        if (s == null) {
+            maj { it.copy(ecran = Ecran.ATTENTE_AUTORISATION, messageAttente = MESSAGE_SANS_PROFIL, message = MESSAGE_SANS_PROFIL) }
+            return true
+        }
         val exp = expirationTicket(stockage.ticketLocal)
-        if (s == null || !s.autorise || exp == null || exp * 1000 <= System.currentTimeMillis() || basesLocales().isEmpty()) return false
-        maj { it.copy(statut = s, profil = stockage.profil(s.zone), ecran = if (it.ecran == Ecran.DEMARRAGE || it.ecran == Ecran.ATTENTE_AUTORISATION) Ecran.CONNEXION else it.ecran, messageAttente = "",
+        if (!s.autorise || exp == null || exp * 1000 <= System.currentTimeMillis() || basesLocales().isEmpty()) return false
+        // Hors connexion : la zone est celle du profil gardé (le ticket local ne vaut que pour elle) : pas d'écran de choix
+        maj { it.copy(statut = s, profil = stockage.profil(s.zone), zoneConfirmee = true, ecran = if (it.ecran == Ecran.DEMARRAGE || it.ecran == Ecran.ATTENTE_AUTORISATION) Ecran.CONNEXION else it.ecran, messageAttente = "",
             message = "Sans Internet : accès par le réseau local (ticket valable jusqu'au ${dateHeureDepuisSecondes(exp)}).") }
         verifierServeur()
         return true
@@ -213,12 +219,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Lot M10 : zone refusée par SAWALI, ou appareil repassé en zone unique : on oublie la zone choisie (retour à la zone principale)
         if (s.zoneRefusee || (s.autorise && s.zones.isEmpty())) stockage.zoneChoisie = ""
         // Mémorisation PAR ZONE : dès que la zone est connue, on retrouve son identifiant, ses méthodes rapides et ses réglages réseau
-        if (s.autorise && s.zone.isNotBlank()) {
-            val p = stockage.profil(s.zone)
-            if (p.mode.isNotBlank()) stockage.mode = p.mode
-            if (p.urlLocale.isNotBlank()) stockage.urlLocale = p.urlLocale
-            maj { it.copy(profil = p, mode = stockage.mode, urlLocale = stockage.urlLocale) }
-        }
+        if (s.autorise && s.zone.isNotBlank()) maj { it.copy(profil = stockage.profil(s.zone)) }
+        // Lot M11 : réglages réseau décidés par le super-administrateur dans SAWALI (le téléphone ne les modifie plus)
+        if (s.autorise) s.reglages?.let { r -> stockage.mode = r.mode; stockage.urlLocale = r.urlLocale; maj { it.copy(mode = r.mode, urlLocale = r.urlLocale) } }
         maj { it.copy(serveursLocaux = stockage.serveursLocaux, ticketExpire = expirationTicket(stockage.ticketLocal)?.let { x -> dateHeureDepuisSecondes(x) } ?: "") }
         mettreAJourStatut(s, id)
     }
@@ -520,16 +523,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------------------------------------------------ paramètres
     /** Enregistre les adresses et le mode ; refuse une adresse non sécurisée (http:// hors réseau local). */
-    fun sauverParametres(urlSawali: String, urlLocale: String, mode: String) {
-        if (urlSawali.isNotBlank() && !urlAutorisee(urlSawali)) { dire("Adresse SAWALI refusée : https:// obligatoire."); return }
-        if (urlLocale.isNotBlank() && !urlAutorisee(urlLocale)) { dire("Adresse locale refusée : https://, ou http:// avec une adresse privée (192.168…, 10…, 172.16…)."); return }
-        stockage.urlSawali = urlSawali.ifBlank { BuildConfig.URL_SAWALI_PAR_DEFAUT }
-        stockage.urlLocale = urlLocale
-        stockage.mode = mode
-        zone().takeIf { it.isNotBlank() }?.let { z -> stockage.modifierProfil(z) { it.copy(mode = mode, urlLocale = urlLocale) } }      // mémorisés pour la zone
-        maj { it.copy(urlSawali = stockage.urlSawali, urlLocale = stockage.urlLocale, mode = stockage.mode, profil = stockage.profil(zone()), message = "Paramètres enregistrés.") }
-        verifierServeur()
-    }
+    // Lot M11 : plus de « sauverParametres » : le mode de connexion et l'adresse du serveur local sont réglés par le super-administrateur dans SAWALI
+    // (règle du propriétaire, 28/11/2026 : la configuration d'un téléphone se fait uniquement à partir des données remontées à SAWALI).
 }
 
 
@@ -547,3 +542,6 @@ fun zoneProposee(s: StatutAppareil?, derniere: String): String {
     val zones = s?.zones.orEmpty()
     return zones.firstOrNull { it.zone == derniere }?.zone ?: zones.firstOrNull()?.zone ?: (s?.zone ?: "")
 }
+
+/** Lot M11 : message affiché quand Internet manque et que le profil chiffré de l'appareil est absent ou illisible. */
+const val MESSAGE_SANS_PROFIL = "Sans Internet et sans profil de l'appareil enregistré sur ce téléphone : aucune connexion possible. Connectez le téléphone à Internet une fois pour recevoir son profil de SAWALI."

@@ -28,7 +28,9 @@ ID_FICHE = "android_appareils"
 MAX_APPAREILS = 500
 MAX_JOURNAL = 20                      # dernières connexions gardées par appareil
 ETATS = ("interdit", "autorise")
-PROFILS = ("agent", "client")          # « client » : le responsable d'un établissement ; son téléphone ouvre le TABLEAU DE BORD de suivi (lot 483)
+PROFILS = ("agent", "client", "super_admin")   # « client » : responsable d'établissement (TABLEAU DE BORD, lot 483) ; « super_admin » (lot 502) : aucune restriction
+                                                # liée à l'appareil (toutes les fonctions, choix de la zone au lancement)
+MODES = ("auto", "internet", "local")           # lot 502 : mode de connexion réglé dans SAWALI (jamais sur le téléphone)
 
 # Zones de lancement connues (règle d'accès HFSQL de Loois : /docx= → Biolog, /doc= → Aizenta, /ekol → e-Kol) et la base qu'elles ouvrent. Liste FINIE → liste déroulante
 # dans l'écran, avec « Autre… » en fin de liste (règle 10) : une zone ou une base hors liste reste possible.
@@ -41,6 +43,37 @@ ZONES: List[Dict[str, str]] = [
     {"cle": "ekol", "libelle": "e-Kol", "base": "e-KOL"},
 ]
 _RE_ZONE = re.compile(r"^(docx=[A-Za-z0-9_-]{1,20}|doc=[A-Za-z0-9_-]{1,20}|ekol)$")
+
+# Lot 502 (propriétaire, 28/11/2026) : la zone se choisit par APPLICATION (Biolog, Aizenta, eKol — liste appelée à évoluer) ; la zone se DÉDUIT de
+# l'application et du code client (Biolog + IPM → « docx=IPM », Aizenta + CMC → « doc=CMC », eKol → « ekol ») : plus d'incohérence possible entre la
+# zone et le code client. La base et le code client restent saisis librement.
+APPLICATIONS: List[Dict[str, str]] = [
+    {"cle": "biolog", "libelle": "Biolog", "prefixe": "docx="},
+    {"cle": "aizenta", "libelle": "Aizenta", "prefixe": "doc="},
+    {"cle": "ekol", "libelle": "eKol", "prefixe": ""},          # e-Kol : zone sans suffixe (« /ekol »)
+]
+
+
+def zone_depuis(application: str, client_code: str) -> str:
+    """Zone de lancement déduite de l'application et du code client ; vide si l'application est inconnue ou le code manquant."""
+    app = next((a for a in APPLICATIONS if a["cle"] == (application or "").strip().lower()), None)
+    if app is None:
+        return ""
+    if app["cle"] == "ekol":
+        return "ekol"
+    code = (client_code or "").strip().upper()
+    return f"{app['prefixe']}{code}" if code and _RE_CLIENT.match(code) else ""
+
+
+def application_de_la_zone(zone: str) -> str:
+    """Application d'une zone enregistrée (« docx=IPM » → biolog) ; vide si inconnue."""
+    z = (zone or "").strip()
+    if z == "ekol":
+        return "ekol"
+    return "biolog" if z.startswith("docx=") else "aizenta" if z.startswith("doc=") else ""
+
+
+_RE_URL_LOCALE = re.compile(r"^(https://[A-Za-z0-9.-]+(:\d{1,5})?(/.*)?|http://(10|172|192)\.[0-9.]+(:\d{1,5})?(/.*)?)$")
 _RE_BASE = re.compile(r"^[A-Za-z0-9_.-]{1,60}$")
 _RE_CLIENT = re.compile(r"^[A-Za-z0-9_-]{1,30}$")
 
@@ -102,11 +135,30 @@ def valider_modifications(donnees: Dict[str, Any]) -> Tuple[Dict[str, Any], str]
         if donnees["etat"] not in ETATS:
             return {}, "État invalide : « autorise » ou « interdit »."
         sortie["etat"] = donnees["etat"]
-    if "zone" in donnees:
+    if "application" in donnees:
+        # Lot 502 : zone principale = application + code client (la zone n'est plus saisie)
+        app = nettoyer(donnees["application"], 20).lower()
+        if app and not any(a["cle"] == app for a in APPLICATIONS):
+            return {}, "Application inconnue : Biolog, Aizenta ou eKol."
+        code = nettoyer(donnees.get("client_code"), 30).upper()
+        zone = zone_depuis(app, code) if app else ""
+        if app and not zone:
+            return {}, "Code client manquant ou invalide : il sert à former la zone de lancement."
+        sortie["zone"] = zone
+    elif "zone" in donnees:
         zone = nettoyer(donnees["zone"], 40)
         if zone and not _RE_ZONE.match(zone):
             return {}, "Zone invalide : « docx=CMC », « doc=PMT », « ekol »… (lettres, chiffres, tiret)."
         sortie["zone"] = zone
+    if "mode" in donnees:
+        if donnees["mode"] not in MODES:
+            return {}, "Mode de connexion invalide : automatique, Internet ou serveur local."
+        sortie["mode"] = donnees["mode"]
+    if "url_locale" in donnees:
+        url = nettoyer(donnees["url_locale"], 120).rstrip("/")
+        if url and not _RE_URL_LOCALE.match(url):
+            return {}, "Adresse du serveur local invalide : https://…, ou http:// seulement pour une adresse du réseau local (10.x, 172.x, 192.168.x)."
+        sortie["url_locale"] = url
     if "base" in donnees:
         base = nettoyer(donnees["base"], 60)
         if base and not _RE_BASE.match(base):
@@ -144,8 +196,17 @@ def valider_zones_choix(valeur: Any) -> Tuple[List[Dict[str, str]], str]:
     sortie: List[Dict[str, str]] = []
     for z in valeur:
         if not isinstance(z, dict):
-            return [], "Zones au choix : chaque ligne doit indiquer la zone, la base et le code client."
-        zone = nettoyer(z.get("zone"), 40)
+            return [], "Zones au choix : chaque ligne doit indiquer l'application, la base et le code client."
+        if z.get("application"):
+            # Lot 502 : la zone se déduit de l'application et du code client
+            app = nettoyer(z.get("application"), 20).lower()
+            if not any(a["cle"] == app for a in APPLICATIONS):
+                return [], f"Application inconnue : « {app} » (Biolog, Aizenta ou eKol)."
+            zone = zone_depuis(app, z.get("client_code"))
+            if not zone:
+                return [], f"Code client manquant ou invalide pour l'application « {app} »."
+        else:
+            zone = nettoyer(z.get("zone"), 40)
         if not zone:
             continue                                     # ligne vide de l'écran : ignorée
         if not _RE_ZONE.match(zone):
@@ -163,13 +224,17 @@ def valider_zones_choix(valeur: Any) -> Tuple[List[Dict[str, str]], str]:
 
 
 def libelle_zone(zone: str) -> str:
-    return next((z["libelle"] for z in ZONES if z["cle"] == zone), zone)
+    connue = next((z["libelle"] for z in ZONES if z["cle"] == zone), "")
+    if connue:
+        return connue
+    app = next((a["libelle"] for a in APPLICATIONS if a["cle"] == application_de_la_zone(zone)), "")
+    return f"{app} — {zone.split('=', 1)[1]}" if app and "=" in zone else (app or zone)
 
 
 def zones_permises(fiche: Dict[str, Any]) -> List[Dict[str, str]]:
     """Zones que l'appareil peut choisir : sa zone principale d'abord, puis les zones au choix (sans doublon). Vide = pas de choix (zone unique)."""
     extra = [z for z in (fiche.get("zones_choix") or []) if isinstance(z, dict) and z.get("zone")]
-    if not extra:
+    if not extra or (fiche.get("profil") or "agent") != "super_admin":     # lot 502 : choix de la zone = téléphone du super-administrateur seulement
         return []
     liste: List[Dict[str, str]] = []
     if fiche.get("zone"):
@@ -198,6 +263,8 @@ def reponse_statut(fiche: Dict[str, Any]) -> Dict[str, Any]:
     return {"etat": fiche.get("etat"), "autorise": autorise, "profil": fiche.get("profil") or "agent", "nom_utilisateur": fiche.get("nom_utilisateur") or "",
             "zone": fiche.get("zone") if autorise else "", "base": fiche.get("base") if autorise else "", "client_code": fiche.get("client_code") if autorise else "",
             "zones": [{"zone": z["zone"], "libelle": z["libelle"], "base": z["base"]} for z in zones_permises(fiche)] if autorise else [],
+            # Lot 502 : réglages réseau décidés par le super-administrateur dans SAWALI (le téléphone ne les modifie plus)
+            "reglages": {"mode": fiche.get("mode") or "auto", "url_locale": fiche.get("url_locale") or ""} if autorise else {},
             "message": "" if autorise else "Accès interdit : cet appareil n'est pas encore autorisé par l'administrateur SAWALI."}
 
 

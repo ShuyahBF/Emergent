@@ -525,34 +525,25 @@ fun EcranDetail(e: UiEtat, vm: AppViewModel) {
 // ================================================================================================================ paramètres : adresses et mode de connexion
 @Composable
 fun EcranParametres(e: UiEtat, vm: AppViewModel) {
-    var sawali by remember { mutableStateOf(e.urlSawali) }
-    var locale by remember { mutableStateOf(e.urlLocale) }
-    var mode by remember { mutableStateOf(e.mode) }
-    var liste by remember { mutableStateOf(false) }
-    val modes = listOf("auto" to "Automatique (Internet si détecté, sinon serveur local)", "internet" to "Toujours Internet (SQL distantes via SAWALI)", "local" to "Toujours le serveur local")
+    // Lot M11 : écran en LECTURE SEULE. Le mode de connexion et l'adresse du serveur local sont réglés par le super-administrateur dans SAWALI
+    // (fiche du téléphone) et arrivent avec le statut : personne n'a à confier son téléphone pour le « configurer ».
+    val modes = mapOf("auto" to "Automatique (Internet si détecté, sinon serveur local)", "internet" to "Toujours Internet (SQL distantes via SAWALI)", "local" to "Toujours le serveur local")
     Column(Modifier.fillMaxSize()) {
         BarreHaut("Paramètres", { vm.retour() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Quand une connexion Internet est détectée, l'essentiel des transactions passe par SAWALI (SQL distantes). Sinon, l'application utilise l'adresse du serveur local ci-dessous.", color = Couleurs.Gris, fontSize = 13.sp)
-            ExposedDropdownMenuBox(expanded = liste, onExpandedChange = { liste = it }) {
-                OutlinedTextField(modes.first { it.first == mode }.second, {}, readOnly = true, label = { Text("Mode de connexion") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(liste) },
-                    modifier = Modifier.menuAnchor().fillMaxWidth())
-                ExposedDropdownMenu(expanded = liste, onDismissRequest = { liste = false }) { modes.forEach { (k, t) -> DropdownMenuItem(text = { Text(t) }, onClick = { mode = k; liste = false }) } }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Lock, null, tint = Couleurs.BleuCiel, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                Text("Réglés par le super-administrateur dans SAWALI", fontWeight = FontWeight.SemiBold)
             }
-            OutlinedTextField(sawali, { sawali = it }, label = { Text("Adresse de SAWALI (Internet)") }, singleLine = true, leadingIcon = { Icon(Icons.Filled.Cloud, null) }, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-            OutlinedTextField(locale, { locale = it }, label = { Text("Adresse du serveur local (ex. http://192.168.1.10:8750)") }, singleLine = true, leadingIcon = { Icon(Icons.Filled.Dns, null) },
-                modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-            Text("Le serveur local doit exposer la passerelle Loois (même API). https:// est obligatoire pour Internet ; http:// n'est accepté que pour une adresse du réseau local.", color = Couleurs.Gris, fontSize = 12.sp)
-            // Passerelles locales reçues de SAWALI quand l'appareil est autorisé : rien à saisir (la saisie ci-dessus reste possible pour une adresse particulière)
+            Text("Quand une connexion Internet est détectée, l'essentiel des transactions passe par SAWALI (SQL distantes). Sinon, l'application utilise le serveur local.", color = Couleurs.Gris, fontSize = 13.sp)
+            LigneReglage(Icons.Filled.SettingsEthernet, "Mode de connexion", modes[e.mode] ?: e.mode)
+            LigneReglage(Icons.Filled.Cloud, "Adresse de SAWALI (Internet)", e.urlSawali)
+            LigneReglage(Icons.Filled.Dns, "Adresse du serveur local", e.urlLocale.ifBlank { "— (passerelles reçues de SAWALI ci-dessous)" })
+            BoutonAction("Tester Le Serveur", Icons.Filled.Refresh, plein = false) { vm.verifierServeur() }
             Text("Serveurs locaux reçus de SAWALI", fontWeight = FontWeight.SemiBold)
             if (e.serveursLocaux.isEmpty()) Text("Aucun pour l'instant : ils arrivent quand l'appareil est autorisé et qu'un service Loois à jour s'est signalé à SAWALI.", color = Couleurs.Gris, fontSize = 12.sp)
             else e.serveursLocaux.forEach { Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Filled.Dns, null, tint = Couleurs.BleuCiel, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(it, fontSize = 13.sp) } }
             if (e.ticketExpire.isNotBlank()) Text("Accès sans Internet valable jusqu'au ${e.ticketExpire} (renouvelé à chaque connexion à Internet).", color = Couleurs.Gris, fontSize = 12.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BoutonAction("Enregistrer", Icons.Filled.Save) { vm.sauverParametres(sawali, locale, mode) }
-                BoutonAction("Tester Le Serveur", Icons.Filled.Refresh, plein = false) { vm.verifierServeur() }
-            }
             PastilleServeur(e.serveur, e.modeAffiche)
             // Mémorisation par zone (lot M4) : ce que le téléphone retient pour la zone de l'appareil
             val zoneTxt = e.statut?.zone ?: ""
@@ -565,6 +556,15 @@ fun EcranParametres(e: UiEtat, vm: AppViewModel) {
             if (e.appareilId.isNotBlank()) Text("Identifiant de l'appareil : ${e.appareilId}", color = Couleurs.BleuCiel, fontSize = 12.sp)
         }
         PiedVersion()
+    }
+}
+
+/** Lot M11 : un réglage affiché en lecture seule (pictogramme, libellé, valeur). */
+@Composable
+fun LigneReglage(icone: ImageVector, libelle: String, valeur: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Icon(icone, null, tint = Couleurs.Gris, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp))
+        Column { Text(libelle, fontSize = 12.sp, color = Couleurs.Gris); Text(valeur, fontSize = 14.sp) }
     }
 }
 

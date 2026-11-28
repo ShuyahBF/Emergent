@@ -11,6 +11,7 @@
 // la 1re colonne d'une zone est l'APPLICATION (Biolog, Aizenta, eKol) : la zone se déduit de l'application + du code client (plus d'incohérence) ;
 // profil « Super-administrateur » (aucune restriction liée à l'appareil, seul à pouvoir choisir la zone au lancement) ; mode de connexion et adresse du
 // serveur local réglés ICI (le téléphone ne les modifie plus : personne ne confie son téléphone pour le « configurer »).
+// Lot 503 : zones au choix = LISTE PARTAGÉE par tous les téléphones de super-administrateur (ZonesPartageesBloc) ; jusqu'à 5 adresses du serveur local.
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, KeyRound, Pencil, Plus, RefreshCw, Save, Smartphone, Trash2, X, XCircle, ShieldCheck, ShieldOff } from "lucide-react";
@@ -19,6 +20,7 @@ import { apiClient } from "@/lib/api";
 import { useTri } from "@/lib/tri";
 import ThTri from "@/components/ThTri";
 import ConnexionsRapidesBloc from "./ConnexionsRapidesBloc";
+import ZonesPartageesBloc from "./ZonesPartageesBloc";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const quand = (iso) => (iso ? new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "—");
@@ -59,23 +61,19 @@ export default function AppareilsAndroidSection() {
   };
   const ouvrir = (a) => {
     // Lot 501 : la case « Choix de la zone au lancement » est cochée quand l'appareil a déjà des zones au choix
-    setEdition({ ...a, application: appDe(a.zone), mode: a.mode || "auto", url_locale: a.url_locale || "",
-      zones_choix: (a.zones_choix || []).map((z) => ({ ...z, application: appDe(z.zone) })), choixZone: (a.zones_choix || []).length > 0 });
+    setEdition({ ...a, application: appDe(a.zone), mode: a.mode || "auto",
+      urls_locales: (a.urls_locales && a.urls_locales.length ? a.urls_locales : (a.url_locale ? [a.url_locale] : [])).concat([""]).slice(0, 5),
+    });
   };
-  // Une ligne des zones au choix : application, base, code client (la zone se déduit à l'enregistrement)
-  const majZoneChoix = (i, champ, valeur) => setEdition((e) => ({
-    ...e, zones_choix: e.zones_choix.map((z, j) => (j !== i ? z : { ...z, [champ]: champ === "client_code" ? valeur.toUpperCase() : valeur })),
-  }));
 
   const enregistrer = async () => {
     setEnCours(true); toast("Enregistrement en cours…");
     try {
-      const { nom_utilisateur, application, base, client_code, etat, notes, profil, choixZone, mode, url_locale } = edition;
-      // Lot 501/502 : zones au choix seulement pour le profil Super-administrateur et case cochée ; lignes sans application ignorées
-      const zones_choix = choixZone && profil === "super_admin"
-        ? (edition.zones_choix || []).filter((z) => z.application).map(({ application: app, base: b, client_code: c }) => ({ application: app, base: b, client_code: c })) : [];
-      await apiClient.put(`/admin/android-appareils/${edition.id}`, { nom_utilisateur, application, base, client_code, etat, notes, profil: profil || "agent", zones_choix,
-        mode: mode || "auto", url_locale: url_locale || "" });
+      const { nom_utilisateur, application, base, client_code, etat, notes, profil, mode } = edition;
+      // Lot 503 : les zones au choix sont la liste PARTAGÉE (bloc dédié) ; jusqu'à 5 adresses du serveur local, lignes vides ignorées
+      const urls_locales = (edition.urls_locales || []).map((u) => u.trim()).filter(Boolean);
+      await apiClient.put(`/admin/android-appareils/${edition.id}`, { nom_utilisateur, application, base, client_code, etat, notes, profil: profil || "agent",
+        mode: mode || "auto", urls_locales });
       toast.success("Appareil enregistré."); setEdition(null); await charger(false);
     } catch (e) { toast.error(e?.response?.data?.detail || "Enregistrement impossible"); }
     finally { setEnCours(false); }
@@ -158,7 +156,7 @@ export default function AppareilsAndroidSection() {
                 <td className="p-2 font-semibold text-sky-800">{a.nom_utilisateur || <span className="italic text-slate-400">à renseigner</span>}{a.nouveau && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-900">NOUVEAU</span>}</td>
                 <td className="p-2"><span className="flex items-center gap-1"><Smartphone className="h-4 w-4 text-slate-500" />{a.modele || "—"}</span><span className="text-[11px] text-slate-500">v{a.version_app || "?"} · {a.id}{a.profil === "client" && <span className="ml-1 rounded bg-sky-100 px-1 font-bold text-sky-800">CLIENT</span>}</span></td>
                 <td className="p-2"><Etat etat={a.etat} /></td>
-                <td className="p-2">{a.zone ? <code>/{a.zone}</code> : "—"}{(a.zones_choix || []).length > 0 && <span className="ml-1 rounded bg-indigo-100 px-1 text-[11px] font-bold text-indigo-800" title={`Zones au choix : ${a.zones_choix.map((z) => "/" + z.zone).join(", ")}`}>+{a.zones_choix.length} au choix</span>}</td>
+                <td className="p-2">{a.zone ? <code>/{a.zone}</code> : "—"}{a.profil === "super_admin" && <span className="ml-1 rounded bg-indigo-100 px-1 text-[11px] font-bold text-indigo-800" title="Super-administrateur : choix de la zone au lancement (liste partagée)">SUPER-ADMIN</span>}</td>
                 <td className="p-2 font-medium text-indigo-800">{a.base || "—"}</td>
                 <td className="whitespace-nowrap p-2 tabular-nums">{a.ip_derniere || "—"}</td>
                 <td className="whitespace-nowrap p-2 tabular-nums">{quand(a.derniere_connexion)}</td>
@@ -178,6 +176,7 @@ export default function AppareilsAndroidSection() {
       </div>
 
       {/* Lot 484 : connexions rapides (biométrie, Google, clé d'accès) */}
+      <ZonesPartageesBloc />
       <ConnexionsRapidesBloc />
 
       {/* Serveurs locaux remontés par Loois : le téléphone les reçoit tout seul dans son statut (rien à saisir) */}
@@ -253,34 +252,25 @@ export default function AppareilsAndroidSection() {
                 <label className="block font-semibold text-slate-700">Mode de connexion
                   <select value={edition.mode || "auto"} onChange={(e) => setEdition({ ...edition, mode: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 font-normal" data-testid="appareil-mode">
                     <option value="auto">Automatique (Internet si détecté, sinon serveur local)</option><option value="internet">Internet seulement</option><option value="local">Serveur local seulement</option></select></label>
-                <label className="block font-semibold text-slate-700">Adresse du serveur local
-                  <input value={edition.url_locale || ""} onChange={(e) => setEdition({ ...edition, url_locale: e.target.value.trim() })} placeholder="http://192.168.1.10:8750" className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2 font-normal" data-testid="appareil-url-locale" /></label>
               </div>
-              {/* Lot 501/502 : choix de la zone au lancement — téléphone du super-administrateur seulement */}
+              {/* Lot 503 : jusqu'à 5 adresses du serveur local (IP qui change, DNS qui ne retrouve pas le nom de la machine) : le téléphone les essaie dans l'ordre */}
+              <div className="space-y-1" data-testid="appareil-urls-locales">
+                <p className="font-semibold text-slate-700">Adresses du serveur local <span className="font-normal text-slate-500">(5 au maximum, essayées dans l'ordre)</span></p>
+                {(edition.urls_locales || [""]).map((u, i) => (
+                  <div key={i} className="flex items-center gap-1">
+                    <span className="w-5 text-right text-xs tabular-nums text-slate-500">{i + 1}</span>
+                    <input value={u} onChange={(e) => setEdition({ ...edition, urls_locales: edition.urls_locales.map((x, j) => (j === i ? e.target.value.trim() : x)) })}
+                      placeholder="http://192.168.1.10:8750" aria-label={`Adresse du serveur local ${i + 1}`} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-normal" data-testid={`appareil-url-locale-${i}`} />
+                    <button type="button" onClick={() => setEdition({ ...edition, urls_locales: edition.urls_locales.filter((_, j) => j !== i) })} title="Retirer cette adresse" aria-label={`Retirer l'adresse ${i + 1}`}
+                      className="inline-flex items-center justify-center rounded-full border border-slate-300 px-2 py-1.5 text-slate-600"><X className="h-4 w-4" /></button>
+                  </div>))}
+                {(edition.urls_locales || []).length < 5 && <button type="button" onClick={() => setEdition({ ...edition, urls_locales: [...(edition.urls_locales || []), ""] })}
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-300 px-3 py-1 text-xs font-semibold" data-testid="appareil-url-ajouter"><Plus className="h-3.5 w-3.5" /> Ajouter une adresse</button>}
+              </div>
+              {/* Lot 503 : le choix de la zone au lancement utilise la LISTE PARTAGÉE (bloc « Zones au choix des super-administrateurs ») */}
               {edition.profil === "super_admin" && (
-              <div className="rounded-lg border border-slate-200 p-2" data-testid="appareil-choix-zone">
-                <label className="flex items-center gap-2 font-semibold text-slate-700">
-                  <input type="checkbox" checked={!!edition.choixZone} data-testid="appareil-choix-zone-case"
-                    onChange={(e) => setEdition({ ...edition, choixZone: e.target.checked, zones_choix: e.target.checked && !(edition.zones_choix || []).length ? [{ application: "", base: "", client_code: "" }] : edition.zones_choix })} />
-                  Choix de la zone au lancement</label>
-                <p className="mt-1 text-xs text-slate-500">Au démarrage de Loois Mobile, le super-administrateur choisit entre la zone de lancement ci-dessus et les zones listées ici. SAWALI vérifie la zone à chaque appel.</p>
-                {edition.choixZone && (
-                  <div className="mt-2 space-y-2">
-                    {(edition.zones_choix || []).map((z, i) => (
-                      <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_4.5rem_auto] items-center gap-1">
-                        <select value={z.application || ""} onChange={(e) => majZoneChoix(i, "application", e.target.value)} aria-label="Application" className="w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5" data-testid={`appareil-choix-zone-${i}`}>
-                          <option value="">— Application —</option>
-                          {applications.map((a) => <option key={a.cle} value={a.cle}>{a.libelle}</option>)}</select>
-                        <input value={z.base || ""} onChange={(e) => majZoneChoix(i, "base", e.target.value)} placeholder="myAurora" aria-label="Base de données" className="w-full min-w-0 rounded-lg border border-slate-300 px-2 py-1.5" />
-                        <input value={z.client_code || ""} onChange={(e) => majZoneChoix(i, "client_code", e.target.value)} placeholder="PHL" aria-label="Code client" className="w-full min-w-0 rounded-lg border border-slate-300 px-2 py-1.5" />
-                        <button type="button" onClick={() => setEdition({ ...edition, zones_choix: edition.zones_choix.filter((_, j) => j !== i) })} title="Retirer cette zone" aria-label="Retirer cette zone"
-                          className="inline-flex items-center justify-center rounded-full border border-slate-300 px-2 py-1.5 text-slate-600"><X className="h-4 w-4" /></button>
-                        <span className="col-span-4 -mt-0.5 text-[11px] text-slate-500">{zoneDe(z.application, z.client_code) ? `Zone /${zoneDe(z.application, z.client_code)}` : "Zone : choisissez l'application et le code client"}</span>
-                      </div>))}
-                    <button type="button" onClick={() => setEdition({ ...edition, zones_choix: [...(edition.zones_choix || []), { application: "", base: "", client_code: "" }] })}
-                      className="inline-flex items-center gap-1 rounded-full border border-slate-300 px-3 py-1 text-xs font-semibold" data-testid="appareil-choix-zone-ajouter"><Plus className="h-3.5 w-3.5" /> Ajouter une zone</button>
-                  </div>)}
-              </div>)}
+                <p className="rounded-lg border border-sky-200 bg-sky-50 p-2 text-xs text-sky-900" data-testid="appareil-choix-zone">
+                  Au lancement, ce téléphone propose sa zone de lancement et la <b>liste partagée</b> des zones au choix des super-administrateurs (bloc sous le tableau).</p>)}
               <label className="block font-semibold text-slate-700">Notes
                 <textarea value={edition.notes || ""} onChange={(e) => setEdition({ ...edition, notes: e.target.value })} rows={2} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
               </fieldset>

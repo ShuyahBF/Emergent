@@ -154,11 +154,24 @@ def valider_modifications(donnees: Dict[str, Any]) -> Tuple[Dict[str, Any], str]
         if donnees["mode"] not in MODES:
             return {}, "Mode de connexion invalide : automatique, Internet ou serveur local."
         sortie["mode"] = donnees["mode"]
-    if "url_locale" in donnees:
-        url = nettoyer(donnees["url_locale"], 120).rstrip("/")
-        if url and not _RE_URL_LOCALE.match(url):
-            return {}, "Adresse du serveur local invalide : https://…, ou http:// seulement pour une adresse du réseau local (10.x, 172.x, 192.168.x)."
-        sortie["url_locale"] = url
+    if "urls_locales" in donnees or "url_locale" in donnees:
+        # Lot 503 : jusqu'à 5 adresses du serveur local (l'IP d'un serveur peut changer, ou le DNS ne pas retrouver le nom de la machine) ;
+        # le téléphone les essaie dans l'ordre. « url_locale » (une seule adresse, lot 502) reste accepté.
+        brutes = donnees.get("urls_locales") if "urls_locales" in donnees else [donnees.get("url_locale")]
+        if not isinstance(brutes, list):
+            return {}, "Adresses du serveur local : une liste est attendue."
+        urls: List[str] = []
+        for u in brutes:
+            url = nettoyer(u, 120).rstrip("/")
+            if not url or url in urls:
+                continue                                   # ligne vide ou adresse répétée : ignorée
+            if not _RE_URL_LOCALE.match(url):
+                return {}, f"Adresse du serveur local invalide : « {url} » (https://…, ou http:// seulement pour une adresse du réseau local 10.x, 172.x, 192.168.x)."
+            urls.append(url)
+        if len(urls) > MAX_URLS_LOCALES:
+            return {}, f"Adresses du serveur local : {MAX_URLS_LOCALES} au maximum."
+        sortie["urls_locales"] = urls
+        sortie["url_locale"] = urls[0] if urls else ""
     if "base" in donnees:
         base = nettoyer(donnees["base"], 60)
         if base and not _RE_BASE.match(base):
@@ -182,7 +195,8 @@ def valider_modifications(donnees: Dict[str, Any]) -> Tuple[Dict[str, Any], str]
 # Le choix se fait AVANT la connexion de l'utilisateur : il est donc attaché au TÉLÉPHONE. L'administrateur liste, dans la fiche de l'appareil, les zones
 # supplémentaires permises (zone + base + code client) ; l'APK envoie la zone choisie dans l'en-tête « X-Zone » et SAWALI la vérifie à CHAQUE appel.
 # Un appareil sans zones au choix fonctionne exactement comme avant (zone unique imposée).
-MAX_ZONES_CHOIX = 10
+MAX_ZONES_CHOIX = 50          # lot 503 : la liste du propriétaire compte déjà plus de 10 zones
+MAX_URLS_LOCALES = 5          # lot 503 : adresses du serveur local par téléphone
 
 
 def valider_zones_choix(valeur: Any) -> Tuple[List[Dict[str, str]], str]:
@@ -194,7 +208,8 @@ def valider_zones_choix(valeur: Any) -> Tuple[List[Dict[str, str]], str]:
     if len(valeur) > MAX_ZONES_CHOIX:
         return [], f"Zones au choix : {MAX_ZONES_CHOIX} au maximum."
     sortie: List[Dict[str, str]] = []
-    for z in valeur:
+    lignes: Dict[str, int] = {}                          # zone -> numéro de la ligne (1, 2…) où elle apparaît d'abord
+    for numero, z in enumerate(valeur, start=1):
         if not isinstance(z, dict):
             return [], "Zones au choix : chaque ligne doit indiquer l'application, la base et le code client."
         if z.get("application"):
@@ -217,8 +232,15 @@ def valider_zones_choix(valeur: Any) -> Tuple[List[Dict[str, str]], str]:
         code = nettoyer(z.get("client_code"), 30).upper()
         if not code or not _RE_CLIENT.match(code):
             return [], f"Code client invalide ou manquant pour la zone « {zone} »."
-        if any(x["zone"] == zone for x in sortie):
-            return [], f"La zone « {zone} » est listée deux fois."
+        deja = next((x for x in sortie if x["zone"] == zone), None)
+        if deja is not None:
+            # Lot 503 : même application, même base, même code client = ligne répétée, ignorée sans erreur ;
+            # même zone avec une AUTRE base = conflit (SAWALI ne saurait pas quelle base ouvrir)
+            if deja["base"] == base and deja["client_code"] == code:
+                continue
+            return [], (f"La zone « /{zone} » est listée deux fois avec des bases différentes (lignes {lignes[zone]} et {numero} : "
+                        f"« {deja['base']} » et « {base} ») : gardez une seule ligne.")
+        lignes[zone] = numero
         sortie.append({"zone": zone, "base": base, "client_code": code})
     return sortie, ""
 
@@ -233,7 +255,8 @@ def libelle_zone(zone: str) -> str:
 
 def zones_permises(fiche: Dict[str, Any]) -> List[Dict[str, str]]:
     """Zones que l'appareil peut choisir : sa zone principale d'abord, puis les zones au choix (sans doublon). Vide = pas de choix (zone unique)."""
-    extra = [z for z in (fiche.get("zones_choix") or []) if isinstance(z, dict) and z.get("zone")]
+    # Lot 503 : la liste PARTAGÉE de SAWALI (la même pour tous les téléphones de super-administrateur) d'abord, puis les zones propres à la fiche
+    extra = [z for z in list(fiche.get("_partagees") or []) + list(fiche.get("zones_choix") or []) if isinstance(z, dict) and z.get("zone")]
     if not extra or (fiche.get("profil") or "agent") != "super_admin":     # lot 502 : choix de la zone = téléphone du super-administrateur seulement
         return []
     liste: List[Dict[str, str]] = []
@@ -264,7 +287,8 @@ def reponse_statut(fiche: Dict[str, Any]) -> Dict[str, Any]:
             "zone": fiche.get("zone") if autorise else "", "base": fiche.get("base") if autorise else "", "client_code": fiche.get("client_code") if autorise else "",
             "zones": [{"zone": z["zone"], "libelle": z["libelle"], "base": z["base"]} for z in zones_permises(fiche)] if autorise else [],
             # Lot 502 : réglages réseau décidés par le super-administrateur dans SAWALI (le téléphone ne les modifie plus)
-            "reglages": {"mode": fiche.get("mode") or "auto", "url_locale": fiche.get("url_locale") or ""} if autorise else {},
+            "reglages": {"mode": fiche.get("mode") or "auto", "url_locale": fiche.get("url_locale") or "",
+                         "urls_locales": fiche.get("urls_locales") or ([fiche["url_locale"]] if fiche.get("url_locale") else [])} if autorise else {},
             "message": "" if autorise else "Accès interdit : cet appareil n'est pas encore autorisé par l'administrateur SAWALI."}
 
 
@@ -284,11 +308,36 @@ async def trouver_par_android_id(db, android_id: str) -> Optional[Dict[str, Any]
 
 
 async def trouver_par_jeton(db, jeton: str) -> Optional[Dict[str, Any]]:
-    """Fiche dont l'empreinte correspond au jeton présenté (None si inconnu)."""
+    """Fiche dont l'empreinte correspond au jeton présenté (None si inconnu). Lot 503 : la copie rendue porte aussi la liste PARTAGÉE des zones au choix
+    (clé « _partagees », jamais enregistrée) : une seule lecture de la base par appel."""
     if not jeton:
         return None
     h = hash_secret(jeton)
-    return next((f for f in (await lire_tous(db)).values() if hmac.compare_digest(f.get("jeton_hash") or "", h)), None)
+    doc = await db.settings.find_one({"_id": ID_FICHE}) or {}
+    fiche = next((f for f in (doc.get("appareils") or {}).values() if isinstance(f, dict) and hmac.compare_digest(f.get("jeton_hash") or "", h)), None)
+    return None if fiche is None else {**fiche, "_partagees": doc.get("zones_partagees") or []}
+
+
+async def lire_zones_partagees(db) -> Tuple[List[Dict[str, str]], bool]:
+    """(liste partagée des zones au choix, déjà enregistrée ?). Lot 503 : au premier affichage, la liste est proposée à partir des zones déjà saisies
+    dans les fiches des téléphones (lots 501-502), sans doublon."""
+    doc = await db.settings.find_one({"_id": ID_FICHE}) or {}
+    if "zones_partagees" in doc:
+        return list(doc.get("zones_partagees") or []), True
+    union: List[Dict[str, str]] = []
+    for f in (doc.get("appareils") or {}).values():
+        for z in (f.get("zones_choix") or []) if isinstance(f, dict) else []:
+            if isinstance(z, dict) and z.get("zone") and not any(x["zone"] == z["zone"] for x in union):
+                union.append({"zone": z["zone"], "base": z.get("base") or "", "client_code": z.get("client_code") or ""})
+    return union, False
+
+
+async def ecrire_zones_partagees(db, zones: List[Dict[str, str]]) -> None:
+    """Enregistre la liste partagée et vide les zones propres à chaque fiche (lots 501-502) : elles ont été reprises dans la liste partagée,
+    et une zone retirée de la liste ne doit plus réapparaître par une fiche."""
+    fiches = await lire_tous(db)
+    vider = {f"appareils.{i}.zones_choix": [] for i, f in fiches.items() if f.get("zones_choix")}
+    await db.settings.update_one({"_id": ID_FICHE}, {"$set": {"zones_partagees": zones, **vider}}, upsert=True)
 
 
 async def creer(db, fiche: Dict[str, Any]) -> None:

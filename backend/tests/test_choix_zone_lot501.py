@@ -25,8 +25,8 @@ def test_validation_des_zones_au_choix():
     assert aa.valider_zones_choix(None) == ([], "") and aa.valider_zones_choix([]) == ([], "")
     for mauvais in ("docx=PHL", [{"zone": "docx=PHL; DROP", "client_code": "PHL"}], [{"zone": "docx=PHL"}],          # pas une liste, zone invalide, client manquant
                     [{"zone": "docx=XYZ", "client_code": "XYZ"}],                                                      # zone hors liste sans base
-                    [{"zone": "docx=PHL", "client_code": "PHL"}, {"zone": "docx=PHL", "client_code": "PHL"}],          # doublon
-                    [{"zone": "ekol", "client_code": "E"}] * 11):                                                     # trop de zones
+                    [{"zone": "docx=PHL", "client_code": "PHL"}, {"zone": "docx=PHL", "base": "autre", "client_code": "PHL"}],   # même zone, autre base (lot 503)
+                    [{"zone": f"doc=Z{i}", "base": "b", "client_code": f"Z{i}"} for i in range(51)]):                 # trop de zones (50 au maximum, lot 503)
         assert aa.valider_zones_choix(mauvais)[1] != ""
     ok, err = aa.valider_modifications({"zones_choix": [{"zone": "ekol", "client_code": "ekol"}]})
     assert err == "" and ok == {"zones_choix": [{"zone": "ekol", "base": "e-KOL", "client_code": "EKOL"}]}

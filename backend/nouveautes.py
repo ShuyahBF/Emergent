@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "503", "date": "2026-11-28",
+        "titre": "🗂️ Zones au choix : une liste partagée par les super-administrateurs",
+        "description": "Une seule liste de zones (application, base, code client) proposée au lancement de Loois Mobile sur tous les téléphones de super-administrateur ; ligne répétée ignorée, conflit signalé en rouge. Jusqu'à 5 adresses du serveur local par téléphone (Loois Mobile 1.11.0).",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "502", "date": "2026-11-28",
         "titre": "🔒 Téléphones paramétrés dans SAWALI par le super-administrateur",
         "description": "Profil « Super-administrateur » (aucune restriction liée à l'appareil, choix de la zone au lancement), zone choisie par application (Biolog, Aizenta, eKol) + code client, mode de connexion et serveur local réglés ici : Loois Mobile 1.10.0 les affiche en lecture seule et garde son profil chiffré.",

@@ -24,6 +24,7 @@ import appareils_android as aa
 import serveurs_locaux as sl
 from ip_client import ip_reelle
 from routes.liluvine_partage import est_admin
+from auth import est_super_admin
 
 _limites: Dict[str, Deque[float]] = defaultdict(deque)
 LIMITE_ENREGISTRER = (10, 3600)      # 10 enregistrements par heure et par adresse IP
@@ -60,6 +61,13 @@ def setup_appareils_android_routes(*, db, api, get_current_user) -> None:
     async def _admin(user: dict = Depends(get_current_user)) -> dict:
         if not est_admin(user):
             raise HTTPException(status_code=403, detail="Réservé à l'administrateur")
+        return user
+
+    # Lot 502 (propriétaire, 28/11/2026 : « le paramétrage est trop sensible ») : MODIFIER un téléphone (zone, profil, réglages réseau, état, jeton,
+    # suppression) est réservé au SUPER-ADMINISTRATEUR de SAWALI ; les autres administrateurs consultent seulement.
+    async def _super_admin(user: dict = Depends(get_current_user)) -> dict:
+        if not (est_admin(user) and est_super_admin(user)):
+            raise HTTPException(status_code=403, detail="Réservé au super-administrateur SAWALI : le paramétrage des téléphones est trop sensible.")
         return user
 
     def _jeton(autorisation: Optional[str]) -> str:
@@ -117,12 +125,13 @@ def setup_appareils_android_routes(*, db, api, get_current_user) -> None:
 
     # ------------------------------------------------------------------------------------------------------------------ côté administrateur
     @api.get("/admin/android-appareils", tags=["Loois mobile (appareils Android)"])
-    async def liste(_: dict = Depends(_admin)):
+    async def liste(user: dict = Depends(_admin)):
         fiches = sorted((aa.vue_admin(f) for f in (await aa.lire_tous(db)).values()), key=lambda f: f.get("derniere_connexion") or f.get("cree_le") or "", reverse=True)
-        return {"appareils": fiches, "zones": aa.ZONES, "maximum": aa.MAX_APPAREILS}
+        return {"appareils": fiches, "zones": aa.ZONES, "applications": aa.APPLICATIONS, "maximum": aa.MAX_APPAREILS,
+                "peut_modifier": est_super_admin(user)}                 # lot 502 : l'écran se met en lecture seule pour les autres administrateurs
 
     @api.post("/admin/android-appareils/nettoyer", tags=["Loois mobile (appareils Android)"])
-    async def nettoyer(corps: Dict[str, Any] = Body(default_factory=dict), _: dict = Depends(_admin)):
+    async def nettoyer(corps: Dict[str, Any] = Body(default_factory=dict), _: dict = Depends(_super_admin)):
         """Supprime les appareils « Nouveau » (interdits, jamais renseignés) — tous, ou seulement d'un modèle (« modele »). `apercu` vrai = compte sans supprimer."""
         cibles = aa.candidats_nettoyage(await aa.lire_tous(db), str(corps.get("modele") or ""))
         modeles = sorted({str(c.get("modele") or "—") for c in cibles})
@@ -131,7 +140,7 @@ def setup_appareils_android_routes(*, db, api, get_current_user) -> None:
         return {"apercu": False, "supprimes": await aa.supprimer_plusieurs(db, [c["id"] for c in cibles]), "modeles": modeles}
 
     @api.put("/admin/android-appareils/{appareil_id}", tags=["Loois mobile (appareils Android)"])
-    async def modifier(appareil_id: str, donnees: Dict[str, Any] = Body(...), _: dict = Depends(_admin)):
+    async def modifier(appareil_id: str, donnees: Dict[str, Any] = Body(...), _: dict = Depends(_super_admin)):
         if await aa.lire_un(db, appareil_id) is None:
             raise HTTPException(status_code=404, detail="Appareil introuvable")
         champs, erreur = aa.valider_modifications(donnees)
@@ -142,14 +151,14 @@ def setup_appareils_android_routes(*, db, api, get_current_user) -> None:
         return aa.vue_admin(await aa.lire_un(db, appareil_id))
 
     @api.post("/admin/android-appareils/{appareil_id}/reinitialiser", tags=["Loois mobile (appareils Android)"])
-    async def reinitialiser(appareil_id: str, _: dict = Depends(_admin)):
+    async def reinitialiser(appareil_id: str, _: dict = Depends(_super_admin)):
         if await aa.lire_un(db, appareil_id) is None:
             raise HTTPException(status_code=404, detail="Appareil introuvable")
         await aa.modifier(db, appareil_id, {"jeton_hash": ""})   # l'ancien jeton ne marche plus ; l'appareil pourra se ré-enregistrer
         return aa.vue_admin(await aa.lire_un(db, appareil_id))
 
     @api.delete("/admin/android-appareils/{appareil_id}", tags=["Loois mobile (appareils Android)"])
-    async def supprimer(appareil_id: str, _: dict = Depends(_admin)):
+    async def supprimer(appareil_id: str, _: dict = Depends(_super_admin)):
         if not await aa.supprimer(db, appareil_id):
             raise HTTPException(status_code=404, detail="Appareil introuvable")
         return {"ok": True}

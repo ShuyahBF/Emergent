@@ -60,8 +60,9 @@ class Stockage(contexte: Context) {
 
     /** Dernier statut connu (zone, base, utilisateur — rien de secret) : permet de se connecter sans Internet. */
     var dernierStatut: String
-        get() = prefs.getString("dernier_statut", "") ?: ""
-        set(v) = prefs.edit().putString("dernier_statut", v).apply()
+        // Lot M11 : profil de l'appareil CHIFFRÉ (Keystore Android, AES-GCM) ; l'ancien statut en clair est effacé. Illisible = vide (aucune connexion sans Internet).
+        get() = lireSecret("profil_appareil") ?: ""
+        set(v) { prefs.edit().remove("dernier_statut").apply(); if (v.isBlank()) prefs.edit().remove("secret_profil_appareil").apply() else ecrireSecret("profil_appareil", v) }
 
     // ---------------------------------------------------------------- mémorisation PAR ZONE (lot M4) : jamais de mot de passe
     /** Ce qui est mémorisé pour cette zone (dernier identifiant, méthodes rapides, réglages réseau). */
@@ -76,7 +77,7 @@ class Stockage(contexte: Context) {
         if (v == null) prefs.edit().remove(cle).apply() else prefs.edit().putString(cle, v).apply()
     }
 
-    fun oublierAppareil() { prefs.edit().remove("jeton").remove("appareil_id").remove("secret_ticket_local").remove("serveurs_locaux").remove("dernier_statut").apply() }
+    fun oublierAppareil() { prefs.edit().remove("jeton").remove("appareil_id").remove("secret_ticket_local").remove("serveurs_locaux").remove("dernier_statut").remove("secret_profil_appareil").apply() }
 
     // ---------------------------------------------------------------- secrets chiffrés (AES-GCM, clé dans le Keystore Android)
     private fun cle(): SecretKey {

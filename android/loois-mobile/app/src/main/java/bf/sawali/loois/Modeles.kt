@@ -10,7 +10,11 @@ import java.time.format.DateTimeFormatter
 
 data class StatutAppareil(val etat: String, val autorise: Boolean, val nomUtilisateur: String, val zone: String, val base: String, val client: String, val message: String,
                           val serveursLocaux: List<String> = emptyList(), val ticketLocal: String = "",
-                          val zones: List<ZoneChoix> = emptyList(), val zoneRefusee: Boolean = false)   // lot M10 : zones au choix (vide = zone unique)
+                          val zones: List<ZoneChoix> = emptyList(), val zoneRefusee: Boolean = false,   // lot M10 : zones au choix (vide = zone unique)
+                          val reglages: Reglages? = null, val profilAppareil: String = "agent")                  // lot M11 : réglages décidés dans SAWALI
+
+/** Lot M11 : réglages réseau décidés par le super-administrateur dans SAWALI (le téléphone ne les modifie plus). */
+data class Reglages(val mode: String, val urlLocale: String)
 
 /** Lot M10 : une zone que l'appareil peut choisir au lancement (liste établie par l'administrateur SAWALI dans la fiche du téléphone). */
 data class ZoneChoix(val zone: String, val libelle: String, val base: String)
@@ -74,7 +78,16 @@ private fun JSONObject.texte(cle: String) = optString(cle, "")
 private fun JSONObject.entierOuNul(cle: String): Int? = if (isNull(cle) || !has(cle)) null else optInt(cle)
 
 fun lireStatut(j: JSONObject) = StatutAppareil(j.texte("etat"), j.optBoolean("autorise"), j.texte("nom_utilisateur"), j.texte("zone"), j.texte("base"), j.texte("client_code"), j.texte("message"),
-    adressesLocales(j.optJSONArray("serveurs_locaux")), j.texte("ticket_local"), lireZones(j.optJSONArray("zones")), j.optBoolean("zone_refusee"))
+    adressesLocales(j.optJSONArray("serveurs_locaux")), j.texte("ticket_local"), lireZones(j.optJSONArray("zones")), j.optBoolean("zone_refusee"),
+    lireReglages(j.optJSONObject("reglages")), j.texte("profil").ifBlank { "agent" })
+
+/** Lot M11 : réglages du statut ; un mode inconnu redevient « auto », une adresse locale refusée (ni https, ni http privé) est ignorée. */
+fun lireReglages(j: JSONObject?): Reglages? {
+    if (j == null || !j.has("mode")) return null
+    val mode = j.texte("mode").takeIf { it in setOf("auto", "internet", "local") } ?: "auto"
+    val url = j.texte("url_locale").trim().trimEnd('/').takeIf { it.isNotBlank() && urlAutorisee(it) } ?: ""
+    return Reglages(mode, url)
+}
 
 /** Lot M10 : zones au choix du statut ({zone, libelle, base}) ; une ligne sans zone est ignorée, sans doublon. */
 fun lireZones(a: JSONArray?): List<ZoneChoix> =
@@ -86,8 +99,13 @@ fun adressesLocales(a: JSONArray?): List<String> =
     if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("url")?.trim()?.trimEnd('/') }.filter { urlAutorisee(it) }.distinct()
 
 /** Dernier statut gardé sur le téléphone (rien de secret : pas de ticket) et sa relecture. */
+/** Lot M11 : PROFIL COMPLET de l'appareil gardé sur le téléphone (chiffré par le Keystore, voir Stockage.profilAppareil) : état, zone, base, zones au choix,
+ *  réglages réseau, passerelles locales — tout ce que SAWALI a remonté, pour travailler sans Internet. Jamais le ticket (gardé à part, chiffré aussi). */
 fun statutVersJson(s: StatutAppareil): String = JSONObject().put("etat", s.etat).put("autorise", s.autorise).put("nom_utilisateur", s.nomUtilisateur).put("zone", s.zone).put("base", s.base)
-    .put("client_code", s.client).put("message", s.message).toString()
+    .put("client_code", s.client).put("message", s.message).put("profil", s.profilAppareil)
+    .put("zones", JSONArray().apply { s.zones.forEach { put(JSONObject().put("zone", it.zone).put("libelle", it.libelle).put("base", it.base)) } })
+    .put("serveurs_locaux", JSONArray().apply { s.serveursLocaux.forEach { put(JSONObject().put("url", it)) } })
+    .apply { s.reglages?.let { put("reglages", JSONObject().put("mode", it.mode).put("url_locale", it.urlLocale)) } }.toString()
 
 fun statutDepuisJson(texte: String): StatutAppareil? = try { if (texte.isBlank()) null else lireStatut(JSONObject(texte)) } catch (e: Exception) { null }
 

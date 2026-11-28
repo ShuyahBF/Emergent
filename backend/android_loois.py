@@ -386,7 +386,8 @@ def droits(espace: Dict[str, Any], login: str, groupe: str, autoriser_correction
     return {"administrateur": admin, "laboratoire": labo, "voir_tous_les_recus": admin or labo, "caisse": bool(espace.get("caisse")),
             "corrections": bool(espace.get("caisse")) and (admin or labo or autoriser_correction), "consultation_seule": labo, "supprimer_recu": peut_supprimer and not labo,
             # Lot 483 : tableau de bord de suivi = l'administrateur, ou le téléphone d'un responsable d'établissement (profil « client » choisi par l'administrateur de SAWALI) ; jamais le laboratoire
-            "tableau_de_bord": bool(espace.get("caisse")) and not labo and (admin or profil == "client")}
+            # Lot 502 : le téléphone du super-administrateur n'a aucune restriction liée à l'appareil (tableau de bord compris)
+            "tableau_de_bord": bool(espace.get("caisse")) and not labo and (admin or profil in ("client", "super_admin"))}
 
 
 # ------------------------------------------------------------------------------------------------------------------------ essais de connexion

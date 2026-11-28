@@ -164,7 +164,19 @@ class EcransTest {
         afficher(UiEtat(ecran = Ecran.PARAMETRES, urlSawali = "https://api.sawalismartsystems.com", urlLocale = "http://192.168.1.10:8750", mode = "auto", serveur = "injoignable"))
         rule.onNodeWithText("Paramètres").assertIsDisplayed()
         rule.onNodeWithText("Serveur injoignable").assertIsDisplayed()
-        rule.onNodeWithText("Enregistrer").assertIsDisplayed()
+        // Lot M11 : lecture seule, réglages décidés par le super-administrateur dans SAWALI (plus de bouton « Enregistrer »)
+        rule.onNodeWithText("Réglés par le super-administrateur dans SAWALI").assertIsDisplayed()
+        rule.onNodeWithText("http://192.168.1.10:8750").assertIsDisplayed()
+        assertEquals(0, rule.onAllNodesWithTextCount("Enregistrer"))
+    }
+
+    /** Lot M10 : écran « Choisir la zone » d'un téléphone de super-administrateur. */
+    @Test fun choixDeLaZoneAuLancement() {
+        val zones = listOf(ZoneChoix("docx=IPM", "Biolog — IPM", "myAurora-IPM"), ZoneChoix("doc=CMC", "Aizenta — CMC", "myAizenta-CMC"))
+        afficher(UiEtat(ecran = Ecran.CHOIX_ZONE, statut = StatutAppareil("autorise", true, "DG", "docx=IPM", "myAurora-IPM", "IPM", "", zones = zones)))
+        rule.onNodeWithText("Choisir la zone").assertIsDisplayed()
+        rule.onNodeWithText("Aizenta — CMC").assertIsDisplayed()
+        rule.onNodeWithText("Continuer").assertIsDisplayed()
     }
 }
 

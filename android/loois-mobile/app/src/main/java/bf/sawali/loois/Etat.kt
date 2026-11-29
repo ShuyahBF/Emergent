@@ -369,10 +369,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun activerCle(activite: FragmentActivity) {
         val zone = zone()
+        // Lot M13.1 : « Réactiver » (une clé d'accès existe déjà) = la nouvelle REMPLACE l'ancienne ; sans cela SAWALI « excluait » la clé présente et Android refusait
+        // de la recréer (« One of the excluded credentials exists on the local device [TYPE_INVALID_STATE_ERROR] »)
+        val remplacer = _etat.value.rapide.any { it.methode == "cle" }
         rapideOperation("création de la clé d'accès") {
-            val o = appelSawali { b -> api.appeler(b, "/api/android/rapide/cle/options", JSONObject()) }
+            val o = appelSawali { b -> api.appeler(b, "/api/android/rapide/cle/options", JSONObject().put("remplacer", remplacer)) }
             val rep = Identites.creerCle(activite, o.getJSONObject("options").toString())
-            appelSawali { b -> api.appeler(b, "/api/android/rapide/cle/activer", JSONObject().put("challenge_id", o.getString("challenge_id")).put("credential", JSONObject(rep)).put("nom", android.os.Build.MODEL ?: "")) }
+            appelSawali { b -> api.appeler(b, "/api/android/rapide/cle/activer", JSONObject().put("challenge_id", o.getString("challenge_id")).put("credential", JSONObject(rep)).put("nom", android.os.Build.MODEL ?: "").put("remplacer", remplacer)) }
             apresActivation(zone, "cle", "Clé d'accès enregistrée.")
             chargerRapide()
         }

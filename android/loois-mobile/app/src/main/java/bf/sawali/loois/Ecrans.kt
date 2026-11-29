@@ -686,7 +686,7 @@ fun EcranRapide(e: UiEtat, vm: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
         BarreHaut("Connexion Rapide", { vm.retour() }) { IconButton(onClick = { vm.chargerRapide() }, enabled = !e.enCours) { Icon(Icons.Filled.Refresh, "Actualiser", tint = Color.White) } }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Connectez-vous sans retaper votre mot de passe. Il n'est jamais enregistré : chaque méthode est liée à ce téléphone, à la zone /${e.statut?.zone ?: ""} et à l'identifiant ${e.utilisateur?.login ?: ""}, et SAWALI revérifie l'identifiant chez le client à chaque connexion. Elles demandent Internet ; le mot de passe reste le secours.", color = Couleurs.Gris, fontSize = 13.sp)
+            Text("Connectez-vous sans retaper votre mot de passe. Il n'est jamais enregistré : chaque méthode est liée à ce téléphone, ${if (e.statut?.profilAppareil == "super_admin") "à toutes les zones" else "à la zone /${e.statut?.zone ?: ""}"} et à l'identifiant ${e.utilisateur?.login ?: ""}, et SAWALI revérifie l'identifiant chez le client à chaque connexion. Elles demandent Internet ; le mot de passe reste le secours.", color = Couleurs.Gris, fontSize = 13.sp)
             val act = activite
             CarteMethode("biometrie", "Empreinte / visage", "L'empreinte, le visage ou, à défaut, le code du téléphone déverrouille un secret gardé dans le coffre Android.", de("biometrie"), if (act == null) "Indisponible dans ce contexte." else null, e.enCours,
                 { act?.let { vm.activerBiometrie(it) } }, { vm.retirerRapide(it) })

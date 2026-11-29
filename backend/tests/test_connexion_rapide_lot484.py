@@ -231,3 +231,19 @@ def test_domaine_des_cles_d_acces_et_fichier_statique_coherents():
     assert rcr.RP_PAR_DEFAUT == "sawalismartsystems.com"
     statique = json.loads((Path(__file__).resolve().parents[2] / "frontend" / "public" / ".well-known" / "assetlinks.json").read_text(encoding="utf-8"))
     assert statique == cr.assetlinks(cr.empreintes_apk(""))
+
+
+def test_cle_d_acces_reactivation_lot_503_3(banc):
+    """Lot 503.3 : « Réactiver » une clé d'accès déjà présente ne doit plus être refusé par Android : sans « remplacer », la clé existante est EXCLUE (comme avant) ;
+    avec « remplacer », elle ne l'est plus et la nouvelle clé remplace les anciennes."""
+    c, b = banc
+    auth = FauxAuthentificateur()
+    assert activer_cle(c, b, auth).status_code == 200
+    s = session(c, b)
+    assert len(c.post("/api/android/rapide/cle/options", headers=entetes(b, s)).json()["options"].get("excludeCredentials", [])) == 1      # création normale : exclue
+    o = c.post("/api/android/rapide/cle/options", json={"remplacer": True}, headers=entetes(b, s)).json()
+    assert o["options"].get("excludeCredentials", []) == []                                                                                # réactivation : rien d'exclu
+    cred = FauxAuthentificateur().enregistrer(o["options"], origine=ORIGINE, rp=RP)
+    r = c.post("/api/android/rapide/cle/activer", json={"challenge_id": o["challenge_id"], "credential": cred, "nom": "Pixel", "remplacer": True}, headers=entetes(b, s))
+    assert r.status_code == 200
+    assert len(c.get("/api/android/rapide/liste", headers=entetes(b, s)).json()["liaisons"]) == 1                                          # l'ancienne est remplacée, pas ajoutée

@@ -17,7 +17,11 @@ export default function ConnexionGoogle() {
   useEffect(() => {
     if (fait.current) return;
     fait.current = true;
-    if (lie) { toast.success("Compte Google lié : vous pouvez maintenant vous connecter avec Google."); navigate("/portal/my-account", { replace: true }); return; }
+    if (lie) { toast.success("Compte Google lié : vous pouvez maintenant vous connecter avec Google."); 
+      // Lot 504 — liaison demandée depuis « Mon compte » du centre de formations : on y retourne
+      let retour = "/portal/my-account";
+      try { retour = sessionStorage.getItem("sawali_retour_google") || retour; sessionStorage.removeItem("sawali_retour_google"); } catch { /* retour par défaut */ }
+      navigate(retour.startsWith("/centre") ? retour : "/portal/my-account", { replace: true }); return; }
     if (echec || !code) { setErreur(MESSAGES_GOOGLE[echec] || "Connexion par Google impossible."); return; }
     apiClient.post("/auth/google/echange", { code })
       .then((r) => navigate("/login", { replace: true, state: { otp: { session_token: r.data.session_token, dev_otp: r.data.dev_otp || null, message: r.data.message || null } } }))

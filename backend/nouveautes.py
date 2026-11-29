@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "504", "date": "2026-11-29",
+        "titre": "🎓 Centre de formations, démonstrations et présentations",
+        "description": "Nouveau portail d'accès direct /centre : des salles (formations, démonstrations, présentations), des tiroirs par logiciel, des contenus multimédias protégés, la reprise du parcours là où l'on s'est arrêté, des évaluations avec corrigé, et l'IA qui prépare explications, points d'attention et questions. Les inscrits créent leur compte (WhatsApp vérifié) ; le super-administrateur alimente le centre.",
+        "rubrique": "🎓 Centre de formations, démonstrations et présentations",
+    },
+    {
         "lot": "503.3", "date": "2026-11-29",
         "titre": "🔑 Loois Mobile : « Réactiver » une clé d'accès",
         "description": "Sur le téléphone, « Connexion Rapide → Clé d'accès → Réactiver » ne s'arrête plus sur « One of the excluded credentials exists on the local device » : à la réactivation, la clé déjà présente n'est plus exclue et la nouvelle remplace l'ancienne (une seule clé par appareil et identifiant). Application Loois Mobile 1.12.1.",

@@ -64,6 +64,7 @@ import FacebookAnimationSection from "@/pages/admin/sections/FacebookAnimationSe
 import ConsommationIaSection from "@/pages/admin/sections/ConsommationIaSection";   // Lot 98 : synthèse des requêtes à l'IA
 import QuotaAtlasSection from "@/pages/admin/sections/QuotaAtlasSection";   // Lot 79.8 : jauge des collections Atlas
 import PointageInventaireSection from "@/pages/admin/sections/PointageInventaireSection";   // Lot 496 : pointage d'inventaire par téléphone (QR code, dictée)
+import CentreFormationsSection from "@/pages/admin/sections/CentreFormationsSection";   // Lot 504 : centre de formations, démonstrations et présentations (portail /centre)
 import VolumetrieHfsqlSection from "@/pages/admin/sections/VolumetrieHfsqlSection";   // Lot 482 : volumétrie des tables HFSQL (cache Atlas)
 import AppareilsAndroidSection from "@/pages/admin/sections/AppareilsAndroidSection";   // Lot 468 : registre des appareils Android (Loois mobile)
 import PerformanceServeurSection from "@/pages/admin/sections/PerformanceServeurSection";   // Lot 463 : mémoire du serveur et appels les plus lents
@@ -1119,6 +1120,13 @@ export default function AdminSettings() {
       <CartesNouveautes />
       {/* Lot 79.8 — jauge du nombre de collections du cluster Atlas (limite 500 sur Flex / M0) —
           lot 79.8.1 : affichée juste sous la carte « Nouveautés », en haut de la page */}
+      {/* Lot 504 — centre de formations, démonstrations et présentations : portail d'accès direct /centre */}
+      <Filterable title="🎓 Centre de formations, démonstrations et présentations" anchorId="s-centre-formations" category="modules">
+        <Cadre title="🎓 Centre de formations, démonstrations et présentations">
+          <CentreFormationsSection />
+        </Cadre>
+      </Filterable>
+
       {/* Lot 496 — pointage d'inventaire par téléphone : QR code, dictée « ligne, quantité, péremption, suivant », export pour Aizenta */}
       <Filterable title="📱 Pointage d'inventaire par téléphone" anchorId="s-pointage-inventaire" category="modules">
         <Cadre title="📱 Pointage d'inventaire par téléphone">

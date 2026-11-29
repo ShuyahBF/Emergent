@@ -61,8 +61,46 @@ def chemin_permis(methode: str, chemin: str) -> bool:
     return any(m in methodes and rx.match(c) for methodes, rx in _PERMIS_RE)
 
 
+# ---------------------------------------------------------------------------------------------------------------------------
+# Lot 504 — rôle « apprenant » (centre de formations, portail /centre) : le compte d'un inscrit n'accède QU'AU centre.
+# C'est un compte SAWALI (mêmes sessions, mêmes connexions), mais toute autre route authentifiée lui répond 403.
+# ---------------------------------------------------------------------------------------------------------------------------
+APPRENANT = "apprenant"
+MESSAGE_REFUS_APPRENANT = "Accès refusé : ce compte donne accès uniquement au centre de formations de SAWALI."
+_PERMIS_APPRENANT = [
+    ({"GET", "POST", "PUT", "DELETE"}, r"/auth/.*"),                  # connexion, clés d'accès, compte Google, mot de passe
+    ({"GET", "POST", "PUT", "DELETE"}, r"/centre/.*"),                # le centre de formations
+    ({"GET"}, r"/me/(features|branding|access-summary|tenant-meta|abonnement)"),
+    ({"POST"}, r"/me/(access-log|api-trace|activite)"),
+    ({"GET"}, r"/me/sessions"),
+    ({"DELETE"}, r"/me/sessions/[^/]+"),
+]
+_PERMIS_APPRENANT_RE = [(m, re.compile(r"^" + motif + r"$")) for m, motif in _PERMIS_APPRENANT]
+
+
+def est_apprenant(user: Optional[dict]) -> bool:
+    return bool(user) and (user.get("role") or "") == APPRENANT
+
+
+def chemin_permis_apprenant(methode: str, chemin: str) -> bool:
+    """Route permise à un apprenant ? `chemin` avec ou sans le préfixe /api."""
+    c = chemin or "/"
+    if c.startswith("/api/") or c == "/api":
+        c = c[4:] or "/"
+    c = c.rstrip("/") or "/"
+    m = (methode or "GET").upper()
+    if m in ("HEAD", "OPTIONS"):
+        m = "GET"
+    return any(m in methodes and rx.match(c) for methodes, rx in _PERMIS_APPRENANT_RE)
+
+
 async def controler(user: dict, methode: str, chemin: str) -> None:
     """403 « role_restreint » pour toute route hors de la liste ci-dessus."""
+    if est_apprenant(user):
+        # Lot 504 — sans chemin connu (appel interne), un apprenant est refusé : jamais d'accès « par défaut »
+        if not chemin or not chemin_permis_apprenant(methode, chemin):
+            raise RefusAcces(403, MESSAGE_REFUS_APPRENANT, CODE_REFUS)
+        return
     if not est_auxiliaire(user) or not chemin:
         return
     if not chemin_permis(methode, chemin):

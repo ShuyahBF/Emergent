@@ -138,7 +138,7 @@ fun EcranAttente(e: UiEtat, vm: AppViewModel) {
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BoutonAction("Actualiser", Icons.Filled.Refresh, !e.enCours) { vm.verifierServeur(); vm.rafraichirStatut() }
-            BoutonAction("Paramètres", Icons.Filled.Settings, plein = false) { vm.aller(Ecran.PARAMETRES) }
+            if (e.statut?.profilAppareil == "super_admin") BoutonAction("Paramètres", Icons.Filled.Settings, plein = false) { vm.aller(Ecran.PARAMETRES) }   // lot M13 : réservé aux téléphones de super-administrateur
         }
         Spacer(Modifier.height(12.dp))
         // Lot M9 : le pointage d'inventaire ne demande ni autorisation de l'appareil ni compte Loois (QR code + mot de passe du commerce)
@@ -179,7 +179,7 @@ fun EcranChoixZone(e: UiEtat, vm: AppViewModel) {
                 BoutonAction("Continuer", Icons.Filled.Check, !e.enCours && choisie.isNotBlank()) { vm.choisirZone(choisie) }
                 Spacer(Modifier.height(4.dp))
                 Row { TextButton(onClick = { vm.rafraichirStatut() }) { Icon(Icons.Filled.Refresh, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Actualiser") }
-                    TextButton(onClick = { vm.aller(Ecran.PARAMETRES) }) { Icon(Icons.Filled.Settings, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Paramètres") } }
+                    if (e.statut?.profilAppareil == "super_admin") TextButton(onClick = { vm.aller(Ecran.PARAMETRES) }) { Icon(Icons.Filled.Settings, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Paramètres") } }   // lot M13 : réservé aux téléphones de super-administrateur
             }
         }
         PiedVersion()
@@ -233,7 +233,7 @@ fun EcranConnexion(e: UiEtat, vm: AppViewModel) {
                 }
                 Spacer(Modifier.height(4.dp))
                 Row { TextButton(onClick = { vm.verifierServeur(); vm.rafraichirStatut() }) { Icon(Icons.Filled.Refresh, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Actualiser") }
-                    TextButton(onClick = { vm.aller(Ecran.PARAMETRES) }) { Icon(Icons.Filled.Settings, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Paramètres") } }
+                    if (e.statut?.profilAppareil == "super_admin") TextButton(onClick = { vm.aller(Ecran.PARAMETRES) }) { Icon(Icons.Filled.Settings, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Paramètres") } }   // lot M13 : réservé aux téléphones de super-administrateur
                 // Lot M9 : pointage d'inventaire sans compte Loois
                 TextButton(onClick = { vm.allerPointage() }) { Icon(Icons.Filled.Inventory, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Pointage d'inventaire") }
             }
@@ -686,7 +686,7 @@ fun EcranRapide(e: UiEtat, vm: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
         BarreHaut("Connexion Rapide", { vm.retour() }) { IconButton(onClick = { vm.chargerRapide() }, enabled = !e.enCours) { Icon(Icons.Filled.Refresh, "Actualiser", tint = Color.White) } }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Connectez-vous sans retaper votre mot de passe. Il n'est jamais enregistré : chaque méthode est liée à ce téléphone, à la zone /${e.statut?.zone ?: ""} et à l'identifiant ${e.utilisateur?.login ?: ""}, et SAWALI revérifie l'identifiant chez le client à chaque connexion. Elles demandent Internet ; le mot de passe reste le secours.", color = Couleurs.Gris, fontSize = 13.sp)
+            Text("Connectez-vous sans retaper votre mot de passe. Il n'est jamais enregistré : chaque méthode est liée à ce téléphone, ${if (e.statut?.profilAppareil == "super_admin") "à toutes les zones" else "à la zone /${e.statut?.zone ?: ""}"} et à l'identifiant ${e.utilisateur?.login ?: ""}, et SAWALI revérifie l'identifiant chez le client à chaque connexion. Elles demandent Internet ; le mot de passe reste le secours.", color = Couleurs.Gris, fontSize = 13.sp)
             val act = activite
             CarteMethode("biometrie", "Empreinte / visage", "L'empreinte, le visage ou, à défaut, le code du téléphone déverrouille un secret gardé dans le coffre Android.", de("biometrie"), if (act == null) "Indisponible dans ce contexte." else null, e.enCours,
                 { act?.let { vm.activerBiometrie(it) } }, { vm.retirerRapide(it) })

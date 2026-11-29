@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "503.3", "date": "2026-11-29",
+        "titre": "🔑 Loois Mobile : « Réactiver » une clé d'accès",
+        "description": "Sur le téléphone, « Connexion Rapide → Clé d'accès → Réactiver » ne s'arrête plus sur « One of the excluded credentials exists on the local device » : à la réactivation, la clé déjà présente n'est plus exclue et la nouvelle remplace l'ancienne (une seule clé par appareil et identifiant). Application Loois Mobile 1.12.1.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "503.2", "date": "2026-11-28",
         "titre": "🖥️ Serveur local : les noms courts de machine sont acceptés",
         "description": "Dans les adresses du serveur local d'un téléphone Loois Mobile, on peut saisir le NOM COURT de la machine (SERVEUR, WENDSERVEUR:8750) au lieu de son IP : il reste valable quand l'IP change (DHCP). Un nom sans point, jamais un domaine en http://.",

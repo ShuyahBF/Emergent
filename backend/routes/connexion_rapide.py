@@ -50,6 +50,11 @@ class CorpsCleActiver(BaseModel):
     challenge_id: str
     credential: Dict[str, Any]
     nom: str = Field(default="", max_length=60)
+    remplacer: bool = False                         # lot 503.3 : « Réactiver » = la nouvelle clé REMPLACE les anciennes de cet appareil et de cet identifiant
+
+
+class CorpsCleOptionsEnreg(BaseModel):
+    remplacer: bool = False                         # lot 503.3 : réactivation, la clé existante n'est plus « exclue » (sinon Android refuse : TYPE_INVALID_STATE_ERROR)
 
 
 class CorpsCleOptions(BaseModel):
@@ -155,9 +160,11 @@ def attacher_connexion_rapide(*, db, api, get_current_user, appareil_dep, sessio
         return {"id": liaison["id"], "detail": liaison["email_masque"]}
 
     @api.post("/android/rapide/cle/options", tags=["Loois mobile (Android)"])
-    async def cle_options(s: Dict[str, Any] = Depends(session_dep)):
+    async def cle_options(corps: Optional[CorpsCleOptionsEnreg] = None, s: Dict[str, Any] = Depends(session_dep)):
         a = s["appareil"]
-        existantes = cr.trouver(await cr.lire(db), a["id"], "cle", s["login"])
+        # Lot 503.3 : à la RÉACTIVATION, la clé déjà présente sur le téléphone ne doit pas être « exclue » : Android refusait alors de la recréer
+        # (« One of the excluded credentials exists on the local device [TYPE_INVALID_STATE_ERROR] »). Création normale : elle reste exclue (pas de doublon).
+        existantes = [] if (corps is not None and corps.remplacer) else cr.trouver(await cr.lire(db), a["id"], "cle", s["login"])
         options = generate_registration_options(
             rp_id=_rp_id(), rp_name="SAWALI — Loois mobile", user_id=f"{a['id']}:{s['login'].upper()}".encode(), user_name=s["login"], user_display_name=s["login"],
             authenticator_selection=AuthenticatorSelectionCriteria(resident_key=ResidentKeyRequirement.REQUIRED, user_verification=UserVerificationRequirement.REQUIRED),
@@ -177,8 +184,12 @@ def attacher_connexion_rapide(*, db, api, get_current_user, appareil_dep, sessio
             logger.info("[rapide] enregistrement de clé refusé : %s", exc)
             raise HTTPException(status_code=400, detail="Enregistrement refusé : la clé d'accès n'a pas pu être vérifiée.")
         cred_id = bytes_to_base64url(v.credential_id)
-        if any(l.get("cred_id") == cred_id for l in (await cr.lire(db)).values()):
+        # Lot 503.3 : réactivation = les anciennes clés de cet appareil et de cet identifiant sont remplacées (le téléphone les a écrasées : même compte, même domaine)
+        anciens = [l["id"] for l in cr.trouver(await cr.lire(db), a["id"], "cle", s["login"])] if corps.remplacer else []
+        if any(l.get("cred_id") == cred_id and l["id"] not in anciens for l in (await cr.lire(db)).values()):
             raise HTTPException(status_code=409, detail="Cette clé d'accès est déjà enregistrée.")
+        if anciens:
+            await cr.retirer(db, anciens)
         nom = " ".join((corps.nom or "").split()) or "Clé d'accès du téléphone"
         liaison = cr.nouvelle_liaison(a["id"], a["client_code"], a["zone"], s["login"], "cle", cred_id=cred_id, public_key=bytes_to_base64url(v.credential_public_key),
                                       sign_count=v.sign_count, nom=nom)

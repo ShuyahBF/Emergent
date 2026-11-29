@@ -204,7 +204,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val exp = expirationTicket(stockage.ticketLocal)
         if (!s.autorise || exp == null || exp * 1000 <= System.currentTimeMillis() || basesLocales().isEmpty()) return false
         // Hors connexion : la zone est celle du profil gardé (le ticket local ne vaut que pour elle) : pas d'écran de choix
-        maj { it.copy(statut = s, profil = stockage.profil(s.zone), zoneConfirmee = true, ecran = if (it.ecran == Ecran.DEMARRAGE || it.ecran == Ecran.ATTENTE_AUTORISATION) Ecran.CONNEXION else it.ecran, messageAttente = "",
+        maj { it.copy(statut = s, profil = profilDe(s, s.zone), zoneConfirmee = true, ecran = if (it.ecran == Ecran.DEMARRAGE || it.ecran == Ecran.ATTENTE_AUTORISATION) Ecran.CONNEXION else it.ecran, messageAttente = "",
             message = "Sans Internet : accès par le réseau local (ticket valable jusqu'au ${dateHeureDepuisSecondes(exp)}).") }
         verifierServeur()
         return true
@@ -220,7 +220,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Lot M10 : zone refusée par SAWALI, ou appareil repassé en zone unique : on oublie la zone choisie (retour à la zone principale)
         if (s.zoneRefusee || (s.autorise && s.zones.isEmpty())) stockage.zoneChoisie = ""
         // Mémorisation PAR ZONE : dès que la zone est connue, on retrouve son identifiant, ses méthodes rapides et ses réglages réseau
-        if (s.autorise && s.zone.isNotBlank()) maj { it.copy(profil = stockage.profil(s.zone)) }
+        if (s.autorise && s.zone.isNotBlank()) maj { it.copy(profil = profilDe(s, s.zone)) }
         // Lot M11 : réglages réseau décidés par le super-administrateur dans SAWALI (le téléphone ne les modifie plus)
         if (s.autorise) s.reglages?.let { r -> val urls = r.urlsLocales.joinToString("\n"); stockage.mode = r.mode; stockage.urlLocale = urls; maj { it.copy(mode = r.mode, urlLocale = urls) } }
         maj { it.copy(serveursLocaux = stockage.serveursLocaux, ticketExpire = expirationTicket(stockage.ticketLocal)?.let { x -> dateHeureDepuisSecondes(x) } ?: "") }
@@ -259,7 +259,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 ouvrirSession(r, "Connecté : ${r.getJSONObject("utilisateur").optString("login")}")
                 // Mémorisation PAR ZONE : seul l'identifiant est gardé (jamais le mot de passe) ; case décochée = on l'oublie
                 val zone = zone()
-                if (zone.isNotBlank()) { stockage.modifierProfil(zone) { it.copy(login = if (memoriser) login.trim() else "") }; maj { it.copy(profil = stockage.profil(zone)) } }
+                if (zone.isNotBlank()) { stockage.modifierProfil(cleP(zone)) { it.copy(login = if (memoriser) login.trim() else "") }; maj { it.copy(profil = profilCourant(zone)) } }
             } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
         }
     }
@@ -273,6 +273,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun zone(): String = _etat.value.statut?.zone ?: ""
+
+    /** Lot M13 : clé sous laquelle le profil et le secret biométrique sont gardés (commune à toutes les zones pour un super-administrateur). */
+    private fun cleP(zone: String) = cleProfil(_etat.value.statut, zone)
+
+    /** Lot M13 : profil mémorisé. Première fois sous la clé commune d'un super-administrateur : on reprend ce que la zone en cours avait déjà (rien n'est à réactiver). */
+    private fun profilDe(statut: StatutAppareil?, zone: String): ProfilZone {
+        val k = cleProfil(statut, zone)
+        var p = stockage.profil(k)
+        if (k != zone && p == ProfilZone()) { val ancien = profilCourant(zone); if (ancien != ProfilZone()) { stockage.enregistrerProfil(k, ancien); p = ancien } }
+        return p
+    }
+    private fun profilCourant(zone: String) = profilDe(_etat.value.statut, zone)
 
     // ------------------------------------------------------------------------------------------------------------ connexion rapide (biométrie, Google, clé d'accès)
     private suspend fun configRapide(): ConfigRapide {
@@ -292,11 +304,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** CONNEXION RAPIDE depuis l'écran de connexion (Internet requis : SAWALI vérifie la preuve). */
     fun connecterRapide(methode: String, activite: FragmentActivity) {
-        val zone = zone(); val p = stockage.profil(zone)
+        val zone = zone(); val p = profilCourant(zone)
         rapideOperation("connexion rapide en cours") {
             val corps = JSONObject().put("methode", methode).put("login", p.login)
             when (methode) {
-                "biometrie" -> corps.put("secret", Biometrie.dechiffrer(activite, zone, p.login, stockage.secretBiometrique(zone, p.login) ?: throw ErreurRapide("Connexion biométrique non activée sur ce téléphone.")))
+                "biometrie" -> {
+                    // Lot M13 : super-administrateur = secret commun à toutes les zones ; une activation faite avant (clé propre à la zone) reste utilisable
+                    val cleB = cleP(zone)
+                    var cleUtilisee = cleB; var stocke = stockage.secretBiometrique(cleB, p.login)
+                    if (stocke == null && cleB != zone) { stocke = stockage.secretBiometrique(zone, p.login); cleUtilisee = zone }
+                    corps.put("secret", Biometrie.dechiffrer(activite, cleUtilisee, p.login, stocke ?: throw ErreurRapide("Connexion biométrique non activée sur ce téléphone.")))
+                }
                 "google" -> corps.put("id_token", Identites.jetonGoogle(activite, configRapide().googleClientId.ifBlank { throw ErreurRapide("La connexion par Google n'est pas configurée sur SAWALI.") }))
                 "cle" -> {
                     val o = appelSawali { b -> api.appeler(b, "/api/android/rapide/cle/options-connexion", JSONObject().put("login", p.login), avecSession = false) }
@@ -307,8 +325,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             val r = appelSawali { b -> api.appeler(b, "/api/android/rapide/connexion", corps, avecSession = false) }
             ouvrirSession(r, "Connecté (${libelleMethode(methode)}) : ${r.getJSONObject("utilisateur").optString("login")}")
-            stockage.modifierProfil(zone) { it.copy(preferee = methode) }
-            maj { it.copy(profil = stockage.profil(zone)) }
+            stockage.modifierProfil(cleP(zone)) { it.copy(preferee = methode) }
+            maj { it.copy(profil = profilCourant(zone)) }
         }
     }
 
@@ -320,8 +338,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun apresActivation(zone: String, methode: String, message: String) {
-        stockage.modifierProfil(zone) { it.copy(login = _etat.value.utilisateur?.login ?: it.login, methodes = it.methodes + methode, preferee = it.preferee.ifBlank { methode }) }
-        maj { it.copy(profil = stockage.profil(zone), message = message) }
+        stockage.modifierProfil(cleP(zone)) { it.copy(login = _etat.value.utilisateur?.login ?: it.login, methodes = it.methodes + methode, preferee = it.preferee.ifBlank { methode }) }
+        maj { it.copy(profil = profilCourant(zone), message = message) }
     }
 
     fun activerBiometrie(activite: FragmentActivity) {
@@ -329,7 +347,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val zone = zone(); val login = _etat.value.utilisateur?.login ?: return
         rapideOperation("activation de la connexion biométrique") {
             val r = appelSawali { b -> api.appeler(b, "/api/android/rapide/biometrie/activer", JSONObject()) }
-            try { stockage.ecrireSecretBiometrique(zone, login, Biometrie.chiffrer(activite, zone, login, r.getString("secret"))) }
+            val cleB = cleP(zone)                                                       // lot M13 : clé commune à toutes les zones pour un super-administrateur
+            try { stockage.ecrireSecretBiometrique(cleB, login, Biometrie.chiffrer(activite, cleB, login, r.getString("secret"))) }
             catch (e: Exception) { try { appelSawali { b -> api.appeler(b, "/api/android/rapide/${r.getString("id")}", null, "DELETE") } } catch (_: Exception) { }; throw e }     // annulé : rien ne reste chez SAWALI
             apresActivation(zone, "biometrie", "Connexion biométrique activée.")
             chargerRapide()
@@ -350,10 +369,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun activerCle(activite: FragmentActivity) {
         val zone = zone()
+        // Lot M13.1 : « Réactiver » (une clé d'accès existe déjà) = la nouvelle REMPLACE l'ancienne ; sans cela SAWALI « excluait » la clé présente et Android refusait
+        // de la recréer (« One of the excluded credentials exists on the local device [TYPE_INVALID_STATE_ERROR] »)
+        val remplacer = _etat.value.rapide.any { it.methode == "cle" }
         rapideOperation("création de la clé d'accès") {
-            val o = appelSawali { b -> api.appeler(b, "/api/android/rapide/cle/options", JSONObject()) }
+            val o = appelSawali { b -> api.appeler(b, "/api/android/rapide/cle/options", JSONObject().put("remplacer", remplacer)) }
             val rep = Identites.creerCle(activite, o.getJSONObject("options").toString())
-            appelSawali { b -> api.appeler(b, "/api/android/rapide/cle/activer", JSONObject().put("challenge_id", o.getString("challenge_id")).put("credential", JSONObject(rep)).put("nom", android.os.Build.MODEL ?: "")) }
+            appelSawali { b -> api.appeler(b, "/api/android/rapide/cle/activer", JSONObject().put("challenge_id", o.getString("challenge_id")).put("credential", JSONObject(rep)).put("nom", android.os.Build.MODEL ?: "").put("remplacer", remplacer)) }
             apresActivation(zone, "cle", "Clé d'accès enregistrée.")
             chargerRapide()
         }
@@ -364,9 +386,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val zone = zone(); val login = _etat.value.utilisateur?.login ?: ""
         rapideOperation("retrait de la connexion rapide") {
             appelSawali { b -> api.appeler(b, "/api/android/rapide/${l.id}", null, "DELETE") }
-            if (l.methode == "biometrie") { Biometrie.oublier(zone, login); stockage.ecrireSecretBiometrique(zone, login, null) }
-            stockage.modifierProfil(zone) { it.copy(methodes = it.methodes - l.methode, preferee = if (it.preferee == l.methode) "" else it.preferee) }
-            maj { it.copy(profil = stockage.profil(zone), message = "Connexion rapide retirée.") }
+            if (l.methode == "biometrie") { for (k in setOf(cleP(zone), zone)) { Biometrie.oublier(k, login); stockage.ecrireSecretBiometrique(k, login, null) } }
+            stockage.modifierProfil(cleP(zone)) { it.copy(methodes = it.methodes - l.methode, preferee = if (it.preferee == l.methode) "" else it.preferee) }
+            maj { it.copy(profil = profilCourant(zone), message = "Connexion rapide retirée.") }
             chargerRapide()
         }
     }
@@ -374,10 +396,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Oublie tout ce que le téléphone a mémorisé pour la zone (identifiant, méthodes, réglages réseau) ; les liaisons chez SAWALI se retirent dans « Connexion Rapide ». */
     fun oublierProfil() {
         val zone = zone(); if (zone.isBlank()) return
-        val p = stockage.profil(zone)
-        if (p.login.isNotBlank()) { Biometrie.oublier(zone, p.login); stockage.ecrireSecretBiometrique(zone, p.login, null) }
-        stockage.enregistrerProfil(zone, ProfilZone())
-        maj { it.copy(profil = ProfilZone(), message = "Mémorisation de la zone /$zone effacée.") }
+        val p = profilCourant(zone)
+        if (p.login.isNotBlank()) { for (k in setOf(cleP(zone), zone)) { Biometrie.oublier(k, p.login); stockage.ecrireSecretBiometrique(k, p.login, null) } }
+        stockage.enregistrerProfil(cleP(zone), ProfilZone())
+        maj { it.copy(profil = ProfilZone(), message = if (cleP(zone) != zone) "Mémorisation du super-administrateur effacée (toutes les zones)." else "Mémorisation de la zone /$zone effacée.") }
     }
 
     fun deconnecter() { api.session = null; maj { it.copy(ecran = Ecran.CONNEXION, utilisateur = null, droits = null, historique = null, corrections = null, detail = null, tableau = null, semaine = null, selection = null, message = "Déconnecté.") } }

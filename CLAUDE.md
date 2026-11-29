@@ -389,3 +389,8 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Le profil reçu de SAWALI est gardé sur le téléphone, CHIFFRÉ (Keystore Android, AES-GCM), pour travailler sans Internet. Sans Internet ET sans profil
   chiffré lisible : AUCUNE connexion possible (message clair, jamais de valeurs par défaut).
 - Modèle : lot 502 (SAWALI `backend/appareils_android.py`, Paramètres → « Appareils Android — Loois mobile ») et Loois Mobile 1.10.0 (lot M11).
+
+## Fusion des pull requests : TOUJOURS (règle du propriétaire, 29/11/2026 : « fusionne la PR. Toujours. C'est une règle »)
+- Toute pull request ouverte par Claude est FUSIONNÉE tout de suite après son ouverture (passée de « brouillon » à « prête », puis fusionnée), sans attendre l'essai du propriétaire et sans demander :
+  applications Android comprises (Loois Mobile, Concentration, Personnel de maison), dont l'APK est déjà publié dans ShuyahStore.
+- Seules exceptions : une CI rouge ou un conflit non résolu. Après la fusion : se replacer sur la branche de base et supprimer la branche locale vérifiée (règle Git ci-dessus), puis envoyer le compte rendu par e-mail.

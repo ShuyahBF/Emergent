@@ -493,7 +493,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun basculerTriColonne(c: ColonneTri) = maj { it.copy(tri = basculerTri(it.tri, c)) }
-    fun filtrerACorriger(v: Boolean) = maj { it.copy(seulementACorriger = v) }
+    fun filtrerACorriger(v: Boolean) = maj { it.copy(seulementACorriger = v, message = it.corrections?.let { c -> messageCorrections(c, v) } ?: it.message) }
+
+    /** Lot M13.2 : le message dit ce qui est AFFICHÉ selon le choix « Reçus à corriger seulement » (avant : toujours « N à corriger sur M », même quand tous les reçus sont affichés). */
+    private fun messageCorrections(r: ListeRecus, seulementACorriger: Boolean): String =
+        if (seulementACorriger) "${r.nombreACorriger} reçu(s) à corriger sur ${r.recus.size} reçu(s) du jour"
+        else "${r.recus.size} reçu(s) du jour affichés, dont ${r.nombreACorriger} à corriger — ${formaterMontant(r.total)}"
 
     // ------------------------------------------------------------------------------------------------------------ Historique de Caisse, détail, corrections
     private fun corpsJour(): JSONObject = JSONObject().put("date", _etat.value.jour).put("caissier", _etat.value.caissierFiltre.trim())
@@ -523,7 +528,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             maj { it.copy(enCours = true, message = "Patientez… recherche des reçus à corriger en cours") }
             try {
                 val r = lireListeRecus(appel { base -> api.appeler(base, "/api/android/corrections/liste", corpsJour()) })
-                maj { it.copy(corrections = r, message = "${r.nombreACorriger} reçu(s) à corriger sur ${r.recus.size}") }
+                maj { it.copy(corrections = r, message = messageCorrections(r, it.seulementACorriger)) }
             } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
         }
     }

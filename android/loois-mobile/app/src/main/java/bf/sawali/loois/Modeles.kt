@@ -55,6 +55,10 @@ fun cleZone(zone: String): String = zone.trim().lowercase().replace(Regex("[^a-z
  *  (clé « super_admin » au lieu de la zone) : changer de zone de lancement ne fait plus redemander d'activer ce qui l'est déjà. Les autres profils gardent une clé par zone.
  *  Côté SAWALI, les liaisons rapides se retrouvent par (appareil, méthode, identifiant), sans la zone : rien à changer là-bas ; l'identifiant doit exister dans la zone choisie. */
 const val CLE_PROFIL_SUPER_ADMIN = "super_admin"
+
+/** Lot M13.2 : code de la zone sur laquelle on est connecté (« CMC »), affiché dans le titre des écrans ; le code client, sinon la fin de la zone (« docx=CMC » → « CMC »). */
+fun codeZone(s: StatutAppareil?): String = (s?.client?.trim().orEmpty()).ifBlank { s?.zone?.substringAfter('=', "")?.trim()?.uppercase().orEmpty() }
+fun titreAvecZone(titre: String, s: StatutAppareil?): String = codeZone(s).let { if (it.isBlank()) titre else "$titre | $it" }
 fun cleProfil(s: StatutAppareil?, zone: String): String = if (s?.profilAppareil == "super_admin") CLE_PROFIL_SUPER_ADMIN else zone
 
 fun profilVersJson(p: ProfilZone): String = JSONObject().put("login", p.login).put("methodes", org.json.JSONArray(p.methodes.sorted())).put("preferee", p.preferee).put("mode", p.mode).put("url_locale", p.urlLocale).toString()

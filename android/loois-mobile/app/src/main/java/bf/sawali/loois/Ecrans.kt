@@ -246,7 +246,7 @@ fun EcranConnexion(e: UiEtat, vm: AppViewModel) {
 @Composable
 fun EcranMenu(e: UiEtat, vm: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
-        BarreHaut(titreMenu("loois mobile"), null) { IconButton(onClick = { vm.deconnecter() }) { Icon(Icons.AutoMirrored.Filled.Logout, "Se déconnecter", tint = Color.White) } }
+        BarreHaut(titreAvecZone(titreMenu("loois mobile"), e.statut), null) { IconButton(onClick = { vm.deconnecter() }) { Icon(Icons.AutoMirrored.Filled.Logout, "Se déconnecter", tint = Color.White) } }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Person, null, tint = Couleurs.BleuCiel); Spacer(Modifier.width(8.dp))
@@ -322,7 +322,7 @@ fun SelecteurDateVente(jour: String, modifiee: Boolean, onChange: (String) -> Un
 @Composable
 fun EcranListe(e: UiEtat, vm: AppViewModel, corrections: Boolean) {
     val liste = if (corrections) e.corrections else e.historique
-    val titre = if (corrections) "Corrections De Reçus" else "Historique De Caisse"
+    val titre = titreAvecZone(if (corrections) "Corrections De Reçus" else "Historique De Caisse", e.statut)           // lot M13.2 : « Corrections De Reçus | CMC »
     val voirTous = e.droits?.voirTousLesRecus == true
     val affichage = remember(liste, e.tri, e.seulementACorriger, corrections) {
         val base = liste?.recus ?: emptyList()
@@ -587,7 +587,7 @@ fun CarteIndicateur(titre: String, valeur: String, couleur: Color, modifier: Mod
 fun EcranTableau(e: UiEtat, vm: AppViewModel) {
     val t = e.tableau
     Column(Modifier.fillMaxSize()) {
-        BarreHaut("Tableau De Bord", { vm.retour() }) { IconButton(onClick = { vm.chargerTableau() }, enabled = !e.enCours) { Icon(Icons.Filled.Refresh, "Actualiser", tint = Color.White) } }
+        BarreHaut(titreAvecZone("Tableau De Bord", e.statut), { vm.retour() }) { IconButton(onClick = { vm.chargerTableau() }, enabled = !e.enCours) { Icon(Icons.Filled.Refresh, "Actualiser", tint = Color.White) } }
         Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             SelecteurJour(e.jour) { vm.changerJour(it) }
             Spacer(Modifier.weight(1f))

@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from fastapi import Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, EmailStr, Field
 
 import centre_formation as cf
@@ -387,7 +387,7 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
 
     @api.post("/centre/public/code", tags=["Centre de formations"])
     async def demander_code(corps: DemandeCode, request: Request):
-        """Envoie un code à 6 chiffres sur WhatsApp. MÊME réponse que le numéro ait un compte ou non (on ne révèle pas qui est inscrit)."""
+        """Envoie un code à 6 chiffres sur WhatsApp. Connexion : le numéro doit déjà avoir un compte (sinon 404 « compte_absent »)."""
         await _preparer()
         numero = cf.normaliser_whatsapp(corps.whatsapp, corps.indicatif)
         if not numero:
@@ -401,13 +401,19 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
         if not possible:
             raise HTTPException(status_code=429, detail=message)
         reponse = {"ok": True, "numero": cf.masquer_numero(numero), "validite_minutes": cf.CODE_DUREE // 60,
-                   "message": "Si ce numéro peut recevoir un code, il arrive sur WhatsApp dans quelques instants."}
+                   "message": "Le code arrive sur WhatsApp dans quelques instants."}
         envois = [t for t in ((fiche or {}).get("envois") or []) if instant - t < 3600] + [instant]
         if corps.usage == "connexion":
+            # Lot 504.1 (propriétaire, 29/11/2026 : « vérifier d'abord si mon numéro existe et si non […] un message d'erreur en modale
+            # m'invitant à créer mon compte d'abord ») : un numéro SANS compte reçoit une réponse claire (404, code « compte_absent »),
+            # plus aucun code « fantôme » attendu pour rien. La limite par adresse IP (20 demandes par heure) freine le sondage de numéros.
             compte = await _compte_du_numero(numero)
-            if not compte or compte.get("role") != cf.ROLE_APPRENANT or compte.get("account_status") != "active":
+            if not compte:
                 await codes.update_one({"_id": cle}, {"$set": {"envois": envois}}, upsert=True)     # la limite s'applique quand même
-                return reponse
+                return JSONResponse(status_code=404, content={"code": "compte_absent", "numero": cf.masquer_numero(numero),
+                                                              "detail": "Aucun compte n'existe avec ce numéro WhatsApp : créez d'abord votre compte."})
+            if compte.get("account_status") != "active":
+                raise HTTPException(status_code=403, detail="Ce compte est désactivé : contactez SAWALI.")
         code = f"{secrets.randbelow(1_000_000):06d}"
         await codes.update_one({"_id": cle}, {"$set": {"usage": corps.usage, "empreinte": cf.empreinte_code(_secret(), numero, corps.usage, code),
                                                        "expire": instant + cf.CODE_DUREE, "essais": 0, "envois": envois}}, upsert=True)
@@ -454,14 +460,14 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
 
     @api.post("/centre/public/connexion", tags=["Centre de formations"])
     async def connexion_par_code(corps: ConnexionCode, request: Request):
-        """Connexion d'un apprenant par le code reçu sur WhatsApp."""
+        """Connexion par le code reçu sur WhatsApp : apprenant ou tout compte SAWALI actif portant ce numéro (comme /auth/wa-otp)."""
         await _preparer()
         numero = cf.normaliser_whatsapp(corps.whatsapp, corps.indicatif)
         if not numero:
             raise HTTPException(status_code=400, detail="Numéro WhatsApp invalide.")
         await _controler_code(numero, "connexion", corps.code)
         compte = await _compte_du_numero(numero)
-        if not compte or compte.get("role") != cf.ROLE_APPRENANT:
+        if not compte:
             raise HTTPException(status_code=400, detail="Aucun code en attente pour ce numéro : demandez un code.")
         await _controles_connexion(compte, request)
         await db.users.update_one({"id": compte["id"]}, {"$set": {"last_login_at": _iso(), "last_wa_login_at": _iso()}})

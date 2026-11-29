@@ -253,12 +253,13 @@ def test_inscription_whatsapp_prouve_puis_connexion(client):
     assert ETAT["codes"][-1][1] not in str(fiche_code)
     # Le même code ne sert pas deux fois ; même e-mail ou même numéro : refusé
     assert _inscrire(client, numero="70 99 88 77").status_code == 409                    # e-mail déjà pris
-    # Connexion par code : même réponse pour un numéro inconnu, sans envoi
+    # Lot 504.1 — connexion par code : un numéro SANS compte reçoit « compte_absent » (invitation à s'inscrire), aucun code ne part
     avant = len(ETAT["codes"])
     inconnu = client.post("/api/centre/public/code", json={"whatsapp": "60 00 00 01", "usage": "connexion"})
-    assert inconnu.status_code == 200 and len(ETAT["codes"]) == avant
+    assert inconnu.status_code == 404 and inconnu.json()["code"] == "compte_absent" and len(ETAT["codes"]) == avant
+    assert "créez d'abord votre compte" in inconnu.json()["detail"] and "60000001" not in inconnu.text
     connu = client.post("/api/centre/public/code", json={"whatsapp": "70 12 34 56", "usage": "connexion"})
-    assert connu.status_code == 200 and connu.json()["message"] == inconnu.json()["message"]
+    assert connu.status_code == 200
     _attendre(client, lambda: len(ETAT["codes"]) > avant)
     # Un code par minute
     assert client.post("/api/centre/public/code", json={"whatsapp": "70 12 34 56", "usage": "connexion"}).status_code == 429

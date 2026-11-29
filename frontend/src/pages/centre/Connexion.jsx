@@ -11,7 +11,7 @@ import { connexionParPasskey, messageErreurPasskey, passkeysActivees, passkeysSu
 import { googleDisponible, urlConnexionGoogle } from "@/lib/googleConnexion";
 import { centreApi, INDICATIFS, messageErreur } from "./centreApi";
 import { MarqueCentre, VersionCentre } from "./CentreCadre";
-import { Attente, Bouton, BoutonIcone, ChampSecret, Pico } from "./outils";
+import { Attente, Bouton, BoutonIcone, ChampSecret, Modale, Pico } from "./outils";
 import "./centre.css";
 
 /** Vitrine commune à la connexion et à l'inscription. */
@@ -60,6 +60,7 @@ export default function Connexion() {
   const [captcha, setCaptcha] = useState({ enabled: false, site_key: null });
   const [jetonCaptcha, setJetonCaptcha] = useState(null);
   const zoneCaptcha = useRef(null);
+  const [sansCompte, setSansCompte] = useState(null);       // réponse « compte_absent » du serveur : fenêtre d'invitation à s'inscrire
 
   // Moyens de connexion disponibles sur ce serveur (lus une fois)
   useEffect(() => {
@@ -91,12 +92,16 @@ export default function Connexion() {
   const demanderCode = async (e) => {
     e?.preventDefault();
     setAttente(true);
-    toast("Patientez… envoi du code sur WhatsApp");
+    toast("Patientez… vérification de votre numéro");
     try {
       const r = await centreApi.post("/centre/public/code", { whatsapp: numero, indicatif, usage: "connexion" });
       toast.success(r.data.message);
       setEtape("code");
-    } catch (err) { toast.error(messageErreur(err)); } finally { setAttente(false); }
+    } catch (err) {
+      // Lot 504.1 — numéro sans compte : on reste sur cette page et une fenêtre invite à créer son compte (pas d'écran de code)
+      if (err?.response?.data?.code === "compte_absent") setSansCompte(err.response.data);
+      else toast.error(messageErreur(err));
+    } finally { setAttente(false); }
   };
   const validerCodeWhatsApp = async (e) => {
     e.preventDefault();
@@ -214,6 +219,16 @@ export default function Connexion() {
           </div>
         </section>
       </div>
+      {sansCompte && (
+        <Modale titre="Aucun compte avec ce numéro" fermer={() => setSansCompte(null)}>
+          <p className="alerte-texte" style={{ margin: 0 }}><Pico nom="alerte" /> {sansCompte.numero}</p>
+          <p style={{ margin: 0 }}>Ce numéro WhatsApp n'a pas encore de compte au centre de formations. Créez d'abord votre compte : c'est gratuit et cela prend une minute.</p>
+          <div className="actions">
+            <Bouton nom="inscrire" variante="accent" onClick={() => nav("/centre/inscription", { state: { indicatif, whatsapp: numero } })}>Créer mon compte</Bouton>
+            <Bouton nom="fermer" onClick={() => setSansCompte(null)}>Corriger le numéro</Bouton>
+          </div>
+        </Modale>
+      )}
     </div>
   );
 }

@@ -1691,3 +1691,6 @@ _attacher_assetlinks(app)
 # Lot 496 — pointage d'inventaire par téléphone (QR code, dictée « ligne, quantité, péremption, suivant »)
 from routes.pointage_telephone import setup_pointage_telephone_routes as _setup_pointage_telephone  # noqa: E402
 _setup_pointage_telephone(db=db, api=api, get_current_user=get_current_user)
+# Lot 504 — centre de formations, démonstrations et présentations (portail d'accès direct /centre, rôle « apprenant »)
+from routes.centre_formation import setup_centre_formation_routes as _setup_centre_formation  # noqa: E402
+_setup_centre_formation(db=db, api=api, get_current_user=get_current_user)

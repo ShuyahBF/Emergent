@@ -225,6 +225,14 @@ const MeetingMinutes = paresseux(() => import("@/pages/portal/MeetingMinutes"));
 const ReceiptPrint = paresseux(() => import("@/pages/portal/ReceiptPrint"));
 const InvoicePrint = paresseux(() => import("@/pages/portal/InvoicePrint"));
 const MyAccount = paresseux(() => import("@/pages/portal/MyAccount"));
+// Lot 504 — centre de formations, démonstrations et présentations : portail d'accès direct /centre (comme /officines, aucun menu ajouté)
+const CentreCadre = paresseux(() => import("@/pages/centre/CentreCadre"));
+const CentreConnexion = paresseux(() => import("@/pages/centre/Connexion"));
+const CentreInscription = paresseux(() => import("@/pages/centre/Inscription"));
+const CentreAccueil = paresseux(() => import("@/pages/centre/Accueil"));
+const CentreTiroir = paresseux(() => import("@/pages/centre/Tiroir"));
+const CentreMonCompte = paresseux(() => import("@/pages/centre/MonCompte"));
+const CentreAdmin = paresseux(() => import("@/pages/centre/Admin"));
 const OfficineLogin = paresseux(() => import("@/pages/officines/Login"));
 const OfficineMagicCallback = paresseux(() => import("@/pages/officines/MagicCallback"));
 const OfficineDashboard = paresseux(() => import("@/pages/officines/Dashboard"));
@@ -257,6 +265,8 @@ const Protected = ({ admin = false, children }) => {
   const { user, loading } = useAuth();
   if (loading) return null;
   if (!user) return <Navigate to="/login" replace />;
+  // Lot 504 — un compte « apprenant » n'a accès qu'au centre de formations (le serveur refuse tout le reste)
+  if (user.role === "apprenant") return <Navigate to="/centre" replace />;
   if (admin && user.role !== "admin") return <Navigate to="/portal" replace />;
   return children;
 };
@@ -403,6 +413,15 @@ export default function App() {
 
           {/* Iter42 — Self-Service Portal pour Officines (entité indépendante,
               JWT séparé, ne passe PAS par /portal ni /admin) */}
+          {/* Lot 504 — centre de formations (design GeMAO, sessions SAWALI, rôle « apprenant ») */}
+          <Route path="/centre/connexion" element={<CentreConnexion />} />
+          <Route path="/centre/inscription" element={<CentreInscription />} />
+          <Route path="/centre" element={<CentreCadre />}>
+            <Route index element={<CentreAccueil />} />
+            <Route path="tiroir/:id" element={<CentreTiroir />} />
+            <Route path="compte" element={<CentreMonCompte />} />
+            <Route path="admin" element={<CentreAdmin />} />
+          </Route>
           <Route path="/officines/login" element={<OfficineLogin />} />
           <Route path="/officines/magic" element={<OfficineMagicCallback />} />
           <Route path="/officines" element={<OfficineLayout />}>

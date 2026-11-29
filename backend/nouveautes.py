@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "504.1", "date": "2026-11-29",
+        "titre": "🎓 Centre de formations : numéro sans compte annoncé tout de suite",
+        "description": "À la connexion par code WhatsApp, le centre vérifie d'abord que le numéro a un compte : sinon une fenêtre invite à créer son compte (numéro repris dans le formulaire), au lieu d'attendre un code qui ne vient pas. Tout compte SAWALI portant ce numéro peut aussi entrer par code.",
+        "rubrique": "🎓 Centre de formations, démonstrations et présentations",
+    },
+    {
         "lot": "504", "date": "2026-11-29",
         "titre": "🎓 Centre de formations, démonstrations et présentations",
         "description": "Nouveau portail d'accès direct /centre : des salles (formations, démonstrations, présentations), des tiroirs par logiciel, des contenus multimédias protégés, la reprise du parcours là où l'on s'est arrêté, des évaluations avec corrigé, et l'IA qui prépare explications, points d'attention et questions. Les inscrits créent leur compte (WhatsApp vérifié) ; le super-administrateur alimente le centre.",

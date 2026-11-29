@@ -2,7 +2,7 @@
 // La personne saisit son nom, son e-mail, son mot de passe, son numéro WhatsApp, son secteur d'activité, les logiciels qu'elle veut
 // apprendre et ceux qu'elle utilise déjà, et choisit un avatar. Le numéro WhatsApp est PROUVÉ par un code avant la création du compte.
 import { useEffect, useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { EXEMPLE_EMAIL, EXEMPLE_NOM } from "@/lib/exemplesIdentite";
@@ -20,7 +20,8 @@ export default function Inscription() {
   const [attente, setAttente] = useState(false);
   const [code, setCode] = useState("");
   const [secteurLibre, setSecteurLibre] = useState("");     // saisie libre quand le secteur est « Autre »
-  const [f, setF] = useState({ full_name: "", email: "", password: "", indicatif: "226", whatsapp: "", secteur: "", a_apprendre: [], utilises: [], avatar: "avatar-01" });
+  const venu = useLocation().state || {};                   // numéro déjà saisi sur la page de connexion (lot 504.1)
+  const [f, setF] = useState({ full_name: "", email: "", password: "", indicatif: venu.indicatif || "226", whatsapp: venu.whatsapp || "", secteur: "", a_apprendre: [], utilises: [], avatar: "avatar-01" });
   const champ = (cle) => (e) => setF((v) => ({ ...v, [cle]: e.target.value }));
 
   useEffect(() => {

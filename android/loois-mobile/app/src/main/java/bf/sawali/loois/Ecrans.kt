@@ -138,7 +138,7 @@ fun EcranAttente(e: UiEtat, vm: AppViewModel) {
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BoutonAction("Actualiser", Icons.Filled.Refresh, !e.enCours) { vm.verifierServeur(); vm.rafraichirStatut() }
-            BoutonAction("Paramètres", Icons.Filled.Settings, plein = false) { vm.aller(Ecran.PARAMETRES) }
+            if (e.statut?.profilAppareil == "super_admin") BoutonAction("Paramètres", Icons.Filled.Settings, plein = false) { vm.aller(Ecran.PARAMETRES) }   // lot M13 : réservé aux téléphones de super-administrateur
         }
         Spacer(Modifier.height(12.dp))
         // Lot M9 : le pointage d'inventaire ne demande ni autorisation de l'appareil ni compte Loois (QR code + mot de passe du commerce)
@@ -179,7 +179,7 @@ fun EcranChoixZone(e: UiEtat, vm: AppViewModel) {
                 BoutonAction("Continuer", Icons.Filled.Check, !e.enCours && choisie.isNotBlank()) { vm.choisirZone(choisie) }
                 Spacer(Modifier.height(4.dp))
                 Row { TextButton(onClick = { vm.rafraichirStatut() }) { Icon(Icons.Filled.Refresh, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Actualiser") }
-                    TextButton(onClick = { vm.aller(Ecran.PARAMETRES) }) { Icon(Icons.Filled.Settings, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Paramètres") } }
+                    if (e.statut?.profilAppareil == "super_admin") TextButton(onClick = { vm.aller(Ecran.PARAMETRES) }) { Icon(Icons.Filled.Settings, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Paramètres") } }   // lot M13 : réservé aux téléphones de super-administrateur
             }
         }
         PiedVersion()
@@ -233,7 +233,7 @@ fun EcranConnexion(e: UiEtat, vm: AppViewModel) {
                 }
                 Spacer(Modifier.height(4.dp))
                 Row { TextButton(onClick = { vm.verifierServeur(); vm.rafraichirStatut() }) { Icon(Icons.Filled.Refresh, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Actualiser") }
-                    TextButton(onClick = { vm.aller(Ecran.PARAMETRES) }) { Icon(Icons.Filled.Settings, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Paramètres") } }
+                    if (e.statut?.profilAppareil == "super_admin") TextButton(onClick = { vm.aller(Ecran.PARAMETRES) }) { Icon(Icons.Filled.Settings, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Paramètres") } }   // lot M13 : réservé aux téléphones de super-administrateur
                 // Lot M9 : pointage d'inventaire sans compte Loois
                 TextButton(onClick = { vm.allerPointage() }) { Icon(Icons.Filled.Inventory, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Pointage d'inventaire") }
             }

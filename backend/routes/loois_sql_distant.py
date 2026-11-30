@@ -55,6 +55,8 @@ SANS_REPONSE = timedelta(minutes=10)       # machine qui a pris la requête mais
 EN_LIGNE = timedelta(minutes=12)           # même seuil que « Postes Windows — versions déployées »
 ESSAIS_CLE_MAX = 10                        # clés fausses par adresse IP et par 15 minutes
 CREATIONS_PAR_HEURE = 600          # lot 444 : une session distante (écrans de données) envoie beaucoup de petites requêtes
+ID_TRACE = "sql_distant_trace"              # lot 507 : trace des échanges avec Loois distant (même collection, autre document : aucune nouvelle collection)
+TRACE_MAX = 500                            # lignes gardées (les plus récentes)
 ID_FAVORITES = "sql_distant_favorites"     # lot 449 : machines FAVORITES par client (même collection, autre document : aucune nouvelle collection)
 FAVORITES_MAX = 20                         # par client
 DELAI_FAVORITE_S = 4                       # lot 449 : une requête reste ce temps (secondes) réservée à une machine favorite EN LIGNE avant de passer à la suivante
@@ -268,6 +270,17 @@ def clients_en_ligne(fiches: List[Dict[str, Any]], maintenant: datetime) -> List
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
+EVENEMENTS_TRACE = {
+    "deposee": "Requête déposée", "prise": "Prise par une machine", "resultat": "Résultat reçu", "resultat_refuse": "Résultat refusé", "refusee": "Refusée au contrôle",
+    "expiree": "Expirée (aucune machine)", "sans_reponse": "Sans réponse de la machine", "arretee": "Arrêt forcé",
+}
+
+
+def peut_arreter(etat: Any) -> bool:
+    """Une requête ne s'arrête de force que tant qu'elle n'est pas finie : « attente » (aucune machine ne l'a prise) ou « prise » (une machine l'a prise mais n'a pas répondu)."""
+    return etat in ("attente", "prise")
+
+
 def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier_cle=None) -> None:
     """Branche les routes du lot 439 (appelée depuis server_parts/p20). `identifier_cle` injectable pour les tests."""
     from fastapi import Depends, HTTPException
@@ -355,15 +368,54 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
         logger.info("[loois-sql] machines interdites du client %s : %d machine(s)", client, len(propre))
         return {"client": client, "machines": propre}
 
+    async def _tracer(client: str, rid: str, evenement: str, machine: str = "", detail: str = "", ip: str = "") -> None:
+        """Lot 507 — une ligne dans la TRACE des échanges avec Loois distant (jamais le texte SQL ni un résultat : seulement qui, quoi, quand). Ne lève JAMAIS d'exception."""
+        try:
+            ligne = {"quand": _maintenant().isoformat(), "client": client or "", "requete": rid or "", "evenement": evenement, "machine": (machine or "")[:80], "detail": (detail or "")[:200], "ip": ip or ""}
+            await db.loois_reglages.update_one({"id": ID_TRACE}, {"$push": {"lignes": {"$each": [ligne], "$slice": -TRACE_MAX}}}, upsert=True)
+        except Exception:  # noqa: BLE001
+            logger.warning("[loois-sql] trace non écrite", exc_info=True)
+
+    async def _trace_lire(client: str = "", limite: int = 200) -> Dict[str, Any]:
+        doc = await db.loois_reglages.find_one({"id": ID_TRACE}, {"_id": 0}) or {}
+        lignes = list(reversed(doc.get("lignes") or []))
+        if client:
+            lignes = [l for l in lignes if l.get("client") == client]
+        return {"lignes": lignes[:max(1, min(limite, TRACE_MAX))], "total": len(doc.get("lignes") or []), "evenements": EVENEMENTS_TRACE}
+
+    async def _arreter_impl(requete_id: str, auteur: str, ip: str = "") -> Dict[str, Any]:
+        """Lot 507 — FORCE l'arrêt d'une requête qui ne répond pas. « attente » : jamais prise par une machine (elle n'a donc rien exécuté). « prise » : une machine l'a prise ; si elle l'exécute
+        quand même, son résultat sera REFUSÉ (la requête est finie) : une modification déjà exécutée n'est pas annulée, le message le dit. Une requête déjà finie ne s'arrête pas (409)."""
+        doc = await _lire()
+        r = next((x for x in doc.get("requetes", []) if x.get("id") == requete_id), None)
+        if not r:
+            raise HTTPException(status_code=404, detail="Requête introuvable (l'historique garde les 100 dernières).")
+        if not peut_arreter(r.get("etat")):
+            raise HTTPException(status_code=409, detail="Cette requête est déjà finie : rien à arrêter.")
+        if r.get("etat") == "prise":
+            message = f"Arrêt forcé par {auteur} : la machine {r.get('machine') or '?'} avait pris la requête ; si elle l'a exécutée, vérifiez dans la base (son résultat sera refusé)."
+        else:
+            message = f"Arrêt forcé par {auteur} : aucune machine ne l'avait prise, elle n'a PAS été exécutée."
+        res = await db.loois_reglages.update_one({"id": ID_DOC, "requetes": {"$elemMatch": {"id": requete_id, "etat": {"$in": ["attente", "prise"]}}}},
+                                                 {"$set": {"requetes.$.etat": "arretee", "requetes.$.fin_le": _maintenant().isoformat(), "requetes.$.message": message, "requetes.$.ok": False}})
+        if res.modified_count != 1:
+            raise HTTPException(status_code=409, detail="Cette requête vient de se terminer : rien à arrêter.")
+        await _tracer(r.get("client") or "", requete_id, "arretee", r.get("machine") or "", f"{auteur} ; état avant : {r.get('etat')}", ip)
+        logger.info("[loois-sql] requête %s arrêtée de force par %s (état avant : %s)", requete_id, auteur, r.get("etat"))
+        return {"id": requete_id, "etat": "arretee", "message": message}
+
     async def _vieillir_tout(doc: Dict[str, Any]) -> None:
         """Applique les délais à toutes les requêtes en cours (écriture seulement si quelque chose change)."""
         maintenant = _maintenant()
         for r in doc.get("requetes", []):
             maj = vieillir(r, maintenant)
             if maj:
-                await db.loois_reglages.update_one({"id": ID_DOC, "requetes": {"$elemMatch": {"id": r["id"], "etat": r["etat"]}}},
-                                                   {"$set": {f"requetes.$.{k}": v for k, v in maj.items()}})
+                avant = r.get("etat")
+                res_v = await db.loois_reglages.update_one({"id": ID_DOC, "requetes": {"$elemMatch": {"id": r["id"], "etat": r["etat"]}}},
+                                                           {"$set": {f"requetes.$.{k}": v for k, v in maj.items()}})
                 r.update(maj)
+                if res_v.modified_count == 1:
+                    await _tracer(r.get("client") or "", r["id"], maj.get("etat", ""), r.get("machine") or "", f"délai dépassé (état avant : {avant})")
 
     # ----------------------------------------------------------------- propriétaire (Loois)
     async def _clients_impl():
@@ -431,6 +483,7 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
         sessions[client] = time.monotonic()                      # envoyer une requête vaut signal de session
         await db.loois_reglages.update_one({"id": ID_DOC}, {"$push": {"requetes": {"$each": [req], "$slice": -MAX_REQUETES}}}, upsert=True)
         logger.info("[loois-sql] requête %s déposée pour le client %s (%s)", req["id"], client, nature)
+        await _tracer(client, req["id"], "deposee", "", f"{nature} ; par {auteur or 'Loois (clé SQL à distance)'}", ip)
         return vue_requete(req)
 
     async def _historique_impl():
@@ -502,6 +555,16 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
     async def historique(request: Request):
         _proprietaire(request)
         return await _historique_impl()
+
+    @api.post("/loois-sql/requetes/{requete_id}/arreter", tags=["Loois SQL à distance"])
+    async def arreter(requete_id: str, request: Request):
+        _proprietaire(request)
+        return await _arreter_impl(requete_id, "Loois (clé SQL à distance)", _ip(request))
+
+    @api.get("/loois-sql/trace", tags=["Loois SQL à distance"])
+    async def trace(request: Request, client: str = "", limite: int = 200):
+        _proprietaire(request)
+        return await _trace_lire(code_client(client), limite)
 
     @api.get("/loois-sql/requetes/{requete_id}", tags=["Loois SQL à distance"])
     async def detail(requete_id: str, request: Request):
@@ -599,6 +662,18 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
             _admin(user)
             return await _historique_impl()
 
+        @api.post("/admin/loois-sql/requetes/{requete_id}/arreter", tags=["Loois SQL à distance"])
+        async def admin_arreter(requete_id: str, request: Request, user: dict = Depends(get_current_user)):
+            """Lot 507 — forcer l'arrêt d'une requête qui ne répond pas (administrateur) ; tracé."""
+            auteur = _admin(user)
+            return await _arreter_impl(requete_id, auteur, _ip(request))
+
+        @api.get("/admin/loois-sql/trace", tags=["Loois SQL à distance"])
+        async def admin_trace(client: str = "", limite: int = 200, user: dict = Depends(get_current_user)):
+            """Lot 507 — trace des échanges avec Loois distant (administrateur)."""
+            _admin(user)
+            return await _trace_lire(code_client(client), limite)
+
         @api.get("/admin/loois-sql/requetes/{requete_id}", tags=["Loois SQL à distance"])
         async def admin_detail(requete_id: str, user: dict = Depends(get_current_user)):
             _admin(user)
@@ -649,6 +724,7 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
             if not ok:
                 await db.loois_reglages.update_one({"id": ID_DOC, "requetes": {"$elemMatch": {"id": r["id"], "etat": "attente"}}},
                                                    {"$set": {"requetes.$.etat": "refusee", "requetes.$.message": raison, "requetes.$.fin_le": _maintenant().isoformat()}})
+                await _tracer(poste["base"], r["id"], "refusee", poste["machine"], raison, _ip(request))
                 continue
             res = await db.loois_reglages.update_one(
                 {"id": ID_DOC, "requetes": {"$elemMatch": {"id": r["id"], "etat": "attente"}}},
@@ -656,6 +732,7 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
                           "requetes.$.cle_id": poste["identite"].get("id")}})
             if res.modified_count == 1:                      # une seule machine gagne ; les autres passent à la suivante
                 logger.info("[loois-sql] requête %s prise par la machine %s (client %s)", r["id"], poste["machine"], poste["base"])
+                await _tracer(poste["base"], r["id"], "prise", poste["machine"], "", _ip(request))
                 # Lot 449.1 : la réponse « 200 » porte AUSSI l'en-tête X-Sql-Rapide (session ouverte) : sans lui, le service Windows retombait à 5 s d'attente
                 # après CHAQUE requête exécutée (≈ 6 s par requête mesurées chez IPM le 18/11/2026) au lieu de 1 s.
                 return JSONResponse({"id": r["id"], "sql": r["sql"]}, headers={"X-Sql-Rapide": "1"} if _rapide(poste["base"]) else {})
@@ -668,6 +745,7 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
         poste = await _poste(request)
         # Lot 447 : machine interdite après avoir pris la requête : son résultat est refusé (la requête finit « sans réponse », jamais rejouée)
         if machine_interdite(poste["machine"], (await _interdites_doc()).get(poste["base"], [])):
+            await _tracer(poste["base"], "", "resultat_refuse", poste["machine"], "machine interdite pour ce client", _ip(request))
             raise HTTPException(status_code=403, detail="Machine interdite pour ce client.")
         try:
             corps = await request.json()
@@ -681,6 +759,8 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
             {"id": ID_DOC, "requetes": {"$elemMatch": {"id": rid, "etat": "prise", "machine": poste["machine"], "client": poste["base"]}}},
             {"$set": {f"requetes.$.{k}": v for k, v in maj.items()}})
         if res.modified_count != 1:
+            await _tracer(poste["base"], rid, "resultat_refuse", poste["machine"], "requête inconnue, déjà terminée (arrêtée, expirée…) ou prise par une autre machine", _ip(request))
             raise HTTPException(status_code=409, detail="Requête inconnue, déjà terminée ou prise par une autre machine.")
         logger.info("[loois-sql] requête %s terminée par la machine %s (%s)", rid, poste["machine"], maj["etat"])
+        await _tracer(poste["base"], rid, "resultat", poste["machine"], f"{'réussi' if champs['ok'] else 'échec'} ; {len(champs['lignes'])} ligne(s), {champs['lignes_affectees']} affectée(s), {champs['duree_ms']} ms", _ip(request))
         return {"ok": True}

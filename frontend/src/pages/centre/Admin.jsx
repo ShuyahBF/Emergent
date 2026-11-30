@@ -1,6 +1,6 @@
 // Admin.jsx — Lot 504 : administration du centre de formations (super-administrateur SAWALI seul, « pour le moment »).
 // Quatre onglets (règle du 27/11/2026 : onglets plutôt qu'une longue page) :
-//   1. Salles Et Tiroirs — créer les salles (formations, démonstrations, présentations) puis leurs tiroirs (un logiciel, un site, un produit) ;
+//   1. Salles puis Tiroirs — créer les salles (formations, démonstrations, présentations) puis leurs tiroirs (un logiciel, un site, un produit) ;
 //   2. Contenus          — déposer les vidéos, sons, images, PDF et textes d'un tiroir, les ordonner, les publier ;
 //   3. Évaluations Et IA — faire analyser le tiroir par l'IA, relire et publier explications, points d'attention et questions, voir les difficultés ;
 //   4. Apprenants        — les inscrits et leur parcours.
@@ -61,6 +61,8 @@ export default function Admin() {
   const { moi } = useCentre();
   const [arbre, setArbre] = useState(null);                 // salles, tiroirs, contenus, listes
   const [onglet, setOnglet] = useState("salles");
+  const [rechSalles, setRechSalles] = useState("");           // recherche au-dessus du tableau des salles
+  const [rechTiroirs, setRechTiroirs] = useState("");          // recherche au-dessus du tableau des tiroirs
   const [salleId, setSalleId] = useState("");               // salle dont on voit les tiroirs
   const [tiroirId, setTiroirId] = useState("");             // tiroir dont on voit les contenus / l'évaluation
   const [fenetre, setFenetre] = useState(null);             // { genre, donnees } : formulaire ouvert dans la modale
@@ -140,11 +142,17 @@ export default function Admin() {
 
   // ---- données dérivées et tris (toujours avant tout « return ») ----
   const salles = useMemo(() => arbre?.salles || [], [arbre]);
-  const tiroirsSalle = useMemo(() => (arbre?.tiroirs || []).filter((t) => t.salle_id === salleId).map((t) => ({ ...t, nb_contenus: (arbre?.contenus || []).filter((c) => c.tiroir_id === t.id).length })), [arbre, salleId]);
+  // Tous les tiroirs (de toutes les salles), avec le nom de leur salle et leur nombre de contenus
+  const tiroirsSalle = useMemo(() => (arbre?.tiroirs || []).map((t) => ({ ...t, nom_salle: (arbre?.salles || []).find((x) => x.id === t.salle_id)?.nom || "—", nb_contenus: (arbre?.contenus || []).filter((c) => c.tiroir_id === t.id).length })), [arbre]);
+  // Recherche sans accents ni majuscules ; plusieurs mots = tous doivent se retrouver
+  const sansAccent = (x) => String(x ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const correspond = (q, ...champs) => { const t = sansAccent(champs.join(" ")); return sansAccent(q).split(/\s+/).filter(Boolean).every((m) => t.includes(m)); };
   const contenusTiroir = useMemo(() => (arbre?.contenus || []).filter((c) => c.tiroir_id === tiroirId), [arbre, tiroirId]);
   const lignesSalles = useMemo(() => salles.map((s) => ({ ...s, nb_tiroirs: (arbre?.tiroirs || []).filter((t) => t.salle_id === s.id).length })), [salles, arbre]);
-  const triSalles = useTri(lignesSalles, { ordre: (l) => l.ordre, nom: (l) => l.nom, type: (l) => arbre?.types_salle[l.type], tiroirs: (l) => l.nb_tiroirs, cout: (l) => (l.payant ? l.cout : 0), publie: (l) => (l.publie ? "Publié" : "Brouillon") });
-  const triTiroirs = useTri(tiroirsSalle, { ordre: (l) => l.ordre, nom: (l) => l.nom, contenus: (l) => l.nb_contenus, publiees: (l) => l.questions_publiees, brouillons: (l) => l.questions_brouillon, publie: (l) => (l.publie ? "Publié" : "Brouillon") });
+  const sallesVues = useMemo(() => lignesSalles.filter((l) => correspond(rechSalles, l.nom, l.ordre, arbre?.types_salle[l.type], l.publie ? "publié" : "brouillon", l.payant ? "payant" : "gratuit")), [lignesSalles, rechSalles, arbre]);
+  const triSalles = useTri(sallesVues, { ordre: (l) => l.ordre, nom: (l) => l.nom, type: (l) => arbre?.types_salle[l.type], tiroirs: (l) => l.nb_tiroirs, cout: (l) => (l.payant ? l.cout : 0), publie: (l) => (l.publie ? "Publié" : "Brouillon") });
+  const tiroirsVus = useMemo(() => tiroirsSalle.filter((t) => correspond(rechTiroirs, t.nom, t.nom_salle, t.ordre, t.publie ? "publié" : "brouillon")), [tiroirsSalle, rechTiroirs]);
+  const triTiroirs = useTri(tiroirsVus, { salle: (l) => l.nom_salle, ordre: (l) => l.ordre, nom: (l) => l.nom, contenus: (l) => l.nb_contenus, publiees: (l) => l.questions_publiees, brouillons: (l) => l.questions_brouillon, publie: (l) => (l.publie ? "Publié" : "Brouillon") });
   const triContenus = useTri(contenusTiroir, { ordre: (l) => l.ordre, titre: (l) => l.titre, type: (l) => arbre?.types_contenu[l.type], taille: (l) => l.taille || 0, publie: (l) => (l.publie ? "Publié" : "Brouillon"), cree: (l) => l.cree_le });
   const difficulteDe = useMemo(() => Object.fromEntries((detail?.difficultes || []).map((x) => [x.question_id, x])), [detail]);
   const triQuestions = useTri(detail?.questions || [], { enonce: (l) => l.enonce, origine: (l) => l.origine, statut: (l) => l.statut, reponses: (l) => difficulteDe[l.id]?.reponses ?? 0, echec: (l) => difficulteDe[l.id]?.taux_echec ?? 0 });
@@ -349,14 +357,14 @@ export default function Admin() {
     try { await centreApi.post(`/centre/admin/tiroirs/${tiroirId}/analyser`); await chargerDetail(tiroirId); } catch (e) { toast.error(messageErreur(e)); }
   };
 
-  const ONGLETS = [["salles", "Salles Et Tiroirs", "salle", salles.length], ["contenus", "Contenus", "contenus", arbre.contenus.length],
+  const ONGLETS = [["salles", "Salles", "salle", salles.length], ["tiroirs", "Tiroirs", "tiroir", arbre.tiroirs.length], ["contenus", "Contenus", "contenus", arbre.contenus.length],
                    ["evaluations", "Évaluations Et IA", "ia", null], ["apprenants", "Apprenants", "apprenants", apprenants?.length ?? null],
                    ["stats", "Statistiques", "stats", null], ["voix", "Voix Et Médias IA", "voix", null]];
   // Choix du tiroir (liste déroulante groupée par salle : la liste peut être longue)
   const choixTiroir = (
     <label className="champ" style={{ flex: "1 1 260px", maxWidth: 420 }}>Tiroir
       <select value={tiroirId} onChange={(e) => setTiroirId(e.target.value)}>
-        {arbre.tiroirs.length === 0 && <option value="">Aucun tiroir : créez-en un dans « Salles Et Tiroirs »</option>}
+        {arbre.tiroirs.length === 0 && <option value="">Aucun tiroir : créez-en un dans l'onglet « Tiroirs »</option>}
         {salles.map((s) => <optgroup key={s.id} label={s.nom}>{arbre.tiroirs.filter((t) => t.salle_id === s.id).map((t) => <option key={t.id} value={t.id}>{t.nom}</option>)}</optgroup>)}
       </select>
     </label>
@@ -385,7 +393,8 @@ export default function Admin() {
         <>
           <div className="entete-page" style={{ marginBottom: 12 }}><h2 style={{ margin: 0 }}><Pico nom="salle" /> Salles</h2>
             <div className="actions"><BoutonIcone nom="ajouter" titre="Créer une salle" variante="accent" onClick={() => ouvrir("salle", { ...VIDE_SALLE, ordre: salles.length + 1 })} /></div></div>
-          {salles.length === 0 ? <p className="vide">Aucune salle. Créez la première avec le bouton orange « + ».</p> : (
+          <div className="recherche-tableau" style={{ margin: "0 0 12px" }}><label className="champ" style={{ margin: 0 }}><span style={{ display: "flex", gap: 8, alignItems: "center" }}><Pico nom="chercher" taille={16} /><input type="search" value={rechSalles} onChange={(e) => setRechSalles(e.target.value)} placeholder="Rechercher une salle (nom, type, état…)" aria-label="Rechercher une salle (nom, type, état…)" /></span></label></div>
+          {salles.length === 0 ? <p className="vide">Aucune salle. Créez la première avec le bouton orange « + ».</p> : sallesVues.length === 0 ? <p className="vide">Aucune salle ne correspond à « {rechSalles} ».</p> : (
             <Cadre lignes={salles.length}><table>
               <thead><tr><ThTri cle="ordre" {...triSalles} nombre>Ordre</ThTri><ThTri cle="nom" {...triSalles}>Salle</ThTri><ThTri cle="type" {...triSalles}>Type</ThTri>
                 <ThTri cle="tiroirs" {...triSalles} nombre>Tiroirs</ThTri><ThTri cle="cout" {...triSalles} nombre>Accès</ThTri><ThTri cle="publie" {...triSalles}>État</ThTri><th>Actions</th></tr></thead>
@@ -400,34 +409,37 @@ export default function Admin() {
                     <BoutonIcone nom="supprimer" titre={`Supprimer la salle ${s.nom}`} variante="danger" onClick={() => supprimer(`la salle « ${s.nom} »`, `/centre/admin/salles/${s.id}`)} />
                   </div></td>
                 </tr>))}</tbody>
-              <tfoot className="totaux"><tr><td className="nombre">{salles.length}</td><td colSpan={2}>salle(s)</td><td className="nombre">{arbre.tiroirs.length}</td><td colSpan={3} /></tr></tfoot>
+              <tfoot className="totaux"><tr><td className="nombre">{sallesVues.length}</td><td colSpan={2}>salle(s){rechSalles ? ` (sur ${salles.length})` : ""}</td><td className="nombre">{sallesVues.reduce((n, x) => n + x.nb_tiroirs, 0)}</td><td colSpan={3} /></tr></tfoot>
             </table></Cadre>
           )}
 
-          {salleId && (
-            <>
-              <div className="entete-page" style={{ margin: "26px 0 12px" }}><h2 style={{ margin: 0 }}><Pico nom="tiroir" /> Tiroirs De « {nomSalle(salleId)} »</h2>
-                <div className="actions"><BoutonIcone nom="ajouter" titre="Créer un tiroir dans cette salle" variante="accent" onClick={() => ouvrir("tiroir", { salle_id: salleId, nom: "", description: "", ordre: tiroirsSalle.length + 1, publie: false })} /></div></div>
-              {tiroirsSalle.length === 0 ? <p className="vide">Cette salle n'a pas encore de tiroir : un tiroir porte le nom d'un logiciel, d'un site ou d'un produit (Aizenta, Biolog, e-Kol…).</p> : (
-                <Cadre lignes={tiroirsSalle.length}><table>
-                  <thead><tr><ThTri cle="ordre" {...triTiroirs} nombre>Ordre</ThTri><ThTri cle="nom" {...triTiroirs}>Tiroir</ThTri><ThTri cle="contenus" {...triTiroirs} nombre>Contenus</ThTri>
-                    <ThTri cle="publiees" {...triTiroirs} nombre>Questions publiées</ThTri><ThTri cle="brouillons" {...triTiroirs} nombre>Brouillons</ThTri><ThTri cle="publie" {...triTiroirs}>État</ThTri><th>Actions</th></tr></thead>
-                  <tbody>{triTiroirs.lignes.map((t) => (
-                    <tr key={t.id}>
-                      <td className="nombre">{t.ordre}</td><td className="ref">{t.nom}</td><td className="nombre">{t.nb_contenus}</td>
-                      <td className="nombre ok-texte">{t.questions_publiees}</td><td className={`nombre ${t.questions_brouillon ? "alerte-texte" : ""}`}>{t.questions_brouillon}</td><td><Publie oui={t.publie} /></td>
-                      <td><div className="actions">
-                        <BoutonIcone nom="contenus" titre={`Contenus du tiroir ${t.nom}`} variante="bleu" onClick={() => { setTiroirId(t.id); setOnglet("contenus"); }} />
-                        <BoutonIcone nom="ia" titre={`Évaluation et IA du tiroir ${t.nom}`} variante="violet" onClick={() => { setTiroirId(t.id); setOnglet("evaluations"); }} />
-                        <BoutonIcone nom="modifier" titre={`Modifier le tiroir ${t.nom}`} onClick={() => ouvrir("tiroir", t)} />
-                        <BoutonIcone nom="supprimer" titre={`Supprimer le tiroir ${t.nom}`} variante="danger" onClick={() => supprimer(`le tiroir « ${t.nom} »`, `/centre/admin/tiroirs/${t.id}`)} />
-                      </div></td>
-                    </tr>))}</tbody>
-                  <tfoot className="totaux"><tr><td className="nombre">{tiroirsSalle.length}</td><td>tiroir(s)</td><td className="nombre">{tiroirsSalle.reduce((n, t) => n + t.nb_contenus, 0)}</td>
-                    <td className="nombre">{tiroirsSalle.reduce((n, t) => n + t.questions_publiees, 0)}</td><td className="nombre">{tiroirsSalle.reduce((n, t) => n + t.questions_brouillon, 0)}</td><td colSpan={2} /></tr></tfoot>
-                </table></Cadre>
-              )}
-            </>
+        </>
+      )}
+
+      {/* ================================================= 1 bis. TIROIRS ================================================= */}
+      {onglet === "tiroirs" && (
+        <>
+          <div className="entete-page" style={{ marginBottom: 12 }}><h2 style={{ margin: 0 }}><Pico nom="tiroir" /> Tiroirs</h2>
+            <div className="actions"><BoutonIcone nom="ajouter" titre="Créer un tiroir" variante="accent" onClick={() => ouvrir("tiroir", { salle_id: salleId || salles[0]?.id || "", nom: "", description: "", ordre: tiroirsSalle.length + 1, publie: false })} /></div></div>
+          <div className="recherche-tableau" style={{ margin: "0 0 12px" }}><label className="champ" style={{ margin: 0 }}><span style={{ display: "flex", gap: 8, alignItems: "center" }}><Pico nom="chercher" taille={16} /><input type="search" value={rechTiroirs} onChange={(e) => setRechTiroirs(e.target.value)} placeholder="Rechercher un tiroir (nom, salle, état…)" aria-label="Rechercher un tiroir (nom, salle, état…)" /></span></label></div>
+          {tiroirsSalle.length === 0 ? <p className="vide">Aucun tiroir : un tiroir porte le nom d'un logiciel, d'un site ou d'un produit (Aizenta, Biolog, e-Kol…).</p> : tiroirsVus.length === 0 ? <p className="vide">Aucun tiroir ne correspond à « {rechTiroirs} ».</p> : (
+            <Cadre lignes={tiroirsVus.length}><table>
+              <thead><tr><ThTri cle="salle" {...triTiroirs}>Salle</ThTri><ThTri cle="ordre" {...triTiroirs} nombre>Ordre</ThTri><ThTri cle="nom" {...triTiroirs}>Tiroir</ThTri><ThTri cle="contenus" {...triTiroirs} nombre>Contenus</ThTri>
+                <ThTri cle="publiees" {...triTiroirs} nombre>Questions publiées</ThTri><ThTri cle="brouillons" {...triTiroirs} nombre>Brouillons</ThTri><ThTri cle="publie" {...triTiroirs}>État</ThTri><th>Actions</th></tr></thead>
+              <tbody>{triTiroirs.lignes.map((t) => (
+                <tr key={t.id}>
+                  <td>{t.nom_salle}</td><td className="nombre">{t.ordre}</td><td className="ref">{t.nom}</td><td className="nombre">{t.nb_contenus}</td>
+                  <td className="nombre ok-texte">{t.questions_publiees}</td><td className={`nombre ${t.questions_brouillon ? "alerte-texte" : ""}`}>{t.questions_brouillon}</td><td><Publie oui={t.publie} /></td>
+                  <td><div className="actions">
+                    <BoutonIcone nom="contenus" titre={`Contenus du tiroir ${t.nom}`} variante="bleu" onClick={() => { setTiroirId(t.id); setOnglet("contenus"); }} />
+                    <BoutonIcone nom="ia" titre={`Évaluation et IA du tiroir ${t.nom}`} variante="violet" onClick={() => { setTiroirId(t.id); setOnglet("evaluations"); }} />
+                    <BoutonIcone nom="modifier" titre={`Modifier le tiroir ${t.nom}`} onClick={() => ouvrir("tiroir", t)} />
+                    <BoutonIcone nom="supprimer" titre={`Supprimer le tiroir ${t.nom}`} variante="danger" onClick={() => supprimer(`le tiroir « ${t.nom} »`, `/centre/admin/tiroirs/${t.id}`)} />
+                  </div></td>
+                </tr>))}</tbody>
+              <tfoot className="totaux"><tr><td className="nombre">{tiroirsVus.length}</td><td colSpan={2}>tiroir(s){rechTiroirs ? ` (sur ${tiroirsSalle.length})` : ""}</td><td className="nombre">{tiroirsVus.reduce((n, t) => n + t.nb_contenus, 0)}</td>
+                <td className="nombre">{tiroirsVus.reduce((n, t) => n + t.questions_publiees, 0)}</td><td className="nombre">{tiroirsVus.reduce((n, t) => n + t.questions_brouillon, 0)}</td><td colSpan={2} /></tr></tfoot>
+            </table></Cadre>
           )}
         </>
       )}
@@ -949,7 +961,7 @@ export default function Admin() {
       {fenetre?.genre === "paiements" && (
         <Modale large titre={`Paiements de ${d.nom}`} fermer={() => setFenetre(null)}>
           {!compta ? <Attente texte="Patientez… lecture des paiements" /> : compta.salles.length === 0 ? (
-            <><p className="vide" style={{ padding: 0 }}>Aucune salle n'est payante. Rendez une salle payante dans « Salles Et Tiroirs » (bouton crayon), avec son coût.</p>
+            <><p className="vide" style={{ padding: 0 }}>Aucune salle n'est payante. Rendez une salle payante dans l'onglet « Salles » (bouton crayon), avec son coût.</p>
               <div className="actions"><Bouton nom="fermer" onClick={() => setFenetre(null)}>Fermer</Bouton></div></>
           ) : (
             <>

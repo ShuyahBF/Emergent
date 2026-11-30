@@ -21,6 +21,7 @@ const ICONES = {
   // Lot 506 : statistiques, vocal, voix clonée, illustration IA, présence, parcours, décisions d'accès, export
   stats: ChartColumnBig, micro: Mic, voix: Volume2, illustration: ImagePlus, enligne: Wifi, parcours: Route, revoquer: Ban,
   prolonger: CalendarPlus, exporter: Download, activite: Activity, retablir: UserCheck,
+  chercher: Search,
   annoter: PenTool, fleche: MoveUpRight, cadre: Square, cercle: Circle, numero: Hash, main: Hand, pause: Pause,
 };
 

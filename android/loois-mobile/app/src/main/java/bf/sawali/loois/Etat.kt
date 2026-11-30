@@ -575,7 +575,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val l = it.medecins; val vue = l?.medecins ?: emptyList()
         val nouvelle = if (vue.any { x -> x.id == m.id }) vue.map { x -> if (x.id == m.id) m else x } else vue + m
         it.copy(medecins = (l ?: ListeMedecins(emptyList(), 0, false, emptyList())).copy(medecins = nouvelle, total = nouvelle.size,
-            domaines = (((l?.domaines ?: emptyList()) + m.domaine).filter { d -> d.isNotBlank() }).distinct().sortedBy { d -> d.lowercase() }))
+            domaines = ((l?.domaines ?: emptyList()) + (if (m.domaine.isBlank()) emptyList() else listOf(Specialite(m.domaine, m.domaineLibelle)))).distinctBy { d -> d.code }.sortedBy { d -> d.libelle.lowercase() }))
     }
 
     fun enregistrerMedecin(m: Medecin) {

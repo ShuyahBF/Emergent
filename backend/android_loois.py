@@ -306,17 +306,31 @@ def sql_dernier_identifiant_medecin() -> str:
 
 
 def sql_domaines_medecin() -> str:
-    """Spécialités proposées dans la fiche d'un médecin (propriétaire, 30/11/2026) : la liste déroulante vient de la table « Prestations », champ « Prestation », lié au champ « Domaine » de MédecinT."""
-    return "SELECT DISTINCT Prestation FROM Prestations"
+    """Spécialités (propriétaire, 30/11/2026) : table « Prestations ». MédecinT.Domaine enregistre le code (champ « Prestation ») ; l'écran affiche l'INTITULÉ."""
+    return "SELECT Prestation, [Intitulé] FROM Prestations"
 
 
 def sql_domaines_secours() -> str:
-    """Secours si « Prestations » ne rend rien (base d'un autre client) : la table « Domaine »."""
-    return "SELECT Domaine FROM Domaine"
+    """Secours si « Prestations » ne rend rien (base d'un autre client) : la table « Domaine » (le nom sert de code ET d'intitulé)."""
+    return "SELECT Domaine, Domaine FROM Domaine"
 
 
-def lire_domaines(lignes: List[List[Any]]) -> List[str]:
-    return sorted({_cellule(l, 0) for l in lignes if _cellule(l, 0)}, key=str.lower)
+def lire_domaines(lignes: List[List[Any]]) -> List[Dict[str, str]]:
+    """Lignes (code, intitulé) → [{code, libelle}] sans doublon de code, triées par intitulé (sans tenir compte des accents ni de la casse) ; un intitulé vide reprend le code."""
+    par_code: Dict[str, str] = {}
+    for l in lignes:
+        code = _cellule(l, 0)
+        if code and code not in par_code:
+            par_code[code] = _cellule(l, 1) or code
+    return sorted(({"code": c, "libelle": t} for c, t in par_code.items()), key=lambda d: identite_normalisee(d["libelle"], ""))
+
+
+def avec_libelles(medecins: List[Dict[str, Any]], domaines: List[Dict[str, str]]) -> List[Dict[str, Any]]:
+    """Ajoute `domaine_libelle` (intitulé de la prestation) à chaque médecin ; un code inconnu s'affiche tel quel."""
+    table = {d["code"]: d["libelle"] for d in domaines}
+    for m in medecins:
+        m["domaine_libelle"] = table.get(m["domaine"], m["domaine"])
+    return medecins
 
 
 def sql_un_medecin(identifiant: str) -> str:

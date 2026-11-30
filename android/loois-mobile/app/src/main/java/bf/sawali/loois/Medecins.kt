@@ -73,7 +73,7 @@ fun LigneMedecin(m: Medecin, selectionnee: Boolean, onClick: () -> Unit) {
                 Spacer(Modifier.width(8.dp)); Text(m.titre, color = if (selectionnee) Couleurs.BleuNuit else Couleurs.Rouge, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
             }
             Text("${m.nom} ${m.prenoms}".trim(), color = texte, fontWeight = FontWeight.Bold)
-            Text(listOf(m.domaine, m.cellulaire).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "—" }, color = if (selectionnee) Couleurs.BleuNuit else Couleurs.Gris, fontSize = 12.sp)
+            Text(listOf(m.domaineLibelle, m.cellulaire).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "—" }, color = if (selectionnee) Couleurs.BleuNuit else Couleurs.Gris, fontSize = 12.sp)
         }
         Column(horizontalAlignment = Alignment.End) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -86,20 +86,35 @@ fun LigneMedecin(m: Medecin, selectionnee: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Liste déroulante à choix fini (règle 10) avec « Autre… » seulement si `autre` (faux pour la spécialité : liste liée à la table des domaines) ; une valeur déjà enregistrée mais absente de la liste reste sélectionnable. */
+/** Liste déroulante à choix fini (règle 10) : on voit l'INTITULÉ, on enregistre le CODE. Une valeur déjà enregistrée mais absente de la liste reste sélectionnable (affichée telle quelle). */
 @Composable
-fun ListeChoix(etiquette: String, valeur: String, choix: List<String>, modifier: Modifier = Modifier, autre: Boolean = true, onChange: (String) -> Unit) {
+fun ListeChoix(etiquette: String, valeur: String, choix: List<Specialite>, modifier: Modifier = Modifier, onChange: (Specialite) -> Unit) {
+    var ouvert by remember { mutableStateOf(false) }
+    val options = if (valeur.isBlank() || choix.any { it.code == valeur }) choix else choix + Specialite(valeur, valeur)
+    val affiche = options.firstOrNull { it.code == valeur }?.libelle ?: valeur
+    Box(modifier) {
+        OutlinedTextField(affiche, {}, readOnly = true, label = { Text(etiquette) }, singleLine = true, modifier = Modifier.fillMaxWidth(), trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) })
+        Box(Modifier.matchParentSize().clickable { ouvert = true })
+        DropdownMenu(ouvert, { ouvert = false }) {
+            options.forEach { o -> DropdownMenuItem(text = { Text(o.libelle) }, onClick = { onChange(o); ouvert = false }) }
+        }
+    }
+}
+
+/** Liste déroulante des titres (liste finie ; « Autre… » pour un titre hors liste). */
+@Composable
+fun ListeTitre(valeur: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
     var ouvert by remember { mutableStateOf(false) }
     var libre by remember { mutableStateOf(false) }
-    val options = (choix + valeur).filter { it.isNotBlank() }.distinct()
+    val options = (TITRES_MEDECIN + valeur).filter { it.isNotBlank() }.distinct()
     Box(modifier) {
-        if (libre) OutlinedTextField(valeur, onChange, label = { Text(etiquette) }, singleLine = true, modifier = Modifier.fillMaxWidth(), trailingIcon = { IconButton(onClick = { libre = false }) { Icon(Icons.Filled.Close, "Revenir à la liste") } })
+        if (libre) OutlinedTextField(valeur, { onChange(it.take(10)) }, label = { Text("Titre") }, singleLine = true, modifier = Modifier.fillMaxWidth(), trailingIcon = { IconButton(onClick = { libre = false }) { Icon(Icons.Filled.Close, "Revenir à la liste") } })
         else {
-            OutlinedTextField(valeur, {}, readOnly = true, label = { Text(etiquette) }, singleLine = true, modifier = Modifier.fillMaxWidth(), trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) })
+            OutlinedTextField(valeur, {}, readOnly = true, label = { Text("Titre") }, singleLine = true, modifier = Modifier.fillMaxWidth(), trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) })
             Box(Modifier.matchParentSize().clickable { ouvert = true })
             DropdownMenu(ouvert, { ouvert = false }) {
                 options.forEach { o -> DropdownMenuItem(text = { Text(o) }, onClick = { onChange(o); ouvert = false }) }
-                if (autre) DropdownMenuItem(text = { Text("Autre…") }, onClick = { libre = true; ouvert = false })
+                DropdownMenuItem(text = { Text("Autre…") }, onClick = { libre = true; ouvert = false })
             }
         }
     }
@@ -120,7 +135,7 @@ fun FicheMedecin(origine: Medecin, e: UiEtat, vm: AppViewModel) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(if (nouveau) "(attribué à l'enregistrement)" else m.id, {}, readOnly = true, enabled = false, label = { Text("Appelation / Code / Matricule") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ListeChoix("Titre", m.titre, TITRES_MEDECIN, Modifier.weight(1f)) { m = m.copy(titre = it) }
+                    ListeTitre(m.titre, Modifier.weight(1f)) { m = m.copy(titre = it) }
                     Row(Modifier.weight(1.4f), verticalAlignment = Alignment.CenterVertically) { Switch(m.enActivite, { m = m.copy(enActivite = it) }); Spacer(Modifier.width(6.dp)); Text("En activité", fontSize = 13.sp) }
                 }
                 OutlinedTextField(m.nom, { m = m.copy(nom = it.uppercase().take(30)) }, label = { Text("Nom *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -131,8 +146,8 @@ fun FicheMedecin(origine: Medecin, e: UiEtat, vm: AppViewModel) {
                     OutlinedTextField(m.telephone, { m = m.copy(telephone = it.take(15)) }, label = { Text("Téléphone") }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.weight(1f))
                 }
                 OutlinedTextField(m.email, { m = m.copy(email = it.take(60)) }, label = { Text("E-mail") }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
-                // Spécialité : liste FINIE liée à la table des domaines (pas de saisie libre)
-                ListeChoix("Spécialité", m.domaine, e.medecins?.domaines ?: emptyList(), Modifier.fillMaxWidth(), autre = false) { m = m.copy(domaine = it.take(50)) }
+                // Spécialité : liste FINIE (table Prestations) : on voit l'intitulé, on enregistre le code (pas de saisie libre)
+                ListeChoix("Spécialité", m.domaine, e.medecins?.domaines ?: emptyList(), Modifier.fillMaxWidth()) { m = m.copy(domaine = it.code, domaineLibelle = it.libelle) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(formaterNombreSaisi(m.commission), { m = m.copy(commission = nombre(it, m.commission)) }, label = { Text("Commission % ") }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                     OutlinedTextField(formaterNombreSaisi(m.retenue), { m = m.copy(retenue = nombre(it, m.retenue)) }, label = { Text("Retenue libératoire %") }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))

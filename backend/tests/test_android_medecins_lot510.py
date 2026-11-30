@@ -11,9 +11,9 @@ from tests.test_android_loois_lot475 import construire_banc, entetes, run, se_co
 def _banc_medecins(tronque=False):
     c, b = construire_banc()
     medecins = [  # IDMédecin, Titre, Nom, Prénoms, Adresse, Téléphone, Cellulaire, E_Mail, Domaine, EnActivité, Commission, Retenue
-        ["00001", "Dr", "ZANGRE", "TINBKIETA HERMANE", "", "", "", "", "PRESTATIONS ET SERVICE", "0", "0", "10"],
-        ["00004", "DR", "BONKOUNGOU", "HAMIDOU", "", "", "78180450", "", "PRESTATIONS ET SERVICE", "1", "5", "10"],
-        ["00013", "Dr", "OUATTARA", "YACOUBA", "", "", "", "", "GYNÉCOLOGIE OBSTÉTRIQUE", "1", "0", "10"],
+        ["00001", "Dr", "ZANGRE", "TINBKIETA HERMANE", "", "", "", "", "PRS", "0", "0", "10"],
+        ["00004", "DR", "BONKOUNGOU", "HAMIDOU", "", "", "78180450", "", "PRS", "1", "5", "10"],
+        ["00013", "Dr", "OUATTARA", "YACOUBA", "", "", "", "", "GYN", "1", "0", "10"],
         [".", "", "CM", "IPALA", "", "", "", "", ".", "1", "0", "10"],
     ]
     utilises = {"00004": 3}
@@ -21,11 +21,11 @@ def _banc_medecins(tronque=False):
 
     async def detail(rid):
         sql = b["envoyees"][int(rid[1:])][0]
-        if "FROM MédecinT" not in sql and sql != "SELECT DISTINCT Prestation FROM Prestations" and not sql.startswith(("INSERT INTO MédecinT", "UPDATE MédecinT", "DELETE FROM MédecinT")) and "A_Acheté WHERE Realisé_par" not in sql and "MédecinsDuJour" not in sql:
+        if "FROM MédecinT" not in sql and sql != "SELECT Prestation, [Intitulé] FROM Prestations" and not sql.startswith(("INSERT INTO MédecinT", "UPDATE MédecinT", "DELETE FROM MédecinT")) and "A_Acheté WHERE Realisé_par" not in sql and "MédecinsDuJour" not in sql:
             return await original(rid)
         lignes = []
-        if sql == "SELECT DISTINCT Prestation FROM Prestations":
-            lignes = [["PRESTATIONS ET SERVICE"], ["GYNÉCOLOGIE OBSTÉTRIQUE"], ["PEDIATRIE"]]
+        if sql == "SELECT Prestation, [Intitulé] FROM Prestations":
+            lignes = [["PRS", "PRESTATIONS ET SERVICES"], ["GYN", "GYNÉCOLOGIE OBSTÉTRIQUE"], ["PED", "PÉDIATRIE"]]
         elif sql.startswith("SELECT COUNT(*) FROM A_Acheté"):
             lignes = [[str(utilises.get(re.search(r"= '([^']*)'", sql).group(1), 0))]]
         elif sql.startswith("SELECT COUNT(*) FROM MédecinsDuJour"):
@@ -89,7 +89,9 @@ def test_regles_pures_doublon_identifiant_et_validation():
 def test_liste_recherche_et_droits():
     c, b, h, _ = _banc_medecins()
     r = c.post("/api/android/medecins/liste", json={}, headers=h)
-    assert r.status_code == 200 and r.json()["total"] == 4 and r.json()["medecins"][0]["en_activite"] is True and r.json()["domaines"] == ["GYNÉCOLOGIE OBSTÉTRIQUE", "PEDIATRIE", "PRESTATIONS ET SERVICE"]
+    assert r.status_code == 200 and r.json()["total"] == 4 and r.json()["medecins"][0]["en_activite"] is True and r.json()["domaines"] == [{"code": "GYN", "libelle": "GYNÉCOLOGIE OBSTÉTRIQUE"}, {"code": "PED", "libelle": "PÉDIATRIE"}, {"code": "PRS", "libelle": "PRESTATIONS ET SERVICES"}]
+    # le code est enregistré, l'intitulé est affiché (liste et fiche)
+    assert {m["nom"]: (m["domaine"], m["domaine_libelle"]) for m in r.json()["medecins"]}["OUATTARA"] == ("GYN", "GYNÉCOLOGIE OBSTÉTRIQUE")
     # recherche sans accent ni casse, et filtre « actifs seulement »
     assert [m["nom"] for m in c.post("/api/android/medecins/liste", json={"recherche": "ouattara"}, headers=h).json()["medecins"]] == ["OUATTARA"]
     assert [m["nom"] for m in c.post("/api/android/medecins/liste", json={"recherche": "gynecologie"}, headers=h).json()["medecins"]] == ["OUATTARA"]
@@ -104,8 +106,9 @@ def test_ajout_refuse_le_doublon_attribue_le_code_et_confirme():
     c, b, h, medecins = _banc_medecins()
     r = c.post("/api/android/medecins/enregistrer", json={"nom": "Bônkoungou", "prenoms": "hamidou"}, headers=h)
     assert r.status_code == 409 and "00004" in r.json()["detail"] and len(medecins) == 4
-    r = c.post("/api/android/medecins/enregistrer", json={"titre": "Dr", "nom": "SAWADOGO", "prenoms": "Aïcha", "cellulaire": "70123456", "domaine": "PEDIATRIE", "retenue": 10}, headers=h)
+    r = c.post("/api/android/medecins/enregistrer", json={"titre": "Dr", "nom": "SAWADOGO", "prenoms": "Aïcha", "cellulaire": "70123456", "domaine": "PED", "retenue": 10}, headers=h)
     assert r.status_code == 200 and r.json()["ajoute"] is True and r.json()["medecin"]["id"] == "00014" and r.json()["medecin"]["nom"] == "SAWADOGO"
+    assert r.json()["medecin"]["domaine"] == "PED" and r.json()["medecin"]["domaine_libelle"] == "PÉDIATRIE" and medecins[-1][8] == "PED"        # code enregistré, intitulé rendu
     assert medecins[-1][0] == "00014" and medecins[-1][9] == "1"
     # modification (le code ne change pas) ; renommer vers un nom déjà pris est refusé
     r = c.post("/api/android/medecins/enregistrer", json={"id": "00014", "nom": "SAWADOGO N", "prenoms": "Aïcha", "en_activite": False}, headers=h)
@@ -116,7 +119,7 @@ def test_ajout_refuse_le_doublon_attribue_le_code_et_confirme():
     # spécialité : liste finie liée à la table des domaines ; la valeur déjà enregistrée du médecin reste admise
     r = c.post("/api/android/medecins/enregistrer", json={"nom": "NOUVEAU", "domaine": "ASTROLOGIE"}, headers=h)
     assert r.status_code == 422 and "Spécialité inconnue" in r.json()["detail"]
-    assert c.post("/api/android/medecins/enregistrer", json={"id": "00014", "nom": "SAWADOGO N", "prenoms": "Aïcha", "domaine": "PEDIATRIE"}, headers=h).status_code == 200
+    assert c.post("/api/android/medecins/enregistrer", json={"id": "00014", "nom": "SAWADOGO N", "prenoms": "Aïcha", "domaine": "PED"}, headers=h).status_code == 200
     journal = run(b["db"].settings.find_one({"_id": "android_journal"}))["lignes"]
     assert any(l["action"] == "medecin_enregistrer" and l["resultat"] == "refuse" for l in journal)
 
@@ -157,10 +160,10 @@ def test_specialites_secours_sur_la_table_domaine_si_prestations_est_vide():
 
     async def detail(rid):
         sql = b["envoyees"][int(rid[1:])][0]
-        if sql == "SELECT DISTINCT Prestation FROM Prestations":
+        if sql == "SELECT Prestation, [Intitulé] FROM Prestations":
             return {"id": rid, "etat": "terminee", "ok": True, "lignes": [], "colonnes": [], "message": ""}
-        if sql == "SELECT Domaine FROM Domaine":
-            return {"id": rid, "etat": "terminee", "ok": True, "lignes": [["CARDIOLOGIE"]], "colonnes": [], "message": ""}
+        if sql == "SELECT Domaine, Domaine FROM Domaine":
+            return {"id": rid, "etat": "terminee", "ok": True, "lignes": [["CARDIOLOGIE", "CARDIOLOGIE"]], "colonnes": [], "message": ""}
         return await original(rid)
     lsd.INTERNE["detail"] = detail
-    assert c.post("/api/android/medecins/liste", json={}, headers=h).json()["domaines"] == ["CARDIOLOGIE"]
+    assert c.post("/api/android/medecins/liste", json={}, headers=h).json()["domaines"] == [{"code": "CARDIOLOGIE", "libelle": "CARDIOLOGIE"}]

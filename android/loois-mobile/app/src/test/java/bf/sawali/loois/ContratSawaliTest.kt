@@ -145,12 +145,13 @@ class ContratSawaliTest {
     // ------------------------------------------------------------------------------------------------ lot M14 : médecins (SAWALI lot 510)
     @Test fun medecins() {
         val l = lireListeMedecins(charger("medecins_liste"))
-        assertEquals(4, l.total); assertFalse(l.tronque); assertEquals(listOf("GYNÉCOLOGIE OBSTÉTRIQUE", "PEDIATRIE", "PRESTATIONS ET SERVICE"), l.domaines)
+        assertEquals(4, l.total); assertFalse(l.tronque); assertEquals(listOf(Specialite("GYN", "GYNÉCOLOGIE OBSTÉTRIQUE"), Specialite("PED", "PÉDIATRIE"), Specialite("PRS", "PRESTATIONS ET SERVICES")), l.domaines)
+        val o = l.medecins.first { it.id == "00013" }; assertEquals("GYN", o.domaine); assertEquals("GYNÉCOLOGIE OBSTÉTRIQUE", o.domaineLibelle)       // code enregistré, intitulé affiché
         assertTrue(l.medecins.first().enActivite)                                           // les actifs d'abord
         val b = l.medecins.first { it.id == "00004" }
         assertEquals("BONKOUNGOU", b.nom); assertEquals("HAMIDOU", b.prenoms); assertEquals("78180450", b.cellulaire); assertEquals(5.0, b.commission, 0.001); assertEquals(10.0, b.retenue, 0.001)
         val e = charger("medecin_enregistrer")
         assertTrue(e.getBoolean("ajoute")); val m = lireMedecin(e.getJSONObject("medecin"))
-        assertEquals("00014", m.id); assertEquals("SAWADOGO", m.nom); assertEquals("PEDIATRIE", m.domaine); assertTrue(m.enActivite)
+        assertEquals("00014", m.id); assertEquals("SAWADOGO", m.nom); assertEquals("PED", m.domaine); assertEquals("PÉDIATRIE", m.domaineLibelle); assertTrue(m.enActivite)
     }
 }

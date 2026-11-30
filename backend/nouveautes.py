@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "511.2", "date": "2026-11-30",
+        "titre": "📱 Médecins (Loois mobile 1.13.1) : l'intitulé s'affiche, le code s'enregistre",
+        "description": "La spécialité d'un médecin s'affiche partout par son INTITULÉ (liste des médecins, fiche, liste déroulante) ; c'est le CODE de la prestation (champ « Prestation » de la table Prestations) qui est enregistré dans le champ « Domaine » de MédecinT.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "511.1", "date": "2026-11-30",
         "titre": "📱 Médecins (Loois mobile) : spécialités = table Prestations",
         "description": "La liste déroulante des spécialités d'un médecin vient de la table « Prestations » (champ « Prestation », lié au champ « Domaine » de MédecinT), comme dans Biolog ; la table « Domaine » ne sert plus que de secours.",

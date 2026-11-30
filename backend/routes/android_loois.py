@@ -430,8 +430,8 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         etat = await _executer(a, al.sql_liste_medecins())
         return al.lire_medecins(etat.get("lignes") or []), bool(etat.get("tronque"))
 
-    async def _domaines(a: Dict[str, Any]) -> List[str]:
-        """Spécialités permises : table « Prestations » (champ « Prestation »), à défaut la table « Domaine »."""
+    async def _domaines(a: Dict[str, Any]) -> List[Dict[str, str]]:
+        """Spécialités permises [{code, libelle}] : table « Prestations » (code = Prestation, libellé = Intitulé), à défaut la table « Domaine »."""
         liste = al.lire_domaines((await _executer(a, al.sql_domaines_medecin(), tolerant=True)).get("lignes") or [])
         return liste or al.lire_domaines((await _executer(a, al.sql_domaines_secours(), tolerant=True)).get("lignes") or [])
 
@@ -443,11 +443,12 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         medecins, tronque_serveur = await _tous_les_medecins(a)
         if tronque_serveur and corps.recherche.strip():          # plus de 200 médecins : la recherche est faite par HFSQL, pas sur une liste partielle
             medecins = al.lire_medecins((await _executer(a, al.sql_recherche_medecins(corps.recherche))).get("lignes") or [])
-        # Spécialités : table des domaines (liste déroulante de la fiche) ; à défaut, celles déjà utilisées par des médecins
-        domaines = await _domaines(a) or sorted({m["domaine"] for m in medecins if m["domaine"]}, key=str.lower)
+        # Spécialités : table « Prestations » (code enregistré, intitulé affiché) ; à défaut les codes déjà utilisés par des médecins
+        domaines = await _domaines(a) or [{"code": c, "libelle": c} for c in sorted({m["domaine"] for m in medecins if m["domaine"]}, key=str.lower)]
+        medecins = al.avec_libelles(medecins, domaines)
         cible = al.identite_normalisee(corps.recherche, "")
         trouves = [m for m in medecins if (not corps.actifs_seulement or m["en_activite"])
-                   and (not cible or cible in al.identite_normalisee(f"{m['id']} {m['titre']} {m['nom']} {m['prenoms']} {m['domaine']}", ""))]
+                   and (not cible or cible in al.identite_normalisee(f"{m['id']} {m['titre']} {m['nom']} {m['prenoms']} {m['domaine_libelle']}", ""))]
         trouves.sort(key=lambda m: (not m["en_activite"], al.identite_normalisee(m["nom"], m["prenoms"])))
         await _journal(a, s["login"], "medecins_liste", corps.recherche[:40], "ok")
         return {"medecins": trouves[:MAX_MEDECINS_LISTE], "total": len(trouves), "tronque": len(trouves) > MAX_MEDECINS_LISTE or (tronque_serveur and not corps.recherche.strip()), "domaines": domaines}
@@ -467,7 +468,8 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         medecins, tronque_serveur = await _tous_les_medecins(a)
         # La spécialité est un choix FINI (table des domaines) : une valeur inconnue est refusée, sauf celle que le médecin a déjà
         if m["domaine"]:
-            connus = await _domaines(a)
+            domaines = await _domaines(a)
+            connus = {d["code"] for d in domaines}
             actuel = next((x["domaine"] for x in medecins if x["id"] == identifiant), "") if identifiant else ""
             if connus and m["domaine"] not in connus and m["domaine"] != actuel:
                 raise HTTPException(status_code=422, detail=f"Spécialité inconnue : « {m['domaine']} ». Choisissez-la dans la liste.")
@@ -497,6 +499,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         await _journal(a, s["login"], "medecin_enregistrer", f"{action} {identifiant}", "ok" if ok else "non confirmé")
         if not ok:
             raise HTTPException(status_code=502, detail="L'enregistrement a été envoyé mais la base ne le confirme pas : actualisez la liste pour vérifier.")
+        al.avec_libelles(relu, await _domaines(a))
         return {"medecin": relu[0], "ajoute": nouveau}
 
     @api.post("/android/medecins/activite", tags=["Loois mobile (Android)"])
@@ -518,6 +521,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         await _journal(a, s["login"], "medecin_activite", f"{identifiant} {'activé' if corps.en_activite else 'inactivé'}", "ok" if ok else "non confirmé")
         if not ok:
             raise HTTPException(status_code=502, detail="Le changement a été envoyé mais la base ne le confirme pas : actualisez la liste.")
+        al.avec_libelles(apres, await _domaines(a))
         return {"medecin": apres[0]}
 
     @api.post("/android/medecins/supprimer", tags=["Loois mobile (Android)"])

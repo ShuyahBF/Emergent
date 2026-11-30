@@ -8,10 +8,11 @@
     "telephone": "",
     "cellulaire": "70123456",
     "email": "",
-    "domaine": "PEDIATRIE",
+    "domaine": "PED",
     "en_activite": true,
     "commission": 0.0,
-    "retenue": 10.0
+    "retenue": 10.0,
+    "domaine_libelle": "PÉDIATRIE"
   },
   "ajoute": true
 }

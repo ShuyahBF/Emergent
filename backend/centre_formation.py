@@ -37,6 +37,7 @@ COL_PROGRESSIONS = "cf_progressions"    # où chaque apprenant s'est arrêté da
 COL_TENTATIVES = "cf_tentatives"        # chaque évaluation passée
 COL_CODES = "cf_codes"                  # codes WhatsApp à usage unique (jamais en clair)
 COL_ECHANGES = "cf_echanges"            # questions posées à Liluvine (limite par heure, repérage des difficultés)
+COL_PAIEMENTS = "cf_paiements"          # lot 505 : paiements d'une salle payante, par apprenant
 
 ROLE_APPRENANT = "apprenant"
 
@@ -446,3 +447,88 @@ def notes_du_tiroir(tiroir: dict, contenus: List[dict], maxi: int = 12000) -> st
             if c.get(champ):
                 lignes.append(str(c[champ])[:3000])
     return "\n".join(l for l in lignes if l)[:maxi]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# Lot 505 (propriétaire, 30/11/2026) : image de présentation des salles, client de l'apprenant et état de son contrat,
+# durée d'accès accordée à chaque apprenant, salles gratuites ou payantes avec leurs paiements.
+# ---------------------------------------------------------------------------------------------------------------------------
+IMAGE_SALLE_MAX = 4 * 1024 * 1024        # image de présentation d'une salle : 4 Mo au plus
+ACCES_JOURS_MAX = 3650                   # durée d'accès accordée : 10 ans au plus
+DEVISE_DEFAUT = "FCFA"
+
+# Moyens de paiement proposés au super-administrateur (liste finie : liste déroulante)
+MOYENS_PAIEMENT = {"orange_money": "Orange Money", "moov_money": "Moov Money", "wave": "Wave", "sank_money": "Sank Money", "coris_money": "Coris Money",
+                   "especes": "Espèces", "virement": "Virement bancaire", "cheque": "Chèque", "autre": "Autre"}
+
+
+def acces_apprenant(profil: Optional[dict], instant: float) -> Dict[str, Any]:
+    """Durée d'accès d'un apprenant au centre : illimitée (aucune durée fixée) ou limitée à N jours comptés depuis le jour où le
+    super-administrateur l'a accordée. Rend le mode, la date de fin, les jours restants et si l'accès est expiré."""
+    jours = (profil or {}).get("acces_jours")
+    try:
+        jours = int(jours) if jours is not None else None
+    except (TypeError, ValueError):
+        jours = None
+    if not jours or jours <= 0:
+        return {"mode": "illimite", "jours": None, "debut": None, "fin": None, "jours_restants": None, "expire": False}
+    brut = (profil or {}).get("acces_debut_s")
+    try:
+        debut = float(brut) if brut is not None else instant
+    except (TypeError, ValueError):
+        debut = instant
+    fin = debut + jours * 86400
+    reste = fin - instant
+    return {"mode": "limite", "jours": jours, "debut": debut, "fin": fin, "expire": reste <= 0,
+            "jours_restants": 0 if reste <= 0 else int((reste + 86399) // 86400)}
+
+
+def situation_salle(salle: dict, paiements: List[dict]) -> Dict[str, Any]:
+    """Situation d'un apprenant devant une salle : gratuite, ou payante avec le coût, le total déjà payé, le reste à payer
+    et l'ouverture de l'accès (ouvert quand le coût est entièrement payé)."""
+    cout = max(0, int(salle.get("cout") or 0))
+    if not salle.get("payant") or cout <= 0:
+        return {"payant": False, "cout": 0, "devise": salle.get("devise") or DEVISE_DEFAUT, "paye": 0, "reste": 0, "ouvert": True}
+    paye = sum(max(0, int(p.get("montant") or 0)) for p in paiements)
+    return {"payant": True, "cout": cout, "devise": salle.get("devise") or DEVISE_DEFAUT, "paye": paye, "reste": max(0, cout - paye), "ouvert": paye >= cout}
+
+
+def paiement_valide(brut: Any) -> Optional[Dict[str, Any]]:
+    """Paiement saisi par le super-administrateur : date AAAA-MM-JJ, montant entier positif, moyen de la liste, référence facultative."""
+    if not isinstance(brut, dict):
+        return None
+    date = texte_propre(brut.get("date"), 10)
+    try:
+        montant = int(brut.get("montant"))
+    except (TypeError, ValueError):
+        return None
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) or not 0 < montant <= 100_000_000 or brut.get("moyen") not in MOYENS_PAIEMENT:
+        return None
+    try:
+        time.strptime(date, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return {"date": date, "montant": montant, "moyen": brut["moyen"], "reference": texte_propre(brut.get("reference"), 60), "note": texte_propre(brut.get("note"), 300)}
+
+
+def contrat_lisible(client: Optional[dict], etat: Optional[dict]) -> Dict[str, Any]:
+    """État du contrat d'un client SAWALI, en clair : « actif », « en période de grâce », « expiré », « suspendu », « sans contrat ».
+    `etat` = résultat de abonnement_acces.etat_client (None si le calcul n'a pas pu se faire)."""
+    if not client:
+        return {"statut": "inconnu", "libelle": "Client introuvable", "echeance": None, "numero": None}
+    numero, echeance = client.get("contract_number") or None, (etat or {}).get("echeance")
+    compte = (client.get("account_status") or "active").lower()
+    statut_abonnement = (etat or {}).get("statut")
+    if compte != "active":
+        statut, libelle = "suspendu", "Compte suspendu" if compte == "suspended" else "Compte désactivé"
+    elif statut_abonnement == "a_jour":
+        statut, libelle = "actif", "Contrat actif"
+    elif statut_abonnement == "grace":
+        statut, libelle = "grace", "Contrat échu, en période de grâce"
+    elif statut_abonnement == "expire":
+        statut, libelle = "expire", "Contrat expiré"
+    elif numero or client.get("contract_signed_at"):
+        statut, libelle = "actif", "Contrat sans échéance"
+    else:
+        statut, libelle = "sans_contrat", "Sans contrat"
+    return {"statut": statut, "libelle": libelle, "echeance": echeance, "numero": numero}

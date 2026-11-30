@@ -3,17 +3,29 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import { API } from "@/lib/api";
 import { centreApi, dateHeure, messageErreur } from "./centreApi";
 import { useCentre } from "./CentreCadre";
-import { Attente, BarreAvancement, Bouton, BoutonIcone, Etat, Pico } from "./outils";
+import { Attente, BarreAvancement, Bouton, BoutonIcone, Etat, Modale, Pico } from "./outils";
+
+/** Montant lisible : « 10 000 FCFA ». */
+const montant = (n, devise) => `${Number(n || 0).toLocaleString("fr-FR")} ${devise || "FCFA"}`;
+
+/** Badge d'une salle : gratuite, payante (coût), payée, ou reste à payer. Texte + pictogramme, jamais la couleur seule. */
+export function BadgeSalle({ p }) {
+  if (!p?.payant) return <span className="badge e-fini"><Pico nom="ok" taille={12} />Gratuit</span>;
+  if (p.ouvert && p.paye >= p.cout) return <span className="badge e-fini"><Pico nom="valide" taille={12} />Payé</span>;
+  if (p.paye > 0 && !p.ouvert) return <span className="badge e-payant"><Pico nom="paiement" taille={12} />Reste {montant(p.reste, p.devise)}</span>;
+  return <span className="badge e-payant"><Pico nom="paiement" taille={12} />Payant · {montant(p.cout, p.devise)}</span>;
+}
 
 /** Carte d'un tiroir : nom du logiciel, avancement, état, nombre de contenus et de questions, dernière évaluation. */
 function CarteTiroir({ t, ouvrir }) {
   const classe = t.etat === "terminé" ? "termine" : t.etat === "en cours" ? "en-cours" : "";
   return (
-    <button type="button" className={`carte-tiroir ${classe}`} onClick={() => ouvrir(t.id)} title={`Ouvrir le tiroir ${t.nom}`}>
+    <button type="button" className={`carte-tiroir ${classe} ${t.verrou ? "verrou" : ""}`} onClick={() => ouvrir(t.id, t.verrou)} title={t.verrou ? `Tiroir ${t.nom} : salle payante, accès non ouvert` : `Ouvrir le tiroir ${t.nom}`}>
       <div className="actions" style={{ justifyContent: "space-between" }}>
-        <Etat etat={t.etat} />
+        {t.verrou ? <span className="badge e-alerte"><Pico nom="cadenas" taille={12} />Accès non ouvert</span> : <Etat etat={t.etat} />}
         {!t.publie && <span className="badge e-brouillon"><Pico nom="masquer" taille={12} />Non publié</span>}
       </div>
       <h3>{t.nom}</h3>
@@ -36,6 +48,7 @@ export default function Accueil() {
   const [donnees, setDonnees] = useState(null);
   const [salle, setSalle] = useState("");                   // salle affichée (onglet)
   const [filtre, setFiltre] = useState("");                 // recherche d'un tiroir par son nom
+  const [ferme, setFerme] = useState(false);                // fenêtre « salle payante : accès non ouvert »
 
   const charger = useCallback(async () => {
     const r = await centreApi.get("/centre/accueil");
@@ -54,7 +67,7 @@ export default function Accueil() {
     } catch (e) { toast.error(`Échec de l'actualisation : ${messageErreur(e)}`); }
   };
 
-  const ouvrir = (id) => nav(`/centre/tiroir/${id}`);
+  const ouvrir = (id, verrou) => (verrou ? setFerme(true) : nav(`/centre/tiroir/${id}`));
   const courante = donnees?.salles.find((s) => s.id === salle);
   const tiroirs = useMemo(() => {
     const mot = filtre.trim().toLowerCase();
@@ -102,14 +115,28 @@ export default function Accueil() {
           <p className="vide">Aucune salle n'est encore ouverte.{moi.admin && " Créez la première dans « Administration Du Centre »."}</p>
         ) : (
           <>
-            <div className="onglets" role="tablist">
+            {/* Lot 505 — chaque salle est une VIGNETTE : son image de présentation, son nom, sa description, gratuite ou payante */}
+            <div className="grille-salles" role="tablist">
               {donnees.salles.map((s) => (
-                <button type="button" role="tab" key={s.id} aria-selected={s.id === salle} className={`onglet ${s.id === salle ? "actif" : ""}`} onClick={() => { setSalle(s.id); setFiltre(""); }}>
-                  <Pico nom={s.type} taille={16} />{s.nom}<span className="pastille" aria-label={`${s.tiroirs.length} tiroir(s)`}>{s.tiroirs.length}</span>
+                <button type="button" role="tab" key={s.id} aria-selected={s.id === salle} className="vignette-salle" onClick={() => { setSalle(s.id); setFiltre(""); }} title={`Voir les tiroirs de la salle ${s.nom}`}>
+                  <span className="visuel">
+                    <BadgeSalle p={s.paiement} />
+                    {s.image ? <img src={`${API}/centre/public/salles/${s.id}/image?v=${s.image}`} alt="" loading="lazy" /> : <Pico nom={s.type} taille={44} />}
+                  </span>
+                  <span className="texte">
+                    <h3>{s.nom}</h3>
+                    {s.description && <p>{s.description}</p>}
+                    <small><Pico nom={s.type} taille={13} /> {s.tiroirs.length} tiroir(s){!s.publie && " · non publiée"}</small>
+                  </span>
                 </button>
               ))}
             </div>
-            {courante?.description && <p className="aide">{courante.description}</p>}
+            {courante && <h2 style={{ marginTop: 0 }}><Pico nom="tiroir" /> Tiroirs De « {courante.nom} »</h2>}
+            {courante?.paiement?.payant && !courante.paiement.ouvert && (
+              <p className="carte surface" style={{ marginBottom: 16 }}><span><Pico nom="cadenas" /> Salle payante : {montant(courante.paiement.cout, courante.paiement.devise)}
+                {courante.paiement.paye > 0 && <> · déjà réglé {montant(courante.paiement.paye, courante.paiement.devise)}, reste <b>{montant(courante.paiement.reste, courante.paiement.devise)}</b></>}.
+                Ses tiroirs s'ouvrent dès que SAWALI a enregistré votre paiement.</span></p>
+            )}
             {(courante?.tiroirs.length || 0) > 8 && (
               <div className="ligne-form"><input className="recherche" type="search" placeholder="Chercher un logiciel…" value={filtre} onChange={(e) => setFiltre(e.target.value)} aria-label="Chercher un tiroir" /></div>
             )}
@@ -119,6 +146,14 @@ export default function Accueil() {
           </>
         )}
       </section>
+      {ferme && (
+        <Modale titre="Salle payante" fermer={() => setFerme(false)}>
+          <p style={{ margin: 0 }}><Pico nom="cadenas" /> L'accès à cette salle n'est pas encore ouvert pour vous.</p>
+          {courante?.paiement && <p style={{ margin: 0 }}>Coût : <b>{montant(courante.paiement.cout, courante.paiement.devise)}</b>{courante.paiement.paye > 0 && <> · reste à régler : <b className="alerte-texte">{montant(courante.paiement.reste, courante.paiement.devise)}</b></>}</p>}
+          <p className="aide" style={{ margin: 0 }}>Réglez auprès de SAWALI SMART SYSTEMS : dès que votre paiement est enregistré, les tiroirs de la salle s'ouvrent.</p>
+          <div className="actions"><Bouton nom="fermer" onClick={() => setFerme(false)}>Fermer</Bouton></div>
+        </Modale>
+      )}
       {moi.admin && <p style={{ marginTop: 24 }}><Bouton nom="admin" onClick={() => nav("/centre/admin")}>Administrer le centre</Bouton></p>}
     </>
   );

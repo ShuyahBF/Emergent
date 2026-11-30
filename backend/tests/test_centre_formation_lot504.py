@@ -198,7 +198,8 @@ def client():
 
     setup_centre_formation_routes(db=db, api=api, get_current_user=utilisateur, hash_password=lambda m: f"hache:{m}", creer_jeton=creer_jeton,
                                   stockage=ETAT["stockage"], envoyer_code=envoyer_code, appeler_ia=appeler_ia, transcrire=transcrire,
-                                  est_super_admin=lambda u: u.get("id") == "admin-1", avant_connexion=avant_connexion)
+                                  est_super_admin=lambda u: u.get("id") == "admin-1", avant_connexion=avant_connexion,
+                                  etat_contrat=lambda c: {"statut": "expire" if c.get("contract_number") == "C-2026-014" else "a_jour", "echeance": "2026-12-31"})
     app.include_router(api)
     with TestClient(app) as c:
         c.portal.call(db.settings.insert_one, {"_id": "global", "wa_access_token": "x", "wa_phone_number_id": "1"})
@@ -402,3 +403,106 @@ def test_limite_de_demandes_par_adresse_ip(client):
         assert client.post("/api/centre/public/code", json={"whatsapp": f"70 00 00 {n:02d}", "usage": "inscription"}).status_code == 200
     assert client.post("/api/centre/public/code", json={"whatsapp": "70 00 01 00", "usage": "inscription"}).status_code == 429
     assert time.time() > 0
+
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# Lot 505 — image des salles, client de l'apprenant, durée d'accès, salles payantes et paiements
+# ---------------------------------------------------------------------------------------------------------------------------
+def test_lot505_logique():
+    assert cf.acces_apprenant({}, 1000.0)["mode"] == "illimite" and cf.acces_apprenant({"acces_jours": 0}, 1000.0)["expire"] is False
+    a = cf.acces_apprenant({"acces_jours": 30, "acces_debut_s": 0.0}, 86400 * 29.5)
+    assert a["mode"] == "limite" and a["jours_restants"] == 1 and a["expire"] is False
+    assert cf.acces_apprenant({"acces_jours": 30, "acces_debut_s": 0.0}, 86400 * 30.0)["expire"] is True
+    assert cf.situation_salle({"payant": False, "cout": 5000}, [])["ouvert"] is True
+    s = cf.situation_salle({"payant": True, "cout": 10000}, [{"montant": 4000}])
+    assert (s["paye"], s["reste"], s["ouvert"]) == (4000, 6000, False)
+    assert cf.situation_salle({"payant": True, "cout": 10000}, [{"montant": 4000}, {"montant": 6000}])["ouvert"] is True
+    assert cf.paiement_valide({"date": "2026-11-30", "montant": 5000, "moyen": "orange_money", "reference": "PP261130.1"})["montant"] == 5000
+    for faux in ({"date": "2026-13-40", "montant": 5, "moyen": "wave"}, {"date": "2026-11-30", "montant": 0, "moyen": "wave"}, {"date": "2026-11-30", "montant": 5, "moyen": "troc"}):
+        assert cf.paiement_valide(faux) is None
+    assert cf.contrat_lisible({"id": "c"}, {"statut": "sans_echeance"})["statut"] == "sans_contrat"
+    assert cf.contrat_lisible({"id": "c", "contract_number": "C-1"}, {"statut": "a_jour", "echeance": "2026-12-31"})["libelle"] == "Contrat actif"
+    assert cf.contrat_lisible({"id": "c"}, {"statut": "expire"})["statut"] == "expire"
+    assert cf.contrat_lisible({"id": "c", "account_status": "suspended"}, {"statut": "a_jour"})["statut"] == "suspendu"
+    assert cf.contrat_lisible(None, None)["statut"] == "inconnu"
+
+
+def test_lot505_salle_payante_client_et_duree_d_acces(client):
+    salle, tiroir, texte, video = _monter_un_tiroir(client)
+    db = ETAT["db"]
+    # Image de présentation de la salle : déposée par le super-administrateur, servie à l'accueil
+    assert client.get(f"/api/centre/public/salles/{salle['id']}/image").status_code == 404
+    assert client.post(f"/api/centre/admin/salles/{salle['id']}/image", files={"fichier": ("salle.exe", b"x", "image/png")}).status_code == 400
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 200
+    assert client.post(f"/api/centre/admin/salles/{salle['id']}/image", files={"fichier": ("salle.png", png, "image/png")}).status_code == 200
+    image = client.get(f"/api/centre/public/salles/{salle['id']}/image")
+    assert image.status_code == 200 and image.content == png and image.headers["content-type"] == "image/png"
+    # La salle devient payante
+    assert client.put(f"/api/centre/admin/salles/{salle['id']}", json={"type": "formation", "nom": "Formations", "description": "Nos logiciels de santé",
+                                                                        "publie": True, "payant": True, "cout": 10000}).status_code == 200
+    assert client.get(f"/api/centre/public/salles/{salle['id']}/image").status_code == 200           # l'image survit à la modification
+    # Un client SAWALI (contrat expiré) et un apprenant
+    client.portal.call(db.users.insert_one, {"id": "cli-1", "role": "client", "company": "Pharmacie du Progrès", "email": "p@x.bf", "account_status": "active",
+                                             "contract_number": "C-2026-014", "etat_test": "expire"})
+    r = _inscrire(client)
+    uid = r.json()["user"]["id"]
+    apprenant = {"id": uid, "role": "apprenant", "full_name": "BADINI Awa"}
+    ETAT["utilisateur"] = apprenant
+    accueil = client.get("/api/centre/accueil").json()
+    s = accueil["salles"][0]
+    assert s["image"] and s["description"] == "Nos logiciels de santé" and s["paiement"] == {"payant": True, "cout": 10000, "devise": "FCFA", "paye": 0, "reste": 10000, "ouvert": False}
+    assert s["tiroirs"][0]["verrou"] is True
+    ferme = client.get(f"/api/centre/tiroirs/{tiroir['id']}")
+    assert ferme.status_code == 402 and "10000 FCFA" in ferme.json()["detail"]
+    assert client.get(f"/api/centre/contenus/{video['id']}/acces").status_code == 402               # le contenu d'une salle non payée ne s'ouvre pas
+    assert client.get("/api/centre/moi").json()["client"] is None
+    assert client.post("/api/centre/admin/paiements", json={"user_id": uid, "salle_id": salle["id"], "date": "2026-11-30", "montant": 1, "moyen": "wave"}).status_code == 403
+
+    # ---- super-administrateur : client, paiements ----
+    ETAT["utilisateur"] = SUPER
+    ligne = client.get("/api/centre/admin/apprenants").json()["apprenants"][0]
+    assert ligne["client"] is None and ligne["client_renseigne"] is False and ligne["acces"]["mode"] == "illimite"
+    assert client.get("/api/centre/admin/clients").json()["clients"] == [{"id": "cli-1", "nom": "Pharmacie du Progrès",
+        "contrat": {"statut": "expire", "libelle": "Contrat expiré", "echeance": "2026-12-31", "numero": "C-2026-014"}}]
+    assert client.put(f"/api/centre/admin/apprenants/{uid}", json={"client_id": "inconnu"}).status_code == 404
+    fixe = client.put(f"/api/centre/admin/apprenants/{uid}", json={"client_id": "cli-1", "acces_jours": 30}).json()
+    assert fixe["client"]["contrat"]["libelle"] == "Contrat expiré" and fixe["acces"]["jours_restants"] == 30
+    ligne = client.get("/api/centre/admin/apprenants").json()["apprenants"][0]
+    assert ligne["client"]["nom"] == "Pharmacie du Progrès" and ligne["client_renseigne"] is True and ligne["acces"]["mode"] == "limite"
+    # Paiement refusé s'il est mal formé ; acompte : la salle reste fermée
+    corps = {"user_id": uid, "salle_id": salle["id"], "date": "2026-11-30", "moyen": "orange_money"}
+    assert client.post("/api/centre/admin/paiements", json={**corps, "montant": 4000, "moyen": "troc"}).status_code == 400
+    acompte = client.post("/api/centre/admin/paiements", json={**corps, "montant": 4000}).json()
+    assert acompte["paiement"]["preuve"] == "declare" and acompte["salles"][0]["reste"] == 6000 and acompte["salles"][0]["ouvert"] is False
+    # Solde avec une référence retrouvée dans les SMS de paiement reçus par SAWALI : « vérifié par SMS »
+    import time as _t
+    from datetime import datetime, timezone
+    mois = datetime.now(timezone.utc).strftime("%Y-%m")
+    client.portal.call(db.settings.insert_one, {"_id": f"transactions-sms:{mois}", "items": [
+        {"k": "sms-1", "genre": "RECETTE", "reference": "PP2611.30.A1", "montant": 6000, "ms": _t.time() * 1000}]})
+    solde = client.post("/api/centre/admin/paiements", json={**corps, "montant": 6000, "reference": "pp261130a1"}).json()
+    assert solde["paiement"]["preuve"] == "sms" and solde["salles"][0]["ouvert"] is True and solde["salles"][0]["paye"] == 10000
+    # Le même SMS ne prouve pas un second paiement
+    encore = client.post("/api/centre/admin/paiements", json={**corps, "montant": 6000, "reference": "PP261130A1"}).json()
+    assert encore["paiement"]["preuve"] == "declare"
+    assert client.delete(f"/api/centre/admin/paiements/{encore['paiement']['id']}").status_code == 200
+    assert client.get("/api/centre/admin/apprenants").json()["apprenants"][0]["paye"] == 10000
+
+    # ---- l'apprenant : salle ouverte, client affiché en clair, puis accès expiré ----
+    ETAT["utilisateur"] = apprenant
+    assert client.get(f"/api/centre/tiroirs/{tiroir['id']}").status_code == 200
+    assert client.get("/api/centre/accueil").json()["salles"][0]["tiroirs"][0]["verrou"] is False
+    moi = client.get("/api/centre/moi").json()
+    assert moi["client"]["nom"] == "Pharmacie du Progrès" and moi["client"]["contrat"]["statut"] == "expire" and moi["acces"]["jours_restants"] == 30
+    client.portal.call(db[cf.COL_PROFILS].update_one, {"user_id": uid}, {"$set": {"acces_debut_s": _t.time() - 31 * 86400}})
+    expire = client.get("/api/centre/accueil")
+    assert expire.status_code == 403 and "Accès expiré" in expire.json()["detail"]
+    assert client.get(f"/api/centre/tiroirs/{tiroir['id']}").status_code == 403
+    assert client.get("/api/centre/moi").json()["acces"]["expire"] is True                          # « Mon compte » reste lisible
+    # Le super-administrateur prolonge : même durée, « renouveler » repart d'aujourd'hui
+    ETAT["utilisateur"] = SUPER
+    assert client.put(f"/api/centre/admin/apprenants/{uid}", json={"client_id": "cli-1", "acces_jours": 30}).json()["acces"]["expire"] is True
+    assert client.put(f"/api/centre/admin/apprenants/{uid}", json={"client_id": "cli-1", "acces_jours": 30, "renouveler": True}).json()["acces"]["jours_restants"] == 30
+    assert client.put(f"/api/centre/admin/apprenants/{uid}", json={"client_id": None, "acces_jours": None}).json()["acces"]["mode"] == "illimite"
+    ETAT["utilisateur"] = apprenant
+    assert client.get("/api/centre/accueil").status_code == 200

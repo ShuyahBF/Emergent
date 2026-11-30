@@ -3,9 +3,9 @@
 // champ secret avec œil (règle 22), en-tête de colonne triable (règle 19), avatars proposés, jauge d'attente.
 import { useEffect, useState } from "react";
 import {
-  ArrowLeft, ArrowDown, ArrowUp, ArrowUpDown, AudioLines, BadgeCheck, BookOpen, Bot, Brain, Check, ChevronLeft, ChevronRight, CircleCheck, CircleUser, CircleX,
+  ArrowLeft, ArrowDown, ArrowUp, ArrowUpDown, AudioLines, BadgeCheck, Banknote, BookOpen, Bot, Brain, Building2, CalendarClock, Check, ChevronLeft, ChevronRight, CircleCheck, CircleUser, CircleX,
   ClipboardCheck, Cloud, Cog, Compass, DoorOpen, Eye, EyeOff, FileText, Film, Fingerprint, Flame, Flower2, FolderOpen, Gem, GraduationCap, Heart, Hourglass,
-  Image as ImageIcone, KeyRound, Leaf, Lightbulb, Link2, ListChecks, LogIn, LogOut, Mail, Menu, MessageCircle, Moon, Mountain, Pencil, Play, Plus, Presentation,
+  Image as ImageIcone, KeyRound, Leaf, Lightbulb, Link2, ListChecks, Lock, LogIn, LogOut, Mail, Menu, MessageCircle, Moon, Mountain, Pencil, Play, Plus, Presentation,
   RefreshCw, Rocket, Save, Send, Settings, ShieldCheck, Smartphone, Sparkles, Star, Sun, Trash2, TreePalm, TriangleAlert, Upload, UserPlus, Users, X, Zap, Circle, Type,
 } from "lucide-react";
 
@@ -17,6 +17,7 @@ const ICONES = {
   video: Film, audio: AudioLines, image: ImageIcone, pdf: FileText, texte: Type, evaluation: ClipboardCheck, reponses: ListChecks, liluvine: Bot, ia: Sparkles,
   attention: Lightbulb, modifier: Pencil, deposer: Upload, apprenants: Users, inscrire: UserPlus, alerte: TriangleAlert, contenus: BookOpen, precedent: ChevronLeft,
   suivant: ChevronRight, coche: Check, attente: Hourglass, formation: GraduationCap, demonstration: Compass, presentation: Presentation, difficulte: Brain, reglage: Cog,
+  cadenas: Lock, paiement: Banknote, client: Building2, duree: CalendarClock,
 };
 
 export function Pico({ nom, taille = 18, ...reste }) {

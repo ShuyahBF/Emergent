@@ -62,6 +62,7 @@ export default function Admin() {
   const [arbre, setArbre] = useState(null);                 // salles, tiroirs, contenus, listes
   const [onglet, setOnglet] = useState("salles");
   const [rechSalles, setRechSalles] = useState("");           // recherche au-dessus du tableau des salles
+  const [rechContenus, setRechContenus] = useState("");         // recherche au-dessus du tableau des contenus
   const [rechTiroirs, setRechTiroirs] = useState("");          // recherche au-dessus du tableau des tiroirs
   const [salleId, setSalleId] = useState("");               // salle dont on voit les tiroirs
   const [tiroirId, setTiroirId] = useState("");             // tiroir dont on voit les contenus / l'évaluation
@@ -95,7 +96,8 @@ export default function Admin() {
     const r = await centreApi.get("/centre/admin/arbre");
     setArbre(r.data);
     setSalleId((s) => (r.data.salles.some((x) => x.id === s) ? s : r.data.salles[0]?.id || ""));
-    setTiroirId((t) => (r.data.tiroirs.some((x) => x.id === t) ? t : r.data.tiroirs[0]?.id || ""));
+    // au premier chargement : le tiroir choisi est le premier de la première salle (les contenus suivent la sélection)
+    setTiroirId((t) => (r.data.tiroirs.some((x) => x.id === t) ? t : (r.data.tiroirs.find((x) => x.salle_id === r.data.salles[0]?.id) || r.data.tiroirs[0])?.id || ""));
     return r.data;
   }, []);
   const chargerDetail = useCallback(async (id) => {
@@ -142,8 +144,8 @@ export default function Admin() {
 
   // ---- données dérivées et tris (toujours avant tout « return ») ----
   const salles = useMemo(() => arbre?.salles || [], [arbre]);
-  // Tous les tiroirs (de toutes les salles), avec le nom de leur salle et leur nombre de contenus
-  const tiroirsSalle = useMemo(() => (arbre?.tiroirs || []).map((t) => ({ ...t, nom_salle: (arbre?.salles || []).find((x) => x.id === t.salle_id)?.nom || "—", nb_contenus: (arbre?.contenus || []).filter((c) => c.tiroir_id === t.id).length })), [arbre]);
+  // Tiroirs de la SALLE SÉLECTIONNÉE (clic sur une ligne de l'onglet Salles), avec leur nombre de contenus
+  const tiroirsSalle = useMemo(() => (arbre?.tiroirs || []).filter((t) => t.salle_id === salleId).map((t) => ({ ...t, nom_salle: (arbre?.salles || []).find((x) => x.id === t.salle_id)?.nom || "—", nb_contenus: (arbre?.contenus || []).filter((c) => c.tiroir_id === t.id).length })), [arbre, salleId]);
   // Recherche sans accents ni majuscules ; plusieurs mots = tous doivent se retrouver
   const sansAccent = (x) => String(x ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const correspond = (q, ...champs) => { const t = sansAccent(champs.join(" ")); return sansAccent(q).split(/\s+/).filter(Boolean).every((m) => t.includes(m)); };
@@ -153,7 +155,8 @@ export default function Admin() {
   const triSalles = useTri(sallesVues, { ordre: (l) => l.ordre, nom: (l) => l.nom, type: (l) => arbre?.types_salle[l.type], tiroirs: (l) => l.nb_tiroirs, cout: (l) => (l.payant ? l.cout : 0), publie: (l) => (l.publie ? "Publié" : "Brouillon") });
   const tiroirsVus = useMemo(() => tiroirsSalle.filter((t) => correspond(rechTiroirs, t.nom, t.nom_salle, t.ordre, t.publie ? "publié" : "brouillon")), [tiroirsSalle, rechTiroirs]);
   const triTiroirs = useTri(tiroirsVus, { salle: (l) => l.nom_salle, ordre: (l) => l.ordre, nom: (l) => l.nom, contenus: (l) => l.nb_contenus, publiees: (l) => l.questions_publiees, brouillons: (l) => l.questions_brouillon, publie: (l) => (l.publie ? "Publié" : "Brouillon") });
-  const triContenus = useTri(contenusTiroir, { ordre: (l) => l.ordre, titre: (l) => l.titre, type: (l) => arbre?.types_contenu[l.type], taille: (l) => l.taille || 0, publie: (l) => (l.publie ? "Publié" : "Brouillon"), cree: (l) => l.cree_le });
+  const contenusVus = useMemo(() => contenusTiroir.filter((c) => correspond(rechContenus, c.titre, c.ordre, arbre?.types_contenu[c.type], c.publie ? "publié" : "brouillon")), [contenusTiroir, rechContenus, arbre]);
+  const triContenus = useTri(contenusVus, { ordre: (l) => l.ordre, titre: (l) => l.titre, type: (l) => arbre?.types_contenu[l.type], taille: (l) => l.taille || 0, publie: (l) => (l.publie ? "Publié" : "Brouillon"), cree: (l) => l.cree_le });
   const difficulteDe = useMemo(() => Object.fromEntries((detail?.difficultes || []).map((x) => [x.question_id, x])), [detail]);
   const triQuestions = useTri(detail?.questions || [], { enonce: (l) => l.enonce, origine: (l) => l.origine, statut: (l) => l.statut, reponses: (l) => difficulteDe[l.id]?.reponses ?? 0, echec: (l) => difficulteDe[l.id]?.taux_echec ?? 0 });
   const apprenantsFiltres = useMemo(() => (apprenants || []).filter((a) => filtreApprenants === "tous" || (filtreApprenants === "en_ligne" && a.en_ligne)
@@ -167,6 +170,8 @@ export default function Admin() {
   if (!arbre) return <Attente texte="Patientez… chargement du centre" />;
 
   const tiroirChoisi = arbre.tiroirs.find((t) => t.id === tiroirId);
+  // Sélection d'une salle : l'onglet Tiroirs ne montre que ses tiroirs ; le tiroir choisi devient le premier de cette salle (ses contenus suivent)
+  const choisirSalle = (id) => { setSalleId(id); setTiroirId((arbre.tiroirs.find((t) => t.salle_id === id) || {}).id || ""); };
   const nomSalle = (id) => salles.find((s) => s.id === id)?.nom || "—";
 
   // Bouton « Actualiser » : toast « en cours » puis résultat chiffré (règle 17)
@@ -357,13 +362,13 @@ export default function Admin() {
     try { await centreApi.post(`/centre/admin/tiroirs/${tiroirId}/analyser`); await chargerDetail(tiroirId); } catch (e) { toast.error(messageErreur(e)); }
   };
 
-  const ONGLETS = [["salles", "Salles", "salle", salles.length], ["tiroirs", "Tiroirs", "tiroir", arbre.tiroirs.length], ["contenus", "Contenus", "contenus", arbre.contenus.length],
+  const ONGLETS = [["salles", "Salles", "salle", sallesVues.length], ["tiroirs", "Tiroirs", "tiroir", tiroirsVus.length], ["contenus", "Contenus", "contenus", contenusVus.length],
                    ["evaluations", "Évaluations Et IA", "ia", null], ["apprenants", "Apprenants", "apprenants", apprenants?.length ?? null],
                    ["stats", "Statistiques", "stats", null], ["voix", "Voix Et Médias IA", "voix", null]];
   // Choix du tiroir (liste déroulante groupée par salle : la liste peut être longue)
   const choixTiroir = (
     <label className="champ" style={{ flex: "1 1 260px", maxWidth: 420 }}>Tiroir
-      <select value={tiroirId} onChange={(e) => setTiroirId(e.target.value)}>
+      <select value={tiroirId} onChange={(e) => { setTiroirId(e.target.value); const t = arbre.tiroirs.find((x) => x.id === e.target.value); if (t) setSalleId(t.salle_id); }}>
         {arbre.tiroirs.length === 0 && <option value="">Aucun tiroir : créez-en un dans l'onglet « Tiroirs »</option>}
         {salles.map((s) => <optgroup key={s.id} label={s.nom}>{arbre.tiroirs.filter((t) => t.salle_id === s.id).map((t) => <option key={t.id} value={t.id}>{t.nom}</option>)}</optgroup>)}
       </select>
@@ -399,7 +404,7 @@ export default function Admin() {
               <thead><tr><ThTri cle="ordre" {...triSalles} nombre>Ordre</ThTri><ThTri cle="nom" {...triSalles}>Salle</ThTri><ThTri cle="type" {...triSalles}>Type</ThTri>
                 <ThTri cle="tiroirs" {...triSalles} nombre>Tiroirs</ThTri><ThTri cle="cout" {...triSalles} nombre>Accès</ThTri><ThTri cle="publie" {...triSalles}>État</ThTri><th>Actions</th></tr></thead>
               <tbody>{triSalles.lignes.map((s) => (
-                <tr key={s.id} className={`cliquable ${s.id === salleId ? "ligne-selectionnee" : ""}`} aria-selected={s.id === salleId} onClick={() => setSalleId(s.id)}>
+                <tr key={s.id} className={`cliquable ${s.id === salleId ? "ligne-selectionnee" : ""}`} aria-selected={s.id === salleId} onClick={() => choisirSalle(s.id)}>
                   <td className="nombre">{s.ordre}</td>
                   <td className="ref">{s.image ? <img className="mini-image" src={`${API}/centre/public/salles/${s.id}/image?v=${s.image}`} alt="" /> : <span className="mini-image"><Pico nom="image" taille={14} /></span>} {s.nom}</td>
                   <td><Pico nom={s.type} taille={14} /> {arbre.types_salle[s.type]}</td>
@@ -419,25 +424,25 @@ export default function Admin() {
       {/* ================================================= 1 bis. TIROIRS ================================================= */}
       {onglet === "tiroirs" && (
         <>
-          <div className="entete-page" style={{ marginBottom: 12 }}><h2 style={{ margin: 0 }}><Pico nom="tiroir" /> Tiroirs</h2>
+          <div className="entete-page" style={{ marginBottom: 12 }}><h2 style={{ margin: 0 }}><Pico nom="tiroir" /> Tiroirs De La Salle « {nomSalle(salleId)} »</h2>
             <div className="actions"><BoutonIcone nom="ajouter" titre="Créer un tiroir" variante="accent" onClick={() => ouvrir("tiroir", { salle_id: salleId || salles[0]?.id || "", nom: "", description: "", ordre: tiroirsSalle.length + 1, publie: false })} /></div></div>
           <div className="recherche-tableau" style={{ margin: "0 0 12px" }}><label className="champ" style={{ margin: 0 }}><span style={{ display: "flex", gap: 8, alignItems: "center" }}><Pico nom="chercher" taille={16} /><input type="search" value={rechTiroirs} onChange={(e) => setRechTiroirs(e.target.value)} placeholder="Rechercher un tiroir (nom, salle, état…)" aria-label="Rechercher un tiroir (nom, salle, état…)" /></span></label></div>
-          {tiroirsSalle.length === 0 ? <p className="vide">Aucun tiroir : un tiroir porte le nom d'un logiciel, d'un site ou d'un produit (Aizenta, Biolog, e-Kol…).</p> : tiroirsVus.length === 0 ? <p className="vide">Aucun tiroir ne correspond à « {rechTiroirs} ».</p> : (
+          {tiroirsSalle.length === 0 ? <p className="vide">Cette salle n'a pas encore de tiroir : un tiroir porte le nom d'un logiciel, d'un site ou d'un produit (Aizenta, Biolog, e-Kol…).</p> : tiroirsVus.length === 0 ? <p className="vide">Aucun tiroir ne correspond à « {rechTiroirs} ».</p> : (
             <Cadre lignes={tiroirsVus.length}><table>
-              <thead><tr><ThTri cle="salle" {...triTiroirs}>Salle</ThTri><ThTri cle="ordre" {...triTiroirs} nombre>Ordre</ThTri><ThTri cle="nom" {...triTiroirs}>Tiroir</ThTri><ThTri cle="contenus" {...triTiroirs} nombre>Contenus</ThTri>
+              <thead><tr><ThTri cle="ordre" {...triTiroirs} nombre>Ordre</ThTri><ThTri cle="nom" {...triTiroirs}>Tiroir</ThTri><ThTri cle="contenus" {...triTiroirs} nombre>Contenus</ThTri>
                 <ThTri cle="publiees" {...triTiroirs} nombre>Questions publiées</ThTri><ThTri cle="brouillons" {...triTiroirs} nombre>Brouillons</ThTri><ThTri cle="publie" {...triTiroirs}>État</ThTri><th>Actions</th></tr></thead>
               <tbody>{triTiroirs.lignes.map((t) => (
-                <tr key={t.id}>
-                  <td>{t.nom_salle}</td><td className="nombre">{t.ordre}</td><td className="ref">{t.nom}</td><td className="nombre">{t.nb_contenus}</td>
+                <tr key={t.id} className={`cliquable ${t.id === tiroirId ? "ligne-selectionnee" : ""}`} aria-selected={t.id === tiroirId} onClick={() => setTiroirId(t.id)}>
+                  <td className="nombre">{t.ordre}</td><td className="ref">{t.nom}</td><td className="nombre">{t.nb_contenus}</td>
                   <td className="nombre ok-texte">{t.questions_publiees}</td><td className={`nombre ${t.questions_brouillon ? "alerte-texte" : ""}`}>{t.questions_brouillon}</td><td><Publie oui={t.publie} /></td>
-                  <td><div className="actions">
+                  <td><div className="actions" onClick={(e) => e.stopPropagation()}>
                     <BoutonIcone nom="contenus" titre={`Contenus du tiroir ${t.nom}`} variante="bleu" onClick={() => { setTiroirId(t.id); setOnglet("contenus"); }} />
                     <BoutonIcone nom="ia" titre={`Évaluation et IA du tiroir ${t.nom}`} variante="violet" onClick={() => { setTiroirId(t.id); setOnglet("evaluations"); }} />
                     <BoutonIcone nom="modifier" titre={`Modifier le tiroir ${t.nom}`} onClick={() => ouvrir("tiroir", t)} />
                     <BoutonIcone nom="supprimer" titre={`Supprimer le tiroir ${t.nom}`} variante="danger" onClick={() => supprimer(`le tiroir « ${t.nom} »`, `/centre/admin/tiroirs/${t.id}`)} />
                   </div></td>
                 </tr>))}</tbody>
-              <tfoot className="totaux"><tr><td className="nombre">{tiroirsVus.length}</td><td colSpan={2}>tiroir(s){rechTiroirs ? ` (sur ${tiroirsSalle.length})` : ""}</td><td className="nombre">{tiroirsVus.reduce((n, t) => n + t.nb_contenus, 0)}</td>
+              <tfoot className="totaux"><tr><td className="nombre">{tiroirsVus.length}</td><td>tiroir(s){rechTiroirs ? ` (sur ${tiroirsSalle.length})` : ""}</td><td className="nombre">{tiroirsVus.reduce((n, t) => n + t.nb_contenus, 0)}</td>
                 <td className="nombre">{tiroirsVus.reduce((n, t) => n + t.questions_publiees, 0)}</td><td className="nombre">{tiroirsVus.reduce((n, t) => n + t.questions_brouillon, 0)}</td><td colSpan={2} /></tr></tfoot>
             </table></Cadre>
           )}
@@ -448,11 +453,12 @@ export default function Admin() {
       {onglet === "contenus" && (
         <>
           <div className="ligne-form" style={{ alignItems: "flex-end" }}>
-            {choixTiroir}
+            <h2 style={{ margin: 0, flex: 1 }}><Pico nom="contenus" /> Contenus Du Tiroir « {tiroirChoisi?.nom || "—"} »{tiroirChoisi ? <small style={{ fontWeight: 400 }}> · salle {nomSalle(tiroirChoisi.salle_id)}</small> : null}</h2>
             {tiroirChoisi && <BoutonIcone nom="deposer" titre="Déposer un contenu dans ce tiroir" variante="accent" onClick={() => ouvrir("contenu", { type: "video", titre: "", description: "", texte: "", transcription: "", ordre: contenusTiroir.length + 1, publie: true })} />}
           </div>
-          {!tiroirChoisi ? null : contenusTiroir.length === 0 ? <p className="vide">Ce tiroir est vide. Déposez une vidéo, un son, une image, un PDF ou un texte avec le bouton orange.</p> : (
-            <Cadre lignes={contenusTiroir.length}><table>
+          {tiroirChoisi && <div className="recherche-tableau" style={{ margin: "0 0 12px" }}><label className="champ" style={{ margin: 0 }}><span style={{ display: "flex", gap: 8, alignItems: "center" }}><Pico nom="chercher" taille={16} /><input type="search" value={rechContenus} onChange={(e) => setRechContenus(e.target.value)} placeholder="Rechercher un contenu (titre, type, état…)" aria-label="Rechercher un contenu" /></span></label></div>}
+          {!tiroirChoisi ? <p className="vide">Aucun tiroir sélectionné : choisissez une ligne dans l'onglet « Tiroirs ».</p> : contenusVus.length === 0 && contenusTiroir.length > 0 ? <p className="vide">Aucun contenu ne correspond à « {rechContenus} ».</p> : contenusTiroir.length === 0 ? <p className="vide">Ce tiroir est vide. Déposez une vidéo, un son, une image, un PDF ou un texte avec le bouton orange.</p> : (
+            <Cadre lignes={contenusVus.length}><table>
               <thead><tr><ThTri cle="ordre" {...triContenus} nombre>Ordre</ThTri><ThTri cle="titre" {...triContenus}>Contenu</ThTri><ThTri cle="type" {...triContenus}>Type</ThTri>
                 <ThTri cle="taille" {...triContenus} nombre>Taille</ThTri><ThTri cle="cree" {...triContenus}>Déposé le</ThTri><ThTri cle="publie" {...triContenus}>État</ThTri><th>Accompagnement</th><th>Actions</th></tr></thead>
               <tbody>{triContenus.lignes.map((c) => (

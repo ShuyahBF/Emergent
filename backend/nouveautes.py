@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "512.4", "date": "2026-11-30",
+        "titre": "🎓 Centre : sélection liée salles, tiroirs et contenus",
+        "description": "Choisir une salle filtre l'onglet Tiroirs (titre « Tiroirs de la salle … ») ; choisir un tiroir filtre l'onglet Contenus (titre « Contenus du tiroir … »). Les pastilles des onglets indiquent le nombre de lignes affichées et chaque recherche porte sur les lignes de son onglet.",
+        "rubrique": "🎓 Centre de formations, démonstrations et présentations",
+    },
+    {
         "lot": "512.3", "date": "2026-11-30",
         "titre": "🎓 Centre : correction de la page d'administration",
         "description": "La page d'administration du Centre s'affiche de nouveau (une icône de recherche manquait au lot 512.2). Onglet Tiroirs et champs de recherche inchangés ; un test vérifie désormais l'affichage.",

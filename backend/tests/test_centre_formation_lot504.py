@@ -811,6 +811,7 @@ def test_lot506_annotations_video_et_image(client):
     assert [x["forme"] for x in a] == ["texte", "numero", "fleche"]                     # rangées par moment d'apparition
     assert a[1]["couleur"] == "#ef4444" and a[1]["fin"] == 8                           # couleur hors palette refusée ; 5 s par défaut
     assert a[0]["fin"] == 3.5 and a[0]["texte"] == "Cliquez ici"                       # fin avant le début : corrigée
+    assert a[0]["taille"] == 2                                                          # taille du texte : moyenne par défaut (lot 512.1)
     assert (a[2]["x2"], a[2]["y2"], a[2]["debut"]) == (1.0, 0.0, 12)                  # ramené dans l'image ; borné à la durée
     assert client.put(f"/api/centre/admin/contenus/{texte['id']}/annotations", json={"annotations": []}).status_code == 400
     assert client.put(f"/api/centre/admin/contenus/{video['id']}/annotations", json={"annotations": [{"forme": "virus", "x1": 0, "y1": 0}]}).status_code == 400
@@ -819,3 +820,16 @@ def test_lot506_annotations_video_et_image(client):
     ETAT["utilisateur"] = {"id": _inscrire(client).json()["user"]["id"], "role": "apprenant", "full_name": "BADINI Awa"}
     assert client.get(f"/api/centre/contenus/{video['id']}/acces").json()["annotations"] == a
     assert client.put(f"/api/centre/admin/contenus/{video['id']}/annotations", json={"annotations": []}).status_code == 403
+
+
+def test_lot5121_taille_du_texte_des_annotations(client):
+    """Lot 512.1 : la taille du texte (1 à 4) est gardée, bornée, et ignorée hors texte."""
+    salle, tiroir, texte, video = _monter_un_tiroir(client)
+    formes = [{"forme": "texte", "x1": .1, "y1": .1, "texte": "A", "taille": 4, "debut": 1},
+              {"forme": "texte", "x1": .1, "y1": .2, "texte": "B", "taille": 99, "debut": 2},
+              {"forme": "texte", "x1": .1, "y1": .3, "texte": "C", "taille": "xx", "debut": 3},
+              {"forme": "cadre", "x1": .1, "y1": .1, "x2": .5, "y2": .5, "taille": 3, "debut": 4}]
+    r = client.put(f"/api/centre/admin/contenus/{video['id']}/annotations", json={"annotations": formes, "duree": 15})
+    assert r.status_code == 200, r.text
+    a = r.json()["annotations"]
+    assert [x.get("taille") for x in a] == [4, 4, 2, None]

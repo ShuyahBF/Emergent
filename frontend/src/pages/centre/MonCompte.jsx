@@ -90,6 +90,8 @@ export default function MonCompte() {
             <div className="compte-ligne"><div><b><Pico nom="client" taille={15} /> {moi.client.nom}</b><small>Mon client{moi.client.contrat.numero ? ` · contrat ${moi.client.contrat.numero}` : ""}{moi.client.contrat.echeance ? ` · échéance ${new Date(moi.client.contrat.echeance).toLocaleDateString("fr-FR")}` : ""}</small></div>
               <span className={`badge ${moi.client.contrat.statut === "actif" ? "e-fini" : moi.client.contrat.statut === "sans_contrat" ? "e-non" : "e-alerte"}`}><Pico nom={moi.client.contrat.statut === "actif" ? "ok" : "alerte"} taille={12} />{moi.client.contrat.libelle}</span></div>
           )}
+          {moi.blocage?.bloque && <div className="compte-ligne"><div><b><Pico nom="cadenas" taille={15} /> Accès aux salles</b><small>{moi.blocage.message}</small></div>
+            <span className="badge e-alerte"><Pico nom="alerte" taille={12} />Suspendu</span></div>}
           <div className="compte-ligne"><div><b><Pico nom="duree" taille={15} /> Mon accès au centre</b><small>{moi.acces?.mode === "limite" ? `${moi.acces.jours} jour(s) accordé(s), jusqu'au ${dateHeure(moi.acces.fin)}` : "Sans limite de durée"}</small></div>
             <span className={`badge ${moi.acces?.expire ? "e-alerte" : "e-fini"}`}><Pico nom={moi.acces?.expire ? "alerte" : "ok"} taille={12} />{moi.acces?.mode !== "limite" ? "Illimité" : moi.acces.expire ? "Expiré" : `${moi.acces.jours_restants} jour(s) restant(s)`}</span></div>
           <label className="champ">Secteur d'activité

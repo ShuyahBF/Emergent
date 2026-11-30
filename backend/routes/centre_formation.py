@@ -88,6 +88,15 @@ class FicheApprenant(BaseModel):
     client_id: Optional[str] = Field(default=None, max_length=80)        # None = aucun client
     acces_jours: Optional[int] = Field(default=None, ge=0, le=cf.ACCES_JOURS_MAX)   # None ou 0 = accès illimité
     renouveler: bool = False                                              # repartir d'aujourd'hui pour la même durée
+    acces_decision: str = Field(default="auto", pattern="^(auto|autorise|bloque)$")   # lot 506 : contrat expiré = bloqué par défaut
+
+
+class DecisionAcces(BaseModel):
+    """Lot 506 — prolonger, fixer une date limite, rendre illimité, révoquer ou rétablir l'accès d'un apprenant, avec son motif."""
+    action: str = Field(pattern="^(prolonger|date_limite|illimite|revoquer|retablir)$")
+    jours: Optional[int] = Field(default=None, ge=1, le=cf.ACCES_JOURS_MAX)
+    date: Optional[str] = Field(default=None, max_length=10)
+    motif: str = Field(default="", max_length=300)                       # ex. « promesse de paiement au 15/12 »
 
 
 class Paiement(BaseModel):
@@ -141,6 +150,24 @@ class Progression(BaseModel):
 
 class Reponses(BaseModel):
     reponses: Dict[str, Optional[int]] = Field(default_factory=dict)
+
+
+class Examen(BaseModel):
+    """Lot 506 — évaluation programmée : début (heure du Burkina Faso), durée (1 h par défaut), tolérance de retard (15 min par défaut)."""
+    titre: str = Field(default="Évaluation", max_length=120)
+    debut: str = Field(min_length=16, max_length=19)                     # AAAA-MM-JJTHH:MM
+    duree_min: int = Field(default=60, ge=15, le=480)
+    tolerance_min: int = Field(default=15, ge=0, le=60)
+
+
+class Annotations(BaseModel):
+    """Lot 506 — formes posées sur une vidéo ou une image (nettoyées par cf.annotations_valides)."""
+    annotations: List[Dict[str, Any]] = Field(default_factory=list)
+    duree: Optional[float] = Field(default=None, ge=0, le=86400)         # durée de la vidéo lue par le navigateur (bornage des moments)
+
+
+class ConsigneExamen(BaseModel):
+    consigne: str = Field(default="", max_length=400)                    # ex. « la semaine prochaine, le matin, 2 heures »
 
 
 class QuestionLiluvine(BaseModel):
@@ -269,6 +296,57 @@ async def _transcrire_par_defaut(octets: bytes, nom: str) -> str:
     return str(getattr(await OpenAISpeechToText().transcribe(fichier, language="fr"), "text", "") or "")[:60000]
 
 
+class VoixElevenLabs:
+    """Lot 506 — voix clonée du super-administrateur chez ElevenLabs (clé ELEVENLABS_API_KEY du serveur, jamais envoyée au navigateur) :
+    clonage à partir d'un échantillon, lecture d'un texte par cette voix (MP3), suppression."""
+    BASE = "https://api.elevenlabs.io/v1"
+
+    def _cle(self) -> str:
+        return os.environ.get("ELEVENLABS_API_KEY", "").strip()
+
+    def disponible(self) -> bool:
+        return bool(self._cle())
+
+    async def cloner(self, nom: str, octets: bytes, nom_fichier: str, mime: str) -> str:
+        import httpx
+        async with httpx.AsyncClient(timeout=120) as http:
+            rep = await http.post(f"{self.BASE}/voices/add", headers={"xi-api-key": self._cle()},
+                                  data={"name": nom, "description": "Voix du centre de formations SAWALI"}, files={"files": (nom_fichier, octets, mime)})
+        if rep.status_code != 200 or not (rep.json() or {}).get("voice_id"):
+            raise RuntimeError(f"ElevenLabs a refusé le clonage (HTTP {rep.status_code}) : vérifiez l'offre du compte et l'échantillon.")
+        return rep.json()["voice_id"]
+
+    async def lire(self, voice_id: str, texte: str) -> bytes:
+        import httpx
+        async with httpx.AsyncClient(timeout=180) as http:
+            rep = await http.post(f"{self.BASE}/text-to-speech/{voice_id}", params={"output_format": "mp3_44100_128"},
+                                  headers={"xi-api-key": self._cle()}, json={"text": texte, "model_id": "eleven_multilingual_v2"})
+        if rep.status_code != 200:
+            raise RuntimeError(f"ElevenLabs a refusé la lecture (HTTP {rep.status_code}) : crédits épuisés ou voix supprimée.")
+        return rep.content
+
+    async def supprimer(self, voice_id: str) -> None:
+        import httpx
+        async with httpx.AsyncClient(timeout=30) as http:
+            await http.delete(f"{self.BASE}/voices/{voice_id}", headers={"xi-api-key": self._cle()})
+
+
+async def _lire_media_story(db, asset: dict):
+    """Octets et type d'un média de la bibliothèque du Story Studio (fichier local du serveur d'abord, sinon stockage R2)."""
+    from pathlib import Path
+    import mimetypes
+    import object_storage
+    chemin = asset.get("file_path")
+    nom = str(chemin or asset.get("storage_path") or "")
+    mime = mimetypes.guess_type(nom)[0] or ("video/mp4" if asset.get("kind") == "video" else "image/png")
+    if chemin and Path(chemin).exists():
+        return await asyncio.to_thread(Path(chemin).read_bytes), mime
+    if asset.get("storage_path"):
+        octets, _type = await object_storage.get_object(asset["storage_path"])
+        return octets, mime
+    raise FileNotFoundError("Média expiré dans le Story Studio : régénérez-le.")
+
+
 def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: Optional[Callable[[str], str]] = None,
                                   creer_jeton: Optional[Callable[..., Awaitable[str]]] = None, stockage: Any = None,
                                   envoyer_code: Optional[Callable[..., Awaitable[bool]]] = None,
@@ -276,11 +354,19 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
                                   transcrire: Optional[Callable[..., Awaitable[str]]] = None,
                                   est_super_admin: Optional[Callable[[dict], bool]] = None,
                                   avant_connexion: Optional[Callable[..., Awaitable[None]]] = None,
-                                  etat_contrat: Optional[Callable[[dict], Optional[dict]]] = None) -> None:
+                                  etat_contrat: Optional[Callable[[dict], Optional[dict]]] = None,
+                                  voix_ia: Any = None, lire_story: Optional[Callable[..., Awaitable[Any]]] = None) -> None:
     """Branche les routes du centre. Les paramètres facultatifs servent aux tests (stockage en mémoire, faux envoi WhatsApp, fausse IA)."""
     salles, tiroirs, contenus, questions = db[cf.COL_SALLES], db[cf.COL_TIROIRS], db[cf.COL_CONTENUS], db[cf.COL_QUESTIONS]
     profils, progressions, tentatives = db[cf.COL_PROFILS], db[cf.COL_PROGRESSIONS], db[cf.COL_TENTATIVES]
     codes, echanges, paiements = db[cf.COL_CODES], db[cf.COL_ECHANGES], db[cf.COL_PAIEMENTS]
+    visites = db[cf.COL_VISITES]
+    sessions, journal_acces = db[cf.COL_SESSIONS], db[cf.COL_JOURNAL_ACCES]
+    examens, passages = db[cf.COL_EXAMENS], db[cf.COL_PASSAGES]
+    voix = voix_ia or VoixElevenLabs()
+    lire_story = lire_story or (lambda asset: _lire_media_story(db, asset))
+    ids_super: set = set()                          # super-administrateurs déjà vus : jamais comptés dans les statistiques
+    cache_clients: Dict[str, Any] = {}              # client → (instant, fiche) : gardé 60 s (lu à chaque appel d'un apprenant rattaché)
     magasin = stockage or StockageR2()
     envoyer_code = envoyer_code or (lambda numero, code: _envoyer_code_whatsapp(db, numero, code))
     appeler_ia = appeler_ia or _ia_par_defaut
@@ -321,6 +407,14 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
             await echanges.create_index([("user_id", 1), ("cree_le", -1)], name="ix_cf_echange_compte")
             await paiements.create_index([("user_id", 1), ("salle_id", 1)], name="ix_cf_paiement_compte")
             await paiements.create_index("sms_k", unique=True, sparse=True, name="ux_cf_paiement_sms")      # un SMS de paiement ne sert qu'une fois
+            await visites.create_index([("jour", 1), ("user_id", 1)], name="ix_cf_visite_jour")
+            await sessions.create_index([("user_id", 1), ("fin_s", -1)], name="ix_cf_session_apprenant")
+            await sessions.create_index("fin_s", name="ix_cf_session_fin")
+            await journal_acces.create_index([("user_id", 1), ("le", -1)], name="ix_cf_journal_apprenant")
+            await examens.create_index([("tiroir_id", 1), ("debut_s", 1)], name="ix_cf_examen_tiroir")
+            await tentatives.create_index([("user_id", 1), ("examen_id", 1)], name="ix_cf_tentative_examen")
+            await progressions.create_index("vu_le", name="ix_cf_progression_date")
+            await tentatives.create_index("cree_le", name="ix_cf_tentative_date")
         except Exception as exc:  # noqa: BLE001 — un index déjà là ou une base de test ne bloque pas le centre
             logger.warning("[centre] index : %s", exc)
 
@@ -334,15 +428,44 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
         await _preparer()
         return user
 
+    async def _client_cache(client_id: Optional[str]) -> Optional[dict]:
+        """Fiche du client d'un apprenant, gardée 60 secondes (règle 7 : pas une lecture de plus à chaque clic)."""
+        if not client_id:
+            return None
+        c = cache_clients.get(client_id)
+        if c and time.monotonic() - c[0] < 60:
+            return c[1]
+        fiche = await db.users.find_one({"id": client_id}, CHAMPS_CLIENT)
+        if len(cache_clients) > 2000:
+            cache_clients.clear()
+        cache_clients[client_id] = (time.monotonic(), fiche)
+        return fiche
+
+    async def _blocage(user: dict, profil: Optional[dict]) -> Dict[str, Any]:
+        """Lot 506 — l'apprenant est-il bloqué ? (décision du super-administrateur, durée dépassée, contrat du client expiré)."""
+        if _est_super(user):
+            return {"bloque": False, "motif": None, "message": ""}
+        client = await _client_cache((profil or {}).get("client_id"))
+        return cf.blocage_apprenant(profil, _contrat(client) if client else None, time.time())
+
     async def apprenant_actif(user: dict = Depends(get_current_user)) -> dict:
-        """Lot 505 — apprenant dont la durée d'accès accordée par le super-administrateur n'est pas dépassée.
+        """Apprenant autorisé à entrer dans les salles : ni bloqué par le super-administrateur, ni hors de sa durée d'accès, ni
+        rattaché à un client dont le contrat est expiré (bloqué PAR DÉFAUT, sauf décision « autorisé » du super-administrateur).
         Le super-administrateur n'est jamais limité ; « Mon compte » (/centre/moi) reste ouvert pour lire le motif."""
         await _preparer()
         if not _est_super(user):
-            profil = await profils.find_one({"user_id": user["id"]}, {"_id": 0, "acces_jours": 1, "acces_debut_s": 1})
-            if cf.acces_apprenant(profil, time.time())["expire"]:
-                raise HTTPException(status_code=403, detail="Accès expiré : la durée accordée par SAWALI est terminée. Contactez SAWALI pour la prolonger.")
+            profil = await profils.find_one({"user_id": user["id"]}, {"_id": 0, "acces_jours": 1, "acces_debut_s": 1, "acces_decision": 1, "client_id": 1})
+            etat = await _blocage(user, profil)
+            if etat["bloque"]:
+                raise HTTPException(status_code=403, detail=etat["message"])
         return user
+
+    def _noter_visite(user_id: str, champ: str) -> None:
+        """Lot 506 — statistiques : une fiche par apprenant et par jour (nombre de visites de l'accueil, de contenus ouverts). En arrière-plan."""
+        if user_id in ids_super:                                         # le super-administrateur n'est pas compté
+            return
+        jour = time.strftime("%Y-%m-%d", time.gmtime())
+        _en_fond(visites.update_one({"_id": f"{jour}:{user_id}"}, {"$inc": {champ: 1}, "$set": {"jour": jour, "user_id": user_id, "derniere": _iso()}}, upsert=True))
 
     def _contrat(client: Optional[dict]) -> Dict[str, Any]:
         """État du contrat d'un client SAWALI, en clair (actif, en grâce, expiré, suspendu, sans contrat)."""
@@ -554,7 +677,7 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
         """Mon compte et ma fiche d'apprenant. Un compte SAWALI existant (client, administrateur) entre aussi : sa fiche est à compléter."""
         profil, logiciels = await asyncio.gather(profils.find_one({"user_id": user["id"]}, {"_id": 0}), _logiciels())
         client = await db.users.find_one({"id": profil["client_id"]}, CHAMPS_CLIENT) if (profil or {}).get("client_id") else None
-        return {"acces": _acces_vu(profil), "client": _client_vu(client), "compte": {"id": user["id"], "full_name": user.get("full_name"), "email": user.get("email"), "role": user.get("role"),
+        return {"acces": _acces_vu(profil), "client": _client_vu(client), "blocage": await _blocage(user, profil), "compte": {"id": user["id"], "full_name": user.get("full_name"), "email": user.get("email"), "role": user.get("role"),
                            "whatsapp": cf.masquer_numero(user.get("whatsapp") or user.get("phone") or "")},
                 "profil": profil, "a_completer": profil is None, "admin": _est_super(user),
                 "listes": {"secteurs": cf.SECTEURS, "avatars": cf.AVATARS, "logiciels": logiciels}}
@@ -568,7 +691,8 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
     def _contenu_public(c: dict, prog: Optional[dict]) -> Dict[str, Any]:
         """Contenu montré à l'apprenant : JAMAIS le chemin du fichier."""
         return {"id": c["id"], "titre": c["titre"], "type": c["type"], "description": c.get("description") or "", "ordre": c.get("ordre") or 0,
-                "pages": len(c.get("pages") or []), "avancement": cf.avancement_contenu(c["type"], prog),
+                "pages": int(c.get("nb_pages") or len(c.get("pages") or [])), "avancement": cf.avancement_contenu(c["type"], prog),
+                "audio": bool((c.get("narration") or {}).get("chemin") or (c.get("vocal") or {}).get("chemin")), "illustration": (c.get("illustration") or {}).get("genre"),
                 "position": (prog or {}).get("position") or 0, "termine": bool((prog or {}).get("termine")), "vu_le": (prog or {}).get("vu_le")}
 
     @api.get("/centre/accueil", tags=["Centre de formations"])
@@ -576,6 +700,9 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
         """Page d'accueil : les salles et leurs tiroirs, ce que j'ai déjà consulté, où je me suis arrêté, mes évaluations.
         Cinq lectures en parallèle, regroupées en mémoire (règle 7 : pas de lecture par tiroir)."""
         admin = _est_super(user)
+        if admin:
+            ids_super.add(user["id"])
+        _noter_visite(user["id"], "visites")
         filtre = {} if admin else {"publie": True}
         l_salles, l_tiroirs, l_contenus, l_prog, l_tent, l_quest, l_paie = await asyncio.gather(
             salles.find(filtre, {"_id": 0}).sort("ordre", 1).to_list(200),
@@ -667,21 +794,36 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
         """Ouvre un contenu : rend un jeton de lecture court (lié à moi et à ce contenu) et l'endroit où je m'étais arrêté."""
         c = await _contenu_visible(contenu_id, user)
         prog = await progressions.find_one({"user_id": user["id"], "contenu_id": contenu_id}, {"_id": 0})
+        if _est_super(user):
+            ids_super.add(user["id"])
+        _noter_visite(user["id"], "contenus")
+        narration, vocal = (c.get("narration") or {}).get("chemin"), (c.get("vocal") or {}).get("chemin")
         return {"id": c["id"], "titre": c["titre"], "type": c["type"], "pages": len(c.get("pages") or []),
+                # Lot 506 — explication audio (voix clonée lisant la transcription, sinon le vocal d'origine), illustration, transcription
+                "audio": "narration" if narration else "vocal" if vocal else None, "illustration": (c.get("illustration") or {}).get("genre"),
+                "transcription": c.get("transcription") or "",
+                "annotations": c.get("annotations") or [],                 # lot 506 : flèches, cadres, numéros… (avec leurs moments sur une vidéo)
                 "texte": c.get("texte") or "" if c["type"] == "texte" else "",
                 "jeton": cf.creer_jeton_media(_secret(), user["id"], contenu_id, time.time()),
                 "position": (prog or {}).get("position") or 0, "termine": bool((prog or {}).get("termine")),
                 "filigrane": f"{user.get('full_name') or ''} · {cf.masquer_numero(user.get('whatsapp') or user.get('phone') or '')}"}
 
     @api.get("/centre/media/{contenu_id}", tags=["Centre de formations"])
-    async def media(contenu_id: str, request: Request, j: str = "", page: int = 0):
+    async def media(contenu_id: str, request: Request, j: str = "", page: int = 0, piece: str = ""):
         """Sert le fichier d'un contenu à un jeton de lecture valable : vidéo et son PAR MORCEAUX (on peut avancer et reprendre),
         image, ou UNE page de PDF en image. Jamais mis en cache, jamais proposé au téléchargement."""
         if not cf.lire_jeton_media(_secret(), j, contenu_id, time.time()):
             raise HTTPException(status_code=403, detail="Lien de lecture expiré : rouvrez le contenu.")
-        c = await contenus.find_one({"id": contenu_id}, {"_id": 0, "chemin": 1, "mime": 1, "taille": 1, "pages": 1, "type": 1})
+        c = await contenus.find_one({"id": contenu_id}, {"_id": 0, "chemin": 1, "mime": 1, "taille": 1, "pages": 1, "type": 1,
+                                                         "narration": 1, "vocal": 1, "illustration": 1})
         if not c:
             raise HTTPException(status_code=404, detail="Contenu introuvable")
+        if piece:
+            # Lot 506 — pièce annexe du contenu, servie comme le fichier principal (même jeton, mêmes en-têtes, par morceaux)
+            annexe = c.get(piece) if piece in ("narration", "vocal", "illustration") else None
+            if not annexe or not annexe.get("chemin"):
+                raise HTTPException(status_code=404, detail="Pièce introuvable")
+            c = {"type": "image" if annexe.get("genre") == "image" else "audio", "chemin": annexe["chemin"], "mime": annexe.get("mime"), "taille": annexe.get("taille")}
         entetes = {"Cache-Control": "private, no-store", "Content-Disposition": "inline", "X-Content-Type-Options": "nosniff",
                    "Accept-Ranges": "bytes"}
         try:
@@ -733,15 +875,35 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
 
     @api.get("/centre/tiroirs/{tiroir_id}/evaluation", tags=["Centre de formations"])
     async def evaluation(tiroir_id: str, user: dict = Depends(apprenant_actif)):
-        """Les questions de l'évaluation, SANS les réponses. On peut la passer avant, pendant ou après les contenus."""
+        """Les questions de l'évaluation, SANS les réponses. Sans examen programmé : à tout moment (avant, pendant ou après les contenus).
+        Lot 506 — examen programmé : les questions ne sont remises qu'entre le début et la fin de la tolérance de retard ; l'heure
+        d'entrée est notée (on peut rouvrir la page pendant l'examen) ; hors de la plage, l'état de l'examen est rendu sans question."""
         await _tiroir_visible(tiroir_id, user)
-        return {"questions": [cf.question_pour_apprenant(q, False) for q in await _questions_publiees(tiroir_id)], "seuil_reussite": cf.SEUIL_REUSSITE}
+        sit = await _situation_examen(tiroir_id, user)
+        if sit["etat"] == "ouvert" and not _est_super(user):
+            await passages.update_one({"_id": f"{sit['examen']['id']}:{user['id']}"},
+                                      {"$setOnInsert": {"examen_id": sit["examen"]["id"], "user_id": user["id"], "entre_s": time.time(), "entre_le": _iso()}}, upsert=True)
+        donner = sit["mode"] == "libre" or sit["etat"] == "ouvert" or _est_super(user)
+        return {"questions": [cf.question_pour_apprenant(q, False) for q in await _questions_publiees(tiroir_id)] if donner else [],
+                "seuil_reussite": cf.SEUIL_REUSSITE, "examen": sit, "maintenant_s": time.time()}
+
+    async def _situation_examen(tiroir_id: str, user: dict) -> Dict[str, Any]:
+        """Situation de l'apprenant devant les examens programmés du tiroir (trois petites lectures en parallèle)."""
+        l_ex, l_pas, l_cop = await asyncio.gather(
+            examens.find({"tiroir_id": tiroir_id, "etat": "approuve"}, {"_id": 0}).to_list(200),
+            passages.find({"user_id": user["id"]}, {"_id": 0, "examen_id": 1}).to_list(500),
+            tentatives.find({"user_id": user["id"], "tiroir_id": tiroir_id, "examen_id": {"$ne": None}}, {"_id": 0, "examen_id": 1}).to_list(500))
+        return cf.situation_examen(l_ex, time.time(), {x["examen_id"]: x for x in l_pas}, {x["examen_id"] for x in l_cop})
 
     @api.get("/centre/tiroirs/{tiroir_id}/reponses", tags=["Centre de formations"])
     async def reponses(tiroir_id: str, user: dict = Depends(apprenant_actif)):
         """Le corrigé (bonnes réponses et explications), consultable à tout moment : « commencer par les réponses » est permis.
         La consultation est notée : une évaluation passée APRÈS avoir lu le corrigé le dit au super-administrateur (règle 21)."""
         await _tiroir_visible(tiroir_id, user)
+        sit = await _situation_examen(tiroir_id, user)
+        if sit["mode"] == "examen" and sit["etat"] != "termine" and not _est_super(user):
+            # Examen programmé : le corrigé reste fermé avant et pendant l'examen (sinon les réponses circuleraient)
+            raise HTTPException(status_code=403, detail="Le corrigé sera visible à la fin de l'examen programmé.")
         await echanges.update_one({"_id": f"corrige:{user['id']}:{tiroir_id}"},
                                   {"$set": {"genre": "corrige", "user_id": user["id"], "tiroir_id": tiroir_id, "cree_le": _iso()}}, upsert=True)
         return {"questions": [cf.question_pour_apprenant(q, True) for q in await _questions_publiees(tiroir_id)]}
@@ -753,11 +915,24 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
         liste, corrige_vu = await asyncio.gather(_questions_publiees(tiroir_id), echanges.find_one({"_id": f"corrige:{user['id']}:{tiroir_id}"}))
         if not liste:
             raise HTTPException(status_code=400, detail="Ce tiroir n'a pas encore d'évaluation.")
+        sit = await _situation_examen(tiroir_id, user)
+        examen_id = None
+        if sit["mode"] == "examen" and not _est_super(user):
+            # Examen programmé : une copie, rendue après être entré à temps et avant la fin (2 minutes de grâce pour le réseau)
+            if sit["etat"] != "ouvert":
+                raise HTTPException(status_code=403, detail=sit["message"] or "Aucun examen n'est ouvert pour ce tiroir.")
+            if not await passages.find_one({"_id": f"{sit['examen']['id']}:{user['id']}"}):
+                raise HTTPException(status_code=403, detail="Ouvrez d'abord l'examen pendant la tolérance de retard.")
+            examen_id = sit["examen"]["id"]
         resultat = cf.corriger(liste, corps.reponses)
         titres = {c["id"]: c["titre"] for c in await contenus.find({"id": {"$in": resultat["a_revoir"]}}, {"_id": 0, "id": 1, "titre": 1}).to_list(100)}
-        fiche = {"id": str(uuid.uuid4()), "user_id": user["id"], "tiroir_id": tiroir_id, "cree_le": _iso(), "corrige_vu_avant": bool(corrige_vu),
+        fiche = {"id": str(uuid.uuid4()), "user_id": user["id"], "tiroir_id": tiroir_id, "cree_le": _iso(), "corrige_vu_avant": bool(corrige_vu), "examen_id": examen_id,
                  **{k: resultat[k] for k in ("score", "total", "pourcentage", "reussie", "details")}}
         await tentatives.insert_one(fiche.copy())
+        if examen_id:          # examen : la note est donnée, le corrigé détaillé attend la fin de l'examen
+            return {"score": resultat["score"], "total": resultat["total"], "pourcentage": resultat["pourcentage"], "reussie": resultat["reussie"],
+                    "examen": True, "message": "Copie rendue. Le corrigé sera visible à la fin de l'examen.", "a_revoir": [], "questions": [], "details": {},
+                    "seuil_reussite": cf.SEUIL_REUSSITE}
         return {**resultat, "a_revoir": [{"id": i, "titre": titres.get(i, "")} for i in resultat["a_revoir"] if i in titres],
                 "questions": [cf.question_pour_apprenant(q, True) for q in liste], "seuil_reussite": cf.SEUIL_REUSSITE}
 
@@ -797,9 +972,16 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
             compte.setdefault(q["_id"]["t"], {})[q["_id"]["s"]] = q["n"]
         for s_ in l_salles:
             s_["image"] = (s_.get("image") or {}).get("version")
+        for c_ in l_contenus:                                            # jamais de chemin de fichier vers le navigateur
+            c_["vocal"] = {"etat": (c_.get("vocal") or {}).get("etat"), "erreur": (c_.get("vocal") or {}).get("erreur")} if c_.get("vocal") else None
+            c_["narration"] = {"etat": (c_.get("narration") or {}).get("etat"), "erreur": (c_.get("narration") or {}).get("erreur")} if c_.get("narration") else None
+            c_["illustration"] = {"genre": c_["illustration"].get("genre"), "origine": c_["illustration"].get("origine")} if c_.get("illustration") else None
         for t in l_tiroirs:
             t["questions_publiees"], t["questions_brouillon"] = compte.get(t["id"], {}).get("publiee", 0), compte.get(t["id"], {}).get("brouillon", 0)
+        fiche_voix = await db.settings.find_one({"_id": cf.ID_VOIX}, {"_id": 0}) or {}
         return {"salles": l_salles, "tiroirs": l_tiroirs, "contenus": l_contenus, "stockage": magasin.disponible(),
+                "voix": {"service": voix.disponible(), "nom": fiche_voix.get("nom"), "prete": bool(fiche_voix.get("voice_id")), "cree_le": fiche_voix.get("cree_le")},
+                "decisions_acces": cf.DECISIONS_ACCES,
                 "types_salle": cf.TYPES_SALLE, "types_contenu": cf.TYPES_CONTENU, "devise": cf.DEVISE_DEFAUT,
                 "tailles_max_mo": {k: v // (1024 * 1024) for k, v in cf.TAILLE_MAX.items()},
                 "extensions": {k: sorted(v) for k, v in cf.EXTENSIONS.items()}}
@@ -864,6 +1046,82 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
         vus.sort(key=lambda c: cf.sans_accents(c["nom"] or ""))
         return {"clients": vus}
 
+    # ----- Lot 506 : présence (qui est connecté), décisions d'accès, parcours détaillé -------------------------------------
+    @api.post("/centre/presence", tags=["Centre de formations"])
+    async def signaler_presence(user: dict = Depends(apprenant)):
+        """Signal de présence envoyé par le navigateur de l'apprenant toutes les 60 secondes (et à l'ouverture du centre) :
+        prolonge la session en cours, ou en ouvre une nouvelle après 5 minutes de silence. Le super-administrateur n'est pas compté."""
+        if _est_super(user):
+            return {"ok": True}
+        maintenant = time.time()
+        en_cours = await sessions.find_one({"user_id": user["id"], "fin_s": {"$gte": maintenant - cf.SESSION_PAUSE_S}}, {"_id": 0, "id": 1}, sort=[("fin_s", -1)])
+        if en_cours:
+            await sessions.update_one({"id": en_cours["id"]}, {"$set": {"fin_s": maintenant}, "$inc": {"signaux": 1}})
+        else:
+            await sessions.insert_one({"id": str(uuid.uuid4()), "user_id": user["id"], "debut_s": maintenant, "fin_s": maintenant, "signaux": 1})
+        return {"ok": True, "intervalle": cf.PRESENCE_INTERVALLE}
+
+    def _date_s(s_: Any) -> Optional[str]:
+        return datetime.fromtimestamp(float(s_), timezone.utc).isoformat() if s_ else None
+
+    @api.post("/centre/admin/apprenants/{user_id}/acces", tags=["Centre de formations"])
+    async def decider_acces(user_id: str, corps: DecisionAcces, adm: dict = Depends(super_admin)):
+        """Prolonger de N jours (ex. promesse de paiement), fixer une date limite, rendre illimité, révoquer ou rétablir l'accès.
+        Chaque décision est gardée au journal de l'apprenant (qui, quand, avant / après, motif)."""
+        profil = await profils.find_one({"user_id": user_id}, {"_id": 0})
+        if not profil:
+            raise HTTPException(status_code=404, detail="Apprenant introuvable")
+        maintenant = time.time()
+        try:
+            maj = cf.modifier_acces(profil, corps.action, maintenant, corps.jours, corps.date)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        avant = cf.acces_apprenant(profil, maintenant)
+        nouveau = {**profil, **maj}
+        apres = cf.acces_apprenant(nouveau, maintenant)
+        await profils.update_one({"user_id": user_id}, {"$set": {**maj, "maj_le": _iso()}})
+        await journal_acces.insert_one({"id": str(uuid.uuid4()), "user_id": user_id, "le": _iso(), "par": adm.get("email"), "action": corps.action,
+                                        "jours": corps.jours if corps.action == "prolonger" else None, "motif": cf.texte_propre(corps.motif, 300),
+                                        "fin_avant": _date_s(avant["fin"]), "fin_apres": _date_s(apres["fin"])})
+        client = await _client_cache(nouveau.get("client_id"))
+        return {"ok": True, "acces": _acces_vu(nouveau), "acces_decision": nouveau.get("acces_decision") or "auto",
+                "blocage": cf.blocage_apprenant(nouveau, _contrat(client) if client else None, maintenant)}
+
+    @api.get("/centre/admin/apprenants/{user_id}/parcours", tags=["Centre de formations"])
+    async def parcours_apprenant(user_id: str, _: dict = Depends(super_admin)):
+        """Parcours détaillé d'un apprenant : sessions (début, fin, durée), contenus consultés salle par salle, évaluations,
+        décisions d'accès. Lectures en parallèle, noms des tiroirs et des salles lus en bloc (règle 7)."""
+        profil = await profils.find_one({"user_id": user_id}, {"_id": 0})
+        if not profil:
+            raise HTTPException(status_code=404, detail="Apprenant introuvable")
+        l_sess, l_prog, l_tent, l_jour = await asyncio.gather(
+            sessions.find({"user_id": user_id}, {"_id": 0}).sort("fin_s", -1).to_list(100),
+            progressions.find({"user_id": user_id}, {"_id": 0}).sort("vu_le", -1).to_list(2000),
+            tentatives.find({"user_id": user_id}, {"_id": 0, "details": 0}).sort("cree_le", -1).to_list(500),
+            journal_acces.find({"user_id": user_id}, {"_id": 0}).sort("le", -1).to_list(100))
+        ids_c = list({p["contenu_id"] for p in l_prog})
+        l_cont = await contenus.find({"id": {"$in": ids_c}}, {"_id": 0, "id": 1, "titre": 1, "type": 1, "tiroir_id": 1}).to_list(2000) if ids_c else []
+        ids_t = list({c["tiroir_id"] for c in l_cont} | {t["tiroir_id"] for t in l_tent})
+        l_tir = await tiroirs.find({"id": {"$in": ids_t}}, {"_id": 0, "id": 1, "nom": 1, "salle_id": 1}).to_list(1000) if ids_t else []
+        l_sal = await salles.find({"id": {"$in": list({t["salle_id"] for t in l_tir})}}, {"_id": 0, "id": 1, "nom": 1}).to_list(500) if l_tir else []
+        cont, tir, sal = {c["id"]: c for c in l_cont}, {t["id"]: t for t in l_tir}, {s_["id"]: s_["nom"] for s_ in l_sal}
+        maintenant = time.time()
+        vus = []
+        for p in l_prog:
+            c = cont.get(p["contenu_id"], {})
+            t = tir.get(c.get("tiroir_id") or p.get("tiroir_id"), {})
+            vus.append({"contenu": c.get("titre") or "(contenu supprimé)", "type": c.get("type"), "tiroir": t.get("nom") or "—", "salle": sal.get(t.get("salle_id"), "—"),
+                        "avancement": cf.avancement_contenu(c.get("type") or "texte", p) if c else None, "termine": bool(p.get("termine")),
+                        "premier_le": p.get("premier_le"), "vu_le": p.get("vu_le")})
+        return {"sessions": [{"debut": _date_s(x["debut_s"]), "fin": _date_s(x["fin_s"]), "duree_s": int(x["fin_s"] - x["debut_s"]),
+                              "en_cours": cf.en_ligne(x["fin_s"], maintenant)} for x in l_sess],
+                "temps_total_s": int(sum(x["fin_s"] - x["debut_s"] for x in l_sess)),
+                "contenus": vus,
+                "evaluations": [{"tiroir": tir.get(t["tiroir_id"], {}).get("nom") or "—", "le": t.get("cree_le"), "score": t.get("score"), "total": t.get("total"),
+                                 "pourcentage": t.get("pourcentage"), "reussie": bool(t.get("reussie")), "corrige_vu_avant": bool(t.get("corrige_vu_avant"))} for t in l_tent],
+                "journal": [{**{k: j.get(k) for k in ("le", "par", "action", "jours", "motif", "fin_avant", "fin_apres")},
+                             "libelle": cf.ACTIONS_ACCES.get(j.get("action")) or {"autoriser": "Accès autorisé malgré le contrat"}.get(j.get("action"), j.get("action"))} for j in l_jour]}
+
     @api.put("/centre/admin/apprenants/{user_id}", tags=["Centre de formations"])
     async def fixer_fiche_apprenant(user_id: str, corps: FicheApprenant, adm: dict = Depends(super_admin)):
         """Lot 505 — le super-administrateur renseigne le client de l'apprenant et la durée de son accès (illimité ou N jours
@@ -878,13 +1136,20 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
                 raise HTTPException(status_code=404, detail="Client introuvable")
         jours = corps.acces_jours or None
         maj = {"client_id": corps.client_id or None, "client_renseigne": True, "client_renseigne_le": _iso(), "client_renseigne_par": adm.get("email"),
-               "acces_jours": jours, "maj_le": _iso()}
+               "acces_jours": jours, "acces_decision": corps.acces_decision, "maj_le": _iso()}
         if not jours:
-            maj["acces_debut_s"] = None
+            maj.update({"acces_debut_s": None, "acces_fin_s": None})
         elif jours != profil.get("acces_jours") or corps.renouveler or profil.get("acces_debut_s") is None:
-            maj["acces_debut_s"] = time.time()
+            maj.update({"acces_debut_s": time.time(), "acces_fin_s": None})     # nouvelle durée : la date limite fixée avant tombe
         await profils.update_one({"user_id": user_id}, {"$set": maj})
-        return {"ok": True, "client": _client_vu(client), "acces": _acces_vu({**profil, **maj})}
+        if (profil.get("acces_decision") or "auto") != corps.acces_decision:
+            await journal_acces.insert_one({"id": str(uuid.uuid4()), "user_id": user_id, "le": _iso(), "par": adm.get("email"),
+                                            "action": {"bloque": "revoquer", "autorise": "autoriser", "auto": "retablir"}[corps.acces_decision],
+                                            "motif": "Décision d'accès changée dans la fiche", "fin_avant": None, "fin_apres": None})
+        cache_clients.pop(corps.client_id or "", None)
+        nouveau = {**profil, **maj}
+        return {"ok": True, "client": _client_vu(client), "acces": _acces_vu(nouveau), "acces_decision": corps.acces_decision,
+                "blocage": cf.blocage_apprenant(nouveau, _contrat(client) if client else None, time.time())}
 
     async def _transactions_sms() -> List[dict]:
         """Paiements reçus par SMS (module Transactions SMS de SAWALI) du mois en cours et du mois précédent."""
@@ -1020,7 +1285,7 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
                 chemins = [f"{base}/page-{n:03d}.jpg" for n in range(1, len(decoupe["pages"]) + 1)]
                 await magasin.deposer_octets(fiche["chemin"], octets, mime)
                 await asyncio.gather(*[magasin.deposer_octets(ch, img, "image/jpeg") for ch, img in zip(chemins, decoupe["pages"])])
-                fiche.update({"pages": chemins, "texte_extrait": decoupe["texte"]})
+                fiche.update({"pages": chemins, "nb_pages": len(chemins), "texte_extrait": decoupe["texte"]})
             else:
                 await magasin.deposer(fiche["chemin"], fichier.file, mime, int(taille))
         await contenus.insert_one(fiche.copy())
@@ -1036,15 +1301,313 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
     @api.delete("/centre/admin/contenus/{contenu_id}", tags=["Centre de formations"])
     async def supprimer_contenu(contenu_id: str, _: dict = Depends(super_admin)):
         """Supprime le contenu, ses fichiers et les avancements qui s'y rapportent."""
-        c = await contenus.find_one({"id": contenu_id}, {"_id": 0, "chemin": 1, "pages": 1})
+        c = await contenus.find_one({"id": contenu_id}, {"_id": 0, "chemin": 1, "pages": 1, "narration": 1, "vocal": 1, "illustration": 1})
         if not c:
             raise HTTPException(status_code=404, detail="Contenu introuvable")
+        c["pages"] = list(c.get("pages") or []) + [(c.get(x) or {}).get("chemin") for x in ("narration", "vocal", "illustration")]
         await asyncio.gather(contenus.delete_one({"id": contenu_id}), progressions.delete_many({"contenu_id": contenu_id}),
                              questions.update_many({"contenu_id": contenu_id}, {"$set": {"contenu_id": None}}))
         for chemin in [c.get("chemin")] + list(c.get("pages") or []):
             if chemin:
                 _en_fond(magasin.supprimer(chemin))
         return {"ok": True}
+
+    # ----- Lot 506 : vocal d'accompagnement, voix clonée, illustration du Story Studio ---------------------------------------
+    async def _transcrire_vocal(contenu_id: str, chemin: str, nom: str) -> None:
+        """Arrière-plan : transcrit le vocal et range le texte comme TRANSCRIPTION du contenu (l'IA et Liluvine le lisent ensuite)."""
+        try:
+            texte = await transcrire(await magasin.lire(chemin), nom)
+            if not texte:
+                raise RuntimeError("Transcription automatique indisponible (clé OpenAI absente) : saisissez la transcription à la main.")
+            await contenus.update_one({"id": contenu_id}, {"$set": {"transcription": texte, "transcription_auto": True, "vocal.etat": "pret", "vocal.erreur": None, "maj_le": _iso()}})
+        except Exception as exc:  # noqa: BLE001 — l'erreur est montrée au super-administrateur
+            logger.warning("[centre] transcription du vocal : %s", exc)
+            await contenus.update_one({"id": contenu_id}, {"$set": {"vocal.etat": "erreur", "vocal.erreur": str(exc)[:300]}})
+
+    @api.post("/centre/admin/contenus/{contenu_id}/vocal", tags=["Centre de formations"])
+    async def deposer_vocal(contenu_id: str, fichier: UploadFile = File(...), _: dict = Depends(super_admin)):
+        """Vocal d'accompagnement d'un contenu (mp3, m4a, ogg, wav · 25 Mo) : gardé avec le contenu puis TRANSCRIT en arrière-plan ;
+        la transcription est associée au contenu (elle remplace la précédente)."""
+        c = await contenus.find_one({"id": contenu_id}, {"_id": 0, "id": 1, "tiroir_id": 1, "vocal": 1})
+        if not c:
+            raise HTTPException(status_code=404, detail="Contenu introuvable")
+        if not magasin.disponible():
+            raise HTTPException(status_code=503, detail="Stockage des fichiers (Cloudflare R2) non configuré sur le serveur.")
+        octets = await fichier.read()
+        try:
+            ext, mime = cf.controle_fichier("audio", fichier.filename or "", len(octets))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if len(octets) > cf.VOCAL_MAX:
+            raise HTTPException(status_code=400, detail="Vocal trop lourd : 25 Mo au plus.")
+        chemin = f"sawali/centre-formations/{c['tiroir_id']}/{contenu_id}/vocal-{uuid.uuid4().hex[:8]}.{ext}"
+        await magasin.deposer_octets(chemin, octets, mime)
+        await contenus.update_one({"id": contenu_id}, {"$set": {"vocal": {"chemin": chemin, "mime": mime, "taille": len(octets), "etat": "en_cours", "depose_le": _iso()}}})
+        if (c.get("vocal") or {}).get("chemin"):
+            _en_fond(magasin.supprimer(c["vocal"]["chemin"]))
+        _en_fond(_transcrire_vocal(contenu_id, chemin, f"vocal.{ext}"))
+        return {"ok": True, "etat": "en_cours"}
+
+    async def _lire_narration(contenu_id: str, tiroir_id: str, voice_id: str, texte: str) -> None:
+        """Arrière-plan : la voix clonée lit la transcription, morceau par morceau ; le MP3 obtenu devient l'explication audio du contenu."""
+        try:
+            morceaux = [await voix.lire(voice_id, m) for m in cf.decouper_texte(texte)]
+            audio = b"".join(morceaux)
+            if not audio:
+                raise RuntimeError("Aucun son produit.")
+            ancien = await contenus.find_one({"id": contenu_id}, {"_id": 0, "narration": 1})
+            chemin = f"sawali/centre-formations/{tiroir_id}/{contenu_id}/narration-{uuid.uuid4().hex[:8]}.mp3"
+            await magasin.deposer_octets(chemin, audio, "audio/mpeg")
+            await contenus.update_one({"id": contenu_id}, {"$set": {"narration": {"chemin": chemin, "mime": "audio/mpeg", "taille": len(audio), "etat": "pret", "fait_le": _iso(),
+                                                                                  "caracteres": len(texte)}}})
+            if ((ancien or {}).get("narration") or {}).get("chemin"):
+                await magasin.supprimer(ancien["narration"]["chemin"])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[centre] lecture par la voix clonée : %s", exc)
+            await contenus.update_one({"id": contenu_id}, {"$set": {"narration.etat": "erreur", "narration.erreur": str(exc)[:300]}})
+
+    @api.post("/centre/admin/contenus/{contenu_id}/narration", tags=["Centre de formations"])
+    async def lancer_narration(contenu_id: str, _: dict = Depends(super_admin)):
+        """La voix clonée du super-administrateur lit la transcription du contenu (arrière-plan). L'apprenant l'écoute dans le lecteur."""
+        c = await contenus.find_one({"id": contenu_id}, {"_id": 0, "id": 1, "tiroir_id": 1, "transcription": 1, "texte": 1, "narration": 1})
+        if not c:
+            raise HTTPException(status_code=404, detail="Contenu introuvable")
+        texte = cf.texte_propre(c.get("transcription") or c.get("texte"), cf.NARRATION_MAX)
+        if len(texte) < 10:
+            raise HTTPException(status_code=400, detail="Ce contenu n'a pas de transcription à lire : déposez un vocal ou saisissez la transcription.")
+        fiche_voix = await db.settings.find_one({"_id": cf.ID_VOIX}) or {}
+        if not voix.disponible() or not fiche_voix.get("voice_id"):
+            raise HTTPException(status_code=400, detail="Aucune voix clonée : enregistrez d'abord votre voix dans l'onglet « Voix Et Médias IA ».")
+        if (c.get("narration") or {}).get("etat") == "en_cours" and time.time() - float((c.get("narration") or {}).get("lance_a") or 0) < 900:
+            raise HTTPException(status_code=409, detail="Une lecture est déjà en cours pour ce contenu.")
+        await contenus.update_one({"id": contenu_id}, {"$set": {"narration.etat": "en_cours", "narration.lance_a": time.time(), "narration.erreur": None}})
+        _en_fond(_lire_narration(contenu_id, c["tiroir_id"], fiche_voix["voice_id"], texte))
+        return {"ok": True, "etat": "en_cours", "caracteres": len(texte)}
+
+    @api.post("/centre/admin/voix", tags=["Centre de formations"])
+    async def cloner_voix(nom: str = Form(...), accord: bool = Form(False), fichier: UploadFile = File(...), adm: dict = Depends(super_admin)):
+        """Clone la voix du super-administrateur à partir d'un échantillon (une à trois minutes de parole nette). L'accord de la personne
+        dont c'est la voix est EXIGÉ (règle 21 : on ne clone pas la voix d'un tiers). Une seule voix : la nouvelle remplace l'ancienne."""
+        if not accord:
+            raise HTTPException(status_code=400, detail="Cochez l'accord : cette voix doit être la vôtre, ou celle d'une personne qui a donné son accord.")
+        if not voix.disponible():
+            raise HTTPException(status_code=503, detail="Clonage de voix indisponible : la clé ELEVENLABS_API_KEY n'est pas définie sur le serveur.")
+        octets = await fichier.read()
+        try:
+            ext, mime = cf.controle_fichier("audio", fichier.filename or "", len(octets))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if len(octets) > cf.ECHANTILLON_VOIX_MAX:
+            raise HTTPException(status_code=400, detail="Échantillon trop lourd : 10 Mo au plus.")
+        nom = cf.texte_propre(nom, 60) or "Voix du centre"
+        try:
+            voice_id = await voix.cloner(nom, octets, f"echantillon.{ext}", mime)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=502, detail=str(exc)[:300])
+        ancienne = await db.settings.find_one({"_id": cf.ID_VOIX}) or {}
+        await db.settings.update_one({"_id": cf.ID_VOIX}, {"$set": {"voice_id": voice_id, "nom": nom, "cree_le": _iso(), "cree_par": adm.get("email"), "accord": True}}, upsert=True)
+        if ancienne.get("voice_id") and ancienne["voice_id"] != voice_id:
+            _en_fond(voix.supprimer(ancienne["voice_id"]))
+        return {"ok": True, "nom": nom}
+
+    @api.delete("/centre/admin/voix", tags=["Centre de formations"])
+    async def supprimer_voix_clonee(_: dict = Depends(super_admin)):
+        """Supprime la voix clonée (chez ElevenLabs aussi). Les lectures déjà produites restent sur leurs contenus."""
+        fiche_voix = await db.settings.find_one({"_id": cf.ID_VOIX}) or {}
+        await db.settings.delete_one({"_id": cf.ID_VOIX})
+        if fiche_voix.get("voice_id"):
+            _en_fond(voix.supprimer(fiche_voix["voice_id"]))
+        return {"ok": True}
+
+    @api.get("/centre/admin/story-studio", tags=["Centre de formations"])
+    async def medias_story_studio(_: dict = Depends(super_admin)):
+        """Images et vidéos PRÊTES de la bibliothèque du Story Studio de SAWALI (générées par IA ou importées), les plus récentes d'abord."""
+        liste = await db.story_assets.find({"status": "ready"}, {"_id": 0, "id": 1, "kind": 1, "title": 1, "prompt": 1, "engine": 1, "created_at": 1}).sort("created_at", -1).to_list(200)
+        return {"medias": [{"id": x["id"], "genre": "video" if x.get("kind") == "video" else "image", "titre": cf.texte_propre(x.get("title") or x.get("prompt"), 80) or "Sans titre",
+                            "moteur": x.get("engine"), "cree_le": x.get("created_at")} for x in liste]}
+
+    @api.post("/centre/admin/contenus/{contenu_id}/illustration", tags=["Centre de formations"])
+    async def affecter_illustration(contenu_id: str, asset_id: str = Form(""), fichier: Optional[UploadFile] = File(None), _: dict = Depends(super_admin)):
+        """Affecte à un contenu une image ou une vidéo générée par IA : choisie dans le Story Studio (`asset_id`) ou chargée (fichier).
+        Le média est RECOPIÉ dans le centre : il reste lisible même s'il est supprimé du Story Studio."""
+        c = await contenus.find_one({"id": contenu_id}, {"_id": 0, "id": 1, "tiroir_id": 1, "illustration": 1})
+        if not c:
+            raise HTTPException(status_code=404, detail="Contenu introuvable")
+        if not magasin.disponible():
+            raise HTTPException(status_code=503, detail="Stockage des fichiers (Cloudflare R2) non configuré sur le serveur.")
+        if asset_id:
+            asset = await db.story_assets.find_one({"id": asset_id, "status": "ready"}, {"_id": 0})
+            if not asset:
+                raise HTTPException(status_code=404, detail="Média introuvable dans le Story Studio")
+            try:
+                octets, mime = await lire_story(asset)
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(status_code=410, detail=str(exc)[:200] or "Média expiré dans le Story Studio")
+            genre, origine = ("video" if asset.get("kind") == "video" else "image"), "story_studio"
+            ext = next((e for e, m in cf.EXTENSIONS_ILLUSTRATION.items() if m == mime), "mp4" if genre == "video" else "png")
+        elif fichier is not None and fichier.filename:
+            octets = await fichier.read()
+            ext = fichier.filename.rsplit(".", 1)[-1].lower() if "." in fichier.filename else ""
+            if ext not in cf.EXTENSIONS_ILLUSTRATION or not octets:
+                raise HTTPException(status_code=400, detail="Illustration refusée : déposez une image (jpg, png, webp) ou une vidéo (mp4, webm, mov).")
+            mime, origine = cf.EXTENSIONS_ILLUSTRATION[ext], "depot"
+            genre = "image" if ext in cf.EXTENSIONS["image"] else "video"
+        else:
+            raise HTTPException(status_code=400, detail="Choisissez un média du Story Studio ou un fichier.")
+        if len(octets) > cf.ILLUSTRATION_MAX:
+            raise HTTPException(status_code=400, detail="Illustration trop lourde : 120 Mo au plus.")
+        chemin = f"sawali/centre-formations/{c['tiroir_id']}/{contenu_id}/illustration-{uuid.uuid4().hex[:8]}.{ext}"
+        await magasin.deposer_octets(chemin, octets, mime)
+        await contenus.update_one({"id": contenu_id}, {"$set": {"illustration": {"chemin": chemin, "mime": mime, "taille": len(octets), "genre": genre, "origine": origine,
+                                                                                  "affecte_le": _iso()}}})
+        if (c.get("illustration") or {}).get("chemin"):
+            _en_fond(magasin.supprimer(c["illustration"]["chemin"]))
+        return {"ok": True, "genre": genre, "origine": origine}
+
+    @api.put("/centre/admin/contenus/{contenu_id}/annotations", tags=["Centre de formations"])
+    async def enregistrer_annotations(contenu_id: str, corps: Annotations, adm: dict = Depends(super_admin)):
+        """Enregistre les annotations d'une vidéo ou d'une image (remplacent les précédentes). Le fichier n'est jamais modifié :
+        l'apprenant voit les formes posées par-dessus, au moment prévu pour une vidéo."""
+        c = await contenus.find_one({"id": contenu_id}, {"_id": 0, "type": 1})
+        if not c:
+            raise HTTPException(status_code=404, detail="Contenu introuvable")
+        try:
+            propres = cf.annotations_valides(corps.annotations, c["type"], corps.duree)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        await contenus.update_one({"id": contenu_id}, {"$set": {"annotations": propres, "annotations_maj_le": _iso(), "annotations_par": adm.get("email")}})
+        return {"ok": True, "annotations": propres, "nombre": len(propres)}
+
+    @api.delete("/centre/admin/contenus/{contenu_id}/{piece}", tags=["Centre de formations"])
+    async def retirer_piece(contenu_id: str, piece: str, _: dict = Depends(super_admin)):
+        """Retire le vocal, la lecture par la voix clonée ou l'illustration d'un contenu (la transcription déjà écrite est gardée)."""
+        if piece not in ("vocal", "narration", "illustration"):
+            raise HTTPException(status_code=404, detail="Pièce inconnue")
+        c = await contenus.find_one({"id": contenu_id}, {"_id": 0, piece: 1})
+        await contenus.update_one({"id": contenu_id}, {"$unset": {piece: ""}})
+        if c and (c.get(piece) or {}).get("chemin"):
+            _en_fond(magasin.supprimer(c[piece]["chemin"]))
+        return {"ok": True}
+
+    # ----- Lot 506 : évaluations programmées (Liluvine propose, le super-administrateur approuve) -----------------------
+    def _examen_vu(e: dict, compte: Dict[str, Dict[str, int]]) -> Dict[str, Any]:
+        n = compte.get(e["id"], {})
+        return {**{k: e.get(k) for k in ("id", "tiroir_id", "titre", "duree_min", "tolerance_min", "etat", "raison", "propose_par", "approuve_par", "approuve_le", "cree_le")},
+                "debut": _date_s(e["debut_s"]), "fin": _date_s(e["debut_s"] + e["duree_min"] * 60), "entree_jusqu": _date_s(e["debut_s"] + e["tolerance_min"] * 60),
+                "libelle_etat": cf.ETATS_EXAMEN.get(e.get("etat"), e.get("etat")), "entres": n.get("entres", 0), "copies": n.get("copies", 0),
+                "passe": e["debut_s"] + e["duree_min"] * 60 < time.time()}
+
+    @api.get("/centre/admin/examens", tags=["Centre de formations"])
+    async def liste_examens(tiroir_id: str = "", _: dict = Depends(super_admin)):
+        """Examens programmés (proposés, approuvés, annulés), avec le nombre d'apprenants entrés et de copies rendues."""
+        filtre = {"tiroir_id": tiroir_id} if tiroir_id else {}
+        liste = await examens.find(filtre, {"_id": 0}).sort("debut_s", -1).to_list(500)
+        ids = [e["id"] for e in liste]
+        l_pas, l_cop = await asyncio.gather(
+            passages.aggregate([{"$match": {"examen_id": {"$in": ids}}}, {"$group": {"_id": "$examen_id", "n": {"$sum": 1}}}]).to_list(500),
+            tentatives.aggregate([{"$match": {"examen_id": {"$in": ids}}}, {"$group": {"_id": "$examen_id", "n": {"$sum": 1}}}]).to_list(500))
+        compte: Dict[str, Dict[str, int]] = {}
+        for x in l_pas:
+            compte.setdefault(x["_id"], {})["entres"] = x["n"]
+        for x in l_cop:
+            compte.setdefault(x["_id"], {})["copies"] = x["n"]
+        return {"examens": [_examen_vu(e, compte) for e in liste], "etats": cf.ETATS_EXAMEN,
+                "defauts": {"duree_min": cf.EXAMEN_DUREE_DEFAUT, "tolerance_min": cf.EXAMEN_TOLERANCE_DEFAUT}}
+
+    async def _controler_examen(tiroir_id: str, ex: Dict[str, Any]) -> None:
+        """Avant d'APPROUVER : questions publiées présentes, aucun autre examen approuvé du tiroir sur la même plage."""
+        if not await questions.count_documents({"tiroir_id": tiroir_id, "statut": "publiee"}):
+            raise HTTPException(status_code=400, detail="Ce tiroir n'a aucune question publiée : publiez l'évaluation avant de la programmer.")
+        autre = cf.chevauche(ex, await examens.find({"tiroir_id": tiroir_id, "etat": "approuve"}, {"_id": 0}).to_list(200))
+        if autre:
+            raise HTTPException(status_code=409, detail=f"Un examen approuvé occupe déjà cette plage horaire (début {_date_s(autre['debut_s'])[:16].replace('T', ' ')}).")
+
+    @api.post("/centre/admin/tiroirs/{tiroir_id}/examens", tags=["Centre de formations"])
+    async def programmer_examen(tiroir_id: str, corps: Examen, adm: dict = Depends(super_admin)):
+        """Le super-administrateur programme lui-même un examen : il est approuvé d'emblée."""
+        if not await tiroirs.find_one({"id": tiroir_id}, {"_id": 0, "id": 1}):
+            raise HTTPException(status_code=404, detail="Tiroir introuvable")
+        try:
+            ex = cf.examen_valide(corps.model_dump(), time.time())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        await _controler_examen(tiroir_id, ex)
+        fiche = {"id": str(uuid.uuid4()), "tiroir_id": tiroir_id, **ex, "etat": "approuve", "propose_par": adm.get("email"),
+                 "approuve_par": adm.get("email"), "approuve_le": _iso(), "cree_le": _iso()}
+        await examens.insert_one(fiche.copy())
+        return {"ok": True, "examen": _examen_vu(fiche, {})}
+
+    @api.post("/centre/admin/tiroirs/{tiroir_id}/examens/proposer", tags=["Centre de formations"])
+    async def liluvine_propose_examen(tiroir_id: str, corps: ConsigneExamen, adm: dict = Depends(super_admin)):
+        """Liluvine PROPOSE la date, la durée et la tolérance d'un examen (consigne libre facultative). La proposition est gardée
+        « à approuver » : rien n'est ouvert aux apprenants avant l'approbation du super-administrateur."""
+        t = await tiroirs.find_one({"id": tiroir_id}, {"_id": 0, "id": 1, "nom": 1})
+        if not t:
+            raise HTTPException(status_code=404, detail="Tiroir introuvable")
+        maintenant = time.time()
+        prevus = await examens.find({"tiroir_id": tiroir_id, "etat": {"$ne": "annule"}, "debut_s": {"$gte": maintenant}}, {"_id": 0}).to_list(50)
+        nb_q = await questions.count_documents({"tiroir_id": tiroir_id, "statut": "publiee"})
+        deja = ", ".join(f"{_date_s(e['debut_s'])[:16]} ({e['duree_min']} min)" for e in prevus)
+        demande = (f"AUJOURD'HUI : {_date_s(maintenant)[:16]} (heure du Burkina Faso)\nTIROIR : {t['nom']} ({nb_q} question(s) publiée(s))\n"
+                   f"EXAMENS DÉJÀ PRÉVUS : {deja or 'aucun'}\n"
+                   f"CONSIGNE DU SUPER-ADMINISTRATEUR : {cf.texte_propre(corps.consigne, 400) or 'aucune'}")
+        try:
+            brut = cf.extraire_json(await appeler_ia(cf.LILUVINE_EXAMEN_SYSTEME, demande, [], 600))
+            ex = cf.examen_valide(brut, maintenant)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Proposition de Liluvine inutilisable ({exc}) : reformulez la consigne ou programmez l'examen vous-même.")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[centre] Liluvine (examen) : %s", exc)
+            raise HTTPException(status_code=503, detail="Liluvine n'est pas disponible pour le moment : programmez l'examen vous-même ou réessayez.")
+        fiche = {"id": str(uuid.uuid4()), "tiroir_id": tiroir_id, **ex, "titre": ex["titre"] if ex["titre"] != "Évaluation" else f"Évaluation {t['nom']}",
+                 "etat": "propose", "propose_par": "liluvine", "consigne": cf.texte_propre(corps.consigne, 400), "cree_le": _iso()}
+        await examens.insert_one(fiche.copy())
+        return {"ok": True, "examen": _examen_vu(fiche, {})}
+
+    @api.post("/centre/admin/examens/{examen_id}/approuver", tags=["Centre de formations"])
+    async def approuver_examen(examen_id: str, corps: Examen, adm: dict = Depends(super_admin)):
+        """Le super-administrateur APPROUVE l'examen, tel quel ou corrigé (début, durée, tolérance) : il s'ouvre alors aux apprenants à l'heure dite.
+        Sert aussi à modifier un examen approuvé qui n'a pas encore commencé."""
+        e = await examens.find_one({"id": examen_id}, {"_id": 0})
+        if not e or e.get("etat") == "annule":
+            raise HTTPException(status_code=404, detail="Examen introuvable ou annulé")
+        if e.get("etat") == "approuve" and e["debut_s"] <= time.time():
+            raise HTTPException(status_code=409, detail="Cet examen a déjà commencé : il ne se modifie plus.")
+        try:
+            ex = {**cf.examen_valide(corps.model_dump(), time.time()), "id": examen_id}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        await _controler_examen(e["tiroir_id"], ex)
+        maj = {k: ex[k] for k in ("titre", "debut_s", "duree_min", "tolerance_min")}
+        await examens.update_one({"id": examen_id}, {"$set": {**maj, "etat": "approuve", "approuve_par": adm.get("email"), "approuve_le": _iso()}})
+        return {"ok": True, "examen": _examen_vu({**e, **maj, "etat": "approuve", "approuve_par": adm.get("email"), "approuve_le": _iso()}, {})}
+
+    @api.delete("/centre/admin/examens/{examen_id}", tags=["Centre de formations"])
+    async def annuler_examen(examen_id: str, adm: dict = Depends(super_admin)):
+        """Refuser une proposition de Liluvine ou annuler un examen (les copies déjà rendues restent dans les évaluations)."""
+        r_ = await examens.update_one({"id": examen_id}, {"$set": {"etat": "annule", "annule_par": adm.get("email"), "annule_le": _iso()}})
+        if not r_.matched_count:
+            raise HTTPException(status_code=404, detail="Examen introuvable")
+        return {"ok": True}
+
+    @api.get("/centre/admin/statistiques", tags=["Centre de formations"])
+    async def statistiques_centre(jours: int = 30, _: dict = Depends(super_admin)):
+        """Lot 506 — statistiques d'accès et d'utilisation du centre sur les N derniers jours (7 à 365) : chiffres clés, série par jour,
+        tableau par tiroir, contenus les plus consultés. Six lectures en parallèle, bornées à la période (règle 7)."""
+        jours = max(7, min(365, int(jours)))
+        liste_jours = cf.jours_periode(time.time(), jours)
+        debut = f"{liste_jours[0]}T00:00:00"
+        l_vis, l_prog, l_tent, l_ins, l_tir, l_cont, total = await asyncio.gather(
+            visites.find({"jour": {"$gte": liste_jours[0]}}, {"_id": 0}).to_list(50000),
+            progressions.find({"vu_le": {"$gte": debut}}, {"_id": 0, "user_id": 1, "contenu_id": 1, "tiroir_id": 1, "termine": 1}).to_list(50000),
+            tentatives.find({"cree_le": {"$gte": debut}}, {"_id": 0, "tiroir_id": 1, "pourcentage": 1, "reussie": 1}).to_list(50000),
+            profils.find({"cree_le": {"$gte": debut}}, {"_id": 0, "cree_le": 1}).to_list(50000),
+            tiroirs.find({}, {"_id": 0, "id": 1, "nom": 1}).to_list(1000),
+            contenus.find({}, {"_id": 0, "id": 1, "titre": 1, "tiroir_id": 1}).to_list(5000),
+            profils.count_documents({}))
+        resultat = cf.statistiques(liste_jours, l_vis, l_prog, l_tent, [x.get("cree_le") for x in l_ins], l_tir, l_cont)
+        resultat["cles"]["inscrits"] = total
+        return {"jours": jours, "du": liste_jours[0], "au": liste_jours[-1], **resultat}
 
     # ----- Analyse par l'IA ------------------------------------------------------------------------------------------
     async def _analyser(tiroir_id: str) -> None:
@@ -1182,6 +1745,11 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
             tentatives.aggregate([{"$group": {"_id": "$user_id", "n": {"$sum": 1}, "moyenne": {"$avg": "$pourcentage"},
                                               "corrige_vu": {"$sum": {"$cond": ["$corrige_vu_avant", 1, 0]}}}}]).to_list(5000),
             paiements.aggregate([{"$group": {"_id": "$user_id", "total": {"$sum": "$montant"}}}]).to_list(5000))
+        # Lot 506 — dernière session de chaque apprenant (début, fin) : une agrégation pour tous
+        l_sess = await sessions.aggregate([{"$sort": {"fin_s": -1}}, {"$group": {"_id": "$user_id", "debut_s": {"$first": "$debut_s"}, "fin_s": {"$first": "$fin_s"},
+                                                                              "n": {"$sum": 1}}}]).to_list(5000)
+        sess = {x["_id"]: x for x in l_sess}
+        maintenant = time.time()
         paye = {x["_id"]: x["total"] for x in l_paie}
         ids_clients = list({p["client_id"] for p in l_profils if p.get("client_id")})
         clients = {c["id"]: c for c in await db.users.find({"id": {"$in": ids_clients}}, CHAMPS_CLIENT).to_list(3000)} if ids_clients else {}
@@ -1202,5 +1770,9 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
                            "vu_le": g.get("vu_le"), "evaluations": e.get("n", 0), "corrige_vu_avant": e.get("corrige_vu", 0),
                            "moyenne": int(round(e["moyenne"])) if e.get("moyenne") is not None else None,
                            "client": _client_vu(clients.get(p.get("client_id"))), "client_renseigne": bool(p.get("client_renseigne")),
-                           "acces": _acces_vu(p), "paye": int(paye.get(u["id"], 0))})
-        return {"apprenants": lignes}
+                           "acces": _acces_vu(p), "paye": int(paye.get(u["id"], 0)), "acces_decision": p.get("acces_decision") or "auto",
+                           "blocage": cf.blocage_apprenant(p, _contrat(clients[p["client_id"]]) if p.get("client_id") in clients else None, maintenant),
+                           "en_ligne": cf.en_ligne(sess.get(u["id"], {}).get("fin_s"), maintenant), "sessions": sess.get(u["id"], {}).get("n", 0),
+                           "session": {"debut": _date_s(sess[u["id"]]["debut_s"]), "fin": _date_s(sess[u["id"]]["fin_s"])} if u["id"] in sess else None})
+        lignes.sort(key=lambda l: (not l["en_ligne"], cf.sans_accents(l["nom"] or "")))
+        return {"apprenants": lignes, "en_ligne": sum(1 for l in lignes if l["en_ligne"]), "actions_acces": cf.ACTIONS_ACCES}

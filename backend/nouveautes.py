@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "506", "date": "2026-11-30",
+        "titre": "🎓 Centre de formations : accès, présence, statistiques, voix clonée, annotations et examens programmés",
+        "description": "Contrat du client expiré = salles fermées sauf décision du super-administrateur ; apprenants connectés (sessions début / fin), parcours détaillé, prolonger (promesse de paiement), date limite ou révocation ; statistiques avec export ; vocal transcrit, lecture par votre voix clonée, illustration du Story Studio ; flèches, cadres et numéros posés sur vidéos et images (au bon moment) ; examens proposés par Liluvine et approuvés (1 h, 15 min de tolérance).",
+        "rubrique": "🎓 Centre de formations, démonstrations et présentations",
+    },
+    {
         "lot": "505", "date": "2026-11-30",
         "titre": "🎓 Centre de formations : images des salles, salles payantes, client et durée d'accès des apprenants",
         "description": "Chaque salle reçoit une image de présentation (vignette avec sa description sur l'accueil des apprenants) et devient gratuite ou payante (coût). Pour chaque apprenant, le super-administrateur renseigne son client (affiché avec l'état du contrat), fixe un accès illimité ou un nombre de jours, et enregistre les paiements (date, montant, moyen, référence rapprochée des SMS de paiement).",

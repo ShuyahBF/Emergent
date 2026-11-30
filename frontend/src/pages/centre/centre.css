@@ -354,3 +354,29 @@ html.cf-flou .cf {filter: blur(14px); pointer-events: none;}
 .cf .e-payant { background: #fef3c7; color: #92400e; }
 .cf .bloc-arret { max-width: 560px; margin: 40px auto; text-align: center; align-items: center; }
 .cf .modale th, .cf .modale td { padding: 10px 12px; }
+
+/* ---------- Lot 506 : annotations sur les vidéos et les images ---------- */
+.cf .media-annote { position: relative; display: inline-block; max-width: 100%; line-height: 0; }
+.cf .media-annote > video, .cf .media-annote > img { display: block; max-width: 100%; max-height: calc(100dvh - 150px); }
+.cf .couche-annotations { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.cf .editeur-annotations .barre-outils { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 14px; background: rgba(255, 255, 255, .06); }
+.cf .editeur-annotations .barre-outils .bi { color: #fff; }
+.cf .editeur-annotations .barre-outils select { height: 36px; width: auto; }
+.cf .editeur-annotations .separateur { width: 1px; height: 26px; background: rgba(255, 255, 255, .25); margin: 0 4px; }
+.cf .pastille-couleur { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .5); padding: 0; flex: 0 0 auto; cursor: pointer; display: inline-block; }
+.cf .pastille-couleur.active { outline: 3px solid #f6a35b; outline-offset: 2px; }
+.cf .editeur-corps { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; }
+.cf .editeur-corps .media-annote > video, .cf .editeur-corps .media-annote > img { max-height: calc(100dvh - 210px); }
+.cf .liste-annotations { background: var(--fond, #fff); color: var(--encre, #111827); overflow: auto; padding: 14px; display: grid; gap: 10px; align-content: start; }
+.cf .ligne-annotation { display: flex; gap: 8px; align-items: center; padding: 8px; border: 1px solid var(--bord); border-radius: 10px; cursor: pointer; font-size: .84rem; }
+.cf .ligne-annotation:hover { background: rgba(56, 189, 248, .16); }
+.cf .ligne-annotation .moments { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin-top: 4px; color: var(--doux); }
+.cf .ligne-annotation .moments input { width: 64px; height: 30px; padding: 2px 6px; text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) { .cf .editeur-corps { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) 40dvh; } }
+.cf .ligne-annotation.ligne-selectionnee { background: #f6a35b; color: #0A1E3D; }
+.cf .barres-jour { display: flex; align-items: flex-end; gap: 3px; height: 150px; padding: 8px 0 0; border-bottom: 1px solid var(--bord); }
+.cf .barres-jour .barre-jour { flex: 1; min-width: 3px; background: #1d63c4; border-radius: 4px 4px 0 0; position: relative; }
+.cf .barres-jour .barre-jour:hover { background: #f6a35b; }
+.cf .pastille-enligne { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, .2); margin-right: 6px; }
+.cf .editeur-annotations .barre-outils select { color: #111827; background: #fff; }
+@media (max-width: 600px) { .cf .lecteur-barre .info { display: none; } }

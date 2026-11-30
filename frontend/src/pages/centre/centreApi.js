@@ -33,8 +33,19 @@ export const messageErreur = (err, defaut = "Action impossible pour le moment.")
 };
 
 /** Adresse de lecture d'un contenu (jeton court dans l'adresse : la balise <video> ne sait pas envoyer l'en-tête de session). */
-export const adresseMedia = (contenuId, jeton, page = 0) =>
-  `${API}/centre/media/${contenuId}?j=${encodeURIComponent(jeton)}${page ? `&page=${page}` : ""}`;
+export const adresseMedia = (contenuId, jeton, page = 0, piece = "") =>
+  `${API}/centre/media/${contenuId}?j=${encodeURIComponent(jeton)}${page ? `&page=${page}` : ""}${piece ? `&piece=${piece}` : ""}`;
+
+/** Lot 506 — export CSV (séparateur « ; » pour Excel en français, BOM pour les accents). */
+export function exporterCsv(nomFichier, entetes, lignes) {
+  const cellule = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const texte = [entetes, ...lignes].map((l) => l.map(cellule).join(";")).join("\r\n");
+  const lien = document.createElement("a");
+  lien.href = URL.createObjectURL(new Blob(["\ufeff" + texte], { type: "text/csv;charset=utf-8" }));
+  lien.download = nomFichier;
+  lien.click();
+  setTimeout(() => URL.revokeObjectURL(lien.href), 2000);
+}
 
 /** Enregistre la progression MÊME quand la page se ferme (requête « keepalive » : elle part quand même). */
 export function progressionEnPartant(contenuId, corps) {

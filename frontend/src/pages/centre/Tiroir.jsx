@@ -38,6 +38,8 @@ export default function Tiroir() {
   const [onglet, setOnglet] = useState("contenus");
   const [lecture, setLecture] = useState(null);             // contenu ouvert dans le lecteur
   const [sujet, setSujet] = useState(null);                 // questions de l'évaluation (sans réponses)
+  const [examen, setExamen] = useState(null);               // lot 506 : situation devant l'examen programmé (libre, à venir, ouvert…)
+  const [maintenant, setMaintenant] = useState(Date.now()); // horloge du compte à rebours de l'examen
   const [reponses, setReponses] = useState({});             // mes réponses en cours
   const [note, setNote] = useState(null);                   // résultat de l'évaluation que je viens de passer
   const [corrige, setCorrige] = useState(null);             // le corrigé (onglet « Réponses »)
@@ -67,10 +69,28 @@ export default function Tiroir() {
   const ouvrir = async (o) => {
     setOnglet(o);
     try {
-      if (o === "evaluation" && !sujet) setSujet((await centreApi.get(`/centre/tiroirs/${id}/evaluation`)).data.questions);
+      if (o === "evaluation" && !sujet) await chargerSujet();
       if (o === "reponses" && !corrige) setCorrige((await centreApi.get(`/centre/tiroirs/${id}/reponses`)).data.questions);
     } catch (e) { toast.error(messageErreur(e)); }
   };
+
+  // Lot 506 — l'évaluation peut être un EXAMEN programmé : questions remises seulement pendant la plage d'entrée
+  const chargerSujet = async () => {
+    const x = (await centreApi.get(`/centre/tiroirs/${id}/evaluation`)).data;
+    setSujet(x.questions);
+    setExamen(x.examen);
+    return x;
+  };
+  useEffect(() => {
+    if (examen?.mode !== "examen" || !["ouvert", "a_venir"].includes(examen.etat)) return undefined;
+    const minuterie = setInterval(() => setMaintenant(Date.now()), 1000);
+    return () => clearInterval(minuterie);
+  }, [examen]);
+  // Examen terminé pendant que la copie est ouverte : la copie part toute seule (rien n'est perdu)
+  const finExamen = examen?.etat === "ouvert" ? examen.examen.fin_s * 1000 : null;
+  useEffect(() => {
+    if (finExamen && maintenant >= finExamen && !note && !attente && Object.keys(reponses).length > 0) { toast("L'examen est terminé : votre copie est remise automatiquement."); remettre(); }
+  }, [finExamen, maintenant]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const remettre = async () => {
     setAttente(true);
@@ -78,7 +98,8 @@ export default function Tiroir() {
     try {
       const r = await centreApi.post(`/centre/tiroirs/${id}/evaluation`, { reponses });
       setNote(r.data);
-      toast.success(`Évaluation corrigée : ${r.data.score} / ${r.data.total}.`);
+      if (r.data.examen) setExamen((x) => ({ ...x, etat: "rendu", message: r.data.message }));
+      toast.success(r.data.examen ? `Copie rendue : ${r.data.score} / ${r.data.total}.` : `Évaluation corrigée : ${r.data.score} / ${r.data.total}.`);
       charger().catch(() => {});
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) { toast.error(messageErreur(e)); } finally { setAttente(false); }
@@ -103,6 +124,20 @@ export default function Tiroir() {
   const reprise = contenus.find((c) => c.id === bilan.reprendre);
   const derniere = d.tentatives[0];
   const repondu = sujet ? sujet.filter((q) => reponses[q.id] !== undefined).length : 0;
+  const reste = (fin_s) => { const s_ = Math.max(0, Math.round(fin_s - maintenant / 1000)); const h = Math.floor(s_ / 3600); const m = Math.floor((s_ % 3600) / 60);
+    return h > 24 ? `${Math.floor(h / 24)} j ${h % 24} h` : `${h ? `${h} h ` : ""}${String(m).padStart(2, "0")} min ${String(s_ % 60).padStart(2, "0")} s`; };
+  const heure = (s_) => new Date(s_ * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+  // Bandeau de l'examen programmé (en haut de l'onglet : règle « écrans importants en haut »)
+  const bandeauExamen = examen?.mode === "examen" && (
+    <div className={`carte surface ${examen.etat === "trop_tard" ? "erreur" : ""}`} style={{ marginBottom: 16 }}>
+      <h3 style={{ margin: 0 }}><Pico nom={examen.etat === "ouvert" ? "duree" : examen.etat === "a_venir" ? "attente" : examen.etat === "rendu" ? "valide" : "alerte"} /> {examen.examen.titre}</h3>
+      <p style={{ margin: "6px 0 0" }}>Début {heure(examen.examen.debut_s)} · durée {examen.examen.duree_min} min · entrée possible jusqu'à {heure(examen.examen.entree_jusqu_s).slice(-5)} (tolérance {examen.examen.tolerance_min} min)</p>
+      {examen.etat === "ouvert" && <p className="alerte-texte" style={{ margin: "6px 0 0", fontWeight: 700 }}><Pico nom="duree" taille={15} /> Temps restant : {reste(examen.examen.fin_s)} — une seule copie, remise automatiquement à la fin.</p>}
+      {examen.etat === "a_venir" && <p style={{ margin: "6px 0 0" }}><Pico nom="attente" taille={15} /> Ouverture dans {reste(examen.examen.debut_s)}. Revenez à l'heure : l'entrée ferme {examen.examen.tolerance_min} min après le début.</p>}
+      {examen.message && examen.etat !== "a_venir" && <p style={{ margin: "6px 0 0" }}>{examen.message}</p>}
+      {examen.etat === "a_venir" && maintenant / 1000 >= examen.examen.debut_s && <div className="actions"><Bouton nom="lire" variante="accent" onClick={() => chargerSujet().catch((e) => toast.error(messageErreur(e)))}>Commencer l'examen</Bouton></div>}
+    </div>
+  );
   const ONGLETS = [["contenus", "Contenus", "contenus", contenus.length], ["attention", "À Retenir", "attention", d.explications?.points.length || 0],
                    ["evaluation", "Évaluation", "evaluation", d.questions], ["reponses", "Réponses", "reponses", d.questions], ["liluvine", "Liluvine", "liluvine", null]];
 
@@ -176,7 +211,8 @@ export default function Tiroir() {
         </div>
       ))}
 
-      {onglet === "evaluation" && (!sujet ? <Attente /> : sujet.length === 0 ? <p className="vide">Ce tiroir n'a pas encore d'évaluation.</p> : note ? (
+      {onglet === "evaluation" && bandeauExamen}
+      {onglet === "evaluation" && (!sujet ? <Attente /> : sujet.length === 0 ? (examen?.mode === "examen" ? null : <p className="vide">Ce tiroir n'a pas encore d'évaluation.</p>) : note ? (
         <div style={{ display: "grid", gap: 16 }}>
           <div className="carte surface">
             <div className="note">
@@ -192,7 +228,7 @@ export default function Tiroir() {
                 <div className="actions">{note.a_revoir.map((c) => { const cible = contenus.find((x) => x.id === c.id); return cible && <Bouton key={c.id} nom="lire" onClick={() => setLecture(cible)}>{c.titre}</Bouton>; })}</div>
               </>
             )}
-            <div className="actions"><Bouton nom="actualiser" variante="primaire" onClick={recommencer}>Repasser l'évaluation</Bouton></div>
+            {!note.examen && <div className="actions"><Bouton nom="actualiser" variante="primaire" onClick={recommencer}>Repasser l'évaluation</Bouton></div>}
           </div>
           {note.questions.map((q, i) => <QuestionVue key={q.id} q={q} numero={i + 1} choisi={note.details.find((x) => x.question_id === q.id)?.choisi} corrige />)}
         </div>

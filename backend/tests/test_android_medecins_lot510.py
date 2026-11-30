@@ -21,10 +21,10 @@ def _banc_medecins(tronque=False):
 
     async def detail(rid):
         sql = b["envoyees"][int(rid[1:])][0]
-        if "FROM MédecinT" not in sql and sql != "SELECT Domaine FROM Domaine" and not sql.startswith(("INSERT INTO MédecinT", "UPDATE MédecinT", "DELETE FROM MédecinT")) and "A_Acheté WHERE Realisé_par" not in sql and "MédecinsDuJour" not in sql:
+        if "FROM MédecinT" not in sql and sql != "SELECT DISTINCT Prestation FROM Prestations" and not sql.startswith(("INSERT INTO MédecinT", "UPDATE MédecinT", "DELETE FROM MédecinT")) and "A_Acheté WHERE Realisé_par" not in sql and "MédecinsDuJour" not in sql:
             return await original(rid)
         lignes = []
-        if sql == "SELECT Domaine FROM Domaine":
+        if sql == "SELECT DISTINCT Prestation FROM Prestations":
             lignes = [["PRESTATIONS ET SERVICE"], ["GYNÉCOLOGIE OBSTÉTRIQUE"], ["PEDIATRIE"]]
         elif sql.startswith("SELECT COUNT(*) FROM A_Acheté"):
             lignes = [[str(utilises.get(re.search(r"= '([^']*)'", sql).group(1), 0))]]
@@ -149,3 +149,18 @@ def test_medecins_reserves_au_superviseur_de_biolog_pas_a_aizenta():
     assert al.droits(al.ESPACES["biolog"], "SUPERVISEU", "", False, False)["medecins"] is True
     assert al.droits(al.ESPACES["biolog"], "TASSEMBH", "", False, False)["medecins"] is False
     assert al.droits(al.ESPACES["biolog"], "LAB1", "labo", True, True)["medecins"] is False
+
+
+def test_specialites_secours_sur_la_table_domaine_si_prestations_est_vide():
+    c, b, h, _ = _banc_medecins()
+    original = lsd.INTERNE["detail"]
+
+    async def detail(rid):
+        sql = b["envoyees"][int(rid[1:])][0]
+        if sql == "SELECT DISTINCT Prestation FROM Prestations":
+            return {"id": rid, "etat": "terminee", "ok": True, "lignes": [], "colonnes": [], "message": ""}
+        if sql == "SELECT Domaine FROM Domaine":
+            return {"id": rid, "etat": "terminee", "ok": True, "lignes": [["CARDIOLOGIE"]], "colonnes": [], "message": ""}
+        return await original(rid)
+    lsd.INTERNE["detail"] = detail
+    assert c.post("/api/android/medecins/liste", json={}, headers=h).json()["domaines"] == ["CARDIOLOGIE"]

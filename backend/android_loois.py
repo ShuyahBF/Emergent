@@ -306,7 +306,12 @@ def sql_dernier_identifiant_medecin() -> str:
 
 
 def sql_domaines_medecin() -> str:
-    """Spécialités proposées dans la fiche d'un médecin : la liste déroulante d'Aizenta / Biolog est liée au champ « Domaine » de MédecinT (propriétaire, 30/11/2026)."""
+    """Spécialités proposées dans la fiche d'un médecin (propriétaire, 30/11/2026) : la liste déroulante vient de la table « Prestations », champ « Prestation », lié au champ « Domaine » de MédecinT."""
+    return "SELECT DISTINCT Prestation FROM Prestations"
+
+
+def sql_domaines_secours() -> str:
+    """Secours si « Prestations » ne rend rien (base d'un autre client) : la table « Domaine »."""
     return "SELECT Domaine FROM Domaine"
 
 

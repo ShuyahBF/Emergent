@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "511.1", "date": "2026-11-30",
+        "titre": "📱 Médecins (Loois mobile) : spécialités = table Prestations",
+        "description": "La liste déroulante des spécialités d'un médecin vient de la table « Prestations » (champ « Prestation », lié au champ « Domaine » de MédecinT), comme dans Biolog ; la table « Domaine » ne sert plus que de secours.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "511", "date": "2026-11-30",
         "titre": "📱 Loois mobile : comptes des médecins (Biolog)",
         "description": "Le superviseur de Biolog gère les médecins (table MédecinT) depuis son téléphone : recherche, ajout (refus si un médecin de même nom existe), modification, inactivation, suppression si le médecin n'est utilisé nulle part. Spécialité = liste liée à la table des domaines. Écritures relues et journalisées.",

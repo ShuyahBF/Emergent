@@ -168,3 +168,18 @@ def test_route_diagnostic_de_bout_en_bout(env):
     UTIL["role"] = "admin"
     assert c.get("/api/admin/loois-sql/diagnostic", params={"client": "!!"}).status_code == 422
     assert "krakatu" not in str(d).lower()                                                           # jamais le texte SQL dans le diagnostic
+
+
+def test_raison_du_silence_indiquee_par_le_service():
+    # lot 509 : le service dit lui-même pourquoi il n'interroge pas la file
+    f = pres(age=60); f["sql_distant"] = "Arrêté : aucune clé client sur ce poste (fichier controle_machine.json absent)"
+    t = q(diag([f], {}), "service")
+    assert t["etat"] == "erreur" and "RAISON INDIQUÉE PAR LE SERVICE" in t["texte"] and "controle_machine.json" in t["texte"]
+    t = q(diag([pres(age=60)], {}), "service")                                          # ancien service : n'indique rien
+    assert "n'indique pas la raison" in t["texte"]
+    d = diag([f], {})
+    assert d["machines"][0]["agent_sql"].startswith("Arrêté : aucune clé")
+    # le champ est bien accepté et borné par le signal de présence
+    from routes.versions_deployees import nettoyer_presence
+    p = nettoyer_presence({"application": "LooisSyncService", "version": "1", "machine": "PC", "sql_distant": "x" * 500})
+    assert len(p["sql_distant"]) == 200

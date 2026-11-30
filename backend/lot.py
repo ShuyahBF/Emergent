@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "508"
-LOT_LIBELLE = "SQL distant : diagnostic de Loois distant (service à l'écoute ? réponses bloquées ? HFSQL a-t-il exécuté ?)."
+LOT = "509"
+LOT_LIBELLE = "SQL distant : le service Loois indique la raison de son silence (signal de présence) et le diagnostic l'affiche."

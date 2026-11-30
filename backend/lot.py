@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "512.2"
-LOT_LIBELLE = "Centre de formations : onglet Tiroirs et recherche au-dessus des tableaux des salles et des tiroirs."
+LOT = "512.3"
+LOT_LIBELLE = "Centre de formations : correction : la page d'administration du Centre s'affiche de nouveau (icône de recherche manquante)."

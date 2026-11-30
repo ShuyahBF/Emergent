@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "512.3", "date": "2026-11-30",
+        "titre": "🎓 Centre : correction de la page d'administration",
+        "description": "La page d'administration du Centre s'affiche de nouveau (une icône de recherche manquait au lot 512.2). Onglet Tiroirs et champs de recherche inchangés ; un test vérifie désormais l'affichage.",
+        "rubrique": "🎓 Centre de formations, démonstrations et présentations",
+    },
+    {
         "lot": "512.2", "date": "2026-11-30",
         "titre": "🎓 Centre : onglet Tiroirs et recherche dans les tableaux",
         "description": "L'administration du Centre a un onglet « Tiroirs » (avant « Contenus ») qui liste les tiroirs de toutes les salles, et un champ de recherche au-dessus des tableaux des salles et des tiroirs.",

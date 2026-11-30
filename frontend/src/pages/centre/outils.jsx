@@ -6,7 +6,7 @@ import {
   ArrowLeft, ArrowDown, ArrowUp, ArrowUpDown, AudioLines, BadgeCheck, Banknote, BookOpen, Bot, Brain, Building2, CalendarClock, Check, ChevronLeft, ChevronRight, CircleCheck, CircleUser, CircleX,
   ClipboardCheck, Cloud, Cog, Compass, DoorOpen, Eye, EyeOff, FileText, Film, Fingerprint, Flame, Flower2, FolderOpen, Gem, GraduationCap, Heart, Hourglass,
   Image as ImageIcone, KeyRound, Leaf, Lightbulb, Link2, ListChecks, Lock, LogIn, LogOut, Mail, Menu, MessageCircle, Moon, Mountain, Pencil, Play, Plus, Presentation,
-  RefreshCw, Rocket, Mic, Volume2, ImagePlus, Wifi, Route, Ban, CalendarPlus, Download, ChartColumnBig, Activity, UserCheck, Hand, Pause, PenTool, MoveUpRight, Square, Hash, Save, Send, Settings, ShieldCheck, Smartphone, Sparkles, Star, Sun, Trash2, TreePalm, TriangleAlert, Upload, UserPlus, Users, X, Zap, Circle, Type,
+  RefreshCw, Rocket, Mic, Volume2, ImagePlus, Wifi, Route, Ban, CalendarPlus, Download, ChartColumnBig, Activity, UserCheck, Hand, Pause, PenTool, MoveUpRight, Square, Hash, Save, Send, Settings, ShieldCheck, Smartphone, Search, Sparkles, Star, Sun, Trash2, TreePalm, TriangleAlert, Upload, UserPlus, Users, X, Zap, Circle, Type,
 } from "lucide-react";
 
 // Un nom français par pictogramme : les écrans disent « reprendre », « evaluation », jamais le nom technique de l'icône

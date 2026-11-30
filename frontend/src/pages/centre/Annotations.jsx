@@ -10,6 +10,8 @@ import { adresseMedia, centreApi, duree as dureeLisible, messageErreur } from ".
 import { Attente, Bouton, BoutonIcone, Pico } from "./outils";
 
 export const COULEURS = ["#ef4444", "#facc15", "#22c55e", "#3b82f6", "#111827", "#ffffff"];
+// Facteurs de taille du texte des annotations (1 petit … 4 très grand ; 2 = taille d'origine)
+export const FACTEURS_TEXTE = { 1: 0.7, 2: 1, 3: 1.6, 4: 2.4 };
 export const OUTILS = [["fleche", "Flèche", "fleche"], ["cadre", "Cadre", "cadre"], ["cercle", "Cercle", "cercle"], ["numero", "Numéro", "numero"], ["texte", "Texte", "texte"]];
 
 /** Mesure la taille affichée d'un élément (le calque suit le média : chargement de l'image, fenêtre redimensionnée).
@@ -58,7 +60,8 @@ function Forme({ a, l, h, unite, choisie }) {
       {choisie && <circle cx={x1} cy={y1} r={r + 6} fill="none" stroke="#f6a35b" strokeDasharray="6 4" strokeWidth={2} />}</g>;
   }
   // texte : étiquette lisible (fond sombre transparent sous le texte de couleur)
-  const taille = unite * 9;
+  // taille du texte : 1 petit, 2 moyen (défaut), 3 grand, 4 très grand
+  const taille = unite * 9 * (FACTEURS_TEXTE[a.taille] || 1);
   const largeur = (a.texte || "").length * taille * 0.58 + taille;
   return <g><rect x={x1 - taille * 0.5} y={y1 - taille * 0.95} width={largeur} height={taille * 1.5} rx={taille * 0.3} fill="rgba(17,24,39,.72)" />
     <text x={x1} y={y1} fontSize={taille} fontWeight="700" fill={a.couleur === "#111827" ? "#fff" : a.couleur} fontFamily="Montserrat, Arial, sans-serif" dominantBaseline="middle" dy={-taille * 0.2}>{a.texte}</text>
@@ -102,6 +105,7 @@ export function EditeurAnnotations({ contenu, fermer }) {
   const [outil, setOutil] = useState("fleche");             // outil actif ; "" = aucun (la vidéo se manipule normalement)
   const [couleur, setCouleur] = useState(COULEURS[0]);
   const [epaisseur, setEpaisseur] = useState(2);
+  const [tailleTexte, setTailleTexte] = useState(2);       // taille du texte (1 à 4)
   const [choisie, setChoisie] = useState(null);             // forme sélectionnée (liste ou clic)
   const [trace, setTrace] = useState(null);                 // forme en train d'être dessinée
   const [temps, setTemps] = useState(0);
@@ -138,7 +142,7 @@ export function EditeurAnnotations({ contenu, fermer }) {
     }
     if (outil === "texte") {
       const t = window.prompt("Texte à afficher (120 caractères au plus) :", "");
-      if (t && t.trim()) { changer([...liste, { ...base, texte: t.trim().slice(0, 120) }]); setChoisie(base.id); }
+      if (t && t.trim()) { changer([...liste, { ...base, taille: tailleTexte, texte: t.trim().slice(0, 120) }]); setChoisie(base.id); }
       return;
     }
     e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -190,6 +194,12 @@ export function EditeurAnnotations({ contenu, fermer }) {
         <span className="separateur" />
         <select value={epaisseur} onChange={(e) => { const v = Number(e.target.value); setEpaisseur(v); if (choix) corriger(choix.id, { epaisseur: v }); }} aria-label="Épaisseur du trait">
           <option value={1}>Trait fin</option><option value={2}>Trait moyen</option><option value={3}>Trait épais</option>
+        </select>
+        {/* Taille du texte : s'applique aux nouveaux textes et au texte sélectionné */}
+        <select value={choix?.forme === "texte" ? (choix.taille || 2) : tailleTexte}
+                onChange={(e) => { const v = Number(e.target.value); setTailleTexte(v); if (choix?.forme === "texte") corriger(choix.id, { taille: v }); }}
+                aria-label="Taille du texte" title="Taille du texte">
+          <option value={1}>Texte petit</option><option value={2}>Texte moyen</option><option value={3}>Texte grand</option><option value={4}>Texte très grand</option>
         </select>
       </div>
       <div className="editeur-corps">

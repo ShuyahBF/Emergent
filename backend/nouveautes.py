@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "512.1", "date": "2026-11-30",
+        "titre": "🎓 Centre : taille du texte des annotations",
+        "description": "Dans l'éditeur d'annotations, une liste « Texte petit / moyen / grand / très grand » règle la taille des nouveaux textes et celle du texte sélectionné.",
+        "rubrique": "🎓 Centre de formations, démonstrations et présentations",
+    },
+    {
         "lot": "512", "date": "2026-11-30",
         "titre": "🎓 Centre : dépôt de captures et de vidéos depuis Loois",
         "description": "L'enregistreur d'écran de Loois peut déposer une capture, une vidéo ou un PDF dans un tiroir du Centre (ou créer le tiroir d'un logiciel). Clé dédiée CENTRE_DEPOT_CLE (Render) ; tout arrive en BROUILLON, à relire et publier dans /centre/admin.",

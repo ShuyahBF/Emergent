@@ -846,6 +846,10 @@ def annotations_valides(liste: Any, type_contenu: str, duree: Optional[float] = 
                 a["numero"] = 1
         if a["forme"] == "texte":
             a["texte"] = texte_propre(brut.get("texte"), 120)
+            try:                                  # taille du texte : 1 petit … 4 très grand (2 par défaut)
+                a["taille"] = min(4, max(1, int(brut.get("taille") or 2)))
+            except (TypeError, ValueError):
+                a["taille"] = 2
             if not a["texte"]:
                 continue                              # un texte vide ne s'affiche pas
         if type_contenu == "video":

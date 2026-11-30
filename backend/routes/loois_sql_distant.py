@@ -395,8 +395,40 @@ def diagnostiquer(client: str, presences: List[Dict[str, Any]], ages_scrutation:
 EVENEMENTS_TRACE = {
     "deposee": "Requête déposée", "prise": "Prise par une machine", "resultat": "Résultat reçu", "resultat_refuse": "Résultat refusé", "refusee": "Refusée au contrôle",
     "expiree": "Expirée (aucune machine)", "sans_reponse": "Sans réponse de la machine", "arretee": "Arrêt forcé",
-    "ecoute": "Machine à l'écoute",
+    "ecoute": "Machine à l'écoute", "consigne": "Base désignée au service", "consigne_appliquee": "Base appliquée par le service",
 }
+
+
+# ----------------------------------------------------------------- lot 510 : consigne « base du service » donnée depuis SAWALI
+# Un service Loois installé SANS /docx=, /doc= ni /ekol ne sait pas quel client servir (diagnostic : « aucune base désignée »). L'administrateur SAWALI lui DÉSIGNE sa base
+# depuis le diagnostic ; le service la réclame (authentifié par sa clé client), l'écrit dans son fichier de changement de base et reprend sans réinstallation.
+# Sécurité (règle 21) : jamais de texte libre : l'argument est FABRIQUÉ ici à partir d'une application connue et d'un code strict ; le service le revalide ; aucune commande n'est transmise.
+ID_DOC_CONSIGNES = "sql_distant_consignes"
+APPLICATIONS_CONSIGNE = {"biolog": "/docx=", "aizenta": "/doc="}
+CODE_CONSIGNE_RE = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
+
+
+def argument_consigne(application: Any, code: Any) -> Optional[str]:
+    """Argument de lancement à désigner : Biolog → /docx=CODE, Aizenta → /doc=CODE, e-Kol → /ekol ; None si l'application ou le code sont refusés."""
+    app = str(application or "").strip().lower()
+    if app == "ekol":
+        return "/ekol"
+    prefixe = APPLICATIONS_CONSIGNE.get(app)
+    c = str(code or "").strip()
+    if not prefixe or not CODE_CONSIGNE_RE.match(c):
+        return None
+    return prefixe + c.upper()
+
+
+def code_de_argument(argument: Any) -> str:
+    """Code client d'un argument (« /docx=SCF » → « SCF », « /ekol » → « EKOL »)."""
+    a = str(argument or "")
+    return "EKOL" if a == "/ekol" else code_client(a.split("=", 1)[1]) if "=" in a else ""
+
+
+def cle_machine(machine: Any) -> str:
+    """Clé d'une machine dans le document des consignes : nom sans espaces autour, en majuscules (comme les machines interdites)."""
+    return nom_machine(machine).upper()
 
 
 def peut_arreter(etat: Any) -> bool:
@@ -808,8 +840,40 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
             reqs = [r for r in doc.get("requetes", []) if r.get("client") == code]
             derniere = reqs[-1] if reqs else None
             traces = (await _trace_lire(code, 50))["lignes"]
-            return {**diagnostiquer(code, presences, ages, (await _interdites_doc()).get(code, []), (await _favorites_doc()).get(code, []), derniere, traces, maintenant, autres),
-                    "trace": traces[:8]}
+            res = diagnostiquer(code, presences, ages, (await _interdites_doc()).get(code, []), (await _favorites_doc()).get(code, []), derniere, traces, maintenant, autres)
+            consignes = ((await db.loois_reglages.find_one({"id": ID_DOC_CONSIGNES}, {"_id": 0})) or {}).get("machines") or {}
+            for m in res.get("machines", []):
+                c = consignes.get(cle_machine(m.get("nom")))
+                m["consigne"] = {k: c.get(k) for k in ("argument", "par", "le", "appliquee_le")} if c else None       # lot 510 : base désignée, en attente ou déjà appliquée
+            return {**res, "trace": traces[:8]}
+
+        @api.put("/admin/loois-sql/consigne-service", tags=["Loois SQL à distance"])
+        async def admin_consigne_definir(request: Request, user: dict = Depends(get_current_user)):
+            """Lot 510 — désigne la base (application + code client) d'un service Loois installé sans /docx=, /doc= ni /ekol ; application vide = retire la consigne (administrateur)."""
+            auteur = _admin(user)
+            try:
+                corps = await request.json()
+            except Exception:  # noqa: BLE001
+                raise HTTPException(status_code=422, detail="Corps JSON attendu.")
+            machine = nom_machine((corps or {}).get("machine"))
+            if not machine:
+                raise HTTPException(status_code=422, detail="Machine requise.")
+            doc = await db.loois_reglages.find_one({"id": ID_DOC_CONSIGNES}, {"_id": 0}) or {"id": ID_DOC_CONSIGNES, "machines": {}}
+            machines = dict(doc.get("machines") or {})
+            if not str((corps or {}).get("application") or "").strip():
+                machines.pop(cle_machine(machine), None)
+                await db.loois_reglages.update_one({"id": ID_DOC_CONSIGNES}, {"$set": {"machines": machines}}, upsert=True)
+                await _tracer("", "", "consigne", machine, "consigne retirée par " + auteur, _ip(request))
+                return {"ok": True, "machine": machine, "argument": None}
+            argument = argument_consigne((corps or {}).get("application"), (corps or {}).get("code"))
+            if not argument:
+                raise HTTPException(status_code=422, detail="Application (Biolog, Aizenta, e-Kol) et code client (lettres, chiffres, « _ » ou « - », 20 au plus) requis.")
+            machines[cle_machine(machine)] = {"machine": machine, "argument": argument, "par": auteur, "le": _maintenant().isoformat(), "appliquee_le": None}
+            if len(machines) > 500:
+                raise HTTPException(status_code=409, detail="Trop de consignes en attente.")
+            await db.loois_reglages.update_one({"id": ID_DOC_CONSIGNES}, {"$set": {"machines": machines}}, upsert=True)
+            await _tracer(code_de_argument(argument), "", "consigne", machine, f"base désignée : {argument} (par {auteur})", _ip(request))
+            return {"ok": True, "machine": machine, "argument": argument}
 
         @api.get("/admin/loois-sql/trace", tags=["Loois SQL à distance"])
         async def admin_trace(client: str = "", limite: int = 200, user: dict = Depends(get_current_user)):
@@ -884,6 +948,37 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
                 return JSONResponse({"id": r["id"], "sql": r["sql"]}, headers={"X-Sql-Rapide": "1"} if _rapide(poste["base"]) else {})
         # Lot 444 : rien à faire ; si une session Loois est ouverte pour ce client, on dit au service d'interroger toutes les secondes
         return Response(status_code=204, headers={"X-Sql-Rapide": "1"} if _rapide(poste["base"]) else {})
+
+    @api.get("/loois-sql/poste/consigne", tags=["Loois SQL à distance"])
+    async def poste_consigne(request: Request):
+        """Lot 510 — le service d'une machine demande si l'administrateur lui a désigné une base (clé CLIENT et nom de machine ; pas de code de base : il n'en a justement pas)."""
+        identite = await identifier_cle(db, request.headers.get("X-Loois-Cle"))
+        if not identite or identite.get("type") != "client":
+            raise HTTPException(status_code=401, detail="Clé client Loois requise")
+        machine = unquote(request.headers.get("X-Loois-Poste", "")).strip()[:80]
+        if not machine:
+            raise HTTPException(status_code=422, detail="Machine requise")
+        c = (((await db.loois_reglages.find_one({"id": ID_DOC_CONSIGNES}, {"_id": 0})) or {}).get("machines") or {}).get(cle_machine(machine))
+        argument = (c or {}).get("argument")
+        if not argument or not (argument == "/ekol" or any(argument.startswith(p) and CODE_CONSIGNE_RE.match(argument[len(p):]) for p in APPLICATIONS_CONSIGNE.values())):
+            return Response(status_code=204)       # aucune consigne (cas normal)
+        return {"argument": argument}
+
+    @api.post("/loois-sql/poste/consigne/appliquee", tags=["Loois SQL à distance"])
+    async def poste_consigne_appliquee(request: Request):
+        """Lot 510 — le service confirme avoir écrit la base désignée (le diagnostic l'affiche « appliquée »)."""
+        identite = await identifier_cle(db, request.headers.get("X-Loois-Cle"))
+        if not identite or identite.get("type") != "client":
+            raise HTTPException(status_code=401, detail="Clé client Loois requise")
+        machine = unquote(request.headers.get("X-Loois-Poste", "")).strip()[:80]
+        k = cle_machine(machine)
+        doc = (await db.loois_reglages.find_one({"id": ID_DOC_CONSIGNES}, {"_id": 0})) or {}
+        c = (doc.get("machines") or {}).get(k)
+        if not c:
+            return {"ok": True}
+        await db.loois_reglages.update_one({"id": ID_DOC_CONSIGNES}, {"$set": {f"machines.{k}.appliquee_le": _maintenant().isoformat()}})
+        await _tracer(code_de_argument(c.get("argument")), "", "consigne_appliquee", machine, f"base appliquée : {c.get('argument')}", _ip(request))
+        return {"ok": True}
 
     @api.post("/loois-sql/poste/resultat", tags=["Loois SQL à distance"])
     async def resultat(request: Request):

@@ -242,6 +242,62 @@ const ETAT_DIAG = {
 };
 const ageCourt = (s) => (s == null ? "jamais" : s < 90 ? `il y a ${Math.round(s)} s` : s < 5400 ? `il y a ${Math.round(s / 60)} min` : `il y a ${Math.round(s / 3600)} h`);
 
+// Lot 510 — « Désigner la base » : un service Loois installé sans /docx=, /doc= ni /ekol ne sait pas quel client servir. L'administrateur choisit l'application
+// (liste finie) et le code client ; SAWALI le transmet au service de CETTE machine (jamais de texte libre : l'argument est fabriqué par le serveur).
+function DesignerBase({ machine, clientCode, consigne, onFait }) {
+  const [ouvert, setOuvert] = useState(false);
+  const [application, setApplication] = useState("aizenta");
+  const [code, setCode] = useState(clientCode || "");
+  const [occupe, setOccupe] = useState(false);
+  const envoyer = async (retirer = false) => {
+    if (occupe) return;
+    setOccupe(true);
+    const t = toast.loading(retirer ? "Retrait de la consigne en cours…" : "Envoi de la base au service en cours…");
+    try {
+      const corps = retirer ? { machine, application: "" } : { machine, application, code: application === "ekol" ? "" : code };
+      const r = (await apiClient.put(`${BASE}/consigne-service`, corps)).data;
+      toast.success(retirer ? "Consigne retirée." : `Base « ${r.argument} » désignée à ${machine} : le service la prend en compte à son prochain tour (quelques secondes).`, { id: t });
+      setOuvert(false);
+      onFait?.();
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || "Désignation impossible.", { id: t });
+    } finally { setOccupe(false); }
+  };
+  return (
+    <div className="mt-1">
+      {consigne ? (
+        <p className="text-xs text-slate-600" data-testid="consigne-etat">
+          Base désignée : <b className="font-mono">{consigne.argument}</b> — {consigne.appliquee_le ? <span className="text-emerald-700">✔ appliquée {dateHeure(consigne.appliquee_le)}</span> : <span className="text-amber-700">en attente (le service la lit à son prochain tour)</span>}
+          {" "}<button type="button" onClick={() => envoyer(true)} className="underline text-slate-500">retirer</button>
+        </p>
+      ) : null}
+      <button type="button" onClick={() => setOuvert((v) => !v)} className="mt-1 inline-flex items-center gap-1 rounded border border-orange-400 bg-orange-50 px-2 py-1 text-xs font-semibold text-orange-800" data-testid="designer-base">
+        <Server className="h-3.5 w-3.5" aria-hidden="true" />Désigner la base
+      </button>
+      {ouvert && (
+        <div className="mt-2 flex flex-wrap items-end gap-2 rounded border border-slate-200 bg-slate-50 p-2" data-testid="designer-base-form">
+          <label className="text-xs">Application
+            <select value={application} onChange={(e) => setApplication(e.target.value)} className="ml-1 rounded border border-slate-300 px-1 py-0.5">
+              <option value="aizenta">Aizenta (/doc=)</option>
+              <option value="biolog">Biolog (/docx=)</option>
+              <option value="ekol">e-Kol (/ekol)</option>
+            </select>
+          </label>
+          {application !== "ekol" && (
+            <label className="text-xs">Code client
+              <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} maxLength={20} className="ml-1 w-24 rounded border border-slate-300 px-1 py-0.5 font-mono" aria-label="Code client" />
+            </label>
+          )}
+          <button type="button" disabled={occupe || (application !== "ekol" && !code.trim())} onClick={() => envoyer(false)}
+            className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">
+            <Save className="h-3.5 w-3.5" aria-hidden="true" />Envoyer au service
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DiagnosticLoois({ client, rafraichir }) {
   const [d, setD] = useState(null);
   const charger = useCallback(async (avecToast = false) => {
@@ -286,7 +342,9 @@ function DiagnosticLoois({ client, rafraichir }) {
                 <tbody>
                   {d.machines.map((m) => (
                     <tr key={m.nom} className="border-t border-slate-100">
-                      <td className="p-2 font-semibold text-sky-800">{m.nom}</td>
+                      <td className="p-2 font-semibold text-sky-800">{m.nom}
+                        {m.presente && !m.ecoute ? <DesignerBase machine={m.nom} clientCode={client} consigne={m.consigne} onFait={() => charger(false)} /> : (m.consigne ? <DesignerBase machine={m.nom} clientCode={client} consigne={m.consigne} onFait={() => charger(false)} /> : null)}
+                      </td>
                       <td className="p-2">{m.presente ? "✔ " : "✖ "}{ageCourt(m.presence_age_s)}</td>
                       <td className="p-2">{m.ecoute ? "✔ " : "✖ "}{ageCourt(m.ecoute_age_s)}</td>
                       <td className="p-2 font-mono">{m.version || "—"}</td>

@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "511.2"
-LOT_LIBELLE = "Loois mobile 1.13.1 : spécialités des médecins, intitulé affiché et code de la prestation enregistré."
+LOT = "512"
+LOT_LIBELLE = "Centre de formations : dépôt de captures et de vidéos depuis Loois (clé dédiée, contenus en brouillon)."

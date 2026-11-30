@@ -13,7 +13,7 @@
 // Routes : /api/admin/loois-sql/{clients, requetes, requetes/{id}} (backend/routes/loois_sql_distant.py).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, ArrowUp, Ban, CheckCircle2, Clock, History, Play, Plus, RefreshCw, Save, Server, ShieldCheck, Star, X, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, ArrowUp, Ban, CheckCircle2, Clock, History, Play, Plus, RefreshCw, Save, Server, ShieldCheck, Star, X, XCircle } from "lucide-react";
 import { apiClient } from "@/lib/api";
 import { useTri } from "@/lib/tri";
 import ThTri from "@/components/ThTri";
@@ -21,7 +21,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 
 const BASE = "/admin/loois-sql";
 const MOT_CONFIRMATION = "MODIFIER";
-const ETATS_FINAUX = ["terminee", "echec", "expiree", "sans_reponse"];
+const ETATS_FINAUX = ["terminee", "echec", "expiree", "sans_reponse", "arretee", "refusee"];
+// Lot 507 : on ne force l'arrêt que d'une requête NON finie (même règle que le serveur : `peut_arreter`)
+const peutArreter = (etat) => etat === "attente" || etat === "prise";
 
 // Libellé, couleur et pictogramme de chaque état (règle 16 : jamais la couleur seule)
 const ETATS = {
@@ -31,6 +33,20 @@ const ETATS = {
   echec: { texte: "Échec", classe: "text-red-700 bg-red-50", Icone: XCircle },
   expiree: { texte: "Expirée (non exécutée)", classe: "text-orange-700 bg-orange-50", Icone: AlertTriangle },
   sans_reponse: { texte: "Sans réponse de la machine", classe: "text-orange-700 bg-orange-50", Icone: AlertTriangle },
+  arretee: { texte: "Arrêtée de force", classe: "text-slate-800 bg-slate-200", Icone: Ban },
+  refusee: { texte: "Refusée au contrôle", classe: "text-red-700 bg-red-50", Icone: XCircle },
+};
+
+// Lot 507 : libellé et couleur de chaque événement de la trace (jamais la couleur seule : texte + pictogramme)
+const EVENEMENTS_TRACE = {
+  deposee: { texte: "Requête déposée", classe: "text-sky-700 bg-sky-50", Icone: Plus },
+  prise: { texte: "Prise par une machine", classe: "text-sky-700 bg-sky-50", Icone: Server },
+  resultat: { texte: "Résultat reçu", classe: "text-emerald-700 bg-emerald-50", Icone: CheckCircle2 },
+  resultat_refuse: { texte: "Résultat refusé", classe: "text-red-700 bg-red-50", Icone: XCircle },
+  refusee: { texte: "Refusée au contrôle", classe: "text-red-700 bg-red-50", Icone: XCircle },
+  expiree: { texte: "Expirée (aucune machine)", classe: "text-orange-700 bg-orange-50", Icone: AlertTriangle },
+  sans_reponse: { texte: "Sans réponse de la machine", classe: "text-orange-700 bg-orange-50", Icone: AlertTriangle },
+  arretee: { texte: "Arrêt forcé", classe: "text-slate-800 bg-slate-200", Icone: Ban },
 };
 
 // Nature de la requête d'après son premier mot (même règle que le serveur : le contrôle réel est refait côté serveur)
@@ -216,6 +232,78 @@ function VueResultat({ r }) {
   );
 }
 
+// Lot 507 — TRACE des échanges avec Loois distant : qui a déposé quelle requête, quelle machine l'a prise, quand le résultat est arrivé (ou a été refusé),
+// quand elle a expiré ou a été arrêtée de force. Jamais le texte SQL ni un résultat (seulement l'identifiant de la requête). Relue toutes les 10 secondes.
+function TraceLoois({ clients, rafraichir }) {
+  const [lignes, setLignes] = useState([]);
+  const [filtre, setFiltre] = useState("");
+  const [total, setTotal] = useState(0);
+  const charger = useCallback(async (avecToast = false) => {
+    const t = avecToast ? toast.loading("Actualisation de la trace en cours…") : null;
+    try {
+      const r = (await apiClient.get(`${BASE}/trace`, { params: { client: filtre, limite: 200 } })).data;
+      setLignes(r.lignes || []); setTotal(r.total || 0);
+      if (t) toast.success(`Trace relue : ${(r.lignes || []).length} ligne(s) affichée(s) sur ${r.total || 0}.`, { id: t });
+    } catch (e) {
+      if (t) toast.error(e?.response?.data?.detail || "Trace illisible.", { id: t });
+    }
+  }, [filtre]);
+  useEffect(() => { charger(false); const m = setInterval(() => { if (!document.hidden) charger(false); }, 10000); return () => clearInterval(m); }, [charger, rafraichir]);
+  const { lignes: triees, tri, basculer } = useTri(lignes, {
+    quand: (l) => l.quand, client: (l) => l.client, evenement: (l) => (EVENEMENTS_TRACE[l.evenement]?.texte || l.evenement), machine: (l) => l.machine, ip: (l) => l.ip, detail: (l) => l.detail, requete: (l) => l.requete,
+  });
+  return (
+    <section className="rounded-lg border border-slate-200 bg-white p-3 sm:p-4" data-testid="trace-loois">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 font-semibold text-slate-900"><Activity className="h-4 w-4 text-sky-600" aria-hidden="true" />Trace des échanges avec Loois distant
+          <span className="text-xs font-normal text-slate-500">({total} gardées, les 500 dernières)</span></h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <select value={filtre} onChange={(e) => setFiltre(e.target.value)} aria-label="Filtrer la trace par client" className="rounded border border-slate-300 px-2 py-1 text-sm" data-testid="trace-filtre">
+            <option value="">Tous les clients</option>
+            {clients.map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}
+          </select>
+          <button type="button" onClick={() => charger(true)} className="inline-flex items-center gap-1 rounded border border-sky-400 bg-sky-50 px-2 py-1 text-sm font-medium text-sky-800">
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />Actualiser
+          </button>
+        </div>
+      </div>
+      <p className="mb-2 text-xs text-slate-500">Dépôt, prise par une machine, résultat reçu ou refusé, expiration, arrêt forcé. Jamais le texte de la requête ni son résultat.</p>
+      <div className="overflow-x-auto">
+        <table className="min-w-full text-sm" data-testid="table-trace">
+          <thead className="bg-slate-50">
+            <tr>
+              <ThTri cle="quand" tri={tri} onTri={basculer} className="text-left">Date</ThTri>
+              <ThTri cle="client" tri={tri} onTri={basculer} className="text-left">Client</ThTri>
+              <ThTri cle="evenement" tri={tri} onTri={basculer} className="text-left">Événement</ThTri>
+              <ThTri cle="machine" tri={tri} onTri={basculer} className="text-left">Machine</ThTri>
+              <ThTri cle="ip" tri={tri} onTri={basculer} className="text-left">Adresse IP</ThTri>
+              <ThTri cle="detail" tri={tri} onTri={basculer} className="text-left">Détail</ThTri>
+              <ThTri cle="requete" tri={tri} onTri={basculer} className="text-left">N° requête</ThTri>
+            </tr>
+          </thead>
+          <tbody>
+            {triees.map((l, i) => {
+              const e = EVENEMENTS_TRACE[l.evenement] || { texte: l.evenement, classe: "text-slate-700 bg-slate-100", Icone: Clock };
+              return (
+                <tr key={`${l.quand}-${i}`} className="border-t border-slate-100 hover:bg-sky-400/15">
+                  <td className="whitespace-nowrap p-2">{dateHeure(l.quand)}</td>
+                  <td className="p-2 font-semibold text-sky-800">{l.client || "—"}</td>
+                  <td className="p-2"><span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${e.classe}`}><e.Icone className="h-3.5 w-3.5" aria-hidden="true" />{e.texte}</span></td>
+                  <td className="p-2">{l.machine || "—"}</td>
+                  <td className="p-2 font-mono text-xs tabular-nums">{l.ip || "—"}</td>
+                  <td className="max-w-[20rem] p-2 text-xs text-slate-700">{l.detail || "—"}</td>
+                  <td className="p-2 font-mono text-xs text-slate-500">{l.requete || "—"}</td>
+                </tr>
+              );
+            })}
+            {!triees.length && <tr><td colSpan={7} className="p-3 text-center text-slate-500">Aucun échange tracé pour le moment.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 export default function LooisSqlDistant() {
   const [clients, setClients] = useState([]);
   const [client, setClient] = useState("");
@@ -227,6 +315,9 @@ export default function LooisSqlDistant() {
   const [motSaisi, setMotSaisi] = useState("");
   const [enCours, setEnCours] = useState(false);
   const [machinesOuvert, setMachinesOuvert] = useState(false);   // fenêtre « Machines du client » (interdictions)
+  const [aArreter, setAArreter] = useState(null);               // lot 507 : requête dont on demande l'arrêt forcé (fenêtre de confirmation)
+  const [arretEnCours, setArretEnCours] = useState(false);
+  const [versionTrace, setVersionTrace] = useState(0);          // lot 507 : incrémenté pour relire la trace tout de suite après une action
   const minuteur = useRef(null);
 
   // Lecture des clients et de l'historique (bouton « Actualiser » : toast « en cours » puis résultat, règle 17)
@@ -292,6 +383,28 @@ export default function LooisSqlDistant() {
     deposer(false);
   };
 
+  // Lot 507 — FORCER L'ARRÊT d'une requête qui ne répond pas (toast « … en cours » puis résultat) ; l'action est tracée côté serveur
+  const confirmerArret = async () => {
+    const r = aArreter;
+    if (!r || arretEnCours) return;
+    setArretEnCours(true);
+    const t = toast.loading("Arrêt forcé de la requête en cours…");
+    try {
+      const rep = (await apiClient.post(`${BASE}/requetes/${r.id}/arreter`)).data;
+      toast.success(rep.message || "Requête arrêtée.", { id: t });
+      setAArreter(null);
+      clearTimeout(minuteur.current);
+      setEnCours(false);
+      if (courante?.id === r.id) { try { setCourante((await apiClient.get(`${BASE}/requetes/${r.id}`)).data); } catch { /* sans importance */ } }
+      charger();
+      setVersionTrace((v) => v + 1);
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || "Arrêt impossible.", { id: t });
+      setAArreter(null);
+      charger();
+    } finally { setArretEnCours(false); }
+  };
+
   // Ouvre le détail d'une requête de l'historique (avec ses lignes) dans une fenêtre modale (règle 20)
   const ouvrirDetail = async (id) => {
     try { setDetail((await apiClient.get(`${BASE}/requetes/${id}`)).data); }
@@ -351,7 +464,20 @@ export default function LooisSqlDistant() {
         </div>
       </section>
 
-      {courante && <section className="rounded-lg border border-slate-200 bg-white p-3 sm:p-4"><VueResultat r={courante} /></section>}
+      {courante && (
+        <section className="rounded-lg border border-slate-200 bg-white p-3 sm:p-4">
+          <VueResultat r={courante} />
+          {peutArreter(courante.etat) && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+              <button type="button" onClick={() => setAArreter(courante)} title="Forcer l'arrêt de cette requête" aria-label="Forcer l'arrêt de la requête" data-testid="bouton-arreter"
+                      className="inline-flex items-center gap-2 rounded border border-red-500 bg-red-600 px-3 py-2 text-sm font-semibold text-white">
+                <Ban className="h-4 w-4" aria-hidden="true" />Forcer l'arrêt
+              </button>
+              <span className="text-xs text-slate-500">Elle ne répond pas ? Arrêtez-la : elle ne sera plus donnée à aucune machine.</span>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Historique : colonnes triables ; le détail s'ouvre dans une fenêtre modale */}
       <section className="rounded-lg border border-slate-200 bg-white p-3 sm:p-4">
@@ -376,7 +502,13 @@ export default function LooisSqlDistant() {
                   <td className="p-2"><PastilleEtat etat={r.etat} /></td>
                   <td className="p-2">{r.machine || "—"}</td>
                   <td className="max-w-[16rem] truncate p-2 font-mono text-xs" title={r.sql}>{r.sql}</td>
-                  <td className="p-2">
+                  <td className="space-x-1 whitespace-nowrap p-2">
+                    {peutArreter(r.etat) && (
+                      <button type="button" onClick={() => setAArreter(r)} title="Forcer l'arrêt de cette requête" aria-label="Forcer l'arrêt de la requête"
+                              className="inline-flex items-center gap-1 rounded border border-red-500 bg-red-50 px-2 py-1 text-xs font-medium text-red-700">
+                        <Ban className="h-3.5 w-3.5" aria-hidden="true" />Arrêter
+                      </button>
+                    )}
                     <button type="button" onClick={() => ouvrirDetail(r.id)} title="Voir le détail" aria-label="Voir le détail de la requête"
                             className="inline-flex items-center gap-1 rounded border border-violet-400 bg-violet-50 px-2 py-1 text-xs font-medium text-violet-800">
                       <Server className="h-3.5 w-3.5" aria-hidden="true" />Détail
@@ -389,6 +521,29 @@ export default function LooisSqlDistant() {
           </table>
         </div>
       </section>
+
+      {/* Lot 507 : trace des échanges avec Loois distant */}
+      <TraceLoois clients={clients} rafraichir={versionTrace} />
+
+      {/* Lot 507 : confirmation de l'arrêt forcé (règle 20 : fenêtre modale dimensionnée) */}
+      <Dialog open={!!aArreter} onOpenChange={(o) => !o && !arretEnCours && setAArreter(null)}>
+        <DialogContent className="max-h-[85dvh] max-w-md overflow-y-auto" data-testid="fenetre-arret">
+          <DialogHeader>
+            <DialogTitle className="text-red-700"><Ban className="mr-1 inline h-5 w-5" aria-hidden="true" />Forcer l'arrêt de la requête ?</DialogTitle>
+            <DialogDescription>
+              Requête <b>{aArreter?.id}</b> du client <b>{aArreter?.client}</b>.{" "}
+              {aArreter?.etat === "prise"
+                ? <>La machine <b>{aArreter?.machine || "?"}</b> l'a prise mais n'a pas répondu. Si elle l'a déjà exécutée (surtout une modification), l'arrêt ne l'annule pas : vérifiez dans la base. Son éventuel résultat sera refusé.</>
+                : <>Aucune machine ne l'a prise : elle ne sera jamais exécutée.</>}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={() => setAArreter(null)} disabled={arretEnCours} className="inline-flex items-center gap-1 rounded border border-slate-300 px-3 py-2 text-sm"><X className="h-4 w-4" aria-hidden="true" />Annuler</button>
+            <button type="button" onClick={confirmerArret} disabled={arretEnCours} data-testid="confirmer-arret"
+                    className="inline-flex items-center gap-1 rounded bg-red-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"><Ban className="h-4 w-4" aria-hidden="true" />Confirmer l'arrêt</button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Machines interdites du client choisi (lot 447) */}
       {machinesOuvert && clientChoisi && (

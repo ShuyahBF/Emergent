@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "506"
-LOT_LIBELLE = "Centre de formations : contrat expiré = accès bloqué (décision du super-administrateur), apprenants connectés et parcours, prolonger ou révoquer un accès, statistiques, vocal transcrit, voix clonée, illustrations IA, annotations des vidéos et images, examens programmés par Liluvine."
+LOT = "507"
+LOT_LIBELLE = "SQL distant : arrêt forcé d'une requête qui ne répond pas et trace des échanges avec Loois distant."

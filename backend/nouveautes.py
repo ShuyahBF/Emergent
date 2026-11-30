@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "507", "date": "2026-11-30",
+        "titre": "🧾 SQL distant : arrêt forcé et trace des échanges",
+        "description": "Sur la page « Requêtes SQL distantes » : un bouton « Forcer l'arrêt » (et « Arrêter » dans l'historique) arrête une requête qui ne répond pas, et un bloc « Trace des échanges avec Loois distant » liste dépôts, prises par une machine, résultats reçus ou refusés, expirations et arrêts forcés (jamais le texte SQL ni un résultat).",
+        "rubrique": "🧾 Loois — SQL distant (téléphone)",
+    },
+    {
         "lot": "506", "date": "2026-11-30",
         "titre": "🎓 Centre de formations : accès, présence, statistiques, voix clonée, annotations et examens programmés",
         "description": "Contrat du client expiré = salles fermées sauf décision du super-administrateur ; apprenants connectés (sessions début / fin), parcours détaillé, prolonger (promesse de paiement), date limite ou révocation ; statistiques avec export ; vocal transcrit, lecture par votre voix clonée, illustration du Story Studio ; flèches, cadres et numéros posés sur vidéos et images (au bon moment) ; examens proposés par Liluvine et approuvés (1 h, 15 min de tolérance).",

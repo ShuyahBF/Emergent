@@ -176,6 +176,10 @@ def formater_resultat(zone: str, sql: str, req: Dict[str, Any]) -> str:
         res = "❌ Erreur du moteur HFSQL : " + (req.get("message") or "échec sans détail")
     elif etat == "expiree":
         res = "⏳ Aucune machine du client ne s'est présentée à temps : commande NON exécutée."
+    elif etat == "arretee":
+        res = "⛔ Commande ARRÊTÉE de force par l'administrateur" + (" : " + str(req.get("message")) if req.get("message") else ".")
+    elif etat == "refusee":
+        res = "⛔ Commande refusée au contrôle : " + str(req.get("message") or "requête non autorisée")
     elif etat == "sans_reponse":
         res = "⚠️ Une machine a pris la commande mais n'a pas répondu : l'exécution est INCERTAINE (elle n'est jamais rejouée). Vérifiez dans la base."
     else:
@@ -190,7 +194,7 @@ async def _surveiller(db, requete_id: str, zone: str, sql: str, envoyer: Callabl
     try:
         while ecoule <= duree_s:
             vue = await INTERNE["detail"](requete_id)
-            if vue.get("etat") in ("terminee", "echec", "expiree", "sans_reponse"):
+            if vue.get("etat") in ("terminee", "echec", "expiree", "sans_reponse", "arretee", "refusee"):
                 await envoyer(formater_resultat(zone, sql, vue))
                 return
             await asyncio.sleep(pas_s)

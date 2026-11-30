@@ -132,7 +132,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         debut = time.monotonic()
         while time.monotonic() - debut < ATTENTE_RESULTAT_S:
             etat = await interne["detail"](vue["id"])
-            if etat.get("etat") in ("terminee", "echec", "expiree", "sans_reponse"):
+            if etat.get("etat") in ("terminee", "echec", "expiree", "sans_reponse", "arretee", "refusee"):
                 if etat.get("etat") == "terminee" and etat.get("ok"):
                     return etat
                 if tolerant:
@@ -171,7 +171,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
                 etat = await interne["detail"](requete_id)
             except Exception:  # noqa: BLE001
                 return
-            if etat.get("etat") in ("terminee", "echec", "expiree", "sans_reponse"):
+            if etat.get("etat") in ("terminee", "echec", "expiree", "sans_reponse", "arretee", "refusee"):
                 await db.loois_reglages.update_one({"id": "sql_distant", "requetes.id": requete_id}, {"$set": {"requetes.$.sql": masque}})
                 return
             await asyncio.sleep(5)
@@ -232,7 +232,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         debut = time.monotonic()
         while time.monotonic() - debut < ATTENTE_RESULTAT_S:
             etat = await interne["detail"](vue["id"])
-            if etat.get("etat") in ("terminee", "echec", "expiree", "sans_reponse"):
+            if etat.get("etat") in ("terminee", "echec", "expiree", "sans_reponse", "arretee", "refusee"):
                 if etat.get("etat") == "terminee" and etat.get("ok"):
                     return etat
                 raise HTTPException(status_code=502, detail="La vérification de l'identifiant a échoué chez le client. Réessayez.")

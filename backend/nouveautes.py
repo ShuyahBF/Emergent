@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "512.2", "date": "2026-11-30",
+        "titre": "🎓 Centre : onglet Tiroirs et recherche dans les tableaux",
+        "description": "L'administration du Centre a un onglet « Tiroirs » (avant « Contenus ») qui liste les tiroirs de toutes les salles, et un champ de recherche au-dessus des tableaux des salles et des tiroirs.",
+        "rubrique": "🎓 Centre de formations, démonstrations et présentations",
+    },
+    {
         "lot": "512.1", "date": "2026-11-30",
         "titre": "🎓 Centre : taille du texte des annotations",
         "description": "Dans l'éditeur d'annotations, une liste « Texte petit / moyen / grand / très grand » règle la taille des nouveaux textes et celle du texte sélectionné.",

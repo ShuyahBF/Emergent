@@ -141,4 +141,16 @@ class ContratSawaliTest {
         val r = charger("rapide_connexion")
         assertTrue(r.getString("session").isNotBlank()); assertEquals("tassembh", r.getJSONObject("utilisateur").getString("login")); assertTrue(lireDroits(r.getJSONObject("droits")).caisse)
     }
+
+    // ------------------------------------------------------------------------------------------------ lot M14 : médecins (SAWALI lot 510)
+    @Test fun medecins() {
+        val l = lireListeMedecins(charger("medecins_liste"))
+        assertEquals(4, l.total); assertFalse(l.tronque); assertEquals(listOf("GYNÉCOLOGIE OBSTÉTRIQUE", "PEDIATRIE", "PRESTATIONS ET SERVICE"), l.domaines)
+        assertTrue(l.medecins.first().enActivite)                                           // les actifs d'abord
+        val b = l.medecins.first { it.id == "00004" }
+        assertEquals("BONKOUNGOU", b.nom); assertEquals("HAMIDOU", b.prenoms); assertEquals("78180450", b.cellulaire); assertEquals(5.0, b.commission, 0.001); assertEquals(10.0, b.retenue, 0.001)
+        val e = charger("medecin_enregistrer")
+        assertTrue(e.getBoolean("ajoute")); val m = lireMedecin(e.getJSONObject("medecin"))
+        assertEquals("00014", m.id); assertEquals("SAWADOGO", m.nom); assertEquals("PEDIATRIE", m.domaine); assertTrue(m.enActivite)
+    }
 }

@@ -1,0 +1,17 @@
+{
+  "medecin": {
+    "id": "00014",
+    "titre": "Dr",
+    "nom": "SAWADOGO",
+    "prenoms": "Aïcha",
+    "adresse": "",
+    "telephone": "",
+    "cellulaire": "70123456",
+    "email": "",
+    "domaine": "PEDIATRIE",
+    "en_activite": true,
+    "commission": 0.0,
+    "retenue": 10.0
+  },
+  "ajoute": true
+}

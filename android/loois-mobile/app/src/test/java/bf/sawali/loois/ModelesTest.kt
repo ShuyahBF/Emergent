@@ -83,4 +83,19 @@ class ModelesTest {
         assertEquals("docx_cmc", cleZone("docx=CMC")); assertEquals("doc_cmc", cleZone(" /doc=CMC ")); assertTrue(cleZone("docx=CMC") != cleZone("doc=CMC"))
         assertEquals("Compte Google", libelleMethode("google")); assertEquals("Empreinte / visage", libelleMethode("biometrie"))
     }
+
+    // ------------------------------------------------------------------------------------------------ lot M14 : médecins
+    @Test fun medecinContrôlesAvantEnvoi() {
+        assertEquals("Le nom du médecin est obligatoire.", erreurMedecin(Medecin(nom = " ")))
+        assertEquals(null, erreurMedecin(Medecin(nom = "ZONGO", prenoms = "ROSINE", cellulaire = "71719049", email = "a@b.bf", commission = 10.0)))
+        assertEquals("Adresse e-mail invalide.", erreurMedecin(Medecin(nom = "X", email = "pas-un-mail")))
+        assertEquals("Commission et retenue sont des pourcentages entre 0 et 100.", erreurMedecin(Medecin(nom = "X", retenue = 120.0)))
+        assertEquals("Le nom est trop long (30 caractères au plus).", erreurMedecin(Medecin(nom = "X".repeat(31))))
+    }
+
+    @Test fun medecinRechercheSansAccentNiCasse() {
+        val m = Medecin("00013", "Dr", "OUATTARA", "YACOUBA", domaine = "GYNÉCOLOGIE OBSTÉTRIQUE")
+        assertTrue(medecinCorrespond(m, "ouattara")); assertTrue(medecinCorrespond(m, "gynecologie")); assertTrue(medecinCorrespond(m, "00013")); assertTrue(medecinCorrespond(m, ""))
+        assertFalse(medecinCorrespond(m, "zongo"))
+    }
 }

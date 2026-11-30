@@ -23,7 +23,7 @@ data class Reglages(val mode: String, val urlsLocales: List<String>) {
 data class ZoneChoix(val zone: String, val libelle: String, val base: String)
 
 data class Droits(val administrateur: Boolean, val laboratoire: Boolean, val voirTousLesRecus: Boolean, val caisse: Boolean, val corrections: Boolean, val consultationSeule: Boolean,
-                  val tableauDeBord: Boolean = false)
+                  val tableauDeBord: Boolean = false, val medecins: Boolean = false)     // medecins : lot M14 (comptes des médecins, superviseur de Biolog)
 
 data class Utilisateur(val login: String, val groupe: String, val espace: String)
 
@@ -85,6 +85,47 @@ data class Semaine(val fin: String, val jours: List<JourSemaine>, val total: Dou
 
 data class ListeRecus(val date: String, val recus: List<Recu>, val total: Double, val tronque: Boolean, val portee: String, val nombreACorriger: Int = 0, val consultationSeule: Boolean = false)
 
+// ============================================================================ médecins (lot M14 : table MédecinT, SAWALI lot 510)
+/** Un compte de médecin. `id` = « Appelation / Code / Matricule » (00009) : vide pour un NOUVEAU médecin (le code est attribué par le serveur), jamais modifiable ensuite. */
+data class Medecin(val id: String = "", val titre: String = "", val nom: String = "", val prenoms: String = "", val adresse: String = "", val telephone: String = "", val cellulaire: String = "",
+                   val email: String = "", val domaine: String = "", val enActivite: Boolean = true, val commission: Double = 0.0, val retenue: Double = 0.0)
+
+data class ListeMedecins(val medecins: List<Medecin>, val total: Int, val tronque: Boolean, val domaines: List<String>)
+
+/** Titres proposés (liste finie, règle 10) ; un titre déjà enregistré mais absent de la liste reste sélectionnable. */
+val TITRES_MEDECIN = listOf("Dr", "Pr", "Mr", "Mme", "Mlle")
+
+fun lireMedecin(j: JSONObject) = Medecin(j.optString("id"), j.optString("titre"), j.optString("nom"), j.optString("prenoms"), j.optString("adresse"), j.optString("telephone"), j.optString("cellulaire"),
+    j.optString("email"), j.optString("domaine"), j.optBoolean("en_activite"), j.optDouble("commission", 0.0), j.optDouble("retenue", 0.0))
+
+fun lireListeMedecins(j: JSONObject): ListeMedecins {
+    val a = j.optJSONArray("medecins"); val d = j.optJSONArray("domaines")
+    return ListeMedecins(if (a == null) emptyList() else (0 until a.length()).map { lireMedecin(a.getJSONObject(it)) }, j.optInt("total"), j.optBoolean("tronque"),
+        if (d == null) emptyList() else (0 until d.length()).map { d.getString(it) })
+}
+
+/** Corps envoyé à SAWALI pour ajouter (id vide) ou modifier un médecin. */
+fun medecinVersJson(m: Medecin): JSONObject = JSONObject().put("id", m.id).put("titre", m.titre).put("nom", m.nom).put("prenoms", m.prenoms).put("adresse", m.adresse).put("telephone", m.telephone)
+    .put("cellulaire", m.cellulaire).put("email", m.email).put("domaine", m.domaine).put("en_activite", m.enActivite).put("commission", m.commission).put("retenue", m.retenue)
+
+/** Contrôle fait sur le téléphone AVANT l'envoi (SAWALI refait les mêmes contrôles) : texte d'erreur, ou null si la fiche est enregistrable. */
+fun erreurMedecin(m: Medecin): String? = when {
+    m.nom.isBlank() -> "Le nom du médecin est obligatoire."
+    m.nom.trim().length > 30 -> "Le nom est trop long (30 caractères au plus)."
+    m.prenoms.trim().length > 50 -> "Les prénoms sont trop longs (50 caractères au plus)."
+    m.cellulaire.trim().length > 10 -> "Le cellulaire est trop long (10 caractères au plus)."
+    m.email.isNotBlank() && !Regex("^[^@\\s']+@[^@\\s']+\\.[^@\\s']+$").matches(m.email.trim()) -> "Adresse e-mail invalide."
+    m.commission !in 0.0..100.0 || m.retenue !in 0.0..100.0 -> "Commission et retenue sont des pourcentages entre 0 et 100."
+    else -> null
+}
+
+/** Recherche sur le téléphone (sans accents ni majuscules) dans le code, le titre, le nom, les prénoms et la spécialité. */
+fun medecinCorrespond(m: Medecin, recherche: String): Boolean {
+    fun norm(t: String) = java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").uppercase().replace(Regex("[^A-Z0-9]+"), " ").trim()
+    val cible = norm(recherche)
+    return cible.isEmpty() || norm("${m.id} ${m.titre} ${m.nom} ${m.prenoms} ${m.domaine}").contains(cible)
+}
+
 // ============================================================================ lecture JSON
 
 private fun JSONObject.texte(cle: String) = optString(cle, "")
@@ -134,7 +175,7 @@ fun expirationTicket(ticket: String?): Long? = try {
 fun dateHeureDepuisSecondes(s: Long): String = java.time.LocalDateTime.ofEpochSecond(s, 0, ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
 
 fun lireDroits(j: JSONObject) = Droits(j.optBoolean("administrateur"), j.optBoolean("laboratoire"), j.optBoolean("voir_tous_les_recus"), j.optBoolean("caisse"), j.optBoolean("corrections"),
-    j.optBoolean("consultation_seule"), j.optBoolean("tableau_de_bord"))
+    j.optBoolean("consultation_seule"), j.optBoolean("tableau_de_bord"), j.optBoolean("medecins"))
 
 fun lireRecu(j: JSONObject) = Recu(j.texte("reference"), j.texte("date_vente"), j.texte("heure"), j.texte("date_heure_iso"), j.texte("code_client"), j.texte("patient"), j.optDouble("montant", 0.0),
     j.texte("caissier"), j.optDouble("ppc", 0.0), j.optDouble("part_assure", 0.0), j.optDouble("part_assureur", 0.0), j.optInt("lignes_a_corriger", 0), j.optBoolean("a_corriger"))

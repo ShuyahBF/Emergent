@@ -53,7 +53,7 @@ fun Racine(vm: AppViewModel, pvm: PointageVM? = null) {
     val e by vm.etat.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(e.message) { e.message?.let { snack.showSnackbar(it); vm.messageAffiche() } }
-    BackHandler(enabled = e.ecran in setOf(Ecran.HISTORIQUE, Ecran.DETAIL, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES)) { vm.retour() }
+    BackHandler(enabled = e.ecran in setOf(Ecran.HISTORIQUE, Ecran.DETAIL, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS)) { vm.retour() }
     Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = Couleurs.Fond) { marge ->
         Box(Modifier.padding(marge).fillMaxSize()) {
             when (e.ecran) {
@@ -65,6 +65,7 @@ fun Racine(vm: AppViewModel, pvm: PointageVM? = null) {
                 Ecran.HISTORIQUE -> EcranListe(e, vm, corrections = false)
                 Ecran.CORRECTIONS -> EcranListe(e, vm, corrections = true)
                 Ecran.TABLEAU -> EcranTableau(e, vm)
+                Ecran.MEDECINS -> EcranMedecins(e, vm)          // lot M14
                 Ecran.RAPIDE -> EcranRapide(e, vm)
                 Ecran.DETAIL -> EcranDetail(e, vm)
                 Ecran.PARAMETRES -> EcranParametres(e, vm)
@@ -264,7 +265,10 @@ fun EcranMenu(e: UiEtat, vm: AppViewModel) {
             if (e.droits?.corrections == true) {
                 TuileMenu("Corrections de Reçus", "Reçus dont la validité est à corriger", Icons.Filled.FactCheck, Couleurs.OrangeFonce) { vm.aller(Ecran.CORRECTIONS); if (e.corrections == null) vm.chargerCorrections() }
             }
-            if (e.droits?.caisse != true && e.droits?.tableauDeBord != true) Text("La caisse n'est pas disponible pour cette zone (${e.utilisateur?.espace ?: ""}).", color = Couleurs.Gris)
+            if (e.droits?.medecins == true) {      // lot M14 : comptes des médecins (superviseur de Biolog)
+                TuileMenu("Médecins", "Liste, ajout, modification, inactivation", Icons.Filled.MedicalServices, Color(0xFF0F766E)) { vm.aller(Ecran.MEDECINS); if (e.medecins == null) vm.chargerMedecins() }
+            }
+            if (e.droits?.caisse != true && e.droits?.tableauDeBord != true && e.droits?.medecins != true) Text("La caisse n'est pas disponible pour cette zone (${e.utilisateur?.espace ?: ""}).", color = Couleurs.Gris)
             TuileMenu("Pointage d'Inventaire", "Comptage au téléphone, même sans Internet ; fusion des téléphones", Icons.Filled.Inventory, Color(0xFF7C3AED)) { vm.allerPointage() }
             TuileMenu("Paramètres", "Adresses du serveur et mode de connexion", Icons.Filled.Settings, Couleurs.Gris) { vm.aller(Ecran.PARAMETRES) }
         }

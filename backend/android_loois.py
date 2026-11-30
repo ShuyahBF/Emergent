@@ -277,6 +277,136 @@ def sql_medecins(ids: List[str]) -> Optional[str]:
     return f"SELECT IDMédecin, Nom, Prénoms FROM MédecinT WHERE IDMédecin IN ({liste})" if ids else None
 
 
+# ------------------------------------------------------------------------------------------------------------------------ lot 510 : comptes des médecins (table MédecinT)
+# Colonnes lues PAR POSITION : IDMédecin (« Appelation / Code / Matricule », 00009), Titre, Nom, Prénoms, Adresse, Téléphone, Cellulaire, E_Mail, Domaine (spécialité), EnActivité, Commission, Retenue.
+# Écriture : seulement ces colonnes (jamais _Synchro, IdentitéChaine, durée de session ni agenda : gérés par le logiciel WinDev). Réservé au superviseur (voir routes).
+COLONNES_MEDECIN = "IDMédecin, Titre, Nom, Prénoms, Adresse, Téléphone, Cellulaire, E_Mail, Domaine, EnActivité, Commission, Retenue"
+LIMITES_MEDECIN = {"titre": 10, "nom": 30, "prenoms": 50, "adresse": 260, "telephone": 15, "cellulaire": 10, "email": 60, "domaine": 50}
+MAX_MEDECINS = 400
+
+
+def sql_liste_medecins() -> str:
+    return f"SELECT {COLONNES_MEDECIN} FROM MédecinT"
+
+
+def sql_recherche_medecins(texte: str) -> str:
+    """Quand la liste complète dépasse ce que le client renvoie (200 lignes), la recherche est faite par HFSQL (texte : lettres et chiffres seulement)."""
+    t = echapper("".join(c for c in str(texte or "") if c.isalnum() or c in " -")[:30])
+    return f"SELECT {COLONNES_MEDECIN} FROM MédecinT WHERE Nom LIKE '%{t}%' OR [Prénoms] LIKE '%{t}%' OR IDMédecin LIKE '%{t}%' OR Domaine LIKE '%{t}%'"
+
+
+def sql_medecins_nom_proche(nom: str) -> str:
+    """Contrôle de doublon quand la liste est tronquée : médecins dont le nom commence comme celui donné (3 premières lettres), comparés ensuite sans accents."""
+    t = echapper("".join(c for c in str(nom or "") if c.isalnum())[:3])
+    return f"SELECT {COLONNES_MEDECIN} FROM MédecinT WHERE Nom LIKE '{t}%'"
+
+
+def sql_dernier_identifiant_medecin() -> str:
+    return "SELECT MAX(IDMédecin) FROM MédecinT WHERE IDMédecin LIKE '0%'"
+
+
+def sql_domaines_medecin() -> str:
+    """Spécialités proposées dans la fiche d'un médecin : la liste déroulante d'Aizenta / Biolog est liée au champ « Domaine » de MédecinT (propriétaire, 30/11/2026)."""
+    return "SELECT Domaine FROM Domaine"
+
+
+def lire_domaines(lignes: List[List[Any]]) -> List[str]:
+    return sorted({_cellule(l, 0) for l in lignes if _cellule(l, 0)}, key=str.lower)
+
+
+def sql_un_medecin(identifiant: str) -> str:
+    return f"SELECT {COLONNES_MEDECIN} FROM MédecinT WHERE IDMédecin = '{echapper(identifiant)}'"
+
+
+def lire_medecins(lignes: List[List[Any]]) -> List[Dict[str, Any]]:
+    """Lignes de `sql_liste_medecins` → médecins pour l'écran (lecture par position ; décimaux tolérants à la virgule)."""
+    sortie = []
+    for l in lignes:
+        sortie.append({"id": _cellule(l, 0), "titre": _cellule(l, 1), "nom": _cellule(l, 2), "prenoms": _cellule(l, 3), "adresse": _cellule(l, 4), "telephone": _cellule(l, 5),
+                       "cellulaire": _cellule(l, 6), "email": _cellule(l, 7), "domaine": _cellule(l, 8), "en_activite": vrai(_cellule(l, 9)),
+                       "commission": nombre(_cellule(l, 10)), "retenue": nombre(_cellule(l, 11))})
+    return sortie
+
+
+def identite_normalisee(nom: Any, prenoms: Any) -> str:
+    """« Zongo », « ZONGO » et « Zôngo » donnent la même identité ; espaces multiples et ponctuation ignorés (sert à refuser un doublon)."""
+    import unicodedata
+    texte = unicodedata.normalize("NFD", f"{nom or ''} {prenoms or ''}")
+    texte = "".join(c for c in texte if unicodedata.category(c) != "Mn").upper()
+    return " ".join("".join(c if c.isalnum() else " " for c in texte).split())
+
+
+def medecin_doublon(nom: Any, prenoms: Any, medecins: List[Dict[str, Any]], sauf_id: str = "") -> Optional[Dict[str, Any]]:
+    """Médecin existant de même nom ET prénoms (hors lui-même quand on le modifie), ou None."""
+    cible = identite_normalisee(nom, prenoms)
+    for m in medecins:
+        if sauf_id and m["id"] == sauf_id:
+            continue
+        if identite_normalisee(m["nom"], m["prenoms"]) == cible:
+            return m
+    return None
+
+
+def prochain_identifiant_medecin(medecins: List[Dict[str, Any]]) -> str:
+    """Prochain code numérique sur 5 chiffres (00019 après 00018) ; les codes non numériques (« . ») sont ignorés."""
+    numeros = [int(m["id"]) for m in medecins if m["id"].isdigit()]
+    return f"{(max(numeros) + 1 if numeros else 1):05d}"
+
+
+def medecin_valide(corps: Dict[str, Any]) -> Dict[str, Any]:
+    """Champs d'un médecin contrôlés (ValueError avec un message clair) : nom obligatoire, longueurs des colonnes HFSQL, e-mail plausible, taux entre 0 et 100, aucun saut de ligne."""
+    propre: Dict[str, Any] = {}
+    for cle, maxi in LIMITES_MEDECIN.items():
+        v = " ".join(str(corps.get(cle) or "").split()) if cle != "adresse" else str(corps.get(cle) or "").replace("\r", " ").replace("\n", " ").strip()
+        if len(v) > maxi:
+            raise ValueError(f"« {cle} » est trop long ({maxi} caractères au plus).")
+        propre[cle] = v
+    if not propre["nom"]:
+        raise ValueError("Le nom du médecin est obligatoire.")
+    if propre["email"] and not re.match(r"^[^@\s']+@[^@\s']+\.[^@\s']+$", propre["email"]):
+        raise ValueError("Adresse e-mail invalide.")
+    for cle in ("commission", "retenue"):
+        v = corps.get(cle)
+        v = 0.0 if v in (None, "") else float(v)
+        if not (0 <= v <= 100) or v != v:
+            raise ValueError(f"« {cle} » doit être un pourcentage entre 0 et 100.")
+        propre[cle] = v
+    propre["en_activite"] = bool(corps.get("en_activite", True))
+    return propre
+
+
+def sql_inserer_medecin(identifiant: str, m: Dict[str, Any]) -> str:
+    return ("INSERT INTO MédecinT (IDMédecin, Titre, Nom, [Prénoms], Adresse, [Téléphone], Cellulaire, E_Mail, Domaine, [EnActivité], Commission, Retenue) VALUES ("
+            f"'{echapper(identifiant)}', '{echapper(m['titre'])}', '{echapper(m['nom'])}', '{echapper(m['prenoms'])}', '{echapper(m['adresse'])}', '{echapper(m['telephone'])}', "
+            f"'{echapper(m['cellulaire'])}', '{echapper(m['email'])}', '{echapper(m['domaine'])}', {1 if m['en_activite'] else 0}, {_decimal_sql(m['commission'])}, {_decimal_sql(m['retenue'])})")
+
+
+def sql_modifier_medecin(identifiant: str, m: Dict[str, Any]) -> str:
+    return (f"UPDATE MédecinT SET Titre = '{echapper(m['titre'])}', Nom = '{echapper(m['nom'])}', [Prénoms] = '{echapper(m['prenoms'])}', Adresse = '{echapper(m['adresse'])}', "
+            f"[Téléphone] = '{echapper(m['telephone'])}', Cellulaire = '{echapper(m['cellulaire'])}', E_Mail = '{echapper(m['email'])}', Domaine = '{echapper(m['domaine'])}', "
+            f"[EnActivité] = {1 if m['en_activite'] else 0}, Commission = {_decimal_sql(m['commission'])}, Retenue = {_decimal_sql(m['retenue'])} WHERE IDMédecin = '{echapper(identifiant)}'")
+
+
+def sql_activite_medecin(identifiant: str, actif: bool) -> str:
+    return f"UPDATE MédecinT SET [EnActivité] = {1 if actif else 0} WHERE IDMédecin = '{echapper(identifiant)}'"
+
+
+def sql_supprimer_medecin(identifiant: str) -> str:
+    return f"DELETE FROM MédecinT WHERE IDMédecin = '{echapper(identifiant)}'"
+
+
+def sql_usage_medecin_lignes(identifiant: str) -> str:
+    return f"SELECT COUNT(*) FROM A_Acheté WHERE Realisé_par = '{echapper(identifiant)}'"
+
+
+def sql_usage_medecin_jour(identifiant: str) -> str:
+    return f"SELECT COUNT(*) FROM MédecinsDuJour WHERE IDMédecin = '{echapper(identifiant)}'"
+
+
+def identifiant_medecin_valide(identifiant: Any) -> bool:
+    return bool(re.match(r"^[A-Za-z0-9_-]{1,20}$", str(identifiant or "")))
+
+
 def sql_validite_clinique() -> str:
     return "SELECT Validité_recu FROM Clinique"
 
@@ -384,6 +514,8 @@ def droits(espace: Dict[str, Any], login: str, groupe: str, autoriser_correction
     admin = (login or "").strip().upper() == espace["admin"]
     labo = (groupe or "").strip().upper() == "LABO"
     return {"administrateur": admin, "laboratoire": labo, "voir_tous_les_recus": admin or labo, "caisse": bool(espace.get("caisse")),
+            # Lot 510 : comptes des médecins (MédecinT) = le SUPERVISEUR de BIOLOG seulement (zones docx=) ; Aizenta n'a pas de médecins ; jamais le laboratoire
+            "medecins": bool(espace.get("caisse")) and admin and not labo,
             "corrections": bool(espace.get("caisse")) and (admin or labo or autoriser_correction), "consultation_seule": labo, "supprimer_recu": peut_supprimer and not labo,
             # Lot 483 : tableau de bord de suivi = l'administrateur, ou le téléphone d'un responsable d'établissement (profil « client » choisi par l'administrateur de SAWALI) ; jamais le laboratoire
             # Lot 502 : le téléphone du super-administrateur n'a aucune restriction liée à l'appareil (tableau de bord compris)

@@ -9,6 +9,7 @@
 #   POST /api/android/caisse/recu/modifier   (superviseur) changer « Réglé » / « Visée » d'un reçu ; écrit dans HFSQL, relu, journalisé (lot 492)
 #   POST /api/android/caisse/recu/recherche  retrouver un reçu par son numéro (complet ou fin du numéro) (lot 490)
 #   POST /api/android/corrections/liste      Corrections de reçus : reçus du jour avec le nombre de lignes à corriger
+#   POST /api/android/medecins/liste|enregistrer|activite|supprimer   (superviseur de BIOLOG seulement) comptes des médecins (table MédecinT) : recherche, ajout (doublon refusé), modification, inactivation, suppression si inutilisé (lot 510)
 #   GET  /api/admin/android-journal          (administrateur) journal d'audit des actions des appareils
 # Les requêtes HFSQL sont exécutées par UNE machine du client (file « SQL à distance ») : la clé « SQL à distance » reste sur SAWALI. Lecture seule, SAUF /caisse/recu/modifier (lot 492) : « Réglé » et « Visée » seulement, superviseur seul.
 # Journal d'audit : qui (utilisateur, appareil), quoi (action, date ou référence), résultat, IP vue par le serveur — jamais de mot de passe ni de montant.
@@ -39,6 +40,7 @@ PAS_SONDAGE_S = 0.5
 CACHE_REFERENTIEL_S = 600            # validité de la clinique et durées des prestations : gardées 10 minutes par client
 ID_JOURNAL = "android_journal"
 MAX_JOURNAL = 1000
+MAX_MEDECINS_LISTE = 300           # lot 510 : médecins renvoyés au plus par la liste (recherche pour affiner)
 _cache: Dict[str, Tuple[float, Any]] = {}
 
 
@@ -68,6 +70,35 @@ class DemandeModifRecu(BaseModel):
     part_assure: Optional[float] = None     # lot 493 : nouvelle part assuré (la part assureur est DÉDUITE du total si elle n'est pas donnée)
     part_assureur: Optional[float] = None   # nouvelle part assureur (la part assuré est DÉDUITE du total si elle n'est pas donnée)
     date_vente: Optional[str] = Field(default=None, max_length=10)     # lot 494 : nouvelle date de vente « AAAA-MM-JJ » (l'heure est gardée), jamais après la date système
+
+
+class DemandeMedecins(BaseModel):
+    recherche: str = Field(default="", max_length=60)       # lot 510 : tout ou partie du code, du nom, des prénoms ou de la spécialité
+    actifs_seulement: bool = False
+
+
+class DemandeMedecin(BaseModel):
+    id: str = Field(default="", max_length=20)               # vide = NOUVEAU médecin (le code est attribué par le serveur) ; renseigné = modification
+    titre: str = Field(default="", max_length=40)
+    nom: str = Field(default="", max_length=120)
+    prenoms: str = Field(default="", max_length=200)
+    adresse: str = Field(default="", max_length=600)
+    telephone: str = Field(default="", max_length=60)
+    cellulaire: str = Field(default="", max_length=60)
+    email: str = Field(default="", max_length=200)
+    domaine: str = Field(default="", max_length=200)
+    en_activite: bool = True
+    commission: float = 0
+    retenue: float = 0
+
+
+class DemandeActiviteMedecin(BaseModel):
+    id: str = Field(min_length=1, max_length=20)
+    en_activite: bool
+
+
+class DemandeIdMedecin(BaseModel):
+    id: str = Field(min_length=1, max_length=20)
 
 
 class DemandeRecherche(BaseModel):
@@ -385,6 +416,129 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         if not confirme:
             raise HTTPException(status_code=502, detail="La modification a été envoyée mais la base ne la confirme pas : rouvrez le reçu pour vérifier.")
         return {"reference": reference, "infos": apres, "recu": recu_apres}
+
+    # ------------------------------------------------------------------------------------------------------------------ lot 510 : comptes des médecins (table MédecinT)
+    def _superviseur_medecins(s: Dict[str, Any]) -> Dict[str, Any]:
+        """Liste, ajout, modification, inactivation et suppression des médecins : le SUPERVISEUR seul (administrateur de l'espace, jamais le laboratoire) ; il y va des commissions et retenues."""
+        d = s["d"]
+        if not d.get("medecins"):
+            raise HTTPException(status_code=403, detail="Seul le superviseur de Biolog peut gérer les comptes des médecins (Aizenta n'a pas de médecins).")
+        return s["appareil"]
+
+    async def _tous_les_medecins(a: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], bool]:
+        """Médecins lus et « liste tronquée ? » (le client ne renvoie que 200 lignes : au-delà, aucune décision ne se prend sur la liste partielle)."""
+        etat = await _executer(a, al.sql_liste_medecins())
+        return al.lire_medecins(etat.get("lignes") or []), bool(etat.get("tronque"))
+
+    @api.post("/android/medecins/liste", tags=["Loois mobile (Android)"])
+    async def medecins_liste(corps: DemandeMedecins = Body(default_factory=DemandeMedecins), s: Dict[str, Any] = Depends(_session)):
+        """Lot 510 — liste des médecins (recherche sur le code, le nom, les prénoms ou la spécialité, sans tenir compte des accents ni des majuscules) ; actifs en premier, puis par nom."""
+        a = _superviseur_medecins(s)
+        await _client_en_ligne(a)
+        medecins, tronque_serveur = await _tous_les_medecins(a)
+        if tronque_serveur and corps.recherche.strip():          # plus de 200 médecins : la recherche est faite par HFSQL, pas sur une liste partielle
+            medecins = al.lire_medecins((await _executer(a, al.sql_recherche_medecins(corps.recherche))).get("lignes") or [])
+        # Spécialités : table des domaines (liste déroulante de la fiche) ; à défaut, celles déjà utilisées par des médecins
+        domaines = al.lire_domaines((await _executer(a, al.sql_domaines_medecin(), tolerant=True)).get("lignes") or []) or sorted({m["domaine"] for m in medecins if m["domaine"]}, key=str.lower)
+        cible = al.identite_normalisee(corps.recherche, "")
+        trouves = [m for m in medecins if (not corps.actifs_seulement or m["en_activite"])
+                   and (not cible or cible in al.identite_normalisee(f"{m['id']} {m['titre']} {m['nom']} {m['prenoms']} {m['domaine']}", ""))]
+        trouves.sort(key=lambda m: (not m["en_activite"], al.identite_normalisee(m["nom"], m["prenoms"])))
+        await _journal(a, s["login"], "medecins_liste", corps.recherche[:40], "ok")
+        return {"medecins": trouves[:MAX_MEDECINS_LISTE], "total": len(trouves), "tronque": len(trouves) > MAX_MEDECINS_LISTE or (tronque_serveur and not corps.recherche.strip()), "domaines": domaines}
+
+    @api.post("/android/medecins/enregistrer", tags=["Loois mobile (Android)"])
+    async def medecin_enregistrer(corps: DemandeMedecin, s: Dict[str, Any] = Depends(_session)):
+        """Lot 510 — AJOUTE (id vide : code attribué par le serveur, refus si un médecin de même nom et prénoms existe) ou MODIFIE un médecin (le code n'est jamais modifiable) ; écrit dans HFSQL, RELU pour confirmation, journalisé."""
+        a = _superviseur_medecins(s)
+        try:
+            m = al.medecin_valide(corps.model_dump())
+        except (ValueError, TypeError) as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        identifiant = corps.id.strip()
+        if identifiant and not al.identifiant_medecin_valide(identifiant):
+            raise HTTPException(status_code=422, detail="Code médecin invalide.")
+        await _client_en_ligne(a)
+        medecins, tronque_serveur = await _tous_les_medecins(a)
+        # La spécialité est un choix FINI (table des domaines) : une valeur inconnue est refusée, sauf celle que le médecin a déjà
+        if m["domaine"]:
+            connus = al.lire_domaines((await _executer(a, al.sql_domaines_medecin(), tolerant=True)).get("lignes") or [])
+            actuel = next((x["domaine"] for x in medecins if x["id"] == identifiant), "") if identifiant else ""
+            if connus and m["domaine"] not in connus and m["domaine"] != actuel:
+                raise HTTPException(status_code=422, detail=f"Spécialité inconnue : « {m['domaine']} ». Choisissez-la dans la liste.")
+        if tronque_serveur:                                       # liste partielle : doublon cherché par HFSQL (même début de nom), prochain code = le plus grand code existant + 1
+            medecins = al.lire_medecins((await _executer(a, al.sql_medecins_nom_proche(m["nom"]))).get("lignes") or [])
+        doublon = al.medecin_doublon(m["nom"], m["prenoms"], medecins, identifiant)
+        if doublon:
+            await _journal(a, s["login"], "medecin_enregistrer", f"doublon {doublon['id']}", "refuse")
+            raise HTTPException(status_code=409, detail=f"Un médecin de même nom existe déjà : {doublon['titre']} {doublon['nom']} {doublon['prenoms']} (code {doublon['id']}).".replace("  ", " "))
+        if identifiant:
+            if not any(x["id"] == identifiant for x in medecins) and not al.lire_medecins((await _executer(a, al.sql_un_medecin(identifiant))).get("lignes") or []):
+                raise HTTPException(status_code=404, detail="Médecin introuvable.")
+            sql, action, nouveau = al.sql_modifier_medecin(identifiant, m), "modifier", False
+        else:
+            if tronque_serveur:
+                dernier = (await _executer(a, al.sql_dernier_identifiant_medecin())).get("lignes") or [[""]]
+                medecins = [{"id": str(dernier[0][0] or "").strip()}]
+            identifiant, nouveau = al.prochain_identifiant_medecin(medecins), True
+            sql, action = al.sql_inserer_medecin(identifiant, m), "ajouter"
+        try:
+            await _executer(a, sql)
+        except HTTPException as e:
+            await _journal(a, s["login"], "medecin_enregistrer", f"{action} {identifiant}", f"erreur {e.status_code}")
+            raise
+        relu = al.lire_medecins((await _executer(a, al.sql_un_medecin(identifiant))).get("lignes") or [])
+        ok = bool(relu) and al.identite_normalisee(relu[0]["nom"], relu[0]["prenoms"]) == al.identite_normalisee(m["nom"], m["prenoms"]) and relu[0]["en_activite"] == m["en_activite"]
+        await _journal(a, s["login"], "medecin_enregistrer", f"{action} {identifiant}", "ok" if ok else "non confirmé")
+        if not ok:
+            raise HTTPException(status_code=502, detail="L'enregistrement a été envoyé mais la base ne le confirme pas : actualisez la liste pour vérifier.")
+        return {"medecin": relu[0], "ajoute": nouveau}
+
+    @api.post("/android/medecins/activite", tags=["Loois mobile (Android)"])
+    async def medecin_activite(corps: DemandeActiviteMedecin, s: Dict[str, Any] = Depends(_session)):
+        """Lot 510 — INACTIVE ou réactive un médecin (« En activité ») ; relu pour confirmation. C'est la voie à préférer à la suppression."""
+        a = _superviseur_medecins(s)
+        identifiant = corps.id.strip()
+        if not al.identifiant_medecin_valide(identifiant):
+            raise HTTPException(status_code=422, detail="Code médecin invalide.")
+        await _client_en_ligne(a)
+        avant = al.lire_medecins((await _executer(a, al.sql_un_medecin(identifiant))).get("lignes") or [])
+        if not avant:
+            raise HTTPException(status_code=404, detail="Médecin introuvable.")
+        if avant[0]["en_activite"] == corps.en_activite:
+            raise HTTPException(status_code=422, detail="Aucun changement : ce médecin est déjà " + ("en activité." if corps.en_activite else "inactif."))
+        await _executer(a, al.sql_activite_medecin(identifiant, corps.en_activite))
+        apres = al.lire_medecins((await _executer(a, al.sql_un_medecin(identifiant))).get("lignes") or [])
+        ok = bool(apres) and apres[0]["en_activite"] == corps.en_activite
+        await _journal(a, s["login"], "medecin_activite", f"{identifiant} {'activé' if corps.en_activite else 'inactivé'}", "ok" if ok else "non confirmé")
+        if not ok:
+            raise HTTPException(status_code=502, detail="Le changement a été envoyé mais la base ne le confirme pas : actualisez la liste.")
+        return {"medecin": apres[0]}
+
+    @api.post("/android/medecins/supprimer", tags=["Loois mobile (Android)"])
+    async def medecin_supprimer(corps: DemandeIdMedecin, s: Dict[str, Any] = Depends(_session)):
+        """Lot 510 — SUPPRIME un médecin, SEULEMENT s'il n'est utilisé nulle part (lignes de reçus, médecins du jour) : sinon refus (409) et on propose de l'inactiver. Relu pour confirmation."""
+        a = _superviseur_medecins(s)
+        identifiant = corps.id.strip()
+        if not al.identifiant_medecin_valide(identifiant):
+            raise HTTPException(status_code=422, detail="Code médecin invalide.")
+        await _client_en_ligne(a)
+        avant = al.lire_medecins((await _executer(a, al.sql_un_medecin(identifiant))).get("lignes") or [])
+        if not avant:
+            raise HTTPException(status_code=404, detail="Médecin introuvable.")
+        lignes, jour = await asyncio.gather(_executer(a, al.sql_usage_medecin_lignes(identifiant)), _executer(a, al.sql_usage_medecin_jour(identifiant), tolerant=True))
+        utilisations = int(al.nombre((lignes.get("lignes") or [[0]])[0][0] if lignes.get("lignes") else 0)) + int(al.nombre((jour.get("lignes") or [[0]])[0][0] if jour.get("lignes") else 0))
+        if utilisations > 0:
+            await _journal(a, s["login"], "medecin_supprimer", f"{identifiant} utilisé {utilisations}", "refuse")
+            raise HTTPException(status_code=409, detail=f"Ce médecin est utilisé ({utilisations} enregistrement(s) de reçus ou de présence) : il ne peut pas être supprimé. Inactivez-le plutôt.")
+        await _executer(a, al.sql_supprimer_medecin(identifiant))
+        apres = al.lire_medecins((await _executer(a, al.sql_un_medecin(identifiant))).get("lignes") or [])
+        ok = not apres
+        m = avant[0]
+        await _journal(a, s["login"], "medecin_supprimer", f"{identifiant} {m['nom']}"[:100], "ok" if ok else "non confirmé")
+        if not ok:
+            raise HTTPException(status_code=502, detail="La suppression a été envoyée mais la base ne la confirme pas : actualisez la liste.")
+        return {"supprime": identifiant}
 
     @api.post("/android/caisse/recu/recherche", tags=["Loois mobile (Android)"])
     async def recherche_recu(corps: DemandeRecherche, s: Dict[str, Any] = Depends(_session)):

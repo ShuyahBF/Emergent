@@ -1,0 +1,67 @@
+{
+  "medecins": [
+    {
+      "id": "00004",
+      "titre": "DR",
+      "nom": "BONKOUNGOU",
+      "prenoms": "HAMIDOU",
+      "adresse": "",
+      "telephone": "",
+      "cellulaire": "78180450",
+      "email": "",
+      "domaine": "PRESTATIONS ET SERVICE",
+      "en_activite": true,
+      "commission": 5.0,
+      "retenue": 10.0
+    },
+    {
+      "id": ".",
+      "titre": "",
+      "nom": "CM",
+      "prenoms": "IPALA",
+      "adresse": "",
+      "telephone": "",
+      "cellulaire": "",
+      "email": "",
+      "domaine": ".",
+      "en_activite": true,
+      "commission": 0.0,
+      "retenue": 10.0
+    },
+    {
+      "id": "00013",
+      "titre": "Dr",
+      "nom": "OUATTARA",
+      "prenoms": "YACOUBA",
+      "adresse": "",
+      "telephone": "",
+      "cellulaire": "",
+      "email": "",
+      "domaine": "GYNÉCOLOGIE OBSTÉTRIQUE",
+      "en_activite": true,
+      "commission": 0.0,
+      "retenue": 10.0
+    },
+    {
+      "id": "00001",
+      "titre": "Dr",
+      "nom": "ZANGRE",
+      "prenoms": "TINBKIETA HERMANE",
+      "adresse": "",
+      "telephone": "",
+      "cellulaire": "",
+      "email": "",
+      "domaine": "PRESTATIONS ET SERVICE",
+      "en_activite": false,
+      "commission": 0.0,
+      "retenue": 10.0
+    }
+  ],
+  "total": 4,
+  "tronque": false,
+  "domaines": [
+    "GYNÉCOLOGIE OBSTÉTRIQUE",
+    "PEDIATRIE",
+    "PRESTATIONS ET SERVICE"
+  ]
+}

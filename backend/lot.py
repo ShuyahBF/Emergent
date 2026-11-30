@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "510"
-LOT_LIBELLE = "SQL distant : l'administrateur désigne à distance la base (/docx=, /doc=, /ekol) d'un service Loois installé sans paramètre."
+LOT = "511"
+LOT_LIBELLE = "Loois mobile : comptes des médecins de Biolog (liste, ajout sans doublon, modification, inactivation, suppression protégée)."

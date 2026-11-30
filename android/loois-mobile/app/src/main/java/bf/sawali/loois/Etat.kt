@@ -15,7 +15,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Écrans de l'application. */
-enum class Ecran { DEMARRAGE, ATTENTE_AUTORISATION, CHOIX_ZONE, CONNEXION, MENU, HISTORIQUE, DETAIL, CORRECTIONS, TABLEAU, RAPIDE, PARAMETRES, POINTAGE }   // POINTAGE : lot M9 ; CHOIX_ZONE : lot M10
+enum class Ecran { DEMARRAGE, ATTENTE_AUTORISATION, CHOIX_ZONE, CONNEXION, MENU, HISTORIQUE, DETAIL, CORRECTIONS, TABLEAU, RAPIDE, PARAMETRES, POINTAGE, MEDECINS }   // MEDECINS : lot M14 ; POINTAGE : lot M9 ; CHOIX_ZONE : lot M10
 
 /** Tout ce que l'interface affiche (un seul objet : l'écran se redessine quand il change). */
 data class UiEtat(
@@ -58,6 +58,10 @@ data class UiEtat(
     val mode: String = "auto",
     val serveursLocaux: List<String> = emptyList(),   // passerelles locales du client, reçues de SAWALI (rien à saisir)
     val ticketExpire: String = "",                    // « 30/11/2026 14:05 » : fin de l'accès sans Internet
+    val medecins: ListeMedecins? = null,              // lot M14 : médecins lus (table MédecinT)
+    val rechercheMedecin: String = "",
+    val medecinsActifsSeulement: Boolean = false,
+    val ficheMedecin: Medecin? = null,                // fiche ouverte (id vide = nouveau médecin)
     val zoneConfirmee: Boolean = false,               // lot M10 : la zone a été choisie pour cette ouverture de l'application (téléphone à plusieurs zones)
 )
 
@@ -236,14 +240,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun choisirZone(zone: String) {
         stockage.zoneChoisie = zone
         api.session = null
-        maj { it.copy(zoneConfirmee = true, utilisateur = null, droits = null, historique = null, corrections = null, detail = null, tableau = null, semaine = null, selection = null) }
+        maj { it.copy(zoneConfirmee = true, utilisateur = null, droits = null, historique = null, corrections = null, detail = null, tableau = null, semaine = null, selection = null, medecins = null, ficheMedecin = null) }
         rafraichirStatut()
     }
 
     /** Revient à l'écran « Choisir la zone » (bouton « Changer de zone ») : l'utilisateur est déconnecté. */
     fun changerZone() {
         api.session = null
-        maj { it.copy(zoneConfirmee = false, ecran = Ecran.CHOIX_ZONE, utilisateur = null, droits = null, historique = null, corrections = null, detail = null, tableau = null, semaine = null, selection = null) }
+        maj { it.copy(zoneConfirmee = false, ecran = Ecran.CHOIX_ZONE, utilisateur = null, droits = null, historique = null, corrections = null, detail = null, tableau = null, semaine = null, selection = null, medecins = null, ficheMedecin = null) }
     }
 
     /** Zone mise en avant à l'écran de choix : la dernière choisie si elle est encore permise, sinon la zone principale. */
@@ -409,7 +413,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Lot M9 : ouvre le pointage d'inventaire depuis n'importe quel écran (aucune connexion Loois nécessaire) et retient où revenir. */
     fun allerPointage() = maj { it.copy(retourPointage = it.ecran, ecran = Ecran.POINTAGE) }
     fun retour() = maj {
-        it.copy(ecran = when (it.ecran) { Ecran.DETAIL -> it.retourDetail; Ecran.POINTAGE -> it.retourPointage; Ecran.HISTORIQUE, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES -> if (it.utilisateur != null) Ecran.MENU else Ecran.CONNEXION; else -> it.ecran })
+        it.copy(ecran = when (it.ecran) { Ecran.DETAIL -> it.retourDetail; Ecran.POINTAGE -> it.retourPointage; Ecran.HISTORIQUE, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS -> if (it.utilisateur != null) Ecran.MENU else Ecran.CONNEXION; else -> it.ecran })
     }
     fun changerJour(jour: String) = maj { it.copy(jour = jour) }
     fun changerCaissier(c: String) = maj { it.copy(caissierFiltre = c) }
@@ -546,6 +550,69 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val w = lireSemaine(appel { base -> api.appeler(base, "/api/android/tableau-de-bord/semaine", JSONObject().put("date", _etat.value.jour)) })
                 maj { it.copy(semaine = w) }
             } catch (e: Exception) { gerer(e) } finally { maj { it.copy(semaineEnCours = false) } }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------------------ lot M14 : comptes des médecins (SAWALI lot 510)
+    // Lecture ET écriture passent par SAWALI (Internet) : la passerelle locale est en lecture seule et ne connaît pas ces fonctions. Rien n'est affiché « enregistré » avant la relecture faite par le serveur.
+    fun chargerMedecins() {
+        if (_etat.value.enCours) return
+        viewModelScope.launch {
+            maj { it.copy(enCours = true, message = "Patientez… lecture des médecins en cours") }
+            try {
+                val r = lireListeMedecins(appelSawali { b -> api.appeler(b, "/api/android/medecins/liste", JSONObject().put("recherche", "").put("actifs_seulement", false)) })
+                maj { it.copy(medecins = r, message = "${r.total} médecin(s)${if (r.tronque) " (liste limitée : affinez la recherche)" else ""}") }
+            } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
+        }
+    }
+    fun changerRechercheMedecin(t: String) = maj { it.copy(rechercheMedecin = t) }
+    fun filtrerMedecinsActifs(v: Boolean) = maj { it.copy(medecinsActifsSeulement = v) }
+    fun ouvrirFicheMedecin(m: Medecin?) = maj { it.copy(ficheMedecin = m ?: Medecin()) }
+    fun fermerFicheMedecin() = maj { it.copy(ficheMedecin = null) }
+
+    /** Remplace (ou ajoute) un médecin dans la liste affichée, sans relire toute la liste. */
+    private fun medecinMisAJour(m: Medecin) = maj {
+        val l = it.medecins; val vue = l?.medecins ?: emptyList()
+        val nouvelle = if (vue.any { x -> x.id == m.id }) vue.map { x -> if (x.id == m.id) m else x } else vue + m
+        it.copy(medecins = (l ?: ListeMedecins(emptyList(), 0, false, emptyList())).copy(medecins = nouvelle, total = nouvelle.size,
+            domaines = (((l?.domaines ?: emptyList()) + m.domaine).filter { d -> d.isNotBlank() }).distinct().sortedBy { d -> d.lowercase() }))
+    }
+
+    fun enregistrerMedecin(m: Medecin) {
+        val erreur = erreurMedecin(m)
+        if (erreur != null) { dire(erreur); return }
+        if (_etat.value.enCours) return
+        viewModelScope.launch {
+            maj { it.copy(enCours = true, message = "Patientez… enregistrement du médecin en cours") }
+            try {
+                val r = appelSawali { b -> api.appeler(b, "/api/android/medecins/enregistrer", medecinVersJson(m.copy(nom = m.nom.trim(), prenoms = m.prenoms.trim()))) }
+                val relu = lireMedecin(r.getJSONObject("medecin"))
+                medecinMisAJour(relu)
+                maj { it.copy(ficheMedecin = null, message = if (r.optBoolean("ajoute")) "✔ Médecin ajouté (code ${relu.id}) : ${relu.titre} ${relu.nom} ${relu.prenoms}".replace("  ", " ") else "✔ Médecin ${relu.nom} enregistré.") }
+            } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
+        }
+    }
+
+    fun activiteMedecin(m: Medecin, actif: Boolean) {
+        if (_etat.value.enCours) return
+        viewModelScope.launch {
+            maj { it.copy(enCours = true, message = "Patientez… ${if (actif) "réactivation" else "inactivation"} en cours") }
+            try {
+                val relu = lireMedecin(appelSawali { b -> api.appeler(b, "/api/android/medecins/activite", JSONObject().put("id", m.id).put("en_activite", actif)) }.getJSONObject("medecin"))
+                medecinMisAJour(relu)
+                maj { it.copy(ficheMedecin = null, message = "✔ ${relu.nom} est maintenant ${if (relu.enActivite) "en activité" else "inactif"}.") }
+            } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
+        }
+    }
+
+    fun supprimerMedecin(m: Medecin) {
+        if (_etat.value.enCours) return
+        viewModelScope.launch {
+            maj { it.copy(enCours = true, message = "Patientez… suppression en cours") }
+            try {
+                appelSawali { b -> api.appeler(b, "/api/android/medecins/supprimer", JSONObject().put("id", m.id)) }
+                maj { it.copy(ficheMedecin = null, medecins = it.medecins?.let { l -> l.copy(medecins = l.medecins.filter { x -> x.id != m.id }, total = l.total - 1) }, message = "✔ Médecin ${m.nom} supprimé.") }
+            } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
         }
     }
 

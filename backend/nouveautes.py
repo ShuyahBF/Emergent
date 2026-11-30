@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "511", "date": "2026-11-30",
+        "titre": "📱 Loois mobile : comptes des médecins (Biolog)",
+        "description": "Le superviseur de Biolog gère les médecins (table MédecinT) depuis son téléphone : recherche, ajout (refus si un médecin de même nom existe), modification, inactivation, suppression si le médecin n'est utilisé nulle part. Spécialité = liste liée à la table des domaines. Écritures relues et journalisées.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "510", "date": "2026-11-30",
         "titre": "🧾 SQL distant : désigner à distance la base d'un service Loois",
         "description": "Quand le diagnostic dit « le service n'a ni /docx=, ni /doc=, ni /ekol », le bouton « Désigner la base » (application + code client) l'envoie au service de la machine, qui la prend en compte sans réinstallation ni UAC. Valeurs contrôlées (jamais de texte libre), tracé dans la trace.",

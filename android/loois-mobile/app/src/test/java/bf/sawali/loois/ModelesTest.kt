@@ -94,7 +94,7 @@ class ModelesTest {
     }
 
     @Test fun medecinRechercheSansAccentNiCasse() {
-        val m = Medecin("00013", "Dr", "OUATTARA", "YACOUBA", domaine = "GYNÉCOLOGIE OBSTÉTRIQUE")
+        val m = Medecin("00013", "Dr", "OUATTARA", "YACOUBA", domaine = "GYN", domaineLibelle = "GYNÉCOLOGIE OBSTÉTRIQUE")
         assertTrue(medecinCorrespond(m, "ouattara")); assertTrue(medecinCorrespond(m, "gynecologie")); assertTrue(medecinCorrespond(m, "00013")); assertTrue(medecinCorrespond(m, ""))
         assertFalse(medecinCorrespond(m, "zongo"))
     }

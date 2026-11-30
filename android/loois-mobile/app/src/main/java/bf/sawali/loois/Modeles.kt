@@ -88,20 +88,25 @@ data class ListeRecus(val date: String, val recus: List<Recu>, val total: Double
 // ============================================================================ médecins (lot M14 : table MédecinT, SAWALI lot 510)
 /** Un compte de médecin. `id` = « Appelation / Code / Matricule » (00009) : vide pour un NOUVEAU médecin (le code est attribué par le serveur), jamais modifiable ensuite. */
 data class Medecin(val id: String = "", val titre: String = "", val nom: String = "", val prenoms: String = "", val adresse: String = "", val telephone: String = "", val cellulaire: String = "",
-                   val email: String = "", val domaine: String = "", val enActivite: Boolean = true, val commission: Double = 0.0, val retenue: Double = 0.0)
+                   val email: String = "", val domaine: String = "", val enActivite: Boolean = true, val commission: Double = 0.0, val retenue: Double = 0.0,
+                   val domaineLibelle: String = "")      // `domaine` = CODE de la prestation (ce qui s'enregistre dans MédecinT.Domaine) ; `domaineLibelle` = son INTITULÉ (ce qui s'affiche partout)
 
-data class ListeMedecins(val medecins: List<Medecin>, val total: Int, val tronque: Boolean, val domaines: List<String>)
+/** Une spécialité : code enregistré (champ « Prestation ») et intitulé affiché. */
+data class Specialite(val code: String, val libelle: String)
+
+data class ListeMedecins(val medecins: List<Medecin>, val total: Int, val tronque: Boolean, val domaines: List<Specialite>)
 
 /** Titres proposés (liste finie, règle 10) ; un titre déjà enregistré mais absent de la liste reste sélectionnable. */
 val TITRES_MEDECIN = listOf("Dr", "Pr", "Mr", "Mme", "Mlle")
 
 fun lireMedecin(j: JSONObject) = Medecin(j.optString("id"), j.optString("titre"), j.optString("nom"), j.optString("prenoms"), j.optString("adresse"), j.optString("telephone"), j.optString("cellulaire"),
-    j.optString("email"), j.optString("domaine"), j.optBoolean("en_activite"), j.optDouble("commission", 0.0), j.optDouble("retenue", 0.0))
+    j.optString("email"), j.optString("domaine"), j.optBoolean("en_activite"), j.optDouble("commission", 0.0), j.optDouble("retenue", 0.0),
+    j.optString("domaine_libelle").ifBlank { j.optString("domaine") })
 
 fun lireListeMedecins(j: JSONObject): ListeMedecins {
     val a = j.optJSONArray("medecins"); val d = j.optJSONArray("domaines")
     return ListeMedecins(if (a == null) emptyList() else (0 until a.length()).map { lireMedecin(a.getJSONObject(it)) }, j.optInt("total"), j.optBoolean("tronque"),
-        if (d == null) emptyList() else (0 until d.length()).map { d.getString(it) })
+        if (d == null) emptyList() else (0 until d.length()).map { d.getJSONObject(it) }.map { Specialite(it.optString("code"), it.optString("libelle").ifBlank { it.optString("code") }) })
 }
 
 /** Corps envoyé à SAWALI pour ajouter (id vide) ou modifier un médecin. */
@@ -123,7 +128,7 @@ fun erreurMedecin(m: Medecin): String? = when {
 fun medecinCorrespond(m: Medecin, recherche: String): Boolean {
     fun norm(t: String) = java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").uppercase().replace(Regex("[^A-Z0-9]+"), " ").trim()
     val cible = norm(recherche)
-    return cible.isEmpty() || norm("${m.id} ${m.titre} ${m.nom} ${m.prenoms} ${m.domaine}").contains(cible)
+    return cible.isEmpty() || norm("${m.id} ${m.titre} ${m.nom} ${m.prenoms} ${m.domaineLibelle}").contains(cible)
 }
 
 // ============================================================================ lecture JSON

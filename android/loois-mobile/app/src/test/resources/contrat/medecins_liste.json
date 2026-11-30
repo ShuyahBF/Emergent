@@ -9,10 +9,11 @@
       "telephone": "",
       "cellulaire": "78180450",
       "email": "",
-      "domaine": "PRESTATIONS ET SERVICE",
+      "domaine": "PRS",
       "en_activite": true,
       "commission": 5.0,
-      "retenue": 10.0
+      "retenue": 10.0,
+      "domaine_libelle": "PRESTATIONS ET SERVICES"
     },
     {
       "id": ".",
@@ -26,7 +27,8 @@
       "domaine": ".",
       "en_activite": true,
       "commission": 0.0,
-      "retenue": 10.0
+      "retenue": 10.0,
+      "domaine_libelle": "."
     },
     {
       "id": "00013",
@@ -37,10 +39,11 @@
       "telephone": "",
       "cellulaire": "",
       "email": "",
-      "domaine": "GYNÉCOLOGIE OBSTÉTRIQUE",
+      "domaine": "GYN",
       "en_activite": true,
       "commission": 0.0,
-      "retenue": 10.0
+      "retenue": 10.0,
+      "domaine_libelle": "GYNÉCOLOGIE OBSTÉTRIQUE"
     },
     {
       "id": "00001",
@@ -51,17 +54,27 @@
       "telephone": "",
       "cellulaire": "",
       "email": "",
-      "domaine": "PRESTATIONS ET SERVICE",
+      "domaine": "PRS",
       "en_activite": false,
       "commission": 0.0,
-      "retenue": 10.0
+      "retenue": 10.0,
+      "domaine_libelle": "PRESTATIONS ET SERVICES"
     }
   ],
   "total": 4,
   "tronque": false,
   "domaines": [
-    "GYNÉCOLOGIE OBSTÉTRIQUE",
-    "PEDIATRIE",
-    "PRESTATIONS ET SERVICE"
+    {
+      "code": "GYN",
+      "libelle": "GYNÉCOLOGIE OBSTÉTRIQUE"
+    },
+    {
+      "code": "PED",
+      "libelle": "PÉDIATRIE"
+    },
+    {
+      "code": "PRS",
+      "libelle": "PRESTATIONS ET SERVICES"
+    }
   ]
 }

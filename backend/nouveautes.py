@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "508", "date": "2026-11-30",
+        "titre": "🧾 SQL distant : diagnostic de Loois distant",
+        "description": "Sous le formulaire de « Requêtes SQL distantes », un diagnostic répond à trois questions : le service Windows est-il en marche et à l'écoute de la file, les réponses sont-elles bloquées, HFSQL a-t-il pu exécuter la requête. Avec l'âge du signal de présence et de l'interrogation de la file de chaque machine, et la trace des reprises d'écoute.",
+        "rubrique": "🧾 Loois — SQL distant (téléphone)",
+    },
+    {
         "lot": "507", "date": "2026-11-30",
         "titre": "🧾 SQL distant : arrêt forcé et trace des échanges",
         "description": "Sur la page « Requêtes SQL distantes » : un bouton « Forcer l'arrêt » (et « Arrêter » dans l'historique) arrête une requête qui ne répond pas, et un bloc « Trace des échanges avec Loois distant » liste dépôts, prises par une machine, résultats reçus ou refusés, expirations et arrêts forcés (jamais le texte SQL ni un résultat).",

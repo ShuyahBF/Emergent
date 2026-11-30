@@ -13,7 +13,7 @@
 // Routes : /api/admin/loois-sql/{clients, requetes, requetes/{id}} (backend/routes/loois_sql_distant.py).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Activity, AlertTriangle, ArrowUp, Ban, CheckCircle2, Clock, History, Play, Plus, RefreshCw, Save, Server, ShieldCheck, Star, X, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, HelpCircle, ArrowUp, Ban, CheckCircle2, Clock, History, Play, Plus, RefreshCw, Save, Server, ShieldCheck, Star, X, XCircle } from "lucide-react";
 import { apiClient } from "@/lib/api";
 import { useTri } from "@/lib/tri";
 import ThTri from "@/components/ThTri";
@@ -47,6 +47,7 @@ const EVENEMENTS_TRACE = {
   expiree: { texte: "Expirée (aucune machine)", classe: "text-orange-700 bg-orange-50", Icone: AlertTriangle },
   sans_reponse: { texte: "Sans réponse de la machine", classe: "text-orange-700 bg-orange-50", Icone: AlertTriangle },
   arretee: { texte: "Arrêt forcé", classe: "text-slate-800 bg-slate-200", Icone: Ban },
+  ecoute: { texte: "Machine à l'écoute", classe: "text-emerald-700 bg-emerald-50", Icone: Server },
 };
 
 // Nature de la requête d'après son premier mot (même règle que le serveur : le contrôle réel est refait côté serveur)
@@ -232,6 +233,80 @@ function VueResultat({ r }) {
   );
 }
 
+// Lot 508 — DIAGNOSTIC « où ça bloque côté Loois distant ? » : trois questions (service à l'écoute ? réponses bloquées ? HFSQL a-t-il exécuté ?) répondues
+// d'après ce que SAWALI voit LUI-MÊME (jamais ce que la machine déclare). Relu toutes les 10 secondes pour le client choisi ; couleur + pictogramme + texte.
+const ETAT_DIAG = {
+  ok: { classe: "border-emerald-300 bg-emerald-50 text-emerald-900", Icone: CheckCircle2, mot: "OK" },
+  erreur: { classe: "border-red-300 bg-red-50 text-red-900", Icone: XCircle, mot: "Problème" },
+  inconnu: { classe: "border-slate-300 bg-slate-50 text-slate-800", Icone: HelpCircle, mot: "À vérifier" },
+};
+const ageCourt = (s) => (s == null ? "jamais" : s < 90 ? `il y a ${Math.round(s)} s` : s < 5400 ? `il y a ${Math.round(s / 60)} min` : `il y a ${Math.round(s / 3600)} h`);
+
+function DiagnosticLoois({ client, rafraichir }) {
+  const [d, setD] = useState(null);
+  const charger = useCallback(async (avecToast = false) => {
+    if (!client) { setD(null); return; }
+    const t = avecToast ? toast.loading("Diagnostic de Loois distant en cours…") : null;
+    try {
+      const r = (await apiClient.get(`${BASE}/diagnostic`, { params: { client } })).data;
+      setD(r);
+      if (t) toast.success("Diagnostic relu.", { id: t });
+    } catch (e) {
+      if (t) toast.error(e?.response?.data?.detail || "Diagnostic impossible.", { id: t });
+    }
+  }, [client]);
+  useEffect(() => { charger(false); const m = setInterval(() => { if (!document.hidden) charger(false); }, 10000); return () => clearInterval(m); }, [charger, rafraichir]);
+  if (!client) return null;
+  return (
+    <section className="rounded-lg border border-slate-200 bg-white p-3 sm:p-4" data-testid="diagnostic-loois">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 font-semibold text-slate-900"><Activity className="h-4 w-4 text-emerald-600" aria-hidden="true" />Diagnostic de Loois distant — client {client}</h2>
+        <button type="button" onClick={() => charger(true)} className="inline-flex items-center gap-1 rounded border border-sky-400 bg-sky-50 px-2 py-1 text-sm font-medium text-sky-800">
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />Actualiser
+        </button>
+      </div>
+      {!d ? <p className="text-sm text-slate-500">Diagnostic en cours…</p> : (
+        <div className="space-y-3">
+          <div className="grid gap-2 md:grid-cols-3">
+            {d.questions.map((qn) => {
+              const e = ETAT_DIAG[qn.etat] || ETAT_DIAG.inconnu;
+              return (
+                <div key={qn.cle} className={`rounded border p-3 text-sm ${e.classe}`} data-testid={`diag-${qn.cle}`}>
+                  <p className="mb-1 flex items-center gap-1 font-semibold"><e.Icone className="h-4 w-4 shrink-0" aria-hidden="true" />{qn.question}</p>
+                  <p className="mb-1 text-xs font-bold uppercase tracking-wide">{e.mot}</p>
+                  <p className="text-xs leading-relaxed">{qn.texte}</p>
+                </div>
+              );
+            })}
+          </div>
+          {d.machines.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-xs" data-testid="diag-machines">
+                <thead className="bg-slate-50 text-left"><tr><th className="p-2">Machine</th><th className="p-2">Signal de présence</th><th className="p-2">Interroge la file</th><th className="p-2">Version du service</th><th className="p-2">Statut</th></tr></thead>
+                <tbody>
+                  {d.machines.map((m) => (
+                    <tr key={m.nom} className="border-t border-slate-100">
+                      <td className="p-2 font-semibold text-sky-800">{m.nom}</td>
+                      <td className="p-2">{m.presente ? "✔ " : "✖ "}{ageCourt(m.presence_age_s)}</td>
+                      <td className="p-2">{m.ecoute ? "✔ " : "✖ "}{ageCourt(m.ecoute_age_s)}</td>
+                      <td className="p-2 font-mono">{m.version || "—"}</td>
+                      <td className="p-2">{[m.interdite ? "🚫 interdite" : "", m.favorite ? "⭐ favorite" : ""].filter(Boolean).join(" · ") || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {d.derniere_requete && (
+            <p className="text-xs text-slate-600">Dernière requête de ce client : <b>{d.derniere_requete.id}</b> · <PastilleEtat etat={d.derniere_requete.etat} /> · déposée {dateHeure(d.derniere_requete.cree_le)}
+              {d.derniere_requete.machine ? <> · machine <b>{d.derniere_requete.machine}</b></> : null}</p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 // Lot 507 — TRACE des échanges avec Loois distant : qui a déposé quelle requête, quelle machine l'a prise, quand le résultat est arrivé (ou a été refusé),
 // quand elle a expiré ou a été arrêtée de force. Jamais le texte SQL ni un résultat (seulement l'identifiant de la requête). Relue toutes les 10 secondes.
 function TraceLoois({ clients, rafraichir }) {
@@ -368,6 +443,7 @@ export default function LooisSqlDistant() {
       const r = (await apiClient.post(`${BASE}/requetes`, { client, sql, confirme_modification: confirmeModification })).data;
       toast.success("Requête déposée : une machine du client va la prendre.", { id: t });
       setCourante(r);
+      setVersionTrace((v) => v + 1);          // lot 507-508 : trace et diagnostic relus tout de suite
       suivre(r.id);
     } catch (e) {
       setEnCours(false);
@@ -463,6 +539,9 @@ export default function LooisSqlDistant() {
           {sql.trim() && natureSql(sql) === "MODIF" && <span className="text-sm text-red-700"><AlertTriangle className="mr-1 inline h-4 w-4" aria-hidden="true" />Modification de données : confirmation renforcée demandée.</span>}
         </div>
       </section>
+
+      {/* Lot 508 : où ça bloque côté Loois distant ? (en haut de la page, sous le formulaire) */}
+      <DiagnosticLoois client={client} rafraichir={versionTrace} />
 
       {courante && (
         <section className="rounded-lg border border-slate-200 bg-white p-3 sm:p-4">

@@ -7,7 +7,7 @@ jest.mock("../pages/centre/Accueil", () => ({ BadgeSalle: () => null }));
 jest.mock("../pages/centre/Lecteur", () => () => null);
 jest.mock("../pages/centre/Annotations", () => ({ EditeurAnnotations: () => null }));
 jest.mock("../pages/centre/centreApi", () => ({
-  centreApi: { get: async () => ({ data: { salles: [{ id: "s1", nom: "Aizenta", type: "formation", ordre: 1, publie: true, payant: false }], tiroirs: [{ id: "t1", salle_id: "s1", nom: "Alpha", ordre: 1, publie: true, questions_publiees: 0, questions_brouillon: 0 }], contenus: [], types_salle: { formation: "Formations" }, types_contenu: {}, devise: "FCFA", voix: {} } }) },
+  centreApi: { get: async () => ({ data: { salles: [{ id: "s1", nom: "Aizenta", type: "formation", ordre: 1, publie: true, payant: false }, { id: "s2", nom: "Biolog", type: "formation", ordre: 2, publie: true, payant: false }], tiroirs: [{ id: "t1", salle_id: "s1", nom: "Alpha", ordre: 1, publie: true, questions_publiees: 0, questions_brouillon: 0 }, { id: "t2", salle_id: "s2", nom: "Beta", ordre: 1, publie: true, questions_publiees: 0, questions_brouillon: 0 }], contenus: [{ id: "c1", tiroir_id: "t1", titre: "Video un", type: "texte", ordre: 1, publie: true }, { id: "c2", tiroir_id: "t2", titre: "Video deux", type: "texte", ordre: 1, publie: true }], types_salle: { formation: "Formations" }, types_contenu: {}, devise: "FCFA", voix: {} } }) },
   dateHeure: (x) => x, duree: (x) => x, exporterCsv: () => {}, messageErreur: (e) => String(e),
 }));
 
@@ -30,4 +30,19 @@ test("rend", async () => {
   console.error = old;
   expect(erreurs.filter((e) => !/act.*deprecated/.test(e))).toEqual([]);   // aucune erreur React à l'affichage
   expect(div.textContent).toContain("Alpha");
+  expect(div.textContent).not.toContain("Beta");                       // seule la salle sélectionnée (Aizenta) montre ses tiroirs
+  const aller = async (nom) => act(async () => { [...div.querySelectorAll('[role="tab"]')].find((b) => new RegExp(nom).test(b.textContent)).click(); });
+  // sélection d'une autre salle : ses tiroirs et le titre suivent
+  await aller("Salles");
+  await act(async () => { [...div.querySelectorAll("tbody tr")].find((tr) => /Biolog/.test(tr.textContent)).click(); });
+  await aller("Tiroirs");
+  expect(div.textContent).toContain("Tiroirs De La Salle « Biolog »");
+  expect(div.textContent).toContain("Beta");
+  expect(div.textContent).not.toContain("Alpha");
+  // sélection d'un tiroir : les contenus et le titre suivent
+  await act(async () => { [...div.querySelectorAll("tbody tr")].find((tr) => /Beta/.test(tr.textContent)).click(); });
+  await aller("Contenus");
+  expect(div.textContent).toContain("Contenus Du Tiroir « Beta »");
+  expect(div.textContent).toContain("Video deux");
+  expect(div.textContent).not.toContain("Video un");
 });

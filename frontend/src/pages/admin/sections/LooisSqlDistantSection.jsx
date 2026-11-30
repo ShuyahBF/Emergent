@@ -4,7 +4,7 @@
 // (clé « SQL à distance » de Loois : seulement pour Loois sous Windows ; la page du téléphone utilise le COMPTE administrateur) et ouvre la page.
 import React from "react";
 import { Link } from "react-router-dom";
-import { Ban, Smartphone, ShieldCheck, ExternalLink } from "lucide-react";
+import { Activity, Ban, Smartphone, ShieldCheck, ExternalLink } from "lucide-react";
 
 export default function LooisSqlDistantSection() {
   return (
@@ -19,6 +19,7 @@ export default function LooisSqlDistantSection() {
         <li><Ban className="mr-1 inline h-4 w-4 text-red-600" aria-hidden="true" /><b>Machines interdites</b> : pour chaque client, le bouton « Machines du client » permet d'interdire des noms de machines. Une machine interdite ne reçoit jamais de requête distante ; les autres machines du client continuent de répondre. Même réglage dans Loois (Requête SQL distante).</li>
         <li><Ban className="mr-1 inline h-4 w-4 text-red-600" aria-hidden="true" /><b>Forcer l'arrêt</b> (lot 507) : une requête qui ne répond pas (« en attente d'une machine » ou « prise par une machine ») s'arrête d'un clic sur « Forcer l'arrêt » / « Arrêter » ; elle n'est plus donnée à aucune machine et son éventuel résultat tardif est refusé. Une modification déjà exécutée par la machine n'est pas annulée : la fenêtre de confirmation le rappelle.</li>
         <li><ShieldCheck className="mr-1 inline h-4 w-4 text-sky-600" aria-hidden="true" /><b>Trace des échanges avec Loois distant</b> (lot 507) : le bloc en bas de la page liste, du plus récent au plus ancien, qui a déposé une requête, quelle machine l'a prise (avec son adresse IP), quand le résultat est arrivé ou a été refusé, les expirations et les arrêts forcés. Jamais le texte de la requête ni son résultat ; 500 lignes gardées.</li>
+        <li><Activity className="mr-1 inline h-4 w-4 text-emerald-600" aria-hidden="true" /><b>Diagnostic de Loois distant</b> (lot 508) : sous le formulaire, trois questions répondues d'après ce que SAWALI voit lui-même — le service Windows est-il <b>en marche et à l'écoute</b> de la file (un client « en ligne » = signal de présence ; il peut être allumé sans interroger la file) ? les <b>réponses sont-elles bloquées</b> (requête prise sans réponse, réponse refusée) ? <b>HFSQL a-t-il pu exécuter</b> la requête (résultat ou erreur du moteur) ? Avec, par machine, l'âge du signal de présence et de l'interrogation de la file.</li>
         <li>La clé <code>LOOIS_SQL_DISTANT_CLE</code> (Render) ne sert plus qu'à Loois sous Windows ; elle n'est pas nécessaire pour la page du téléphone.</li>
       </ul>
       <Link to="/admin/loois-sql-distant" className="inline-flex items-center gap-2 rounded bg-sky-700 px-4 py-2 text-sm font-semibold text-white">

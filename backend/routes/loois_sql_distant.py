@@ -270,9 +270,129 @@ def clients_en_ligne(fiches: List[Dict[str, Any]], maintenant: datetime) -> List
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
+def _age_texte(secondes: Optional[float]) -> str:
+    """« il y a 12 s », « il y a 3 min », « il y a 2 h » (None → « jamais »)."""
+    if secondes is None:
+        return "jamais"
+    s_ = int(max(0, secondes))
+    if s_ < 90:
+        return f"il y a {s_} s"
+    if s_ < 5400:
+        return f"il y a {round(s_ / 60)} min"
+    return f"il y a {round(s_ / 3600)} h"
+
+
+def diagnostiquer(client: str, presences: List[Dict[str, Any]], ages_scrutation: Dict[str, float], interdites: List[str], favorites: List[str],
+                  derniere: Optional[Dict[str, Any]], traces: List[Dict[str, Any]], maintenant: datetime, autres_codes: Optional[Dict[str, List[str]]] = None) -> Dict[str, Any]:
+    """Lot 508 — « où ça bloque côté Loois distant ? » en TROIS questions, à partir de ce que SAWALI voit lui-même (jamais ce que la machine déclare) :
+      1. le service Windows est-il en marche et À L'ÉCOUTE de la file ? (présence toutes les 5 min ≠ interrogation de la file toutes les 1 à 5 s : un service allumé peut ne plus interroger)
+      2. les réponses sont-elles bloquées ? (requête prise sans réponse, réponse refusée par SAWALI)
+      3. HFSQL a-t-il pu exécuter la requête ? (résultat ou erreur renvoyés par le moteur)
+    `ages_scrutation` = {machine : secondes depuis son dernier appel « prochaine »} ; `presences` = fiches de présence du client ; `traces` = trace du client (la plus récente d'abord)."""
+    machines: Dict[str, Dict[str, Any]] = {}
+    for f in presences:
+        nom = str(f.get("machine") or "").strip()
+        if not nom:
+            continue
+        vu = _date(f.get("vu_le"))
+        m = machines.setdefault(nom, {"nom": nom, "presence_age_s": None, "version": "", "application": ""})
+        age = (maintenant - vu).total_seconds() if vu else None
+        if age is not None and (m["presence_age_s"] is None or age < m["presence_age_s"]):
+            m["presence_age_s"], m["version"], m["application"] = age, str(f.get("version") or ""), str(f.get("application") or "")
+    for nom, age in ages_scrutation.items():
+        machines.setdefault(nom, {"nom": nom, "presence_age_s": None, "version": "", "application": ""})
+    for nom, m in machines.items():
+        m["ecoute_age_s"] = ages_scrutation.get(nom)
+        m["interdite"] = machine_interdite(nom, interdites)
+        m["favorite"] = bool(favorites) and rang_machine(nom, favorites) < len(favorites)
+        m["ecoute"] = m["ecoute_age_s"] is not None and m["ecoute_age_s"] <= SCRUTATION_VALIDE_S
+        m["presente"] = m["presence_age_s"] is not None and m["presence_age_s"] <= EN_LIGNE.total_seconds()
+    liste = sorted(machines.values(), key=lambda m: m["nom"])
+
+    # ---- Question 1 : le service est-il à l'écoute ?
+    a_l_ecoute = [m for m in liste if m["ecoute"] and not m["interdite"]]
+    interdites_ecoute = [m for m in liste if m["ecoute"] and m["interdite"]]
+    presentes = [m for m in liste if m["presente"]]
+    if a_l_ecoute:
+        m = min(a_l_ecoute, key=lambda x: x["ecoute_age_s"])
+        q1 = {"etat": "ok", "texte": f"Oui : la machine {m['nom']} interroge SAWALI ({_age_texte(m['ecoute_age_s'])}). Le service Loois est en marche et à l'écoute des requêtes."}
+    elif interdites_ecoute:
+        q1 = {"etat": "erreur", "texte": "Toutes les machines qui interrogent SAWALI sont INTERDITES pour ce client (" + ", ".join(m["nom"] for m in interdites_ecoute) + ") : aucune ne reçoit de requête. Retirez l'interdiction dans « Machines du client »."}
+    elif presentes:
+        m = min(presentes, key=lambda x: x["presence_age_s"])
+        q1 = {"etat": "erreur", "texte": (f"Le service est ALLUMÉ (signal de présence {_age_texte(m['presence_age_s'])}"
+                                         + (f", version {m['version']}" if m["version"] else "") + f") sur {m['nom']} mais il n'INTERROGE PLUS la file des requêtes SQL distantes. "
+                                         "Son module « SQL distant » est arrêté, bloqué ou trop ancien : redémarrez le service Loois sur cette machine (ou lancez la mise à jour .\\maj.ps1).")}
+    elif liste:
+        m = min(liste, key=lambda x: (x["presence_age_s"] is None, x["presence_age_s"] or 0))
+        q1 = {"etat": "erreur", "texte": f"Aucun signal récent : dernier signal de {m['nom']} {_age_texte(m['presence_age_s'])}. Le service Loois est arrêté, la machine est éteinte ou n'a plus Internet."}
+    else:
+        q1 = {"etat": "erreur", "texte": f"Aucune machine n'a jamais signalé le client « {client} ». Vérifiez le code de la base du service (lancement_service_modifie.txt, /docx=…)."}
+    # Indice : la même machine interroge peut-être sous un AUTRE code de base (la requête, elle, vise « client »)
+    noms_client = {m["nom"].upper() for m in liste}
+    for code, noms in (autres_codes or {}).items():
+        croisees = sorted(n for n in noms if n.upper() in noms_client)
+        if code != client and croisees and not a_l_ecoute:
+            q1["texte"] += f" ATTENTION : {', '.join(croisees)} interroge SAWALI sous le code « {code} » et non « {client} » : la requête n'est jamais vue (mauvais code de base)."
+            q1["etat"] = "erreur"
+
+    # ---- Questions 2 et 3 : d'après la DERNIÈRE requête du client
+    refus = next((t for t in traces if t.get("evenement") == "resultat_refuse"), None)
+    refus_recent = False
+    if refus:
+        d = _date(refus.get("quand"))
+        refus_recent = bool(d and (maintenant - d).total_seconds() <= 1800)
+    if not derniere:
+        q2 = {"etat": "inconnu", "texte": "Aucune requête récente pour ce client : rien à contrôler. Lancez une requête simple (SELECT) pour tester."}
+        q3 = {"etat": "inconnu", "texte": "Aucune requête récente : HFSQL n'a rien eu à exécuter."}
+    else:
+        etat = derniere.get("etat")
+        prise = _date(derniere.get("prise_le"))
+        age_prise = (maintenant - prise).total_seconds() if prise else None
+        machine = derniere.get("machine") or "?"
+        if etat == "attente":
+            q2 = {"etat": "inconnu", "texte": "La dernière requête n'a PAS encore été prise par une machine : aucune réponse n'est possible (voir la question 1)."}
+            q3 = {"etat": "inconnu", "texte": "Non : la requête n'est jamais arrivée jusqu'à HFSQL (aucune machine ne l'a prise)."}
+        elif etat == "prise":
+            if age_prise is not None and age_prise <= 30:
+                q2 = {"etat": "ok", "texte": f"La machine {machine} l'a prise {_age_texte(age_prise)} : exécution en cours, rien n'est bloqué pour l'instant."}
+            else:
+                q2 = {"etat": "erreur", "texte": f"La machine {machine} a pris la requête {_age_texte(age_prise)} mais n'a RIEN renvoyé : sa réponse est bloquée (HFSQL qui ne répond pas, requête trop longue, ou réseau coupé). Au bout de 10 minutes elle passe à « sans réponse » ; vous pouvez la forcer à l'arrêt."}
+            q3 = {"etat": "inconnu", "texte": "Inconnu : HFSQL n'a rien renvoyé pour cette requête (peut-être encore en cours, peut-être exécutée sans que la réponse soit arrivée)."}
+        elif etat in ("terminee", "echec"):
+            q2 = {"etat": "ok", "texte": f"Non bloquées : la réponse de {machine} est bien arrivée" + (f" en {derniere.get('duree_ms')} ms." if derniere.get("duree_ms") else ".")}
+            if etat == "terminee":
+                q3 = {"etat": "ok", "texte": f"Oui : HFSQL a exécuté la requête{' sur la base ' + str(derniere.get('base')) if derniere.get('base') else ''}"
+                                             + (f" ({derniere.get('lignes_affectees')} ligne(s) affectée(s))." if derniere.get("lignes_affectees") else ".")}
+            else:
+                q3 = {"etat": "erreur", "texte": "Non : HFSQL a renvoyé une ERREUR : " + str(derniere.get("message") or "échec sans détail")}
+        elif etat == "sans_reponse":
+            q2 = {"etat": "erreur", "texte": f"La machine {machine} a pris la requête mais ne l'a jamais renvoyée (10 minutes) : réponse BLOQUÉE ou service coincé. Elle n'est pas rejouée."}
+            q3 = {"etat": "inconnu", "texte": "Inconnu : HFSQL a peut-être exécuté la requête, mais la réponse n'est jamais arrivée. Vérifiez dans la base si c'était une modification."}
+        elif etat == "arretee":
+            q2 = {"etat": "inconnu", "texte": "La dernière requête a été arrêtée de force : " + str(derniere.get("message") or "")}
+            q3 = {"etat": "inconnu", "texte": "Inconnu (requête arrêtée avant toute réponse de HFSQL)." if not prise else "Inconnu : la machine l'avait prise ; vérifiez dans la base si c'était une modification."}
+        elif etat == "expiree":
+            q2 = {"etat": "inconnu", "texte": "La dernière requête a expiré : aucune machine ne l'a prise en 30 minutes (voir la question 1)."}
+            q3 = {"etat": "inconnu", "texte": "Non : jamais arrivée jusqu'à HFSQL."}
+        else:
+            q2 = {"etat": "inconnu", "texte": f"État de la dernière requête : {etat}."}
+            q3 = {"etat": "inconnu", "texte": "Inconnu."}
+    if refus_recent:
+        q2 = {"etat": "erreur", "texte": f"SAWALI a REFUSÉ une réponse de {refus.get('machine') or '?'} ({_age_texte((maintenant - _date(refus.get('quand'))).total_seconds())}) : {refus.get('detail') or 'raison non notée'}. " + q2["texte"]}
+    derniere_vue = None
+    if derniere:
+        derniere_vue = {k: derniere.get(k) for k in ("id", "etat", "machine", "cree_le", "prise_le", "fin_le", "ok", "message", "base", "duree_ms", "lignes_affectees")}
+    return {"client": client, "questions": [{"cle": "service", "question": "Loois distant est-il en marche et à l'écoute ?", **q1},
+                                            {"cle": "reponses", "question": "Les réponses sont-elles bloquées ?", **q2},
+                                            {"cle": "hfsql", "question": "HFSQL a-t-il pu exécuter la requête ?", **q3}],
+            "machines": liste, "derniere_requete": derniere_vue}
+
+
 EVENEMENTS_TRACE = {
     "deposee": "Requête déposée", "prise": "Prise par une machine", "resultat": "Résultat reçu", "resultat_refuse": "Résultat refusé", "refusee": "Refusée au contrôle",
     "expiree": "Expirée (aucune machine)", "sans_reponse": "Sans réponse de la machine", "arretee": "Arrêt forcé",
+    "ecoute": "Machine à l'écoute",
 }
 
 
@@ -668,6 +788,26 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
             auteur = _admin(user)
             return await _arreter_impl(requete_id, auteur, _ip(request))
 
+        @api.get("/admin/loois-sql/diagnostic", tags=["Loois SQL à distance"])
+        async def admin_diagnostic(client: str, user: dict = Depends(get_current_user)):
+            """Lot 508 — « où ça bloque côté Loois distant ? » : service à l'écoute ? réponses bloquées ? HFSQL a-t-il exécuté ? (administrateur)."""
+            _admin(user)
+            code = code_client(client)
+            if not code:
+                raise HTTPException(status_code=422, detail="Client invalide.")
+            instant, maintenant = time.monotonic(), _maintenant()
+            fiches = [f async for f in db.presences_logiciels.find({"application": {"$regex": "^LooisSyncService", "$options": "i"}}, {"_id": 0, "site": 1, "machine": 1, "vu_le": 1, "version": 1, "application": 1})]
+            presences = [f for f in fiches if code_client(f.get("site")) == code]
+            ages = {m: instant - t for m, t in (scrutations.get(code) or {}).items()}
+            autres = {c: machines_qui_scrutent(scrutations, c, instant) for c in list(scrutations.keys()) if c != code}
+            doc = await _lire()
+            await _vieillir_tout(doc)
+            reqs = [r for r in doc.get("requetes", []) if r.get("client") == code]
+            derniere = reqs[-1] if reqs else None
+            traces = (await _trace_lire(code, 50))["lignes"]
+            return {**diagnostiquer(code, presences, ages, (await _interdites_doc()).get(code, []), (await _favorites_doc()).get(code, []), derniere, traces, maintenant, autres),
+                    "trace": traces[:8]}
+
         @api.get("/admin/loois-sql/trace", tags=["Loois SQL à distance"])
         async def admin_trace(client: str = "", limite: int = 200, user: dict = Depends(get_current_user)):
             """Lot 507 — trace des échanges avec Loois distant (administrateur)."""
@@ -706,7 +846,10 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
         interdites_client = (await _interdites_doc()).get(poste["base"], [])
         if machine_interdite(poste["machine"], interdites_client):
             return Response(status_code=204)
+        precedent = scrutations[poste["base"]].get(poste["machine"])
         scrutations[poste["base"]][poste["machine"]] = time.monotonic()      # lot 448.2 : cette machine répond en ce moment (jamais écrit en base)
+        if precedent is None or time.monotonic() - precedent > 120:           # lot 508 : reprise de l'interrogation après un silence (ou premier appel depuis le démarrage de SAWALI) : tracé une fois
+            await _tracer(poste["base"], "", "ecoute", poste["machine"], "interroge la file des requêtes" + (" (première fois depuis le démarrage de SAWALI)" if precedent is None else " (reprise après un silence)"), _ip(request))
         doc = await _lire()
         await _vieillir_tout(doc)
         for r in doc.get("requetes", []):

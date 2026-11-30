@@ -1239,12 +1239,10 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
         await asyncio.gather(tiroirs.delete_one({"id": tiroir_id}), questions.delete_many({"tiroir_id": tiroir_id}))
         return {"ok": True}
 
-    @api.post("/centre/admin/contenus", tags=["Centre de formations"])
-    async def deposer_contenu(tiroir_id: str = Form(...), titre: str = Form(...), type: str = Form(...), description: str = Form(""),
-                              texte: str = Form(""), transcription: str = Form(""), ordre: int = Form(0), publie: bool = Form(False),
-                              fichier: Optional[UploadFile] = File(None), _: dict = Depends(super_admin)):
-        """Dépose un contenu dans un tiroir. Vidéo, son, image, PDF : un fichier ; texte : le texte saisi.
-        Un PDF est découpé en images (une par page) et son texte est gardé pour l'analyse."""
+    async def _creer_contenu(tiroir_id: str, titre: str, type: str, description: str, texte: str, transcription: str, ordre: int, publie: bool,
+                             fichier: Optional[UploadFile]) -> dict:
+        """Dépose un contenu dans un tiroir (logique commune : écran super-administrateur ET dépôt depuis Loois, lot 512).
+        Vidéo, son, image, PDF : un fichier ; texte : le texte saisi. Un PDF est découpé en images (une par page) et son texte est gardé pour l'analyse."""
         if type not in cf.TYPES_CONTENU:
             raise HTTPException(status_code=400, detail="Type de contenu inconnu")
         if not await tiroirs.find_one({"id": tiroir_id}, {"_id": 0, "id": 1}):
@@ -1290,6 +1288,83 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
                 await magasin.deposer(fiche["chemin"], fichier.file, mime, int(taille))
         await contenus.insert_one(fiche.copy())
         return {k: v for k, v in fiche.items() if k not in ("chemin", "pages", "texte_extrait")}
+
+
+    @api.post("/centre/admin/contenus", tags=["Centre de formations"])
+    async def deposer_contenu(tiroir_id: str = Form(...), titre: str = Form(...), type: str = Form(...), description: str = Form(""),
+                              texte: str = Form(""), transcription: str = Form(""), ordre: int = Form(0), publie: bool = Form(False),
+                              fichier: Optional[UploadFile] = File(None), _: dict = Depends(super_admin)):
+        """Dépose un contenu dans un tiroir (super-administrateur)."""
+        return await _creer_contenu(tiroir_id, titre, type, description, texte, transcription, ordre, publie, fichier)
+
+    # ----- Lot 512 : dépôt depuis Loois (captures et vidéos de l'enregistreur d'écran) ---------------------------------------
+    # Le super-administrateur ne se connecte pas depuis Loois : une CLÉ DÉDIÉE (variable Render CENTRE_DEPOT_CLE, 16 caractères au moins, saisie par le propriétaire) ne sert qu'à DÉPOSER.
+    # Sécurité (règle 21) : jamais de publication automatique (tout arrive en BROUILLON, à publier dans /centre/admin après relecture), types limités (image / vidéo / PDF / son),
+    # tailles bornées, essais de clé limités par adresse IP, comparaison à temps constant, aucun contenu lisible par cette clé.
+    essais_depot: Dict[str, List[float]] = {}
+    depots_ip: Dict[str, List[float]] = {}
+
+    def _cle_depot(request: Request) -> None:
+        attendue = os.environ.get("CENTRE_DEPOT_CLE", "")
+        if len(attendue) < 16:
+            raise HTTPException(status_code=503, detail="Dépôt depuis Loois non activé : saisissez CENTRE_DEPOT_CLE (16 caractères au moins) dans Render.")
+        ip = request.client.host if request.client else "inconnue"
+        maintenant = time.monotonic()
+        file = [t for t in essais_depot.get(ip, []) if maintenant - t < 900]
+        essais_depot[ip] = file
+        if len(file) >= 8:
+            raise HTTPException(status_code=429, detail="Trop d'essais de clé : réessayez dans 15 minutes.")
+        recue = request.headers.get("X-Cle-Centre", "")
+        if not recue or not secrets.compare_digest(recue.encode(), attendue.encode()):
+            file.append(maintenant)
+            raise HTTPException(status_code=401, detail="Clé d'envoi du Centre refusée.")
+
+    @api.get("/centre/depot/arbre", tags=["Centre de formations"])
+    async def depot_arbre(request: Request):
+        """Salles et tiroirs où l'on peut déposer (noms seulement), pour choisir la destination dans Loois."""
+        _cle_depot(request)
+        await _preparer()
+        liste_tiroirs = [t async for t in tiroirs.find({}, {"_id": 0, "id": 1, "nom": 1, "salle_id": 1, "ordre": 1}).sort("ordre", 1)]
+        arbre = []
+        async for sa in salles.find({}, {"_id": 0, "id": 1, "nom": 1, "type": 1, "ordre": 1}).sort("ordre", 1):
+            arbre.append({"id": sa["id"], "nom": sa.get("nom"), "type": sa.get("type"), "tiroirs": [{"id": t["id"], "nom": t.get("nom")} for t in liste_tiroirs if t.get("salle_id") == sa["id"]]})
+        return {"salles": arbre}
+
+    @api.post("/centre/depot/tiroir", tags=["Centre de formations"], status_code=201)
+    async def depot_tiroir(request: Request, corps: Dict[str, Any]):
+        """Crée un tiroir (un logiciel, un site, un produit) dans une salle, en BROUILLON."""
+        _cle_depot(request)
+        await _preparer()
+        salle_id, nom = str((corps or {}).get("salle_id") or ""), cf.texte_propre(str((corps or {}).get("nom") or ""), 80)
+        if len(nom) < 2:
+            raise HTTPException(status_code=400, detail="Nom du tiroir trop court.")
+        if not await salles.find_one({"id": salle_id}, {"_id": 0, "id": 1}):
+            raise HTTPException(status_code=404, detail="Salle introuvable")
+        if await tiroirs.find_one({"salle_id": salle_id, "nom": nom}, {"_id": 0, "id": 1}):
+            raise HTTPException(status_code=409, detail="Un tiroir de ce nom existe déjà dans cette salle.")
+        fiche = {"id": str(uuid.uuid4()), "salle_id": salle_id, "nom": nom, "description": "", "ordre": 0, "publie": False, "cree_le": _iso(), "maj_le": _iso()}
+        await tiroirs.insert_one(fiche.copy())
+        return {"id": fiche["id"], "nom": nom}
+
+    @api.post("/centre/depot/contenu", tags=["Centre de formations"], status_code=201)
+    async def depot_contenu(request: Request, tiroir_id: str = Form(...), titre: str = Form(...), description: str = Form(""), fichier: UploadFile = File(...)):
+        """Dépose un fichier (image, vidéo, PDF, son) dans un tiroir : le TYPE est lu dans l'extension ; le contenu arrive en BROUILLON (non publié)."""
+        _cle_depot(request)
+        await _preparer()
+        ip = request.client.host if request.client else "inconnue"
+        maintenant = time.monotonic()
+        recents = [t for t in depots_ip.get(ip, []) if maintenant - t < 3600]
+        if len(recents) >= 60:
+            raise HTTPException(status_code=429, detail="Trop de dépôts : réessayez dans une heure.")
+        ext = (fichier.filename or "").rsplit(".", 1)[-1].lower() if "." in (fichier.filename or "") else ""
+        type_ = next((t for t, exts in cf.EXTENSIONS.items() if ext in exts), "")
+        if not type_:
+            raise HTTPException(status_code=400, detail="Fichier refusé : .png, .jpg, .mp4, .pdf, .mp3… seulement.")
+        fiche = await _creer_contenu(tiroir_id, titre, type_, description, "", "", 0, False, fichier)
+        depots_ip[ip] = recents + [maintenant]
+        await contenus.update_one({"id": fiche["id"]}, {"$set": {"depose_par": "loois", "depose_ip": ip}})
+        logger.info("[centre] dépôt depuis Loois : %s (%s)", fiche["id"], type_)
+        return {"id": fiche["id"], "titre": fiche["titre"], "type": type_, "publie": False}
 
     @api.put("/centre/admin/contenus/{contenu_id}", tags=["Centre de formations"])
     async def modifier_contenu(contenu_id: str, corps: ContenuMaj, _: dict = Depends(super_admin)):

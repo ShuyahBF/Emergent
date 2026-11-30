@@ -38,6 +38,12 @@ COL_TENTATIVES = "cf_tentatives"        # chaque évaluation passée
 COL_CODES = "cf_codes"                  # codes WhatsApp à usage unique (jamais en clair)
 COL_ECHANGES = "cf_echanges"            # questions posées à Liluvine (limite par heure, repérage des difficultés)
 COL_PAIEMENTS = "cf_paiements"          # lot 505 : paiements d'une salle payante, par apprenant
+COL_VISITES = "cf_visites"              # lot 506 : une fiche par apprenant et par jour (visites, contenus ouverts)
+COL_SESSIONS = "cf_sessions"            # lot 506 : sessions de présence (début, fin) : qui est connecté, quand
+COL_EXAMENS = "cf_examens"              # lot 506 : évaluations programmées (début, durée, tolérance), proposées par Liluvine, approuvées
+COL_PASSAGES = "cf_examen_passages"     # lot 506 : heure d'entrée de chaque apprenant dans un examen (une entrée, une copie)
+COL_JOURNAL_ACCES = "cf_acces_journal"  # lot 506 : prolongations, dates limites, révocations décidées par le super-administrateur
+ID_VOIX = "cf_voix"                     # lot 506 : fiche `settings` de la voix clonée du super-administrateur
 
 ROLE_APPRENANT = "apprenant"
 
@@ -466,6 +472,7 @@ def acces_apprenant(profil: Optional[dict], instant: float) -> Dict[str, Any]:
     """Durée d'accès d'un apprenant au centre : illimitée (aucune durée fixée) ou limitée à N jours comptés depuis le jour où le
     super-administrateur l'a accordée. Rend le mode, la date de fin, les jours restants et si l'accès est expiré."""
     jours = (profil or {}).get("acces_jours")
+    fin_fixee = (profil or {}).get("acces_fin_s")          # lot 506 : date limite fixée ou prolongée par le super-administrateur
     try:
         jours = int(jours) if jours is not None else None
     except (TypeError, ValueError):
@@ -478,6 +485,10 @@ def acces_apprenant(profil: Optional[dict], instant: float) -> Dict[str, Any]:
     except (TypeError, ValueError):
         debut = instant
     fin = debut + jours * 86400
+    try:
+        fin = float(fin_fixee) if fin_fixee is not None else fin
+    except (TypeError, ValueError):
+        pass
     reste = fin - instant
     return {"mode": "limite", "jours": jours, "debut": debut, "fin": fin, "expire": reste <= 0,
             "jours_restants": 0 if reste <= 0 else int((reste + 86399) // 86400)}
@@ -532,3 +543,326 @@ def contrat_lisible(client: Optional[dict], etat: Optional[dict]) -> Dict[str, A
     else:
         statut, libelle = "sans_contrat", "Sans contrat"
     return {"statut": statut, "libelle": libelle, "echeance": echeance, "numero": numero}
+
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# Lot 506 (propriétaire, 30/11/2026) : contrat expiré = accès bloqué par défaut (le super-administrateur décide), statistiques,
+# vocal d'accompagnement transcrit, lecture de la transcription par la voix clonée, illustration venue du Story Studio.
+# ---------------------------------------------------------------------------------------------------------------------------
+DECISIONS_ACCES = {"auto": "Automatique : bloqué si le contrat du client est expiré", "autorise": "Autorisé même si le contrat est expiré",
+                   "bloque": "Bloqué par décision du super-administrateur"}
+STATUTS_CONTRAT_BLOQUANTS = ("expire", "suspendu")
+VOCAL_MAX = 25 * 1024 * 1024             # vocal d'accompagnement : 25 Mo (limite de la transcription automatique)
+ECHANTILLON_VOIX_MAX = 10 * 1024 * 1024  # échantillon pour cloner une voix : 10 Mo
+NARRATION_MAX = 20000                    # caractères lus par la voix clonée pour un contenu
+TTS_MORCEAU = 4000                       # caractères envoyés par appel à la synthèse vocale
+EXTENSIONS_ILLUSTRATION = {**EXTENSIONS["image"], **EXTENSIONS["video"]}
+ILLUSTRATION_MAX = 120 * 1024 * 1024     # illustration (image ou courte vidéo générée par IA) : 120 Mo
+
+
+def blocage_apprenant(profil: Optional[dict], contrat: Optional[dict], instant: float) -> Dict[str, Any]:
+    """L'apprenant peut-il entrer dans les salles ? Dans l'ordre :
+      1. décision « bloqué » du super-administrateur ;
+      2. durée d'accès accordée dépassée ;
+      3. contrat du client expiré ou compte du client suspendu → BLOQUÉ PAR DÉFAUT, sauf décision « autorisé ».
+    Un contrat en période de grâce, sans échéance ou absent ne bloque pas."""
+    decision = (profil or {}).get("acces_decision") or "auto"
+    if decision == "bloque":
+        return {"bloque": True, "motif": "decision", "message": "Votre accès au centre a été suspendu par SAWALI. Contactez SAWALI SMART SYSTEMS."}
+    acces = acces_apprenant(profil, instant)
+    if acces["expire"]:
+        return {"bloque": True, "motif": "duree", "message": f"La durée d'accès accordée par SAWALI ({acces['jours']} jour(s)) est terminée. Contactez SAWALI pour la prolonger."}
+    if contrat and contrat.get("statut") in STATUTS_CONTRAT_BLOQUANTS and decision != "autorise":
+        return {"bloque": True, "motif": "contrat", "message": f"L'accès aux salles est suspendu : {contrat.get('libelle', 'contrat expiré').lower()} pour votre structure. Contactez SAWALI SMART SYSTEMS."}
+    return {"bloque": False, "motif": None, "message": ""}
+
+
+def decouper_texte(texte: str, maxi: int = TTS_MORCEAU) -> List[str]:
+    """Découpe un texte en morceaux d'au plus `maxi` caractères, coupés de préférence en fin de phrase
+    (la synthèse vocale accepte une longueur limitée par appel)."""
+    reste, morceaux = texte_propre(texte, NARRATION_MAX), []
+    while reste:
+        if len(reste) <= maxi:
+            morceaux.append(reste)
+            break
+        coupe = max(reste.rfind(". ", 0, maxi), reste.rfind("! ", 0, maxi), reste.rfind("? ", 0, maxi), reste.rfind("\n", 0, maxi))
+        if coupe < maxi // 2:
+            coupe = reste.rfind(" ", 0, maxi)
+        if coupe <= 0:
+            coupe = maxi - 1
+        morceaux.append(reste[:coupe + 1].strip())
+        reste = reste[coupe + 1:].strip()
+    return [m for m in morceaux if m]
+
+
+def jours_periode(fin: float, jours: int) -> List[str]:
+    """Les `jours` derniers jours (AAAA-MM-JJ, heure du Burkina Faso = UTC), du plus ancien à aujourd'hui."""
+    return [time.strftime("%Y-%m-%d", time.gmtime(fin - 86400 * n)) for n in range(max(1, jours) - 1, -1, -1)]
+
+
+def statistiques(jours: List[str], visites: List[dict], progressions: List[dict], tentatives: List[dict], inscriptions: List[str],
+                 tiroirs: List[dict], contenus: List[dict]) -> Dict[str, Any]:
+    """Statistiques d'accès et d'utilisation du centre sur une période (toutes les listes sont déjà limitées à la période) :
+    chiffres clés, série par jour (visiteurs, contenus ouverts, inscriptions), tableau par tiroir, contenus les plus consultés."""
+    par_jour = {j: {"jour": j, "visiteurs": 0, "visites": 0, "contenus": 0, "inscriptions": 0} for j in jours}
+    actifs = set()
+    for v in visites:
+        ligne = par_jour.get(v.get("jour"))
+        if ligne:
+            ligne["visiteurs"] += 1
+            ligne["visites"] += int(v.get("visites") or 0)
+            ligne["contenus"] += int(v.get("contenus") or 0)
+            actifs.add(v.get("user_id"))
+    for d in inscriptions:
+        if str(d)[:10] in par_jour:
+            par_jour[str(d)[:10]]["inscriptions"] += 1
+    tiroir_de = {c["id"]: c["tiroir_id"] for c in contenus}
+    lignes = {t["id"]: {"id": t["id"], "nom": t["nom"], "apprenants": set(), "ouvertures": 0, "termines": 0, "evaluations": 0, "somme": 0} for t in tiroirs}
+    vues: Dict[str, int] = {}
+    for p in progressions:
+        ligne = lignes.get(p.get("tiroir_id") or tiroir_de.get(p.get("contenu_id")))
+        if ligne:
+            ligne["apprenants"].add(p.get("user_id"))
+            ligne["ouvertures"] += 1
+            ligne["termines"] += 1 if p.get("termine") else 0
+        vues[p.get("contenu_id")] = vues.get(p.get("contenu_id"), 0) + 1
+    for t in tentatives:
+        ligne = lignes.get(t.get("tiroir_id"))
+        if ligne:
+            ligne["evaluations"] += 1
+            ligne["somme"] += int(t.get("pourcentage") or 0)
+    par_tiroir = [{"id": l["id"], "nom": l["nom"], "apprenants": len(l["apprenants"]), "ouvertures": l["ouvertures"], "termines": l["termines"],
+                   "evaluations": l["evaluations"], "moyenne": int(round(l["somme"] / l["evaluations"])) if l["evaluations"] else None} for l in lignes.values()]
+    par_tiroir.sort(key=lambda l: (-l["ouvertures"], sans_accents(l["nom"])))
+    titres = {c["id"]: c.get("titre") for c in contenus}
+    top = sorted(({"id": cid, "titre": titres.get(cid) or "(contenu supprimé)", "ouvertures": n} for cid, n in vues.items() if cid), key=lambda x: -x["ouvertures"])[:10]
+    return {"cles": {"actifs": len(actifs), "visites": sum(l["visites"] for l in par_jour.values()), "contenus_ouverts": len(progressions),
+                     "contenus_termines": sum(1 for p in progressions if p.get("termine")), "evaluations": len(tentatives),
+                     "moyenne": int(round(sum(int(t.get("pourcentage") or 0) for t in tentatives) / len(tentatives))) if tentatives else None,
+                     "reussies": sum(1 for t in tentatives if t.get("reussie")), "inscriptions": sum(l["inscriptions"] for l in par_jour.values())},
+            "par_jour": list(par_jour.values()), "par_tiroir": par_tiroir, "top_contenus": top}
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Lot 506 — présence des apprenants (sessions) et décisions d'accès du super-administrateur
+# ---------------------------------------------------------------------------------------------------------------------------------
+PRESENCE_INTERVALLE = 60       # le navigateur de l'apprenant signale sa présence toutes les 60 secondes
+EN_LIGNE_S = 150               # connecté = signal reçu il y a moins de 2 min 30
+SESSION_PAUSE_S = 300          # plus de 5 minutes sans signal : la session suivante est une NOUVELLE session
+ACTIONS_ACCES = {"prolonger": "Prolongation", "date_limite": "Date limite fixée", "illimite": "Accès illimité",
+                 "revoquer": "Accès révoqué", "retablir": "Accès rétabli"}
+
+
+def en_ligne(fin_s: Any, instant: float) -> bool:
+    """Un apprenant est « connecté » si son dernier signal de présence a moins de 2 min 30."""
+    try:
+        return instant - float(fin_s) < EN_LIGNE_S
+    except (TypeError, ValueError):
+        return False
+
+
+def fin_de_journee(date: str) -> float:
+    """« 2026-12-15 » → 15/12/2026 à 23:59:59 (heure du Burkina Faso = UTC). ValueError si la date est mal écrite."""
+    from datetime import datetime, timezone
+    jour = datetime.strptime(str(date)[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    return jour.timestamp() + 86399
+
+
+def modifier_acces(profil: Optional[dict], action: str, instant: float, jours: Optional[int] = None, date: Optional[str] = None) -> Dict[str, Any]:
+    """Décision du super-administrateur sur l'accès d'un apprenant (promesse de paiement, oubli, abus…). Rend les champs à écrire
+    dans la fiche. « prolonger » ajoute N jours à la fin actuelle (ou à aujourd'hui si l'accès est déjà expiré) ; « date_limite »
+    fixe le dernier jour ; « illimite » retire toute limite ; « revoquer » bloque tout de suite ; « retablir » lève le blocage.
+    ValueError avec un message lisible si la demande ne tient pas."""
+    profil = profil or {}
+    if action not in ACTIONS_ACCES:
+        raise ValueError("Action inconnue.")
+    if action == "revoquer":
+        return {"acces_decision": "bloque"}
+    if action == "retablir":
+        return {"acces_decision": "auto"}
+    if action == "illimite":
+        return {"acces_jours": None, "acces_debut_s": None, "acces_fin_s": None}
+    actuel = acces_apprenant(profil, instant)
+    debut = actuel["debut"] if actuel["mode"] == "limite" and actuel["debut"] is not None else instant
+    if action == "prolonger":
+        if not jours or not 1 <= int(jours) <= ACCES_JOURS_MAX:
+            raise ValueError(f"Nombre de jours à ajouter : de 1 à {ACCES_JOURS_MAX}.")
+        if actuel["mode"] != "limite":
+            raise ValueError("L'accès est déjà illimité : rien à prolonger. Fixez plutôt une date limite.")
+        fin = max(actuel["fin"], instant) + int(jours) * 86400
+    else:
+        try:
+            fin = fin_de_journee(date or "")
+        except ValueError:
+            raise ValueError("Date limite invalide : choisissez un jour dans le calendrier.")
+        if fin <= instant:
+            raise ValueError("La date limite doit être aujourd'hui ou plus tard.")
+        if fin - debut > ACCES_JOURS_MAX * 86400:
+            raise ValueError("Date limite trop lointaine : 10 ans au plus.")
+    return {"acces_debut_s": debut, "acces_fin_s": fin, "acces_jours": max(1, int(-(-(fin - debut) // 86400)))}
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Lot 506 — évaluations programmées (examens) : Liluvine propose, le super-administrateur approuve
+# ---------------------------------------------------------------------------------------------------------------------------------
+EXAMEN_DUREE_DEFAUT = 60       # 1 heure par défaut
+EXAMEN_TOLERANCE_DEFAUT = 15   # entrée permise jusqu'à 15 minutes après le début
+EXAMEN_DUREE_MAX = 480         # 8 heures au plus
+EXAMEN_TOLERANCE_MAX = 60
+EXAMEN_GRACE_ENVOI_S = 120     # la copie envoyée dans les 2 minutes après la fin est acceptée (réseau lent)
+ETATS_EXAMEN = {"propose": "Proposé par Liluvine (à approuver)", "approuve": "Approuvé", "annule": "Annulé"}
+
+LILUVINE_EXAMEN_SYSTEME = (
+    "Tu es Liluvine, l'assistante de SAWALI SMART SYSTEMS (Ouagadougou, heure du Burkina Faso = UTC). Tu PROPOSES la date d'une "
+    "évaluation (examen) d'un tiroir du centre de formations ; le super-administrateur l'approuvera ou la corrigera. Respecte la "
+    "consigne du super-administrateur si elle existe ; sinon choisis un jour ouvré, entre 8 h et 16 h, au moins 2 jours après "
+    "aujourd'hui, sans chevaucher les examens déjà prévus. Durée 1 heure et tolérance de retard 15 minutes, sauf consigne contraire. "
+    "Réponds UNIQUEMENT par un objet JSON : {\"titre\": \"…\", \"debut\": \"AAAA-MM-JJTHH:MM\", \"duree_heures\": 1, "
+    "\"tolerance_minutes\": 15, \"raison\": \"une phrase qui explique ton choix\"}")
+
+
+def debut_examen(texte: Any) -> float:
+    """« 2026-12-07T09:00 » (heure du Burkina Faso = UTC) → instant. ValueError si mal écrit."""
+    from datetime import datetime, timezone
+    brut = str(texte or "").strip().replace(" ", "T")[:16]
+    return datetime.strptime(brut, "%Y-%m-%dT%H:%M").replace(tzinfo=timezone.utc).timestamp()
+
+
+def examen_valide(brut: Any, instant: float) -> Dict[str, Any]:
+    """Examen saisi (ou proposé par Liluvine) : titre, début dans le futur (un an au plus), durée 15 min à 8 h (1 h par défaut),
+    tolérance de retard 0 à 60 min (15 par défaut). ValueError avec un message lisible sinon."""
+    if not isinstance(brut, dict):
+        raise ValueError("Proposition illisible.")
+    try:
+        debut = debut_examen(brut.get("debut"))
+    except ValueError:
+        raise ValueError("Date et heure de début invalides (JJ/MM/AAAA HH:MM).")
+    if debut < instant - 60:
+        raise ValueError("Le début de l'examen est déjà passé : choisissez une date à venir.")
+    if debut > instant + 366 * 86400:
+        raise ValueError("Début trop lointain : un an au plus.")
+    duree = brut.get("duree_min")
+    if duree is None and brut.get("duree_heures") is not None:
+        try:
+            duree = round(float(brut["duree_heures"]) * 60)
+        except (TypeError, ValueError):
+            duree = None
+    tolerance = brut.get("tolerance_min", brut.get("tolerance_minutes"))
+    try:
+        duree = int(duree) if duree is not None else EXAMEN_DUREE_DEFAUT
+        tolerance = int(tolerance) if tolerance is not None else EXAMEN_TOLERANCE_DEFAUT
+    except (TypeError, ValueError):
+        raise ValueError("Durée ou tolérance invalide.")
+    if not 15 <= duree <= EXAMEN_DUREE_MAX:
+        raise ValueError("Durée de l'examen : de 15 minutes à 8 heures.")
+    if not 0 <= tolerance <= min(EXAMEN_TOLERANCE_MAX, duree - 5):
+        raise ValueError("Tolérance de retard : de 0 à 60 minutes, et plus courte que l'examen.")
+    return {"titre": texte_propre(brut.get("titre"), 120) or "Évaluation", "debut_s": debut, "duree_min": duree, "tolerance_min": tolerance,
+            "raison": texte_propre(brut.get("raison"), 400)}
+
+
+def chevauche(ex: dict, autres: List[dict]) -> Optional[dict]:
+    """Un autre examen APPROUVÉ du même tiroir dont la plage horaire recouvre celle-ci (deux examens en même temps : refusé)."""
+    debut, fin = ex["debut_s"], ex["debut_s"] + ex["duree_min"] * 60
+    for o in autres:
+        if o.get("id") != ex.get("id") and o.get("etat") == "approuve" and debut < o["debut_s"] + o["duree_min"] * 60 and o["debut_s"] < fin:
+            return o
+    return None
+
+
+def situation_examen(examens: List[dict], instant: float, passages: Dict[str, dict], copies: set) -> Dict[str, Any]:
+    """Où en est l'apprenant devant les évaluations PROGRAMMÉES d'un tiroir ?
+      - « libre »     : aucun examen approuvé, l'évaluation se passe librement (comme avant) ;
+      - « ouvert »    : un examen a commencé et l'apprenant peut composer (entré à temps, ou encore dans la tolérance) ;
+      - « trop_tard » : l'examen est en cours mais la tolérance de retard est dépassée ;
+      - « rendu »     : sa copie de l'examen en cours est déjà rendue ;
+      - « a_venir »   : prochain examen prévu ; « termine » : tous les examens sont passés.
+    `passages` = entrées de l'apprenant par examen ; `copies` = examens dont il a rendu la copie."""
+    approuves = sorted((e for e in examens if e.get("etat") == "approuve"), key=lambda e: e["debut_s"])
+    if not approuves:
+        return {"mode": "libre", "etat": "libre", "message": ""}
+
+    def vu(e):
+        return {"id": e["id"], "titre": e.get("titre"), "debut_s": e["debut_s"], "fin_s": e["debut_s"] + e["duree_min"] * 60,
+                "entree_jusqu_s": e["debut_s"] + e["tolerance_min"] * 60, "duree_min": e["duree_min"], "tolerance_min": e["tolerance_min"]}
+    for e in approuves:
+        x = vu(e)
+        if x["debut_s"] <= instant <= x["fin_s"] + EXAMEN_GRACE_ENVOI_S:
+            if e["id"] in copies:
+                return {"mode": "examen", "etat": "rendu", "examen": x, "message": "Votre copie est rendue. Le corrigé sera visible à la fin de l'examen."}
+            if e["id"] in passages or instant <= x["entree_jusqu_s"]:
+                if instant > x["fin_s"] + EXAMEN_GRACE_ENVOI_S:
+                    break
+                return {"mode": "examen", "etat": "ouvert", "examen": x, "message": ""}
+            return {"mode": "examen", "etat": "trop_tard", "examen": x,
+                    "message": f"L'examen a commencé il y a plus de {e['tolerance_min']} minutes : l'entrée est fermée. Contactez SAWALI."}
+    a_venir = [vu(e) for e in approuves if e["debut_s"] > instant]
+    if a_venir:
+        return {"mode": "examen", "etat": "a_venir", "examen": a_venir[0], "message": "L'évaluation de ce tiroir est programmée."}
+    return {"mode": "examen", "etat": "termine", "examen": vu(approuves[-1]), "message": "L'examen de ce tiroir est terminé."}
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Lot 506 — annotations posées par le super-administrateur sur une vidéo ou une image (flèches, cadres, cercles, numéros, textes)
+# Gardées comme des FORMES (jamais fusionnées dans le fichier) : coordonnées de 0 à 1 dans l'image ; pour une vidéo, chaque
+# annotation a son moment d'apparition et de disparition (secondes), et l'apprenant la voit à ce moment-là.
+# ---------------------------------------------------------------------------------------------------------------------------------
+FORMES_ANNOTATION = ("fleche", "cadre", "cercle", "numero", "texte")
+COULEURS_ANNOTATION = ("#ef4444", "#facc15", "#22c55e", "#3b82f6", "#111827", "#ffffff")
+ANNOTATIONS_MAX = 300
+
+
+def _entre_0_et_1(v: Any) -> float:
+    f = float(v)
+    if f != f:                                       # NaN
+        raise ValueError
+    return round(min(1.0, max(0.0, f)), 4)
+
+
+def annotations_valides(liste: Any, type_contenu: str, duree: Optional[float] = None) -> List[Dict[str, Any]]:
+    """Nettoie les annotations reçues du navigateur : forme connue, coordonnées ramenées entre 0 et 1, couleur de la palette,
+    épaisseur 1 à 3, texte court ; pour une vidéo, début et fin en secondes (fin après le début : 5 s par défaut).
+    Les annotations d'une vidéo sont rangées par moment d'apparition. ValueError si la liste est illisible ou trop longue."""
+    if type_contenu not in ("video", "image"):
+        raise ValueError("Seules les vidéos et les images s'annotent.")
+    if not isinstance(liste, list) or len(liste) > ANNOTATIONS_MAX:
+        raise ValueError(f"{ANNOTATIONS_MAX} annotations au plus.")
+    propres = []
+    for brut in liste:
+        if not isinstance(brut, dict) or brut.get("forme") not in FORMES_ANNOTATION:
+            raise ValueError("Annotation inconnue.")
+        try:
+            a = {"id": texte_propre(brut.get("id"), 40) or secrets_token(), "forme": brut["forme"],
+                 "x1": _entre_0_et_1(brut.get("x1")), "y1": _entre_0_et_1(brut.get("y1")),
+                 "x2": _entre_0_et_1(brut.get("x2", brut.get("x1"))), "y2": _entre_0_et_1(brut.get("y2", brut.get("y1"))),
+                 "couleur": brut.get("couleur") if brut.get("couleur") in COULEURS_ANNOTATION else COULEURS_ANNOTATION[0],
+                 "epaisseur": min(3, max(1, int(brut.get("epaisseur") or 2)))}
+        except (TypeError, ValueError):
+            raise ValueError("Position d'annotation invalide.")
+        if a["forme"] == "numero":
+            try:
+                a["numero"] = min(99, max(1, int(brut.get("numero") or 1)))
+            except (TypeError, ValueError):
+                a["numero"] = 1
+        if a["forme"] == "texte":
+            a["texte"] = texte_propre(brut.get("texte"), 120)
+            if not a["texte"]:
+                continue                              # un texte vide ne s'affiche pas
+        if type_contenu == "video":
+            try:
+                debut = max(0.0, float(brut.get("debut") or 0))
+                fin = float(brut.get("fin")) if brut.get("fin") is not None else debut + 5
+            except (TypeError, ValueError):
+                raise ValueError("Moment d'apparition invalide.")
+            if duree:
+                debut, fin = min(debut, duree), min(fin, duree + 1)
+            a["debut"], a["fin"] = round(debut, 2), round(max(fin, debut + 0.5), 2)
+        propres.append(a)
+    if type_contenu == "video":
+        propres.sort(key=lambda a: (a["debut"], a["fin"]))
+    return propres
+
+
+def secrets_token() -> str:
+    import secrets as _s
+    return _s.token_hex(6)

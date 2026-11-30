@@ -188,6 +188,8 @@ def client():
         ETAT["ia"].append((systeme, texte, fichiers))
         if systeme == cf.LILUVINE_SYSTEME:
             return "La vente se saisit à la caisse."
+        if systeme == cf.LILUVINE_EXAMEN_SYSTEME:
+            return ETAT.get("examen_ia", "pas de JSON")
         return REPONSE_IA.replace("ID_TEXTE", ETAT.get("id_texte", "x"))
 
     async def transcrire(octets, nom):
@@ -196,9 +198,28 @@ def client():
     async def avant_connexion(user, request):
         return None
 
+    class VoixFactice:
+        """Remplace ElevenLabs : note les appels, rend un faux MP3."""
+        def disponible(self):
+            return ETAT.get("voix_service", True)
+
+        async def cloner(self, nom, octets, nom_fichier, mime):
+            ETAT.setdefault("voix", []).append(("cloner", nom, len(octets)))
+            return f"voix-{len(ETAT['voix'])}"
+
+        async def lire(self, voice_id, texte):
+            ETAT.setdefault("voix", []).append(("lire", voice_id, texte))
+            return b"MP3:" + texte.encode()[:20]
+
+        async def supprimer(self, voice_id):
+            ETAT.setdefault("voix", []).append(("supprimer", voice_id))
+
+    async def lire_story(asset):
+        return b"\x89PNG-story-" + asset["id"].encode(), "image/png"
+
     setup_centre_formation_routes(db=db, api=api, get_current_user=utilisateur, hash_password=lambda m: f"hache:{m}", creer_jeton=creer_jeton,
                                   stockage=ETAT["stockage"], envoyer_code=envoyer_code, appeler_ia=appeler_ia, transcrire=transcrire,
-                                  est_super_admin=lambda u: u.get("id") == "admin-1", avant_connexion=avant_connexion,
+                                  est_super_admin=lambda u: u.get("id") == "admin-1", avant_connexion=avant_connexion, voix_ia=VoixFactice(), lire_story=lire_story,
                                   etat_contrat=lambda c: {"statut": "expire" if c.get("contract_number") == "C-2026-014" else "a_jour", "echeance": "2026-12-31"})
     app.include_router(api)
     with TestClient(app) as c:
@@ -488,6 +509,19 @@ def test_lot505_salle_payante_client_et_duree_d_acces(client):
     assert client.delete(f"/api/centre/admin/paiements/{encore['paiement']['id']}").status_code == 200
     assert client.get("/api/centre/admin/apprenants").json()["apprenants"][0]["paye"] == 10000
 
+    # ---- lot 506 : contrat du client EXPIRÉ = salles fermées par défaut ; seul le super-administrateur autorise ----
+    assert client.get("/api/centre/admin/apprenants").json()["apprenants"][0]["blocage"]["motif"] == "contrat"
+    ETAT["utilisateur"] = apprenant
+    ferme = client.get(f"/api/centre/tiroirs/{tiroir['id']}")
+    assert ferme.status_code == 403 and "contrat expiré" in ferme.json()["detail"]
+    assert client.get("/api/centre/accueil").status_code == 403
+    assert client.get("/api/centre/moi").json()["blocage"] == {"bloque": True, "motif": "contrat", "message": ferme.json()["detail"]}
+    assert client.put(f"/api/centre/admin/apprenants/{uid}", json={"client_id": "cli-1", "acces_decision": "autorise"}).status_code == 403   # pas l'apprenant lui-même
+    ETAT["utilisateur"] = SUPER
+    assert client.put(f"/api/centre/admin/apprenants/{uid}", json={"client_id": "cli-1", "acces_jours": 30, "acces_decision": "sesame"}).status_code == 422
+    autorise = client.put(f"/api/centre/admin/apprenants/{uid}", json={"client_id": "cli-1", "acces_jours": 30, "acces_decision": "autorise"}).json()
+    assert autorise["blocage"]["bloque"] is False and autorise["acces_decision"] == "autorise"
+
     # ---- l'apprenant : salle ouverte, client affiché en clair, puis accès expiré ----
     ETAT["utilisateur"] = apprenant
     assert client.get(f"/api/centre/tiroirs/{tiroir['id']}").status_code == 200
@@ -496,7 +530,7 @@ def test_lot505_salle_payante_client_et_duree_d_acces(client):
     assert moi["client"]["nom"] == "Pharmacie du Progrès" and moi["client"]["contrat"]["statut"] == "expire" and moi["acces"]["jours_restants"] == 30
     client.portal.call(db[cf.COL_PROFILS].update_one, {"user_id": uid}, {"$set": {"acces_debut_s": _t.time() - 31 * 86400}})
     expire = client.get("/api/centre/accueil")
-    assert expire.status_code == 403 and "Accès expiré" in expire.json()["detail"]
+    assert expire.status_code == 403 and "durée d'accès" in expire.json()["detail"]
     assert client.get(f"/api/centre/tiroirs/{tiroir['id']}").status_code == 403
     assert client.get("/api/centre/moi").json()["acces"]["expire"] is True                          # « Mon compte » reste lisible
     # Le super-administrateur prolonge : même durée, « renouveler » repart d'aujourd'hui
@@ -506,3 +540,282 @@ def test_lot505_salle_payante_client_et_duree_d_acces(client):
     assert client.put(f"/api/centre/admin/apprenants/{uid}", json={"client_id": None, "acces_jours": None}).json()["acces"]["mode"] == "illimite"
     ETAT["utilisateur"] = apprenant
     assert client.get("/api/centre/accueil").status_code == 200
+
+
+def test_lot506_blocage_decision_du_super_administrateur():
+    contrat_expire, contrat_actif = {"statut": "expire", "libelle": "Contrat expiré"}, {"statut": "a_jour", "libelle": "Contrat actif"}
+    assert cf.blocage_apprenant({}, contrat_expire, 0)["motif"] == "contrat"                       # bloqué PAR DÉFAUT
+    assert cf.blocage_apprenant({}, {"statut": "suspendu", "libelle": "Compte suspendu"}, 0)["bloque"] is True
+    assert cf.blocage_apprenant({"acces_decision": "autorise"}, contrat_expire, 0)["bloque"] is False
+    assert cf.blocage_apprenant({"acces_decision": "bloque"}, contrat_actif, 0)["motif"] == "decision"   # bloqué même avec un contrat actif
+    assert cf.blocage_apprenant({}, {"statut": "grace"}, 0)["bloque"] is False                     # période de grâce : ouvert
+    assert cf.blocage_apprenant({}, None, 0)["bloque"] is False                                    # sans client : ouvert
+    # « autorisé » ne prolonge pas une durée d'accès dépassée
+    assert cf.blocage_apprenant({"acces_decision": "autorise", "acces_jours": 5, "acces_debut_s": 0}, contrat_actif, 10 * 86400)["motif"] == "duree"
+    # découpage du texte lu par la voix : rien de perdu, aucune coupe au milieu d'un mot
+    texte = " ".join(f"Phrase numéro {i} de la démonstration." for i in range(200))
+    morceaux = cf.decouper_texte(texte, 500)
+    assert all(len(m) <= 500 for m in morceaux) and " ".join(morceaux) == texte and len(morceaux) > 10
+
+
+def test_lot506_vocal_voix_clonee_illustration_et_statistiques(client):
+    salle, tiroir, texte, video = _monter_un_tiroir(client)
+    db, magasin = ETAT["db"], ETAT["stockage"]
+    lire = lambda: client.portal.call(db[cf.COL_CONTENUS].find_one, {"id": video["id"]})
+    # ---- vocal d'accompagnement : gardé, puis TRANSCRIT en arrière-plan et associé au contenu ----
+    assert client.post(f"/api/centre/admin/contenus/{video['id']}/vocal", files={"fichier": ("note.exe", b"x", "audio/mpeg")}).status_code == 400
+    depot = client.post(f"/api/centre/admin/contenus/{video['id']}/vocal", files={"fichier": ("explication.mp3", b"ID3" + b"0" * 500, "audio/mpeg")})
+    assert depot.status_code == 200 and depot.json()["etat"] == "en_cours", depot.text
+    _attendre(client, lambda: (lire().get("vocal") or {}).get("etat") == "pret")
+    assert lire()["transcription"] == "Bonjour, cette vidéo montre la caisse d'Aizenta." and lire()["vocal"]["chemin"] in magasin.fichiers
+    # ---- voix clonée : accord exigé, clé du serveur exigée, une seule voix ----
+    echantillon = {"fichier": ("ma-voix.mp3", b"ID3" + b"1" * 900, "audio/mpeg")}
+    assert client.post(f"/api/centre/admin/contenus/{video['id']}/narration").status_code == 400             # pas encore de voix
+    assert client.post("/api/centre/admin/voix", data={"nom": "Voix de Jean-François"}, files=echantillon).status_code == 400   # accord non coché
+    ETAT["voix_service"] = False
+    assert client.post("/api/centre/admin/voix", data={"nom": "V", "accord": "true"}, files=echantillon).status_code == 503
+    ETAT["voix_service"] = True
+    assert client.post("/api/centre/admin/voix", data={"nom": "Voix de Jean-François", "accord": "true"}, files=echantillon).status_code == 200
+    arbre = client.get("/api/centre/admin/arbre").json()
+    assert arbre["voix"] == {"service": True, "nom": "Voix de Jean-François", "prete": True, "cree_le": arbre["voix"]["cree_le"]}
+    assert "voix-1" not in str(arbre)                                                                        # l'identifiant de la voix ne sort pas du serveur
+    # ---- la voix clonée lit la transcription (arrière-plan) ----
+    assert client.post(f"/api/centre/admin/contenus/{video['id']}/narration").json()["etat"] == "en_cours"
+    _attendre(client, lambda: (lire().get("narration") or {}).get("etat") == "pret")
+    assert ("lire", "voix-1", "Bonjour, cette vidéo montre la caisse d'Aizenta.") in ETAT["voix"]
+    assert magasin.fichiers[lire()["narration"]["chemin"]].startswith(b"MP3:")
+    # ---- illustration : média du Story Studio (recopié) ou fichier chargé ----
+    client.portal.call(db.story_assets.insert_many, [
+        {"id": "st-1", "kind": "image", "title": "Caisse en 3D", "status": "ready", "engine": "gpt-image", "created_at": "2026-11-29T10:00:00"},
+        {"id": "st-2", "kind": "video", "prompt": "Encore en cours", "status": "processing", "created_at": "2026-11-30T10:00:00"}])
+    assert client.get("/api/centre/admin/story-studio").json()["medias"] == [
+        {"id": "st-1", "genre": "image", "titre": "Caisse en 3D", "moteur": "gpt-image", "cree_le": "2026-11-29T10:00:00"}]
+    assert client.post(f"/api/centre/admin/contenus/{video['id']}/illustration", data={"asset_id": "st-2"}).status_code == 404   # pas prêt
+    assert client.post(f"/api/centre/admin/contenus/{video['id']}/illustration", data={"asset_id": ""}).status_code == 400
+    choix = client.post(f"/api/centre/admin/contenus/{video['id']}/illustration", data={"asset_id": "st-1"})
+    assert choix.status_code == 200 and choix.json() == {"ok": True, "genre": "image", "origine": "story_studio"}, choix.text
+    premier = lire()["illustration"]["chemin"]
+    assert client.post(f"/api/centre/admin/contenus/{video['id']}/illustration", files={"fichier": ("x.exe", b"x", "image/png")}).status_code == 400
+    assert client.post(f"/api/centre/admin/contenus/{video['id']}/illustration", files={"fichier": ("ia.webp", b"RIFFwebp", "image/webp")}).json()["origine"] == "depot"
+    _attendre(client, lambda: premier not in magasin.fichiers)                                               # l'ancienne illustration est supprimée
+    ligne = next(c for c in client.get("/api/centre/admin/arbre").json()["contenus"] if c["id"] == video["id"])
+    assert ligne["vocal"]["etat"] == "pret" and ligne["narration"]["etat"] == "pret" and ligne["illustration"] == {"genre": "image", "origine": "depot"}
+    assert "chemin" not in str(ligne)
+
+    # ---- l'apprenant : audio d'explication, illustration et transcription dans le lecteur ; statistiques comptées ----
+    uid = _inscrire(client).json()["user"]["id"]
+    ETAT["utilisateur"] = {"id": uid, "role": "apprenant", "full_name": "BADINI Awa"}
+    assert client.get("/api/centre/admin/statistiques").status_code == 403
+    assert client.post(f"/api/centre/admin/contenus/{video['id']}/narration").status_code == 403
+    assert client.get("/api/centre/accueil").status_code == 200
+    vu = next(c for c in client.get(f"/api/centre/tiroirs/{tiroir['id']}").json()["contenus"] if c["id"] == video["id"])
+    assert vu["audio"] is True and vu["illustration"] == "image"
+    acces = client.get(f"/api/centre/contenus/{video['id']}/acces").json()
+    assert acces["audio"] == "narration" and acces["illustration"] == "image" and "caisse d'Aizenta" in acces["transcription"]
+    jeton = acces["jeton"]
+    son = client.get(f"/api/centre/media/{video['id']}?j={jeton}&piece=narration")
+    assert son.status_code in (200, 206) and son.content.startswith(b"MP3:") and son.headers["content-type"] == "audio/mpeg"
+    image = client.get(f"/api/centre/media/{video['id']}?j={jeton}&piece=illustration")
+    assert image.status_code in (200, 206) and image.content == b"RIFFwebp"
+    assert client.get(f"/api/centre/media/{video['id']}?j={jeton}&piece=chemin").status_code == 404
+    assert client.post(f"/api/centre/contenus/{video['id']}/progression", json={"position": 95, "duree": 100}).status_code == 200
+    _attendre(client, lambda: (client.portal.call(db[cf.COL_VISITES].find_one, {"user_id": uid}) or {}).get("contenus"))
+
+    ETAT["utilisateur"] = SUPER
+    stats = client.get("/api/centre/admin/statistiques?jours=7").json()
+    assert stats["jours"] == 7 and len(stats["par_jour"]) == 7
+    assert stats["cles"]["actifs"] == 1 and stats["cles"]["visites"] == 1 and stats["cles"]["contenus_termines"] == 1 and stats["cles"]["inscriptions"] == 1
+    assert stats["cles"]["inscrits"] == 1 and stats["par_jour"][-1]["visiteurs"] == 1 and stats["par_jour"][-1]["inscriptions"] == 1
+    assert stats["par_tiroir"][0] == {"id": tiroir["id"], "nom": "Aizenta", "apprenants": 1, "ouvertures": 1, "termines": 1, "evaluations": 0, "moyenne": None}
+    assert stats["top_contenus"] == [{"id": video["id"], "titre": "Démonstration", "ouvertures": 1}]
+    # ---- retrait d'une pièce, suppression de la voix (les lectures déjà produites restent), suppression du contenu ----
+    assert client.delete(f"/api/centre/admin/contenus/{video['id']}/vocal").status_code == 200 and "vocal" not in lire() and lire()["transcription"]
+    assert client.delete("/api/centre/admin/voix").status_code == 200
+    _attendre(client, lambda: ("supprimer", "voix-1") in ETAT["voix"])
+    assert client.get("/api/centre/admin/arbre").json()["voix"]["prete"] is False and lire()["narration"]["etat"] == "pret"
+    annexes = [lire()["narration"]["chemin"], lire()["illustration"]["chemin"]]
+    assert client.delete(f"/api/centre/admin/contenus/{video['id']}").status_code == 200
+    _attendre(client, lambda: not any(a in magasin.fichiers for a in annexes))
+
+
+def test_lot506_modifier_acces_logique_pure():
+    jour = 86400
+    limite = {"acces_jours": 30, "acces_debut_s": 0}
+    # prolonger : ajoute à la fin actuelle ; accès déjà expiré : repart d'aujourd'hui
+    assert cf.modifier_acces(limite, "prolonger", 10 * jour, jours=7)["acces_fin_s"] == 37 * jour
+    assert cf.modifier_acces(limite, "prolonger", 40 * jour, jours=7)["acces_fin_s"] == 47 * jour
+    nouveau = {**limite, **cf.modifier_acces(limite, "prolonger", 40 * jour, jours=7)}
+    assert cf.acces_apprenant(nouveau, 40 * jour)["jours_restants"] == 7 and nouveau["acces_jours"] == 47
+    try:
+        cf.modifier_acces({}, "prolonger", 0, jours=7)
+        raise AssertionError("illimité : rien à prolonger")
+    except ValueError as exc:
+        assert "illimité" in str(exc)
+    # date limite : dernier jour inclus, jamais dans le passé
+    fin = cf.modifier_acces({}, "date_limite", cf.fin_de_journee("2026-12-01") - 5 * jour, date="2026-12-15")["acces_fin_s"]
+    assert fin == cf.fin_de_journee("2026-12-15")
+    for mauvaise in ("2020-01-01", "15/12/2026", ""):
+        try:
+            cf.modifier_acces({}, "date_limite", cf.fin_de_journee("2026-12-01"), date=mauvaise)
+            raise AssertionError(mauvaise)
+        except ValueError:
+            pass
+    assert cf.modifier_acces(limite, "revoquer", 0) == {"acces_decision": "bloque"}
+    assert cf.modifier_acces(limite, "illimite", 0)["acces_fin_s"] is None
+    assert cf.en_ligne(100, 200) is True and cf.en_ligne(100, 400) is False and cf.en_ligne(None, 1) is False
+
+
+def test_lot506_presence_decisions_d_acces_et_parcours(client):
+    salle, tiroir, texte, video = _monter_un_tiroir(client)
+    db = ETAT["db"]
+    uid = _inscrire(client).json()["user"]["id"]
+    apprenant = {"id": uid, "role": "apprenant", "full_name": "BADINI Awa"}
+    # ---- présence : le navigateur signale l'apprenant ; deux signaux rapprochés = une seule session ----
+    ETAT["utilisateur"] = apprenant
+    assert client.post("/api/centre/presence").json()["intervalle"] == 60
+    assert client.post("/api/centre/presence").status_code == 200
+    assert client.portal.call(db[cf.COL_SESSIONS].count_documents, {"user_id": uid}) == 1
+    client.get(f"/api/centre/contenus/{texte['id']}/acces")
+    client.post(f"/api/centre/contenus/{texte['id']}/progression", json={"position": 1, "duree": 1, "termine": True})
+    assert client.post(f"/api/centre/admin/apprenants/{uid}/acces", json={"action": "revoquer"}).status_code == 403
+    # Une session ancienne (silence > 5 min) : le signal suivant en ouvre une nouvelle
+    client.portal.call(db[cf.COL_SESSIONS].update_many, {"user_id": uid}, {"$inc": {"debut_s": -3600, "fin_s": -1800}})
+    client.post("/api/centre/presence")
+    assert client.portal.call(db[cf.COL_SESSIONS].count_documents, {"user_id": uid}) == 2
+
+    # ---- super-administrateur : liste (connectés en tête), décisions d'accès, parcours ----
+    ETAT["utilisateur"] = SUPER
+    client.post("/api/centre/presence")                                              # le super-administrateur n'est pas compté
+    liste = client.get("/api/centre/admin/apprenants").json()
+    assert liste["en_ligne"] == 1 and liste["apprenants"][0]["en_ligne"] is True and liste["apprenants"][0]["sessions"] == 2
+    assert liste["apprenants"][0]["session"]["debut"] and liste["apprenants"][0]["acces"]["mode"] == "illimite"
+    assert client.post(f"/api/centre/admin/apprenants/{uid}/acces", json={"action": "prolonger", "jours": 7}).status_code == 400   # illimité
+    fixe = client.post(f"/api/centre/admin/apprenants/{uid}/acces", json={"action": "date_limite", "date": "2030-12-31", "motif": "Contrat annuel"})
+    assert fixe.status_code == 200 and fixe.json()["acces"]["fin"].startswith("2030-12-31T23:59:59"), fixe.text
+    promesse = client.post(f"/api/centre/admin/apprenants/{uid}/acces", json={"action": "prolonger", "jours": 15, "motif": "Promesse de paiement au 15/12"}).json()
+    assert promesse["acces"]["fin"].startswith("2031-01-15")
+    # La fiche enregistrée sans changer la durée garde la date limite
+    garde = client.put(f"/api/centre/admin/apprenants/{uid}", json={"client_id": None, "acces_jours": promesse["acces"]["jours"]}).json()
+    assert garde["acces"]["fin"].startswith("2031-01-15")
+    # Révoquer : l'apprenant est coupé tout de suite ; rétablir : il revient
+    assert client.post(f"/api/centre/admin/apprenants/{uid}/acces", json={"action": "revoquer", "motif": "Impayé"}).json()["blocage"]["motif"] == "decision"
+    ETAT["utilisateur"] = apprenant
+    assert client.get("/api/centre/accueil").status_code == 403 and client.get("/api/centre/moi").json()["blocage"]["bloque"] is True
+    ETAT["utilisateur"] = SUPER
+    assert client.post(f"/api/centre/admin/apprenants/{uid}/acces", json={"action": "retablir"}).json()["blocage"]["bloque"] is False
+    assert client.post(f"/api/centre/admin/apprenants/{uid}/acces", json={"action": "date_limite", "date": "2001-01-01"}).status_code == 400
+    assert client.post(f"/api/centre/admin/apprenants/inconnu/acces", json={"action": "revoquer"}).status_code == 404
+    parcours = client.get(f"/api/centre/admin/apprenants/{uid}/parcours").json()
+    assert len(parcours["sessions"]) == 2 and parcours["sessions"][0]["en_cours"] is True and parcours["sessions"][1]["duree_s"] == 1800
+    assert parcours["contenus"][0] == {**parcours["contenus"][0], "contenu": "La caisse", "tiroir": "Aizenta", "salle": "Formations", "termine": True}
+    assert [j["action"] for j in parcours["journal"]] == ["retablir", "revoquer", "prolonger", "date_limite"]
+    assert parcours["journal"][2]["motif"] == "Promesse de paiement au 15/12" and parcours["journal"][2]["libelle"] == "Prolongation"
+    assert parcours["journal"][2]["fin_avant"].startswith("2030-12-31") and parcours["journal"][2]["par"] == SUPER["email"]
+
+
+def test_lot506_situation_examen_logique_pure():
+    h = 3600
+    ex = {"id": "e1", "etat": "approuve", "titre": "Examen", "debut_s": 10 * h, "duree_min": 60, "tolerance_min": 15}
+    assert cf.situation_examen([], 0, {}, set())["mode"] == "libre"
+    assert cf.situation_examen([{**ex, "etat": "propose"}], 0, {}, set())["mode"] == "libre"        # proposé ≠ approuvé
+    assert cf.situation_examen([ex], 9 * h, {}, set())["etat"] == "a_venir"
+    assert cf.situation_examen([ex], 10 * h + 14 * 60, {}, set())["etat"] == "ouvert"                # 14 min de retard : entre
+    assert cf.situation_examen([ex], 10 * h + 16 * 60, {}, set())["etat"] == "trop_tard"             # 16 min : fermé
+    assert cf.situation_examen([ex], 10 * h + 50 * 60, {"e1": {}}, set())["etat"] == "ouvert"        # entré à temps : compose jusqu'à la fin
+    assert cf.situation_examen([ex], 10 * h + 50 * 60, {"e1": {}}, {"e1"})["etat"] == "rendu"
+    assert cf.situation_examen([ex], 12 * h, {"e1": {}}, set())["etat"] == "termine"
+    # validation : 1 h et 15 min par défaut, durée 1 h 30 en heures décimales, dates passées refusées
+    v = cf.examen_valide({"debut": "2030-01-07T09:00"}, cf.debut_examen("2029-12-01T00:00"))
+    assert (v["duree_min"], v["tolerance_min"]) == (60, 15)
+    assert cf.examen_valide({"debut": "2030-01-07 09:00", "duree_heures": 1.5, "tolerance_minutes": 10}, cf.debut_examen("2030-01-01T00:00"))["duree_min"] == 90
+    for mauvais in ({"debut": "2001-01-01T09:00"}, {"debut": "demain"}, {"debut": "2030-01-07T09:00", "duree_min": 5}, {"debut": "2030-01-07T09:00", "tolerance_min": 90}):
+        try:
+            cf.examen_valide(mauvais, cf.debut_examen("2029-12-01T00:00"))
+            raise AssertionError(mauvais)
+        except ValueError:
+            pass
+    assert cf.chevauche({"id": "x", "debut_s": 10 * h + 30 * 60, "duree_min": 60}, [ex])["id"] == "e1"
+    assert cf.chevauche({"id": "x", "debut_s": 11 * h, "duree_min": 60}, [ex]) is None
+
+
+def test_lot506_examen_programme_par_liluvine_et_approuve(client):
+    import time as _t
+    from datetime import datetime, timezone
+    salle, tiroir, texte, video = _monter_un_tiroir(client)
+    db = ETAT["db"]
+    dans = lambda s_: datetime.fromtimestamp(_t.time() + s_, timezone.utc).strftime("%Y-%m-%dT%H:%M")
+    # Sans question publiée : impossible à approuver
+    assert client.post(f"/api/centre/admin/tiroirs/{tiroir['id']}/examens", json={"debut": dans(86400)}).status_code == 400
+    q = client.post(f"/api/centre/admin/tiroirs/{tiroir['id']}/questions", json={"enonce": "Où enregistre-t-on une vente ?", "choix": ["À la caisse", "Au stock"],
+                                                                               "bonne": 0, "explication": "", "contenu_id": None, "publiee": True})
+    assert q.status_code == 200, q.text
+    qid = client.get(f"/api/centre/admin/tiroirs/{tiroir['id']}/detail").json()["questions"][0]["id"]
+    # Liluvine propose : réponse inutilisable → 422 ; bonne réponse → proposition « à approuver », rien d'ouvert aux apprenants
+    assert client.post(f"/api/centre/admin/tiroirs/{tiroir['id']}/examens/proposer", json={"consigne": "lundi matin"}).status_code == 422
+    ETAT["examen_ia"] = '{"titre": "Examen Aizenta", "debut": "' + dans(3 * 86400) + '", "duree_heures": 1, "tolerance_minutes": 15, "raison": "Lundi, 9 h."}'
+    prop = client.post(f"/api/centre/admin/tiroirs/{tiroir['id']}/examens/proposer", json={"consigne": "lundi matin"}).json()["examen"]
+    assert prop["etat"] == "propose" and prop["propose_par"] == "liluvine" and prop["duree_min"] == 60 and prop["tolerance_min"] == 15
+    assert "lundi matin" in ETAT["ia"][-1][1]
+    uid = _inscrire(client).json()["user"]["id"]
+    apprenant = {"id": uid, "role": "apprenant", "full_name": "BADINI Awa"}
+    ETAT["utilisateur"] = apprenant
+    assert client.get(f"/api/centre/tiroirs/{tiroir['id']}/evaluation").json()["examen"]["mode"] == "libre"   # non approuvé : libre
+    assert client.post(f"/api/centre/admin/examens/{prop['id']}/approuver", json={"debut": dans(3 * 86400)}).status_code == 403
+    # ---- le super-administrateur approuve (en corrigeant l'heure) ----
+    ETAT["utilisateur"] = SUPER
+    ok = client.post(f"/api/centre/admin/examens/{prop['id']}/approuver", json={"titre": "Examen Aizenta", "debut": dans(2 * 86400), "duree_min": 60, "tolerance_min": 15})
+    assert ok.status_code == 200 and ok.json()["examen"]["etat"] == "approuve", ok.text
+    assert client.post(f"/api/centre/admin/tiroirs/{tiroir['id']}/examens", json={"debut": dans(2 * 86400 + 1800)}).status_code == 409   # chevauchement
+    # ---- l'apprenant : à venir, ni questions ni corrigé ----
+    ETAT["utilisateur"] = apprenant
+    ev = client.get(f"/api/centre/tiroirs/{tiroir['id']}/evaluation").json()
+    assert ev["examen"]["etat"] == "a_venir" and ev["questions"] == []
+    assert client.get(f"/api/centre/tiroirs/{tiroir['id']}/reponses").status_code == 403
+    assert client.post(f"/api/centre/tiroirs/{tiroir['id']}/evaluation", json={"reponses": {qid: 0}}).status_code == 403
+    # ---- l'examen commence il y a 10 minutes : entrée permise, une copie, note sans corrigé ----
+    client.portal.call(db[cf.COL_EXAMENS].update_one, {"id": prop["id"]}, {"$set": {"debut_s": _t.time() - 600}})
+    ev = client.get(f"/api/centre/tiroirs/{tiroir['id']}/evaluation").json()
+    assert ev["examen"]["etat"] == "ouvert" and len(ev["questions"]) == 1 and "bonne" not in str(ev["questions"])
+    copie = client.post(f"/api/centre/tiroirs/{tiroir['id']}/evaluation", json={"reponses": {qid: 0}}).json()
+    assert copie["examen"] is True and copie["pourcentage"] == 100 and copie["questions"] == []
+    assert client.get(f"/api/centre/tiroirs/{tiroir['id']}/evaluation").json()["examen"]["etat"] == "rendu"
+    assert client.post(f"/api/centre/tiroirs/{tiroir['id']}/evaluation", json={"reponses": {qid: 1}}).status_code == 403      # une seule copie
+    # ---- un retardataire au-delà des 15 minutes : entrée fermée ----
+    autre = _inscrire(client, numero="70 55 44 33", email="issa.ouedraogo@gmail.com").json()["user"]["id"]
+    ETAT["utilisateur"] = {"id": autre, "role": "apprenant", "full_name": "OUEDRAOGO Issa"}
+    client.portal.call(db[cf.COL_EXAMENS].update_one, {"id": prop["id"]}, {"$set": {"debut_s": _t.time() - 20 * 60}})
+    tard = client.get(f"/api/centre/tiroirs/{tiroir['id']}/evaluation").json()
+    assert tard["examen"]["etat"] == "trop_tard" and tard["questions"] == [] and "15 minutes" in tard["examen"]["message"]
+    # ---- fin de l'examen : le corrigé s'ouvre ; la liste du super-administrateur compte entrées et copies ----
+    client.portal.call(db[cf.COL_EXAMENS].update_one, {"id": prop["id"]}, {"$set": {"debut_s": _t.time() - 2 * 3600}})
+    assert client.get(f"/api/centre/tiroirs/{tiroir['id']}/reponses").status_code == 200
+    ETAT["utilisateur"] = SUPER
+    liste = client.get(f"/api/centre/admin/examens?tiroir_id={tiroir['id']}").json()
+    assert liste["defauts"] == {"duree_min": 60, "tolerance_min": 15}
+    assert liste["examens"][0]["entres"] == 1 and liste["examens"][0]["copies"] == 1 and liste["examens"][0]["passe"] is True
+    assert client.post(f"/api/centre/admin/examens/{prop['id']}/approuver", json={"debut": dans(86400)}).status_code == 409   # déjà commencé
+    assert client.delete(f"/api/centre/admin/examens/{prop['id']}").status_code == 200
+    ETAT["utilisateur"] = apprenant
+    assert client.get(f"/api/centre/tiroirs/{tiroir['id']}/evaluation").json()["examen"]["mode"] == "libre"   # annulé : retour au mode libre
+
+
+def test_lot506_annotations_video_et_image(client):
+    salle, tiroir, texte, video = _monter_un_tiroir(client)
+    formes = [{"forme": "fleche", "x1": 0.1, "y1": 0.2, "x2": 1.7, "y2": -3, "couleur": "#3b82f6", "debut": 12, "fin": 18},
+              {"forme": "numero", "x1": 0.5, "y1": 0.5, "numero": 2, "debut": 3, "couleur": "javascript:"},
+              {"forme": "texte", "x1": 0.2, "y1": 0.8, "texte": "  Cliquez ici  ", "debut": 3, "fin": 2},
+              {"forme": "texte", "x1": 0.2, "y1": 0.8, "texte": "   "}]
+    r = client.put(f"/api/centre/admin/contenus/{video['id']}/annotations", json={"annotations": formes, "duree": 15})
+    assert r.status_code == 200 and r.json()["nombre"] == 3, r.text
+    a = r.json()["annotations"]
+    assert [x["forme"] for x in a] == ["texte", "numero", "fleche"]                     # rangées par moment d'apparition
+    assert a[1]["couleur"] == "#ef4444" and a[1]["fin"] == 8                           # couleur hors palette refusée ; 5 s par défaut
+    assert a[0]["fin"] == 3.5 and a[0]["texte"] == "Cliquez ici"                       # fin avant le début : corrigée
+    assert (a[2]["x2"], a[2]["y2"], a[2]["debut"]) == (1.0, 0.0, 12)                  # ramené dans l'image ; borné à la durée
+    assert client.put(f"/api/centre/admin/contenus/{texte['id']}/annotations", json={"annotations": []}).status_code == 400
+    assert client.put(f"/api/centre/admin/contenus/{video['id']}/annotations", json={"annotations": [{"forme": "virus", "x1": 0, "y1": 0}]}).status_code == 400
+    assert client.put(f"/api/centre/admin/contenus/{video['id']}/annotations", json={"annotations": [{"forme": "cadre"}] * 301}).status_code == 400
+    # L'apprenant les reçoit avec le contenu ; il ne peut pas les modifier
+    ETAT["utilisateur"] = {"id": _inscrire(client).json()["user"]["id"], "role": "apprenant", "full_name": "BADINI Awa"}
+    assert client.get(f"/api/centre/contenus/{video['id']}/acces").json()["annotations"] == a
+    assert client.put(f"/api/centre/admin/contenus/{video['id']}/annotations", json={"annotations": []}).status_code == 403

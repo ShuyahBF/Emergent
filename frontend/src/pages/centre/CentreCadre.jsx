@@ -81,6 +81,17 @@ export default function CentreCadre() {
     recharger().catch(() => toast.error("Le centre de formations ne répond pas : réessayez dans un instant."));
   }, [user, recharger]);
 
+  // Lot 506 — présence : signal à l'ouverture puis toutes les 60 secondes, tant que la page est visible (le super-administrateur
+  // voit ainsi qui est connecté, avec le début et la fin de chaque session). Silencieux : aucune donnée personnelle envoyée.
+  useEffect(() => {
+    if (!user || !moi || moi.admin) return undefined;
+    const signaler = () => { if (!document.hidden) centreApi.post("/centre/presence").catch(() => {}); };
+    signaler();
+    const minuterie = setInterval(signaler, 60000);
+    document.addEventListener("visibilitychange", signaler);
+    return () => { clearInterval(minuterie); document.removeEventListener("visibilitychange", signaler); };
+  }, [user, moi]);
+
   // Ferme le menu du compte quand on clique ailleurs
   useEffect(() => {
     const hors = (e) => { if (zone.current && !zone.current.contains(e.target)) setMenuOuvert(false); };
@@ -95,8 +106,9 @@ export default function CentreCadre() {
   if (moi.a_completer && !lieu.pathname.startsWith("/centre/compte")) return <Navigate to="/centre/compte" replace />;
 
   const sortir = () => { logout(); nav("/centre/connexion"); };
-  // Lot 505 — durée d'accès accordée par le super-administrateur dépassée : seul « Mon compte » reste ouvert
-  const expire = moi.acces?.expire && !moi.admin;
+  // Lot 505 / 506 — accès bloqué (durée dépassée, contrat du client expiré, décision du super-administrateur) : seul « Mon compte » reste ouvert
+  const blocage = !moi.admin && (moi.blocage?.bloque ? moi.blocage : moi.acces?.expire ? { motif: "duree", message: "La durée d'accès accordée par SAWALI est terminée." } : null);
+  const expire = !!blocage;
   const horsCompte = !lieu.pathname.startsWith("/centre/compte");
   const aller = (a) => { setMenuOuvert(false); setTiroirNav(false); nav(a); };
   // Menu : libellés en « Majuscule À Chaque Mot » (règle 18), un pictogramme par entrée
@@ -147,9 +159,10 @@ export default function CentreCadre() {
           <main className="contenu">
             {expire && horsCompte ? (
               <div className="carte surface bloc-arret">
-                <span className="bi grand" style={{ background: "var(--err)", color: "#fff" }}><Pico nom="duree" taille={24} /></span>
-                <h1 style={{ fontSize: "1.6rem" }}>Votre accès a expiré</h1>
-                <p style={{ margin: 0 }}>La durée d'accès accordée par SAWALI ({moi.acces.jours} jour(s)) est terminée. Votre parcours est conservé : contactez SAWALI SMART SYSTEMS pour le prolonger.</p>
+                <span className="bi grand" style={{ background: "var(--err)", color: "#fff" }}><Pico nom={blocage.motif === "duree" ? "duree" : blocage.motif === "contrat" ? "client" : "cadenas"} taille={24} /></span>
+                <h1 style={{ fontSize: "1.6rem" }}>{blocage.motif === "duree" ? "Votre accès a expiré" : blocage.motif === "contrat" ? "Accès suspendu : contrat expiré" : "Accès suspendu"}</h1>
+                <p style={{ margin: 0 }}>{blocage.message} Votre parcours est conservé.</p>
+                <p className="aide" style={{ margin: 0 }}>Besoin d'aide ? SAWALI SMART SYSTEMS · sawalismartsystems.com</p>
               </div>
             ) : <Outlet />}
           </main>

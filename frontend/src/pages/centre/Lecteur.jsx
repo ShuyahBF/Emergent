@@ -5,16 +5,20 @@
 //     toute la scène ; lecture suspendue et contenu masqué dès que la page n'est plus au premier plan ; rien n'est imprimé.
 //     Un PDF n'arrive jamais comme fichier : chaque page est une image servie à un jeton court.
 //     Limite à connaître : aucun site ne peut empêcher de photographier l'écran ; le filigrane rend la copie attribuable.
+//   - LOT 506 : explication audio (la voix clonée du formateur lit la transcription, sinon son vocal d'origine), illustration
+//     (image ou vidéo générée par IA) affichable à la place du contenu, transcription dans « À retenir ».
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { adresseMedia, centreApi, duree, messageErreur, progressionEnPartant } from "./centreApi";
 import { Attente, BoutonIcone, Modale, Pico } from "./outils";
+import { MediaAnnote } from "./Annotations";
 
 export default function Lecteur({ contenu, fermer }) {
   const [acces, setAcces] = useState(null);                 // jeton de lecture, position de reprise, filigrane
   const [page, setPage] = useState(1);                      // page affichée d'un PDF
   const [masque, setMasque] = useState(false);              // vrai quand la page n'est plus au premier plan
   const [notes, setNotes] = useState(false);                // fenêtre « points d'attention » de ce contenu
+  const [illustration, setIllustration] = useState(false);  // vrai : la scène montre l'illustration au lieu du contenu
   const media = useRef(null);                               // balise <video> ou <audio>
   const etat = useRef({ position: 0, duree: 0, termine: false, sale: false });   // dernière progression connue (pour la fermeture)
   const media_type = contenu.type === "video" || contenu.type === "audio";
@@ -99,7 +103,7 @@ export default function Lecteur({ contenu, fermer }) {
   };
   const quitter = () => { if (media_type) noter(media.current?.ended); fermer(true); };
 
-  const aDesNotes = !!(contenu.explication || contenu.points?.length);
+  const aDesNotes = !!(contenu.explication || contenu.points?.length || acces?.transcription);
   const adresse = acces && contenu.type !== "texte" ? adresseMedia(contenu.id, acces.jeton, contenu.type === "pdf" ? page : 0) : "";
   const interdire = (e) => e.preventDefault();
 
@@ -109,19 +113,30 @@ export default function Lecteur({ contenu, fermer }) {
         <BoutonIcone nom="retour" titre="Fermer le lecteur (votre progression est enregistrée)" onClick={quitter} />
         <b>{contenu.titre}</b>
         <span className="info"><Pico nom="enregistrer" taille={13} /> progression enregistrée automatiquement</span>
+        {acces?.illustration && <BoutonIcone nom={illustration ? contenu.type : "illustration"} titre={illustration ? "Revenir au contenu" : "Voir l'illustration de ce contenu"} variante={illustration ? "" : "violet"}
+                                             onClick={() => { media.current?.pause(); setIllustration((x) => !x); }} />}
         {aDesNotes && <BoutonIcone nom="attention" titre="Explication et points d'attention de ce contenu" onClick={() => setNotes(true)} />}
       </div>
       <div className="scene" onContextMenu={interdire} onDragStart={interdire} onCopy={interdire}>
-        {!acces ? <Attente texte="Patientez… ouverture du contenu" /> : (
+        {!acces ? <Attente texte="Patientez… ouverture du contenu" /> : illustration ? (
+          <>
+            {acces.illustration === "video"
+              ? <video src={adresseMedia(contenu.id, acces.jeton, 0, "illustration")} controls autoPlay playsInline controlsList="nodownload noremoteplayback" disablePictureInPicture disableRemotePlayback />
+              : <img src={adresseMedia(contenu.id, acces.jeton, 0, "illustration")} alt={`Illustration : ${contenu.titre}`} draggable={false} />}
+            <div className="filigrane" aria-hidden="true">{Array.from({ length: 40 }, (_, i) => <span key={i}>{acces.filigrane}</span>)}</div>
+          </>
+        ) : (
           <>
             {contenu.type === "video" && (
-              <video ref={media} src={adresse} controls playsInline preload="metadata" controlsList="nodownload noremoteplayback" disablePictureInPicture disableRemotePlayback
-                     onLoadedMetadata={pret} onPause={() => noter(false)} onEnded={() => noter(true)} />
+              // Lot 506 : les annotations du formateur (flèches, cadres, numéros…) apparaissent par-dessus, au moment prévu
+              <MediaAnnote type="video" mediaRef={media} src={adresse} annotations={acces.annotations} controls playsInline preload="metadata" controlsList="nodownload noremoteplayback"
+                           disablePictureInPicture disableRemotePlayback onLoadedMetadata={pret} onPause={() => noter(false)} onEnded={() => noter(true)} />
             )}
             {contenu.type === "audio" && (
               <audio ref={media} src={adresse} controls preload="metadata" controlsList="nodownload noremoteplayback" onLoadedMetadata={pret} onPause={() => noter(false)} onEnded={() => noter(true)} />
             )}
-            {(contenu.type === "image" || contenu.type === "pdf") && <img src={adresse} alt={contenu.type === "pdf" ? `Page ${page}` : contenu.titre} draggable={false} />}
+            {contenu.type === "image" && <MediaAnnote type="image" src={adresse} annotations={acces.annotations} alt={contenu.titre} />}
+            {contenu.type === "pdf" && <img src={adresse} alt={`Page ${page}`} draggable={false} />}
             {contenu.type === "texte" && <div className="texte-contenu">{acces.texte}</div>}
             {/* Filigrane : nom de l'apprenant et numéro masqué, répétés sur toute la scène */}
             <div className="filigrane" aria-hidden="true">{Array.from({ length: 40 }, (_, i) => <span key={i}>{acces.filigrane}</span>)}</div>
@@ -129,7 +144,13 @@ export default function Lecteur({ contenu, fermer }) {
         )}
         {masque && <div className="voile"><div><Pico nom="bouclier" taille={34} /><p>Lecture suspendue : revenez sur cette page pour continuer.</p></div></div>}
       </div>
-      {acces && contenu.type === "pdf" && (
+      {acces?.audio && (
+        <div className="lecteur-pied">
+          <Pico nom="voix" /><span>{acces.audio === "narration" ? "Explication lue par le formateur" : "Explication audio du formateur"}</span>
+          <audio src={adresseMedia(contenu.id, acces.jeton, 0, acces.audio)} controls preload="none" controlsList="nodownload noremoteplayback" style={{ height: 36, maxWidth: "60vw" }} />
+        </div>
+      )}
+      {acces && contenu.type === "pdf" && !illustration && (
         <div className="lecteur-pied">
           <BoutonIcone nom="precedent" titre="Page précédente" onClick={() => allerPage(page - 1)} disabled={page <= 1} style={{ color: "#fff" }} />
           <span>Page {page} / {acces.pages}</span>
@@ -140,6 +161,7 @@ export default function Lecteur({ contenu, fermer }) {
         <Modale titre="À retenir de ce contenu" fermer={() => setNotes(false)}>
           {contenu.explication && <p style={{ margin: 0 }}>{contenu.explication}</p>}
           {contenu.points?.length > 0 && <ul className="points">{contenu.points.map((p, i) => <li key={i}><Pico nom="attention" taille={16} />{p}</li>)}</ul>}
+          {acces?.transcription && <><h3 style={{ margin: "8px 0 0" }}><Pico nom="micro" /> Ce qui est dit</h3><p style={{ margin: 0, whiteSpace: "pre-wrap", maxHeight: "40dvh", overflow: "auto" }}>{acces.transcription}</p></>}
         </Modale>
       )}
     </div>

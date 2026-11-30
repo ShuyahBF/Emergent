@@ -4,13 +4,18 @@
 //   2. Contenus          — déposer les vidéos, sons, images, PDF et textes d'un tiroir, les ordonner, les publier ;
 //   3. Évaluations Et IA — faire analyser le tiroir par l'IA, relire et publier explications, points d'attention et questions, voir les difficultés ;
 //   4. Apprenants        — les inscrits et leur parcours.
+// Lot 506 : 5. Statistiques (accès et utilisation, export CSV) ; 6. Voix Et Médias IA (voix clonée, Story Studio) ;
+//   apprenants connectés (sessions début / fin), parcours détaillé, révoquer / prolonger l'accès (promesse de paiement…) ;
+//   vocal transcrit, lecture par la voix clonée, illustration IA et annotations (flèches, cadres, numéros) d'un contenu ;
+//   évaluations programmées : Liluvine propose la date, le super-administrateur approuve (1 h et 15 min de tolérance par défaut).
 // Détails et corrections dans une fenêtre modale (règle 20), tableaux triables (règle 19), nombres à droite, totaux sous les quantités (règle 25).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useTri } from "@/lib/tri";
 import { API } from "@/lib/api";
-import { centreApi, dateHeure, messageErreur } from "./centreApi";
+import { centreApi, dateHeure, duree as dureeLisible, exporterCsv, messageErreur } from "./centreApi";
+import { EditeurAnnotations } from "./Annotations";
 import { BadgeSalle } from "./Accueil";
 import { useCentre } from "./CentreCadre";
 import Lecteur from "./Lecteur";
@@ -27,6 +32,22 @@ function BadgeContrat({ contrat }) {
 }
 /** Durée d'accès d'un apprenant, en clair. */
 const accesLisible = (a) => (a?.mode !== "limite" ? "Illimité" : a.expire ? "Expiré" : `${a.jours_restants} j restant(s)`);
+// Lot 506 — listes finies (règle 10) : durées et tolérances d'un examen, périodes des statistiques, décisions d'accès
+const DUREES_EXAMEN = [[15, "15 min"], [30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "1 h 30"], [120, "2 h"], [180, "3 h"], [240, "4 h"], [360, "6 h"], [480, "8 h"]];
+const TOLERANCES = [[0, "Aucune"], [5, "5 min"], [10, "10 min"], [15, "15 min"], [20, "20 min"], [30, "30 min"], [45, "45 min"], [60, "1 h"]];
+const PERIODES = [[7, "7 derniers jours"], [30, "30 derniers jours"], [90, "3 derniers mois"], [365, "12 derniers mois"]];
+const DECISIONS = { auto: "Automatique (contrat expiré = bloqué)", autorise: "Autorisé malgré le contrat", bloque: "Bloqué par le super-administrateur" };
+const ACTIONS_ACCES = [["prolonger", "Prolonger de N jours"], ["date_limite", "Fixer une date limite"], ["illimite", "Rendre l'accès illimité"], ["revoquer", "Révoquer l'accès maintenant"], ["retablir", "Rétablir l'accès"]];
+const FILTRES_APPRENANTS = [["tous", "Tous les apprenants"], ["en_ligne", "Connectés maintenant"], ["bloques", "Accès bloqué"], ["a_renseigner", "Client à renseigner"]];
+/** ISO (UTC = heure du Burkina Faso) → valeur d'un champ « date et heure » (AAAA-MM-JJTHH:MM). */
+const versChamp = (iso) => (iso ? iso.slice(0, 16) : "");
+const dansJours = (j, h = 9) => { const d = new Date(Date.now() + j * 86400000); d.setUTCHours(h, 0, 0, 0); return d.toISOString().slice(0, 16); };
+const ETAT_PIECE = { en_cours: ["e-cours", "attente", "En cours…"], pret: ["e-fini", "ok", "Prêt"], erreur: ["e-alerte", "alerte", "Échec"] };
+function EtatPiece({ x }) {
+  if (!x?.etat) return <span className="badge e-non"><Pico nom="attente" taille={12} />Aucun</span>;
+  const [classe, pico, libelle] = ETAT_PIECE[x.etat] || ETAT_PIECE.pret;
+  return <span className={`badge ${classe}`} title={x.erreur || ""}><Pico nom={pico} taille={12} />{libelle}</span>;
+}
 const VIDE_QUESTION = { enonce: "", choix: ["", "", ""], bonne: 0, explication: "", contenu_id: "", publiee: false };
 
 /** Cadre d'un tableau : au-delà de 30 lignes, il défile dans son cadre, en-tête fixe (règle 24). */
@@ -54,6 +75,19 @@ export default function Admin() {
   const [filtreClient, setFiltreClient] = useState("");
   const [compta, setCompta] = useState(null);               // salles payantes et paiements de l'apprenant ouvert
   const fermerApercu = useCallback(() => setApercu(null), []);      // fonction stable : le lecteur ne se recharge pas à chaque dessin
+  // ---- Lot 506 ----
+  const [periode, setPeriode] = useState(30);
+  const [stats, setStats] = useState(null);                 // statistiques d'accès et d'utilisation
+  const [story, setStory] = useState(null);                 // médias prêts du Story Studio
+  const [examensListe, setExamensListe] = useState(null);   // examens programmés du tiroir choisi
+  const [consigneExamen, setConsigneExamen] = useState("");
+  const [parcours, setParcours] = useState(null);           // parcours détaillé de l'apprenant ouvert
+  const [filtreApprenants, setFiltreApprenants] = useState("tous");
+  const [annoter, setAnnoter] = useState(null);             // contenu ouvert dans l'éditeur d'annotations
+  const vocal = useRef(null);
+  const echantillon = useRef(null);
+  const fichierIllustration = useRef(null);
+  const fermerAnnotations = useCallback(() => { setAnnoter(null); }, []);
 
   const charger = useCallback(async () => {
     const r = await centreApi.get("/centre/admin/arbre");
@@ -74,7 +108,27 @@ export default function Admin() {
     return r.data.apprenants;
   }, []);
 
+  const chargerStats = useCallback(async (j) => { const r = await centreApi.get(`/centre/admin/statistiques?jours=${j}`); setStats(r.data); return r.data; }, []);
+  const chargerExamens = useCallback(async (id) => { if (!id) { setExamensListe([]); return []; } const r = await centreApi.get(`/centre/admin/examens?tiroir_id=${id}`); setExamensListe(r.data.examens); return r.data.examens; }, []);
+  const chargerStory = useCallback(async () => { const r = await centreApi.get("/centre/admin/story-studio"); setStory(r.data.medias); return r.data.medias; }, []);
+
   useEffect(() => { if (moi.admin) charger().catch((e) => toast.error(messageErreur(e))); }, [moi.admin, charger]);
+  useEffect(() => { if (moi.admin && onglet === "stats") chargerStats(periode).catch((e) => toast.error(messageErreur(e))); }, [moi.admin, onglet, periode, chargerStats]);
+  useEffect(() => { if (moi.admin && onglet === "evaluations") chargerExamens(tiroirId).catch((e) => toast.error(messageErreur(e))); }, [moi.admin, onglet, tiroirId, chargerExamens]);
+  useEffect(() => { if (moi.admin && onglet === "voix" && !story) chargerStory().catch((e) => toast.error(messageErreur(e))); }, [moi.admin, onglet, story, chargerStory]);
+  // Apprenants : la présence (connectés) est relue toutes les 30 secondes tant que l'onglet est ouvert
+  useEffect(() => {
+    if (!moi.admin || onglet !== "apprenants") return undefined;
+    const minuterie = setInterval(() => chargerApprenants().catch(() => {}), 30000);
+    return () => clearInterval(minuterie);
+  }, [moi.admin, onglet, chargerApprenants]);
+  // Vocal en transcription ou lecture par la voix clonée en cours : l'état est relu toutes les 4 secondes
+  const piecesEnCours = (arbre?.contenus || []).some((c) => c.vocal?.etat === "en_cours" || c.narration?.etat === "en_cours");
+  useEffect(() => {
+    if (!piecesEnCours) return undefined;
+    const minuterie = setInterval(() => charger().catch(() => {}), 4000);
+    return () => clearInterval(minuterie);
+  }, [piecesEnCours, charger]);
   useEffect(() => { if (moi.admin && onglet === "evaluations") chargerDetail(tiroirId).catch((e) => toast.error(messageErreur(e))); }, [moi.admin, onglet, tiroirId, chargerDetail]);
   useEffect(() => { if (moi.admin && onglet === "apprenants" && !apprenants) chargerApprenants().catch((e) => toast.error(messageErreur(e))); }, [moi.admin, onglet, apprenants, chargerApprenants]);
   // Analyse en cours : l'état est relu toutes les 4 secondes jusqu'à la fin
@@ -94,7 +148,12 @@ export default function Admin() {
   const triContenus = useTri(contenusTiroir, { ordre: (l) => l.ordre, titre: (l) => l.titre, type: (l) => arbre?.types_contenu[l.type], taille: (l) => l.taille || 0, publie: (l) => (l.publie ? "Publié" : "Brouillon"), cree: (l) => l.cree_le });
   const difficulteDe = useMemo(() => Object.fromEntries((detail?.difficultes || []).map((x) => [x.question_id, x])), [detail]);
   const triQuestions = useTri(detail?.questions || [], { enonce: (l) => l.enonce, origine: (l) => l.origine, statut: (l) => l.statut, reponses: (l) => difficulteDe[l.id]?.reponses ?? 0, echec: (l) => difficulteDe[l.id]?.taux_echec ?? 0 });
-  const triApprenants = useTri(apprenants || [], { nom: (l) => l.nom, secteur: (l) => l.secteur, ouverts: (l) => l.ouverts, termines: (l) => l.termines, evaluations: (l) => l.evaluations, moyenne: (l) => l.moyenne, vu: (l) => l.vu_le, inscrit: (l) => l.inscrit_le, client: (l) => l.client?.nom, acces: (l) => (l.acces?.mode === "limite" ? l.acces.jours_restants : null), paye: (l) => l.paye });
+  const apprenantsFiltres = useMemo(() => (apprenants || []).filter((a) => filtreApprenants === "tous" || (filtreApprenants === "en_ligne" && a.en_ligne)
+    || (filtreApprenants === "bloques" && a.blocage?.bloque) || (filtreApprenants === "a_renseigner" && !a.client_renseigne)), [apprenants, filtreApprenants]);
+  const triStats = useTri(stats?.par_tiroir || [], { nom: (l) => l.nom, apprenants: (l) => l.apprenants, ouvertures: (l) => l.ouvertures, termines: (l) => l.termines, evaluations: (l) => l.evaluations, moyenne: (l) => l.moyenne });
+  const triExamens = useTri(examensListe || [], { titre: (l) => l.titre, debut: (l) => l.debut, duree: (l) => l.duree_min, etat: (l) => l.libelle_etat, entres: (l) => l.entres, copies: (l) => l.copies });
+  const triApprenants = useTri(apprenantsFiltres, { nom: (l) => l.nom, secteur: (l) => l.secteur, ouverts: (l) => l.ouverts, termines: (l) => l.termines, evaluations: (l) => l.evaluations, moyenne: (l) => l.moyenne, vu: (l) => l.vu_le, inscrit: (l) => l.inscrit_le, client: (l) => l.client?.nom, acces: (l) => (l.acces?.mode === "limite" ? l.acces.jours_restants : null), paye: (l) => l.paye,
+    enligne: (l) => (l.en_ligne ? 1 : 0), session: (l) => l.session?.fin, fin: (l) => l.acces?.fin });
 
   if (!moi.admin) return <Navigate to="/centre" replace />;
   if (!arbre) return <Attente texte="Patientez… chargement du centre" />;
@@ -109,6 +168,9 @@ export default function Admin() {
       const a = await charger();
       if (onglet === "evaluations") await chargerDetail(tiroirId);
       if (onglet === "apprenants") await chargerApprenants();
+      if (onglet === "stats") await chargerStats(periode);
+      if (onglet === "evaluations") await chargerExamens(tiroirId);
+      if (onglet === "voix") await chargerStory();
       toast.success(`Centre : ${a.salles.length} salle(s), ${a.tiroirs.length} tiroir(s), ${a.contenus.length} contenu(s) relu(s).`);
     } catch (e) { toast.error(`Échec de l'actualisation : ${messageErreur(e)}`); }
   };
@@ -147,13 +209,13 @@ export default function Admin() {
 
   // ---- Lot 505 : fiche d'un apprenant (client, durée d'accès) et paiements des salles payantes ----
   const ouvrirFiche = async (a) => {
-    ouvrir("apprenant", { ...a, client_id: a.client?.id || "", limite: a.acces?.mode === "limite", acces_jours: a.acces?.jours || 30, renouveler: false });
+    ouvrir("apprenant", { ...a, client_id: a.client?.id || "", limite: a.acces?.mode === "limite", acces_jours: a.acces?.jours || 30, renouveler: false, acces_decision: a.acces_decision || "auto" });
     setFiltreClient("");
     if (!clients) { try { setClients((await centreApi.get("/centre/admin/clients")).data.clients); } catch (err) { toast.error(messageErreur(err)); } }
   };
   const enregistrerFiche = (e) => {
     e.preventDefault();
-    agir(async () => { await centreApi.put(`/centre/admin/apprenants/${d.id}`, { client_id: d.client_id || null, acces_jours: d.limite ? Number(d.acces_jours) || 0 : null, renouveler: !!d.renouveler }); await chargerApprenants(); },
+    agir(async () => { await centreApi.put(`/centre/admin/apprenants/${d.id}`, { client_id: d.client_id || null, acces_jours: d.limite ? Number(d.acces_jours) || 0 : null, renouveler: !!d.renouveler, acces_decision: d.acces_decision || "auto" }); await chargerApprenants(); },
          `Fiche de ${d.nom} enregistrée.`);
   };
   const ouvrirPaiements = async (a) => {
@@ -182,6 +244,80 @@ export default function Admin() {
     try { await centreApi.delete(`/centre/admin/paiements/${id}`); setCompta((await centreApi.get(`/centre/admin/apprenants/${d.id}/paiements`)).data); chargerApprenants().catch(() => {}); toast.success("Paiement supprimé."); }
     catch (err) { toast.error(messageErreur(err)); }
   };
+  // ---- Lot 506 : parcours et décisions d'accès d'un apprenant ----
+  const ouvrirParcours = async (a, genre = "parcours") => {
+    setParcours(null);
+    ouvrir(genre, { ...a, action: a.blocage?.motif === "decision" ? "retablir" : a.acces?.mode === "limite" ? "prolonger" : "date_limite", jours: 7, date: "", motif: "" });
+    try { setParcours((await centreApi.get(`/centre/admin/apprenants/${a.id}/parcours`)).data); } catch (err) { toast.error(messageErreur(err)); }
+  };
+  const deciderAcces = async (e) => {
+    e.preventDefault();
+    if (d.action === "revoquer" && !window.confirm(`Révoquer maintenant l'accès de ${d.nom} ? Il ne pourra plus entrer dans les salles.`)) return;
+    setAttente(true);
+    try {
+      const x = (await centreApi.post(`/centre/admin/apprenants/${d.id}/acces`, { action: d.action, jours: d.action === "prolonger" ? Number(d.jours) || 0 : null, date: d.action === "date_limite" ? d.date : null, motif: d.motif || "" })).data;
+      const fin = x.acces.mode === "limite" ? `fin le ${dateHeure(x.acces.fin)}` : "accès illimité";
+      toast.success(x.blocage.bloque ? `${d.nom} : accès bloqué. ${x.blocage.message}` : `${d.nom} : accès ouvert, ${fin}.`);
+      saisir({ acces: x.acces, blocage: x.blocage, acces_decision: x.acces_decision, motif: "" });
+      setParcours((await centreApi.get(`/centre/admin/apprenants/${d.id}/parcours`)).data);
+      chargerApprenants().catch(() => {});
+    } catch (err) { toast.error(messageErreur(err)); } finally { setAttente(false); }
+  };
+  const exporterApprenants = () => exporterCsv(`apprenants-centre-${aujourdhui()}.csv`,
+    ["Apprenant", "E-mail", "Client", "Connecté", "Dernière session (début)", "Dernière session (fin)", "Accès", "Fin d'accès", "Bloqué", "Consultés", "Terminés", "Évaluations", "Moyenne", `Payé (${arbre.devise})`],
+    triApprenants.lignes.map((a) => [a.nom, a.email, a.client?.nom || "", a.en_ligne ? "Oui" : "Non", dateHeure(a.session?.debut), dateHeure(a.session?.fin), accesLisible(a.acces),
+      a.acces?.fin ? dateHeure(a.acces.fin) : "", a.blocage?.bloque ? a.blocage.message : "", a.ouverts, a.termines, a.evaluations, a.moyenne ?? "", a.paye]));
+
+  // ---- Lot 506 : vocal, voix clonée, illustration d'un contenu ----
+  const deposerVocal = () => {
+    const f = vocal.current?.files?.[0];
+    if (!f) { toast.error("Choisissez le vocal à déposer."); return; }
+    if (f.size > 25 * 1048576) { toast.error("Vocal trop lourd : 25 Mo au plus."); return; }
+    const corps = new FormData(); corps.append("fichier", f);
+    toast("Patientez… dépôt du vocal, puis transcription automatique");
+    agir(() => centreApi.post(`/centre/admin/contenus/${d.id}/vocal`, corps, { timeout: 0 }), "Vocal déposé : la transcription arrive dans un instant.", { fermer: false });
+  };
+  const lancerNarration = () => { toast("La voix clonée lit la transcription (une à deux minutes)…");
+    agir(() => centreApi.post(`/centre/admin/contenus/${d.id}/narration`), "Lecture par votre voix lancée.", { fermer: false }); };
+  const affecterIllustration = (assetId) => {
+    const corps = new FormData();
+    if (assetId) corps.append("asset_id", assetId);
+    else { const f = fichierIllustration.current?.files?.[0]; if (!f) { toast.error("Choisissez une image ou une vidéo."); return; } corps.append("fichier", f); }
+    toast("Patientez… copie de l'illustration dans le centre");
+    agir(() => centreApi.post(`/centre/admin/contenus/${d.id}/illustration`, corps, { timeout: 0 }), "Illustration affectée au contenu.", { fermer: false });
+  };
+  const retirerPiece = (piece, libelle) => { if (window.confirm(`Retirer ${libelle} de ce contenu ?`)) agir(() => centreApi.delete(`/centre/admin/contenus/${d.id}/${piece}`), `${libelle} : retiré.`, { fermer: false }); };
+  const ouvrirPieces = (c) => { ouvrir("pieces", c); if (!story) chargerStory().catch(() => {}); };
+  const clonerVoix = (e) => {
+    e.preventDefault();
+    const f = echantillon.current?.files?.[0];
+    if (!f) { toast.error("Choisissez l'enregistrement de votre voix."); return; }
+    const corps = new FormData(); corps.append("nom", d.nom || "Voix du centre"); corps.append("accord", d.accord ? "true" : "false"); corps.append("fichier", f);
+    toast("Patientez… clonage de votre voix");
+    agir(() => centreApi.post("/centre/admin/voix", corps, { timeout: 0 }), "Voix clonée : elle peut maintenant lire les transcriptions.");
+  };
+
+  // ---- Lot 506 : évaluations programmées ----
+  const proposerExamen = async () => {
+    setAttente(true);
+    toast("Liluvine prépare une proposition de date…");
+    try {
+      const x = (await centreApi.post(`/centre/admin/tiroirs/${tiroirId}/examens/proposer`, { consigne: consigneExamen })).data.examen;
+      await chargerExamens(tiroirId);
+      setConsigneExamen("");
+      toast.success("Proposition de Liluvine prête : relisez-la puis approuvez-la.");
+      ouvrir("examen", { ...x, debut: versChamp(x.debut) });
+    } catch (err) { toast.error(messageErreur(err)); } finally { setAttente(false); }
+  };
+  const enregistrerExamen = (e) => {
+    e.preventDefault();
+    const corps = { titre: d.titre || "Évaluation", debut: d.debut, duree_min: Number(d.duree_min) || 60, tolerance_min: Number(d.tolerance_min) };
+    agir(async () => { if (d.id) await centreApi.post(`/centre/admin/examens/${d.id}/approuver`, corps); else await centreApi.post(`/centre/admin/tiroirs/${tiroirId}/examens`, corps); await chargerExamens(tiroirId); },
+         d.id && d.etat === "propose" ? "Examen approuvé : il s'ouvrira aux apprenants à l'heure dite." : "Examen programmé.");
+  };
+  const annulerExamen = (x) => { if (window.confirm(x.etat === "propose" ? "Refuser cette proposition de Liluvine ?" : `Annuler l'examen « ${x.titre} » ?`))
+    agir(async () => { await centreApi.delete(`/centre/admin/examens/${x.id}`); await chargerExamens(tiroirId); }, x.etat === "propose" ? "Proposition refusée." : "Examen annulé."); };
+
   const enregistrerTiroir = (e) => { e.preventDefault(); const corps = { salle_id: d.salle_id, nom: d.nom, description: d.description, ordre: Number(d.ordre) || 0, publie: !!d.publie };
     agir(() => (d.id ? centreApi.put(`/centre/admin/tiroirs/${d.id}`, corps) : centreApi.post("/centre/admin/tiroirs", corps)), `Tiroir « ${d.nom} » enregistré.`); };
   const enregistrerContenu = (e) => {
@@ -214,7 +350,8 @@ export default function Admin() {
   };
 
   const ONGLETS = [["salles", "Salles Et Tiroirs", "salle", salles.length], ["contenus", "Contenus", "contenus", arbre.contenus.length],
-                   ["evaluations", "Évaluations Et IA", "ia", null], ["apprenants", "Apprenants", "apprenants", apprenants?.length ?? null]];
+                   ["evaluations", "Évaluations Et IA", "ia", null], ["apprenants", "Apprenants", "apprenants", apprenants?.length ?? null],
+                   ["stats", "Statistiques", "stats", null], ["voix", "Voix Et Médias IA", "voix", null]];
   // Choix du tiroir (liste déroulante groupée par salle : la liste peut être longue)
   const choixTiroir = (
     <label className="champ" style={{ flex: "1 1 260px", maxWidth: 420 }}>Tiroir
@@ -305,13 +442,22 @@ export default function Admin() {
           {!tiroirChoisi ? null : contenusTiroir.length === 0 ? <p className="vide">Ce tiroir est vide. Déposez une vidéo, un son, une image, un PDF ou un texte avec le bouton orange.</p> : (
             <Cadre lignes={contenusTiroir.length}><table>
               <thead><tr><ThTri cle="ordre" {...triContenus} nombre>Ordre</ThTri><ThTri cle="titre" {...triContenus}>Contenu</ThTri><ThTri cle="type" {...triContenus}>Type</ThTri>
-                <ThTri cle="taille" {...triContenus} nombre>Taille</ThTri><ThTri cle="cree" {...triContenus}>Déposé le</ThTri><ThTri cle="publie" {...triContenus}>État</ThTri><th>Actions</th></tr></thead>
+                <ThTri cle="taille" {...triContenus} nombre>Taille</ThTri><ThTri cle="cree" {...triContenus}>Déposé le</ThTri><ThTri cle="publie" {...triContenus}>État</ThTri><th>Accompagnement</th><th>Actions</th></tr></thead>
               <tbody>{triContenus.lignes.map((c) => (
                 <tr key={c.id}>
                   <td className="nombre">{c.ordre}</td><td className="ref cellule-longue">{c.titre}</td><td><Pico nom={c.type} taille={14} /> {arbre.types_contenu[c.type]}</td>
                   <td className="nombre">{tailleLisible(c.taille)}</td><td>{dateHeure(c.cree_le)}</td><td><Publie oui={c.publie} /></td>
+                  <td><span className="actions" style={{ gap: 4 }}>
+                    {c.vocal && <span className={`badge ${c.vocal.etat === "erreur" ? "e-alerte" : "e-info"}`} title="Vocal du formateur (transcrit)"><Pico nom="micro" taille={12} /></span>}
+                    {c.narration && <span className={`badge ${c.narration.etat === "erreur" ? "e-alerte" : "e-fini"}`} title="Lu par la voix clonée"><Pico nom="voix" taille={12} /></span>}
+                    {c.illustration && <span className="badge e-brouillon" title="Illustration IA"><Pico nom="illustration" taille={12} /></span>}
+                    {c.annotations?.length > 0 && <span className="badge e-cours" title={`${c.annotations.length} annotation(s)`}><Pico nom="annoter" taille={12} />{c.annotations.length}</span>}
+                    {!c.vocal && !c.narration && !c.illustration && !c.annotations?.length && <span style={{ color: "var(--doux)" }}>—</span>}
+                  </span></td>
                   <td><div className="actions">
                     <BoutonIcone nom="lire" titre={`Aperçu de « ${c.titre} » (comme un apprenant)`} variante="vert" onClick={() => setApercu(c)} />
+                    <BoutonIcone nom="micro" titre={`Vocal, voix clonée et illustration de « ${c.titre} »`} variante="violet" onClick={() => ouvrirPieces(c)} />
+                    {(c.type === "video" || c.type === "image") && <BoutonIcone nom="annoter" titre={`Annoter « ${c.titre} » (flèches, cadres, numéros)`} variante="bleu" onClick={() => setAnnoter(c)} />}
                     <BoutonIcone nom="modifier" titre={`Modifier « ${c.titre} »`} onClick={() => ouvrir("contenu", c)} />
                     <BoutonIcone nom="supprimer" titre={`Supprimer « ${c.titre} »`} variante="danger" onClick={() => supprimer(`le contenu « ${c.titre} »`, `/centre/admin/contenus/${c.id}`)} />
                   </div></td>
@@ -327,6 +473,38 @@ export default function Admin() {
           <div className="ligne-form" style={{ alignItems: "flex-end" }}>{choixTiroir}</div>
           {!tiroirChoisi ? null : !detail ? <Attente /> : (
             <>
+              {/* Lot 506 — évaluations programmées (en haut : propositions à approuver) */}
+              <div className="carte surface" style={{ marginBottom: 22 }}>
+                <h3><Pico nom="duree" /> Évaluations programmées (examens)</h3>
+                <p className="aide" style={{ margin: 0 }}>Sans examen approuvé, l'évaluation se passe librement. Avec un examen approuvé, elle ne s'ouvre qu'à l'heure dite : entrée jusqu'à la fin de la tolérance de retard, une copie par apprenant, corrigé visible après l'examen. Par défaut : 1 h, 15 min de tolérance (heure du Burkina Faso).</p>
+                <div className="ligne-form" style={{ alignItems: "flex-end" }}>
+                  <label className="champ" style={{ flex: "1 1 280px" }}>Consigne pour Liluvine (facultatif)<input value={consigneExamen} maxLength={400} placeholder="La semaine prochaine, un matin, 2 heures" onChange={(e) => setConsigneExamen(e.target.value)} /></label>
+                  <div className="actions boutons-distincts">
+                    <Bouton nom="liluvine" variante="accent" onClick={proposerExamen} disabled={attente}>Liluvine propose une date</Bouton>
+                    <Bouton nom="ajouter" onClick={() => ouvrir("examen", { titre: `Évaluation ${tiroirChoisi.nom}`, debut: dansJours(2), duree_min: 60, tolerance_min: 15 })}>Programmer moi-même</Bouton>
+                  </div>
+                </div>
+                {examensListe?.length > 0 && (
+                  <Cadre lignes={examensListe.length}><table>
+                    <thead><tr><ThTri cle="titre" {...triExamens}>Examen</ThTri><ThTri cle="debut" {...triExamens}>Début</ThTri><ThTri cle="duree" {...triExamens} nombre>Durée</ThTri>
+                      <ThTri cle="etat" {...triExamens}>État</ThTri><ThTri cle="entres" {...triExamens} nombre>Entrés</ThTri><ThTri cle="copies" {...triExamens} nombre>Copies</ThTri><th>Actions</th></tr></thead>
+                    <tbody>{triExamens.lignes.map((x) => (
+                      <tr key={x.id}>
+                        <td className="ref cellule-longue">{x.titre}{x.propose_par === "liluvine" && <><br /><small style={{ color: "var(--doux)" }}><Pico nom="liluvine" taille={12} /> {x.raison || "Proposé par Liluvine"}</small></>}</td>
+                        <td>{dateHeure(x.debut)}<br /><small style={{ color: "var(--doux)" }}>entrée jusqu'à {dateHeure(x.entree_jusqu).slice(-5)}</small></td>
+                        <td className="nombre">{DUREES_EXAMEN.find((y) => y[0] === x.duree_min)?.[1] || `${x.duree_min} min`}</td>
+                        <td><span className={`badge ${x.etat === "approuve" ? (x.passe ? "e-non" : "e-fini") : x.etat === "propose" ? "e-cours" : "e-alerte"}`}><Pico nom={x.etat === "approuve" ? "valide" : x.etat === "propose" ? "liluvine" : "non"} taille={12} />{x.etat === "approuve" && x.passe ? "Terminé" : x.libelle_etat}</span></td>
+                        <td className="nombre">{x.entres}</td><td className="nombre ok-texte">{x.copies}</td>
+                        <td><div className="actions">
+                          {x.etat !== "annule" && !x.passe && <BoutonIcone nom={x.etat === "propose" ? "valide" : "modifier"} titre={x.etat === "propose" ? "Relire et approuver cette proposition" : "Modifier l'examen (avant son début)"} variante={x.etat === "propose" ? "vert" : "bleu"}
+                                                                           onClick={() => ouvrir("examen", { ...x, debut: versChamp(x.debut) })} />}
+                          {x.etat !== "annule" && <BoutonIcone nom="non" titre={x.etat === "propose" ? "Refuser la proposition" : "Annuler l'examen"} variante="danger" onClick={() => annulerExamen(x)} />}
+                        </div></td>
+                      </tr>))}</tbody>
+                  </table></Cadre>
+                )}
+              </div>
+
               <div className="compte-grille" style={{ marginBottom: 22 }}>
                 <div className="carte surface">
                   <h3><Pico nom="ia" /> Analyse du tiroir par l'IA</h3>
@@ -394,27 +572,128 @@ export default function Admin() {
 
       {/* ================================================= 4. APPRENANTS ================================================= */}
       {onglet === "apprenants" && (!apprenants ? <Attente /> : apprenants.length === 0 ? <p className="vide">Aucun inscrit pour le moment. Adresse à communiquer : <b>{window.location.origin}/centre</b></p> : (
-        <Cadre lignes={apprenants.length}><table>
-          <thead><tr><ThTri cle="nom" {...triApprenants}>Apprenant</ThTri><ThTri cle="client" {...triApprenants}>Client</ThTri><ThTri cle="acces" {...triApprenants} nombre>Accès</ThTri>
-            <ThTri cle="paye" {...triApprenants} nombre>Payé ({arbre.devise})</ThTri><ThTri cle="ouverts" {...triApprenants} nombre>Consultés</ThTri>
-            <ThTri cle="termines" {...triApprenants} nombre>Terminés</ThTri><ThTri cle="evaluations" {...triApprenants} nombre>Évaluations</ThTri><ThTri cle="moyenne" {...triApprenants} nombre>Moyenne</ThTri>
-            <ThTri cle="vu" {...triApprenants}>Dernière visite</ThTri><th>Actions</th></tr></thead>
-          <tbody>{triApprenants.lignes.map((a) => (
-            <tr key={a.id}>
-              <td><span style={{ display: "inline-flex", gap: 10, alignItems: "center" }}><Avatar id={a.avatar} taille={30} /><span><b className="ref">{a.nom}</b><br /><small style={{ color: "var(--doux)" }}>{a.email}</small></span></span></td>
-              <td>{a.client ? <><b>{a.client.nom}</b><br /><BadgeContrat contrat={a.client.contrat} /></> : a.client_renseigne ? <span className="badge e-non"><Pico nom="attente" taille={12} />Aucun client</span> : <span className="badge e-brouillon"><Pico nom="alerte" taille={12} />Nouveau : à renseigner</span>}</td>
-              <td className={`nombre ${a.acces?.expire ? "alerte-texte" : ""}`}>{accesLisible(a.acces)}</td><td className="nombre ok-texte">{nombre(a.paye)}</td><td className="nombre">{a.ouverts}</td><td className="nombre ok-texte">{a.termines}</td><td className="nombre">{a.evaluations}</td>
-              <td className={`nombre ${a.moyenne !== null && a.moyenne < 70 ? "alerte-texte" : "ok-texte"}`}>{a.moyenne === null ? "—" : `${a.moyenne} %`}</td>
-              <td>{dateHeure(a.vu_le)}</td>
-              <td><div className="actions">
-                <BoutonIcone nom="client" titre={`Fiche de ${a.nom} : client et durée d'accès`} variante="bleu" onClick={() => ouvrirFiche(a)} />
-                <BoutonIcone nom="paiement" titre={`Paiements de ${a.nom} (salles payantes)`} variante="vert" onClick={() => ouvrirPaiements(a)} />
-              </div></td>
-            </tr>))}</tbody>
-          <tfoot className="totaux"><tr><td>{triApprenants.lignes.length} apprenant(s)</td><td colSpan={2} /><td className="nombre">{nombre(apprenants.reduce((n, a) => n + a.paye, 0))}</td><td className="nombre">{apprenants.reduce((n, a) => n + a.ouverts, 0)}</td>
-            <td className="nombre">{apprenants.reduce((n, a) => n + a.termines, 0)}</td><td className="nombre">{apprenants.reduce((n, a) => n + a.evaluations, 0)}</td><td colSpan={3} /></tr></tfoot>
-        </table></Cadre>
+        <>
+          <div className="kpis" style={{ marginBottom: 16 }}>
+            <div className="kpi"><Pico nom="enligne" taille={22} /><b className="ok-texte">{apprenants.filter((a) => a.en_ligne).length}</b><span>Connectés maintenant</span></div>
+            <div className="kpi"><Pico nom="apprenants" taille={22} /><b>{apprenants.length}</b><span>Inscrits</span></div>
+            <div className={`kpi ${apprenants.some((a) => a.blocage?.bloque) ? "alerte" : ""}`}><Pico nom="cadenas" taille={22} /><b>{apprenants.filter((a) => a.blocage?.bloque).length}</b><span>Accès bloqués</span></div>
+            <div className="kpi"><Pico nom="alerte" taille={22} /><b>{apprenants.filter((a) => !a.client_renseigne).length}</b><span>Client à renseigner</span></div>
+          </div>
+          <div className="ligne-form" style={{ alignItems: "flex-end", marginBottom: 12 }}>
+            <label className="champ" style={{ flex: "0 1 280px" }}>Afficher<select value={filtreApprenants} onChange={(e) => setFiltreApprenants(e.target.value)}>{FILTRES_APPRENANTS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+            <BoutonIcone nom="exporter" titre="Exporter la liste affichée (CSV)" variante="vert" onClick={exporterApprenants} />
+            <span className="aide" style={{ margin: 0 }}>Présence relue toutes les 30 secondes · connecté = actif il y a moins de 3 minutes.</span>
+          </div>
+          <Cadre lignes={triApprenants.lignes.length}><table>
+            <thead><tr><ThTri cle="enligne" {...triApprenants}>En Ligne</ThTri><ThTri cle="nom" {...triApprenants}>Apprenant</ThTri><ThTri cle="client" {...triApprenants}>Client</ThTri>
+              <ThTri cle="session" {...triApprenants}>Dernière Session</ThTri><ThTri cle="acces" {...triApprenants} nombre>Accès</ThTri><ThTri cle="fin" {...triApprenants}>Fin D'accès</ThTri>
+              <ThTri cle="paye" {...triApprenants} nombre>Payé ({arbre.devise})</ThTri><ThTri cle="ouverts" {...triApprenants} nombre>Consultés</ThTri>
+              <ThTri cle="termines" {...triApprenants} nombre>Terminés</ThTri><ThTri cle="moyenne" {...triApprenants} nombre>Moyenne</ThTri><th>Actions</th></tr></thead>
+            <tbody>{triApprenants.lignes.map((a) => (
+              <tr key={a.id}>
+                <td>{a.en_ligne ? <span className="ok-texte" style={{ whiteSpace: "nowrap" }}><span className="pastille-enligne" />Connecté</span> : <span style={{ color: "var(--doux)" }}>Hors ligne</span>}</td>
+                <td><span style={{ display: "inline-flex", gap: 10, alignItems: "center" }}><Avatar id={a.avatar} taille={30} /><span><b className="ref">{a.nom}</b><br /><small style={{ color: "var(--doux)" }}>{a.email}</small></span></span></td>
+                <td>{a.client ? <><b>{a.client.nom}</b><br /><BadgeContrat contrat={a.client.contrat} /></> : a.client_renseigne ? <span className="badge e-non"><Pico nom="attente" taille={12} />Aucun client</span> : <span className="badge e-brouillon"><Pico nom="alerte" taille={12} />Nouveau : à renseigner</span>}</td>
+                <td style={{ whiteSpace: "nowrap" }}>{a.session ? <>{dateHeure(a.session.debut)}<br /><small style={{ color: "var(--doux)" }}>→ {a.en_ligne ? "en cours" : dateHeure(a.session.fin)} · {a.sessions} session(s)</small></> : "—"}</td>
+                <td className={`nombre ${a.blocage?.bloque ? "alerte-texte" : ""}`}>{a.blocage?.bloque ? <span className="badge e-alerte" title={a.blocage.message}><Pico nom="cadenas" taille={12} />{a.blocage.motif === "contrat" ? "Contrat expiré" : a.blocage.motif === "duree" ? "Expiré" : "Révoqué"}</span> : accesLisible(a.acces)}</td>
+                <td>{a.acces?.fin ? dateHeure(a.acces.fin) : "—"}</td>
+                <td className="nombre ok-texte">{nombre(a.paye)}</td><td className="nombre">{a.ouverts}</td><td className="nombre ok-texte">{a.termines}</td>
+                <td className={`nombre ${a.moyenne !== null && a.moyenne < 70 ? "alerte-texte" : "ok-texte"}`}>{a.moyenne === null ? "—" : `${a.moyenne} %`}</td>
+                <td><div className="actions">
+                  <BoutonIcone nom="client" titre={`Fiche de ${a.nom} : client, durée et décision d'accès`} variante="bleu" onClick={() => ouvrirFiche(a)} />
+                  <BoutonIcone nom="parcours" titre={`Parcours de ${a.nom} : sessions, contenus, évaluations`} variante="violet" onClick={() => ouvrirParcours(a)} />
+                  <BoutonIcone nom={a.blocage?.bloque ? "retablir" : "prolonger"} titre={`Accès de ${a.nom} : prolonger, date limite, révoquer ou rétablir`} variante="accent" onClick={() => ouvrirParcours(a, "acces")} />
+                  <BoutonIcone nom="paiement" titre={`Paiements de ${a.nom} (salles payantes)`} variante="vert" onClick={() => ouvrirPaiements(a)} />
+                </div></td>
+              </tr>))}</tbody>
+            <tfoot className="totaux"><tr><td>{triApprenants.lignes.filter((a) => a.en_ligne).length} connecté(s)</td><td>{triApprenants.lignes.length} apprenant(s)</td><td colSpan={4} />
+              <td className="nombre">{nombre(triApprenants.lignes.reduce((n, a) => n + a.paye, 0))}</td><td className="nombre">{triApprenants.lignes.reduce((n, a) => n + a.ouverts, 0)}</td>
+              <td className="nombre">{triApprenants.lignes.reduce((n, a) => n + a.termines, 0)}</td><td colSpan={2} /></tr></tfoot>
+          </table></Cadre>
+        </>
       ))}
+
+      {/* ================================================= 5. STATISTIQUES ================================================= */}
+      {onglet === "stats" && (
+        <>
+          <div className="ligne-form" style={{ alignItems: "flex-end", marginBottom: 14 }}>
+            <label className="champ" style={{ flex: "0 1 260px" }}>Période<select value={periode} onChange={(e) => { setStats(null); setPeriode(Number(e.target.value)); }}>{PERIODES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+            {stats && <BoutonIcone nom="exporter" titre="Exporter les statistiques par jour et par tiroir (CSV)" variante="vert" onClick={() => exporterCsv(`statistiques-centre-${stats.du}-${stats.au}.csv`,
+              ["Jour", "Apprenants actifs", "Visites", "Contenus ouverts", "Inscriptions"], stats.par_jour.map((j) => [j.jour, j.visiteurs, j.visites, j.contenus, j.inscriptions]))} />}
+          </div>
+          {!stats ? <Attente texte="Patientez… calcul des statistiques" /> : (
+            <>
+              <div className="kpis" style={{ marginBottom: 18 }}>
+                <div className="kpi"><Pico nom="apprenants" taille={22} /><b>{stats.cles.inscrits}</b><span>Inscrits (total)</span></div>
+                <div className="kpi"><Pico nom="inscrire" taille={22} /><b className="ok-texte">{stats.cles.inscriptions}</b><span>Nouvelles inscriptions</span></div>
+                <div className="kpi"><Pico nom="activite" taille={22} /><b>{stats.cles.actifs}</b><span>Apprenants actifs</span></div>
+                <div className="kpi"><Pico nom="entrer" taille={22} /><b>{stats.cles.visites}</b><span>Visites</span></div>
+                <div className="kpi"><Pico nom="contenus" taille={22} /><b>{stats.cles.contenus_ouverts}</b><span>Contenus consultés</span></div>
+                <div className="kpi"><Pico nom="valide" taille={22} /><b className="ok-texte">{stats.cles.contenus_termines}</b><span>Contenus terminés</span></div>
+                <div className="kpi"><Pico nom="evaluation" taille={22} /><b>{stats.cles.evaluations}</b><span>Évaluations ({stats.cles.reussies} réussie(s))</span></div>
+                <div className="kpi"><Pico nom="stats" taille={22} /><b>{stats.cles.moyenne === null ? "—" : `${stats.cles.moyenne} %`}</b><span>Moyenne</span></div>
+              </div>
+              <div className="carte" style={{ marginBottom: 18 }}>
+                <h3><Pico nom="activite" /> Apprenants actifs par jour, du {new Date(stats.du).toLocaleDateString("fr-FR")} au {new Date(stats.au).toLocaleDateString("fr-FR")}</h3>
+                {(() => { const max = Math.max(1, ...stats.par_jour.map((j) => j.visiteurs)); return (
+                  <div className="barres-jour" role="img" aria-label="Apprenants actifs par jour">
+                    {stats.par_jour.map((j) => <div key={j.jour} className="barre-jour" style={{ height: `${Math.max(2, (100 * j.visiteurs) / max)}%`, opacity: j.visiteurs ? 1 : 0.25 }}
+                                                     title={`${new Date(j.jour).toLocaleDateString("fr-FR")} : ${j.visiteurs} apprenant(s), ${j.contenus} contenu(s) ouvert(s), ${j.inscriptions} inscription(s)`} />)}
+                  </div>); })()}
+                <p className="aide" style={{ margin: "6px 0 0" }}>Survolez une barre pour le détail du jour. Pic : {Math.max(0, ...stats.par_jour.map((j) => j.visiteurs))} apprenant(s) en un jour.</p>
+              </div>
+              <h2><Pico nom="tiroir" /> Utilisation Par Tiroir</h2>
+              <Cadre lignes={stats.par_tiroir.length}><table>
+                <thead><tr><ThTri cle="nom" {...triStats}>Tiroir</ThTri><ThTri cle="apprenants" {...triStats} nombre>Apprenants</ThTri><ThTri cle="ouvertures" {...triStats} nombre>Consultés</ThTri>
+                  <ThTri cle="termines" {...triStats} nombre>Terminés</ThTri><ThTri cle="evaluations" {...triStats} nombre>Évaluations</ThTri><ThTri cle="moyenne" {...triStats} nombre>Moyenne</ThTri></tr></thead>
+                <tbody>{triStats.lignes.map((t) => (
+                  <tr key={t.id}><td className="ref">{t.nom}</td><td className="nombre">{t.apprenants}</td><td className="nombre">{t.ouvertures}</td><td className="nombre ok-texte">{t.termines}</td>
+                    <td className="nombre">{t.evaluations}</td><td className={`nombre ${t.moyenne !== null && t.moyenne < 70 ? "alerte-texte" : "ok-texte"}`}>{t.moyenne === null ? "—" : `${t.moyenne} %`}</td></tr>))}</tbody>
+                <tfoot className="totaux"><tr><td>{stats.par_tiroir.length} tiroir(s)</td><td /><td className="nombre">{stats.par_tiroir.reduce((n, t) => n + t.ouvertures, 0)}</td>
+                  <td className="nombre">{stats.par_tiroir.reduce((n, t) => n + t.termines, 0)}</td><td className="nombre">{stats.par_tiroir.reduce((n, t) => n + t.evaluations, 0)}</td><td /></tr></tfoot>
+              </table></Cadre>
+              {stats.top_contenus.length > 0 && (
+                <>
+                  <h2><Pico nom="contenus" /> Contenus Les Plus Consultés</h2>
+                  <Cadre lignes={stats.top_contenus.length}><table>
+                    <thead><tr><th>Contenu</th><th className="nombre">Apprenants</th></tr></thead>
+                    <tbody>{stats.top_contenus.map((c) => <tr key={c.id}><td className="ref">{c.titre}</td><td className="nombre">{c.ouvertures}</td></tr>)}</tbody>
+                  </table></Cadre>
+                </>
+              )}
+            </>
+          )}
+        </>
+      )}
+
+      {/* ================================================= 6. VOIX ET MÉDIAS IA ================================================= */}
+      {onglet === "voix" && (
+        <div className="compte-grille">
+          <div className="carte surface">
+            <h3><Pico nom="voix" /> Ma voix clonée</h3>
+            {!arbre.voix.service ? <p className="erreur" style={{ margin: 0 }}><Pico nom="alerte" taille={14} /> Clonage indisponible : la variable ELEVENLABS_API_KEY n'est pas définie sur le serveur (à saisir dans Render).</p>
+              : arbre.voix.prete ? (
+                <>
+                  <div className="compte-ligne"><div><b>{arbre.voix.nom}</b><small>Clonée le {dateHeure(arbre.voix.cree_le)} · lit les transcriptions des contenus (bouton violet « micro » de l'onglet Contenus)</small></div><span className="badge e-fini"><Pico nom="ok" taille={12} />Prête</span></div>
+                  <div className="actions"><Bouton nom="supprimer" variante="danger" onClick={() => window.confirm("Supprimer votre voix clonée ? Les lectures déjà produites restent.") && agir(() => centreApi.delete("/centre/admin/voix"), "Voix clonée supprimée.", { fermer: false })}>Supprimer ma voix</Bouton>
+                    <Bouton nom="micro" onClick={() => ouvrir("voix", { nom: arbre.voix.nom, accord: false })}>Remplacer par un nouvel enregistrement</Bouton></div>
+                </>
+              ) : (
+                <>
+                  <p className="aide" style={{ margin: 0 }}>Enregistrez une à trois minutes de votre voix (sans musique ni bruit), puis déposez le fichier : votre voix lira ensuite les transcriptions des contenus.</p>
+                  <div className="actions"><Bouton nom="micro" variante="accent" onClick={() => ouvrir("voix", { nom: `Voix de ${moi.compte.full_name || "SAWALI"}`, accord: false })}>Cloner ma voix</Bouton></div>
+                </>
+              )}
+          </div>
+          <div className="carte">
+            <h3><Pico nom="illustration" /> Images et vidéos générées par IA</h3>
+            <p className="aide" style={{ margin: 0 }}>Générez-les dans le Story Studio de SAWALI, puis affectez-les à un contenu (bouton violet « micro » de l'onglet Contenus). Un fichier généré ailleurs peut aussi être chargé.</p>
+            <div className="actions boutons-distincts"><a role="button" className="btn accent" href="/admin/story-studio" target="_blank" rel="noreferrer"><Pico nom="ia" />Ouvrir le Story Studio</a>
+              <Bouton nom="actualiser" onClick={() => { toast("Lecture du Story Studio en cours…"); chargerStory().then((m) => toast.success(`${m.length} média(s) prêt(s) dans le Story Studio.`)).catch((e) => toast.error(messageErreur(e))); }}>Relire la bibliothèque</Bouton></div>
+            {!story ? <Attente /> : <p style={{ margin: 0 }}><b>{story.length}</b> média(s) prêt(s) : {story.filter((m) => m.genre === "image").length} image(s), {story.filter((m) => m.genre === "video").length} vidéo(s).</p>}
+          </div>
+        </div>
+      )}
 
       {/* ================================================= FENÊTRES ================================================= */}
       {fenetre?.genre === "salle" && (
@@ -538,7 +817,132 @@ export default function Admin() {
                 <label style={{ display: "flex", gap: 10, alignItems: "center" }}><input type="checkbox" style={{ width: 18, height: 18, padding: 0 }} checked={!!d.renouveler} onChange={(e) => saisir({ renouveler: e.target.checked })} />Renouveler : repartir d'aujourd'hui pour la même durée</label>
               </>
             )}
+            <h3><Pico nom="cadenas" /> Décision d'accès</h3>
+            <label className="champ">Accès aux salles
+              <select value={d.acces_decision || "auto"} onChange={(e) => saisir({ acces_decision: e.target.value })}>{Object.entries(DECISIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+            </label>
+            {d.blocage?.bloque && <p className="alerte-texte" style={{ margin: 0 }}><Pico nom="alerte" taille={14} /> Aujourd'hui : {d.blocage.message}</p>}
             {attente ? <Attente /> : <div className="actions"><Bouton nom="enregistrer" variante="primaire" type="submit">Enregistrer</Bouton><Bouton nom="fermer" onClick={() => setFenetre(null)}>Fermer</Bouton></div>}
+          </form>
+        </Modale>
+      )}
+      {(fenetre?.genre === "parcours" || fenetre?.genre === "acces") && (
+        <Modale large titre={`${fenetre.genre === "acces" ? "Accès" : "Parcours"} de ${d.nom}`} fermer={() => setFenetre(null)}>
+          <div className="compte-ligne"><div><b>{d.en_ligne ? <><span className="pastille-enligne" />Connecté maintenant</> : "Hors ligne"}</b>
+            <small>{d.session ? `Dernière session : ${dateHeure(d.session.debut)} → ${d.en_ligne ? "en cours" : dateHeure(d.session.fin)}` : "Jamais connecté au centre"}{parcours ? ` · temps total ${dureeLisible(parcours.temps_total_s)}` : ""}</small></div>
+            <span className={`badge ${d.blocage?.bloque ? "e-alerte" : "e-fini"}`}><Pico nom={d.blocage?.bloque ? "cadenas" : "ok"} taille={12} />{d.blocage?.bloque ? "Bloqué" : "Accès ouvert"}</span></div>
+          <div className="compte-ligne"><div><b>Accès</b><small>{d.acces?.mode === "limite" ? `${d.acces.expire ? "Expiré" : `${d.acces.jours_restants} jour(s) restant(s)`} · du ${dateHeure(d.acces.debut)} au ${dateHeure(d.acces.fin)}` : "Illimité"}{d.blocage?.bloque ? ` · ${d.blocage.message}` : ""}</small></div></div>
+          {fenetre.genre === "acces" && (
+            <form onSubmit={deciderAcces} style={{ display: "grid", gap: 12 }}>
+              <div className="grille2">
+                <label className="champ">Décision<select value={d.action} onChange={(e) => saisir({ action: e.target.value })}>{ACTIONS_ACCES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+                {d.action === "prolonger" && <label className="champ">Jours à ajouter<input type="number" min={1} max={3650} step={1} inputMode="numeric" value={d.jours} onChange={(e) => saisir({ jours: e.target.value })} required /></label>}
+                {d.action === "date_limite" && <label className="champ">Dernier jour d'accès (inclus)<input type="date" min={aujourdhui()} value={d.date} onChange={(e) => saisir({ date: e.target.value })} required /></label>}
+              </div>
+              <label className="champ">Motif (gardé au journal)<input value={d.motif} maxLength={300} placeholder="Promesse de paiement au 15/12" onChange={(e) => saisir({ motif: e.target.value })} /></label>
+              {attente ? <Attente /> : <div className="actions boutons-distincts"><Bouton nom={d.action === "revoquer" ? "revoquer" : d.action === "retablir" ? "retablir" : "prolonger"} variante={d.action === "revoquer" ? "danger" : "primaire"} type="submit">Appliquer</Bouton><Bouton nom="fermer" onClick={() => setFenetre(null)}>Fermer</Bouton></div>}
+            </form>
+          )}
+          {!parcours ? <Attente texte="Patientez… lecture du parcours" /> : (
+            <>
+              {fenetre.genre === "parcours" && (
+                <>
+                  <h3><Pico nom="enligne" /> Sessions ({parcours.sessions.length})</h3>
+                  {parcours.sessions.length === 0 ? <p className="aide" style={{ margin: 0 }}>Aucune session.</p> : (
+                    <Cadre lignes={parcours.sessions.length}><table>
+                      <thead><tr><th>Début</th><th>Fin</th><th className="nombre">Durée</th></tr></thead>
+                      <tbody>{parcours.sessions.map((x, i) => <tr key={i}><td>{dateHeure(x.debut)}</td><td>{x.en_cours ? <span className="ok-texte"><span className="pastille-enligne" />en cours</span> : dateHeure(x.fin)}</td><td className="nombre">{dureeLisible(x.duree_s)}</td></tr>)}</tbody>
+                      <tfoot className="totaux"><tr><td>{parcours.sessions.length} session(s)</td><td /><td className="nombre">{dureeLisible(parcours.temps_total_s)}</td></tr></tfoot>
+                    </table></Cadre>
+                  )}
+                  <h3><Pico nom="contenus" /> Contenus consultés ({parcours.contenus.length})</h3>
+                  {parcours.contenus.length === 0 ? <p className="aide" style={{ margin: 0 }}>Aucun contenu ouvert.</p> : (
+                    <Cadre lignes={parcours.contenus.length}><table>
+                      <thead><tr><th>Contenu</th><th>Salle · Tiroir</th><th className="nombre">Avancement</th><th>Dernière lecture</th></tr></thead>
+                      <tbody>{parcours.contenus.map((x, i) => <tr key={i}><td className="ref cellule-longue">{x.contenu}</td><td>{x.salle} · {x.tiroir}</td>
+                        <td className={`nombre ${x.termine ? "ok-texte" : ""}`}>{x.termine ? "Terminé" : x.avancement === null ? "—" : `${x.avancement} %`}</td><td>{dateHeure(x.vu_le)}</td></tr>)}</tbody>
+                    </table></Cadre>
+                  )}
+                  <h3><Pico nom="evaluation" /> Évaluations ({parcours.evaluations.length})</h3>
+                  {parcours.evaluations.length === 0 ? <p className="aide" style={{ margin: 0 }}>Aucune évaluation passée.</p> : (
+                    <Cadre lignes={parcours.evaluations.length}><table>
+                      <thead><tr><th>Tiroir</th><th>Le</th><th className="nombre">Note</th><th>Résultat</th></tr></thead>
+                      <tbody>{parcours.evaluations.map((x, i) => <tr key={i}><td className="ref">{x.tiroir}</td><td>{dateHeure(x.le)}</td><td className="nombre">{x.score} / {x.total} ({x.pourcentage} %)</td>
+                        <td><span className={`badge ${x.reussie ? "e-fini" : "e-alerte"}`}><Pico nom={x.reussie ? "valide" : "alerte"} taille={12} />{x.reussie ? "Réussie" : "À retravailler"}</span>{x.corrige_vu_avant && <> <span className="badge e-cours" title="Passée après lecture du corrigé"><Pico nom="reponses" taille={12} />Corrigé lu avant</span></>}</td></tr>)}</tbody>
+                    </table></Cadre>
+                  )}
+                </>
+              )}
+              <h3><Pico nom="duree" /> Journal des décisions d'accès</h3>
+              {parcours.journal.length === 0 ? <p className="aide" style={{ margin: 0 }}>Aucune décision enregistrée.</p> : (
+                <Cadre lignes={parcours.journal.length}><table>
+                  <thead><tr><th>Le</th><th>Décision</th><th>Fin d'accès</th><th>Motif</th></tr></thead>
+                  <tbody>{parcours.journal.map((x, i) => <tr key={i}><td>{dateHeure(x.le)}<br /><small style={{ color: "var(--doux)" }}>{x.par}</small></td><td>{x.libelle}{x.jours ? ` (+${x.jours} j)` : ""}</td>
+                    <td>{x.fin_apres || x.fin_avant ? <>{x.fin_avant ? dateHeure(x.fin_avant) : "illimité"} → <b>{x.fin_apres ? dateHeure(x.fin_apres) : "illimité"}</b></> : "—"}</td><td className="cellule-longue">{x.motif || "—"}</td></tr>)}</tbody>
+                </table></Cadre>
+              )}
+              {fenetre.genre === "parcours" && <div className="actions boutons-distincts"><Bouton nom="prolonger" variante="accent" onClick={() => setFenetre((f) => ({ ...f, genre: "acces" }))}>Gérer l'accès</Bouton><Bouton nom="fermer" onClick={() => setFenetre(null)}>Fermer</Bouton></div>}
+            </>
+          )}
+        </Modale>
+      )}
+      {fenetre?.genre === "pieces" && (() => { const c = arbre.contenus.find((x) => x.id === d.id) || d; return (
+        <Modale large titre={`Accompagnement de « ${c.titre} »`} fermer={() => setFenetre(null)}>
+          <h3><Pico nom="micro" /> Vocal du formateur (transcrit automatiquement)</h3>
+          <div className="compte-ligne"><div><b>Vocal</b><small>{c.vocal?.erreur || "mp3, m4a, ogg, wav · 25 Mo au plus · sa transcription devient celle du contenu (lue par l'IA et Liluvine)"}</small></div><EtatPiece x={c.vocal} /></div>
+          <div className="ligne-form" style={{ alignItems: "flex-end" }}>
+            <input ref={vocal} type="file" accept=".mp3,.m4a,.ogg,.wav,.aac,.webm" style={{ height: "auto", padding: 10, flex: "1 1 220px" }} aria-label="Fichier du vocal" />
+            <div className="actions boutons-distincts"><Bouton nom="deposer" variante="accent" onClick={deposerVocal} disabled={attente}>Déposer le vocal</Bouton>{c.vocal && <Bouton nom="supprimer" variante="danger" onClick={() => retirerPiece("vocal", "le vocal")}>Retirer</Bouton>}</div>
+          </div>
+          {c.transcription && <p className="aide" style={{ margin: 0, maxHeight: 110, overflow: "auto", whiteSpace: "pre-wrap" }}><b>Transcription :</b> {c.transcription}</p>}
+          <h3><Pico nom="voix" /> Lecture par ma voix clonée</h3>
+          <div className="compte-ligne"><div><b>Explication audio</b><small>{c.narration?.erreur || (arbre.voix.prete ? `Votre voix « ${arbre.voix.nom} » lit la transcription ; l'apprenant l'écoute dans le lecteur.` : "Aucune voix clonée : onglet « Voix Et Médias IA ».")}</small></div><EtatPiece x={c.narration} /></div>
+          <div className="actions boutons-distincts">
+            <Bouton nom="voix" variante="primaire" onClick={lancerNarration} disabled={attente || !arbre.voix.prete || !c.transcription || c.narration?.etat === "en_cours"}>{c.narration?.etat === "pret" ? "Relire avec ma voix" : "Faire lire par ma voix"}</Bouton>
+            {c.narration && <Bouton nom="supprimer" variante="danger" onClick={() => retirerPiece("narration", "la lecture par la voix clonée")}>Retirer</Bouton>}
+          </div>
+          <h3><Pico nom="illustration" /> Illustration générée par IA</h3>
+          <div className="compte-ligne"><div><b>Illustration</b><small>{c.illustration ? `${c.illustration.genre === "video" ? "Vidéo" : "Image"} ${c.illustration.origine === "story_studio" ? "du Story Studio" : "chargée"} : l'apprenant peut l'afficher à la place du contenu` : "Aucune"}</small></div>
+            {c.illustration ? <span className="badge e-fini"><Pico nom="ok" taille={12} />En place</span> : <span className="badge e-non"><Pico nom="attente" taille={12} />Aucune</span>}</div>
+          {!story ? <Attente texte="Patientez… lecture du Story Studio" /> : story.length > 0 && (
+            <div className="ligne-form" style={{ alignItems: "flex-end" }}>
+              <label className="champ" style={{ flex: "1 1 260px" }}>Média du Story Studio<select value={d.asset_id || ""} onChange={(e) => saisir({ asset_id: e.target.value })}><option value="">Choisir…</option>
+                {story.map((m) => <option key={m.id} value={m.id}>{m.genre === "video" ? "Vidéo" : "Image"} · {m.titre} · {dateHeure(m.cree_le)}</option>)}</select></label>
+              <Bouton nom="illustration" variante="accent" onClick={() => (d.asset_id ? affecterIllustration(d.asset_id) : toast.error("Choisissez un média du Story Studio."))} disabled={attente}>Affecter</Bouton>
+            </div>
+          )}
+          <div className="ligne-form" style={{ alignItems: "flex-end" }}>
+            <input ref={fichierIllustration} type="file" accept=".jpg,.jpeg,.png,.webp,.mp4,.webm,.mov" style={{ height: "auto", padding: 10, flex: "1 1 220px" }} aria-label="Fichier d'illustration" />
+            <div className="actions boutons-distincts"><Bouton nom="deposer" onClick={() => affecterIllustration("")} disabled={attente}>Charger un fichier</Bouton>{c.illustration && <Bouton nom="supprimer" variante="danger" onClick={() => retirerPiece("illustration", "l'illustration")}>Retirer</Bouton>}</div>
+          </div>
+          {(c.type === "video" || c.type === "image") && <div className="actions"><Bouton nom="annoter" variante="primaire" onClick={() => { setFenetre(null); setAnnoter(c); }}>Annoter le média (flèches, cadres, numéros)</Bouton></div>}
+          <div className="actions"><Bouton nom="fermer" onClick={() => setFenetre(null)}>Fermer</Bouton></div>
+        </Modale>); })()}
+      {fenetre?.genre === "voix" && (
+        <Modale titre="Cloner ma voix" fermer={() => !attente && setFenetre(null)}>
+          <form onSubmit={clonerVoix} style={{ display: "grid", gap: 12 }}>
+            <label className="champ">Nom de la voix<input value={d.nom} maxLength={60} onChange={(e) => saisir({ nom: e.target.value })} required /></label>
+            <label className="champ">Enregistrement de votre voix (1 à 3 minutes, mp3, m4a, wav · 10 Mo au plus)<input ref={echantillon} type="file" accept=".mp3,.m4a,.ogg,.wav,.aac,.webm" style={{ height: "auto", padding: 10 }} required /></label>
+            <label style={{ display: "flex", gap: 10, alignItems: "flex-start" }}><input type="checkbox" style={{ width: 18, height: 18, padding: 0, marginTop: 3 }} checked={!!d.accord} onChange={(e) => saisir({ accord: e.target.checked })} />
+              Cette voix est la mienne, ou celle d'une personne qui a donné son accord pour qu'elle soit clonée et utilisée par le centre.</label>
+            {attente ? <Attente texte="Patientez… clonage en cours" /> : <div className="actions"><Bouton nom="micro" variante="primaire" type="submit" disabled={!d.accord}>Cloner</Bouton><Bouton nom="fermer" onClick={() => setFenetre(null)}>Annuler</Bouton></div>}
+          </form>
+        </Modale>
+      )}
+      {fenetre?.genre === "examen" && (
+        <Modale titre={d.etat === "propose" ? "Proposition de Liluvine" : d.id ? "Modifier l'examen" : "Programmer un examen"} fermer={() => setFenetre(null)}>
+          <form onSubmit={enregistrerExamen} style={{ display: "grid", gap: 12 }}>
+            {d.etat === "propose" && d.raison && <p className="carte surface" style={{ margin: 0 }}><Pico nom="liluvine" taille={15} /> {d.raison}</p>}
+            <label className="champ">Titre<input value={d.titre || ""} maxLength={120} onChange={(e) => saisir({ titre: e.target.value })} required /></label>
+            <label className="champ">Début (heure du Burkina Faso)<input type="datetime-local" value={d.debut} min={dansJours(0, new Date().getUTCHours()).slice(0, 16)} onChange={(e) => saisir({ debut: e.target.value })} required /></label>
+            <div className="grille2">
+              <label className="champ">Durée<select value={d.duree_min} onChange={(e) => saisir({ duree_min: Number(e.target.value) })}>{DUREES_EXAMEN.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                {!DUREES_EXAMEN.some((x) => x[0] === Number(d.duree_min)) && <option value={d.duree_min}>{d.duree_min} min</option>}</select></label>
+              <label className="champ">Tolérance de retard<select value={d.tolerance_min} onChange={(e) => saisir({ tolerance_min: Number(e.target.value) })}>{TOLERANCES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                {!TOLERANCES.some((x) => x[0] === Number(d.tolerance_min)) && <option value={d.tolerance_min}>{d.tolerance_min} min</option>}</select></label>
+            </div>
+            <p className="aide" style={{ margin: 0 }}>Les apprenants entrent du début jusqu'à {d.tolerance_min} min après ; l'examen se ferme pour tous {DUREES_EXAMEN.find((x) => x[0] === Number(d.duree_min))?.[1] || `${d.duree_min} min`} après le début.</p>
+            {attente ? <Attente /> : <div className="actions boutons-distincts"><Bouton nom="valide" variante="primaire" type="submit">{d.etat === "propose" ? "Approuver" : "Enregistrer"}</Bouton><Bouton nom="fermer" onClick={() => setFenetre(null)}>Annuler</Bouton></div>}
           </form>
         </Modale>
       )}
@@ -583,6 +987,7 @@ export default function Admin() {
         </Modale>
       )}
       {apercu && <Lecteur contenu={apercu} fermer={fermerApercu} />}
+      {annoter && <EditeurAnnotations contenu={annoter} fermer={() => { fermerAnnotations(); charger().catch(() => {}); }} />}
     </>
   );
 }

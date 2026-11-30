@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "509", "date": "2026-11-30",
+        "titre": "🧾 SQL distant : le service dit pourquoi il se tait",
+        "description": "Le service Loois indique désormais dans son signal de présence l'état de son agent « SQL distant » (à l'écoute, ou la raison : aucune clé client, aucune base, clé refusée par SAWALI, erreur réseau, redémarrage automatique). Le diagnostic de « Requêtes SQL distantes » l'affiche mot pour mot.",
+        "rubrique": "🧾 Loois — SQL distant (téléphone)",
+    },
+    {
         "lot": "508", "date": "2026-11-30",
         "titre": "🧾 SQL distant : diagnostic de Loois distant",
         "description": "Sous le formulaire de « Requêtes SQL distantes », un diagnostic répond à trois questions : le service Windows est-il en marche et à l'écoute de la file, les réponses sont-elles bloquées, HFSQL a-t-il pu exécuter la requête. Avec l'âge du signal de présence et de l'interrogation de la file de chaque machine, et la trace des reprises d'écoute.",

@@ -295,12 +295,13 @@ def diagnostiquer(client: str, presences: List[Dict[str, Any]], ages_scrutation:
         if not nom:
             continue
         vu = _date(f.get("vu_le"))
-        m = machines.setdefault(nom, {"nom": nom, "presence_age_s": None, "version": "", "application": ""})
+        m = machines.setdefault(nom, {"nom": nom, "presence_age_s": None, "version": "", "application": "", "agent_sql": ""})
         age = (maintenant - vu).total_seconds() if vu else None
         if age is not None and (m["presence_age_s"] is None or age < m["presence_age_s"]):
             m["presence_age_s"], m["version"], m["application"] = age, str(f.get("version") or ""), str(f.get("application") or "")
+            m["agent_sql"] = re.sub(r"[\x00-\x1f]", " ", str(f.get("sql_distant") or "")).strip()[:200]       # lot 509 : état de l'agent, dit par le service lui-même
     for nom, age in ages_scrutation.items():
-        machines.setdefault(nom, {"nom": nom, "presence_age_s": None, "version": "", "application": ""})
+        machines.setdefault(nom, {"nom": nom, "presence_age_s": None, "version": "", "application": "", "agent_sql": ""})
     for nom, m in machines.items():
         m["ecoute_age_s"] = ages_scrutation.get(nom)
         m["interdite"] = machine_interdite(nom, interdites)
@@ -322,7 +323,9 @@ def diagnostiquer(client: str, presences: List[Dict[str, Any]], ages_scrutation:
         m = min(presentes, key=lambda x: x["presence_age_s"])
         q1 = {"etat": "erreur", "texte": (f"Le service est ALLUMÉ (signal de présence {_age_texte(m['presence_age_s'])}"
                                          + (f", version {m['version']}" if m["version"] else "") + f") sur {m['nom']} mais il n'INTERROGE PLUS la file des requêtes SQL distantes. "
-                                         "Son module « SQL distant » est arrêté, bloqué ou trop ancien : redémarrez le service Loois sur cette machine (ou lancez la mise à jour .\\maj.ps1).")}
+                                         "Son module « SQL distant » est arrêté, bloqué ou trop ancien : redémarrez le service Loois sur cette machine (ou lancez la mise à jour .\\maj.ps1)."
+                                         + (f" RAISON INDIQUÉE PAR LE SERVICE : « {m['agent_sql']} »." if m["agent_sql"]
+                                            else " Ce service n'indique pas la raison de son silence (version sans cette information : mettez-le à jour avec .\\maj.ps1)."))}
     elif liste:
         m = min(liste, key=lambda x: (x["presence_age_s"] is None, x["presence_age_s"] or 0))
         q1 = {"etat": "erreur", "texte": f"Aucun signal récent : dernier signal de {m['nom']} {_age_texte(m['presence_age_s'])}. Le service Loois est arrêté, la machine est éteinte ou n'a plus Internet."}
@@ -796,7 +799,7 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
             if not code:
                 raise HTTPException(status_code=422, detail="Client invalide.")
             instant, maintenant = time.monotonic(), _maintenant()
-            fiches = [f async for f in db.presences_logiciels.find({"application": {"$regex": "^LooisSyncService", "$options": "i"}}, {"_id": 0, "site": 1, "machine": 1, "vu_le": 1, "version": 1, "application": 1})]
+            fiches = [f async for f in db.presences_logiciels.find({"application": {"$regex": "^LooisSyncService", "$options": "i"}}, {"_id": 0, "site": 1, "machine": 1, "vu_le": 1, "version": 1, "application": 1, "sql_distant": 1})]
             presences = [f for f in fiches if code_client(f.get("site")) == code]
             ages = {m: instant - t for m, t in (scrutations.get(code) or {}).items()}
             autres = {c: machines_qui_scrutent(scrutations, c, instant) for c in list(scrutations.keys()) if c != code}

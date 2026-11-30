@@ -55,6 +55,7 @@ MAX_POSTES = 2000              # plafond de fiches (protection contre l'envoi ma
 _CHAMPS = {                    # champ → longueur maximale conservée
     "application": 40, "composant": 40, "version": 40, "deploye_le": 40, "machine": 80,
     "utilisateur": 80, "site": 120, "systeme": 120, "demarre_le": 40,
+    "sql_distant": 200,        # lot 509 : état de l'agent « SQL distant » du service Loois (« À l'écoute » ou la RAISON du silence) ; texte court, jamais de secret
 }
 _NOM_APPLICATION = re.compile(r"^[A-Za-z0-9 ._\-]{2,40}$")
 

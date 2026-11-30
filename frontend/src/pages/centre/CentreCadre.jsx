@@ -95,6 +95,9 @@ export default function CentreCadre() {
   if (moi.a_completer && !lieu.pathname.startsWith("/centre/compte")) return <Navigate to="/centre/compte" replace />;
 
   const sortir = () => { logout(); nav("/centre/connexion"); };
+  // Lot 505 — durée d'accès accordée par le super-administrateur dépassée : seul « Mon compte » reste ouvert
+  const expire = moi.acces?.expire && !moi.admin;
+  const horsCompte = !lieu.pathname.startsWith("/centre/compte");
   const aller = (a) => { setMenuOuvert(false); setTiroirNav(false); nav(a); };
   // Menu : libellés en « Majuscule À Chaque Mot » (règle 18), un pictogramme par entrée
   const entrees = [["/centre", "accueil", "accueil", true], ["/centre/compte", "mon compte", "compte", false]];
@@ -111,7 +114,9 @@ export default function CentreCadre() {
           <MarqueCentre />
           <nav className="nav" aria-label="Menu du centre">{liens}</nav>
           <div className="outils">
-            <span className="chip"><Pico nom="salle" taille={14} />Formations · Démonstrations · Présentations</span>
+            {moi.acces?.mode === "limite" && !moi.admin
+              ? <span className="chip" title="Durée d'accès accordée par SAWALI"><Pico nom="duree" taille={14} />{moi.acces.expire ? "Accès expiré" : `Accès : ${moi.acces.jours_restants} jour(s) restant(s)`}</span>
+              : <span className="chip"><Pico nom="salle" taille={14} />Formations · Démonstrations · Présentations</span>}
             <div className="relatif" ref={zone}>
               <button type="button" className="avatar" title="Mon compte" aria-label="Mon compte" aria-expanded={menuOuvert} onClick={() => setMenuOuvert((o) => !o)}>
                 <Avatar id={moi.profil?.avatar} />
@@ -139,7 +144,15 @@ export default function CentreCadre() {
           </>
         )}
         <div className="page">
-          <main className="contenu"><Outlet /></main>
+          <main className="contenu">
+            {expire && horsCompte ? (
+              <div className="carte surface bloc-arret">
+                <span className="bi grand" style={{ background: "var(--err)", color: "#fff" }}><Pico nom="duree" taille={24} /></span>
+                <h1 style={{ fontSize: "1.6rem" }}>Votre accès a expiré</h1>
+                <p style={{ margin: 0 }}>La durée d'accès accordée par SAWALI ({moi.acces.jours} jour(s)) est terminée. Votre parcours est conservé : contactez SAWALI SMART SYSTEMS pour le prolonger.</p>
+              </div>
+            ) : <Outlet />}
+          </main>
           <footer className="pied-site">
             <div className="pied-grille">
               <div><MarqueCentre /><p style={{ maxWidth: "38ch" }}>Apprendre, voir et comprendre les logiciels de SAWALI SMART SYSTEMS, à votre rythme.</p></div>

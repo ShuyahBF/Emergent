@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "505", "date": "2026-11-30",
+        "titre": "🎓 Centre de formations : images des salles, salles payantes, client et durée d'accès des apprenants",
+        "description": "Chaque salle reçoit une image de présentation (vignette avec sa description sur l'accueil des apprenants) et devient gratuite ou payante (coût). Pour chaque apprenant, le super-administrateur renseigne son client (affiché avec l'état du contrat), fixe un accès illimité ou un nombre de jours, et enregistre les paiements (date, montant, moyen, référence rapprochée des SMS de paiement).",
+        "rubrique": "🎓 Centre de formations, démonstrations et présentations",
+    },
+    {
         "lot": "504.1", "date": "2026-11-29",
         "titre": "🎓 Centre de formations : numéro sans compte annoncé tout de suite",
         "description": "À la connexion par code WhatsApp, le centre vérifie d'abord que le numéro a un compte : sinon une fenêtre invite à créer son compte (numéro repris dans le formulaire), au lieu d'attendre un code qui ne vient pas. Tout compte SAWALI portant ce numéro peut aussi entrer par code.",

@@ -9,12 +9,24 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useTri } from "@/lib/tri";
+import { API } from "@/lib/api";
 import { centreApi, dateHeure, messageErreur } from "./centreApi";
+import { BadgeSalle } from "./Accueil";
 import { useCentre } from "./CentreCadre";
 import Lecteur from "./Lecteur";
 import { Attente, Avatar, Bouton, BoutonIcone, Modale, Pico, ThTri } from "./outils";
 
-const VIDE_SALLE = { type: "formation", nom: "", description: "", ordre: 0, publie: false };
+const VIDE_SALLE = { type: "formation", nom: "", description: "", ordre: 0, publie: false, payant: false, cout: 0 };
+const aujourdhui = () => new Date().toISOString().slice(0, 10);
+const nombre = (n) => Number(n || 0).toLocaleString("fr-FR");
+
+/** Badge de l'état du contrat d'un client SAWALI (actif, en grâce, expiré, suspendu, sans contrat) : texte + pictogramme. */
+function BadgeContrat({ contrat }) {
+  const classe = contrat.statut === "actif" ? "e-fini" : contrat.statut === "sans_contrat" ? "e-non" : contrat.statut === "grace" ? "e-cours" : "e-alerte";
+  return <span className={`badge ${classe}`}><Pico nom={contrat.statut === "actif" ? "ok" : contrat.statut === "sans_contrat" ? "attente" : "alerte"} taille={12} />{contrat.libelle}</span>;
+}
+/** Durée d'accès d'un apprenant, en clair. */
+const accesLisible = (a) => (a?.mode !== "limite" ? "Illimité" : a.expire ? "Expiré" : `${a.jours_restants} j restant(s)`);
 const VIDE_QUESTION = { enonce: "", choix: ["", "", ""], bonne: 0, explication: "", contenu_id: "", publiee: false };
 
 /** Cadre d'un tableau : au-delà de 30 lignes, il défile dans son cadre, en-tête fixe (règle 24). */
@@ -37,6 +49,10 @@ export default function Admin() {
   const [apprenants, setApprenants] = useState(null);
   const [apercu, setApercu] = useState(null);               // contenu ouvert dans le lecteur (aperçu)
   const fichier = useRef(null);
+  const imageSalle = useRef(null);                          // image de présentation choisie dans la fenêtre d'une salle (lot 505)
+  const [clients, setClients] = useState(null);             // clients (tenants) de SAWALI, lus à la première ouverture d'une fiche
+  const [filtreClient, setFiltreClient] = useState("");
+  const [compta, setCompta] = useState(null);               // salles payantes et paiements de l'apprenant ouvert
   const fermerApercu = useCallback(() => setApercu(null), []);      // fonction stable : le lecteur ne se recharge pas à chaque dessin
 
   const charger = useCallback(async () => {
@@ -73,12 +89,12 @@ export default function Admin() {
   const tiroirsSalle = useMemo(() => (arbre?.tiroirs || []).filter((t) => t.salle_id === salleId).map((t) => ({ ...t, nb_contenus: (arbre?.contenus || []).filter((c) => c.tiroir_id === t.id).length })), [arbre, salleId]);
   const contenusTiroir = useMemo(() => (arbre?.contenus || []).filter((c) => c.tiroir_id === tiroirId), [arbre, tiroirId]);
   const lignesSalles = useMemo(() => salles.map((s) => ({ ...s, nb_tiroirs: (arbre?.tiroirs || []).filter((t) => t.salle_id === s.id).length })), [salles, arbre]);
-  const triSalles = useTri(lignesSalles, { ordre: (l) => l.ordre, nom: (l) => l.nom, type: (l) => arbre?.types_salle[l.type], tiroirs: (l) => l.nb_tiroirs, publie: (l) => (l.publie ? "Publié" : "Brouillon") });
+  const triSalles = useTri(lignesSalles, { ordre: (l) => l.ordre, nom: (l) => l.nom, type: (l) => arbre?.types_salle[l.type], tiroirs: (l) => l.nb_tiroirs, cout: (l) => (l.payant ? l.cout : 0), publie: (l) => (l.publie ? "Publié" : "Brouillon") });
   const triTiroirs = useTri(tiroirsSalle, { ordre: (l) => l.ordre, nom: (l) => l.nom, contenus: (l) => l.nb_contenus, publiees: (l) => l.questions_publiees, brouillons: (l) => l.questions_brouillon, publie: (l) => (l.publie ? "Publié" : "Brouillon") });
   const triContenus = useTri(contenusTiroir, { ordre: (l) => l.ordre, titre: (l) => l.titre, type: (l) => arbre?.types_contenu[l.type], taille: (l) => l.taille || 0, publie: (l) => (l.publie ? "Publié" : "Brouillon"), cree: (l) => l.cree_le });
   const difficulteDe = useMemo(() => Object.fromEntries((detail?.difficultes || []).map((x) => [x.question_id, x])), [detail]);
   const triQuestions = useTri(detail?.questions || [], { enonce: (l) => l.enonce, origine: (l) => l.origine, statut: (l) => l.statut, reponses: (l) => difficulteDe[l.id]?.reponses ?? 0, echec: (l) => difficulteDe[l.id]?.taux_echec ?? 0 });
-  const triApprenants = useTri(apprenants || [], { nom: (l) => l.nom, secteur: (l) => l.secteur, ouverts: (l) => l.ouverts, termines: (l) => l.termines, evaluations: (l) => l.evaluations, moyenne: (l) => l.moyenne, vu: (l) => l.vu_le, inscrit: (l) => l.inscrit_le });
+  const triApprenants = useTri(apprenants || [], { nom: (l) => l.nom, secteur: (l) => l.secteur, ouverts: (l) => l.ouverts, termines: (l) => l.termines, evaluations: (l) => l.evaluations, moyenne: (l) => l.moyenne, vu: (l) => l.vu_le, inscrit: (l) => l.inscrit_le, client: (l) => l.client?.nom, acces: (l) => (l.acces?.mode === "limite" ? l.acces.jours_restants : null), paye: (l) => l.paye });
 
   if (!moi.admin) return <Navigate to="/centre" replace />;
   if (!arbre) return <Attente texte="Patientez… chargement du centre" />;
@@ -114,8 +130,58 @@ export default function Admin() {
   const d = fenetre?.donnees;
 
   // ---- enregistrements ----
-  const enregistrerSalle = (e) => { e.preventDefault(); const corps = { type: d.type, nom: d.nom, description: d.description, ordre: Number(d.ordre) || 0, publie: !!d.publie };
-    agir(() => (d.id ? centreApi.put(`/centre/admin/salles/${d.id}`, corps) : centreApi.post("/centre/admin/salles", corps)), `Salle « ${d.nom} » enregistrée.`); };
+  const enregistrerSalle = (e) => {
+    e.preventDefault();
+    const corps = { type: d.type, nom: d.nom, description: d.description, ordre: Number(d.ordre) || 0, publie: !!d.publie, payant: !!d.payant, cout: d.payant ? Number(d.cout) || 0 : 0 };
+    if (corps.payant && corps.cout <= 0) { toast.error("Salle payante : saisissez son coût."); return; }
+    const image = imageSalle.current?.files?.[0];
+    if (image && image.size > 4 * 1048576) { toast.error("Image trop lourde : 4 Mo au plus."); return; }
+    agir(async () => {
+      // La salle est enregistrée d'abord ; l'image de présentation choisie est déposée ensuite
+      const rep = d.id ? await centreApi.put(`/centre/admin/salles/${d.id}`, corps) : await centreApi.post("/centre/admin/salles", corps);
+      const id = d.id || rep.data.id;
+      if (image) { const f = new FormData(); f.append("fichier", image); await centreApi.post(`/centre/admin/salles/${id}/image`, f); }
+    }, `Salle « ${d.nom} » enregistrée${image ? " avec son image" : ""}.`);
+  };
+  const retirerImage = () => agir(() => centreApi.delete(`/centre/admin/salles/${d.id}/image`), "Image de la salle retirée.");
+
+  // ---- Lot 505 : fiche d'un apprenant (client, durée d'accès) et paiements des salles payantes ----
+  const ouvrirFiche = async (a) => {
+    ouvrir("apprenant", { ...a, client_id: a.client?.id || "", limite: a.acces?.mode === "limite", acces_jours: a.acces?.jours || 30, renouveler: false });
+    setFiltreClient("");
+    if (!clients) { try { setClients((await centreApi.get("/centre/admin/clients")).data.clients); } catch (err) { toast.error(messageErreur(err)); } }
+  };
+  const enregistrerFiche = (e) => {
+    e.preventDefault();
+    agir(async () => { await centreApi.put(`/centre/admin/apprenants/${d.id}`, { client_id: d.client_id || null, acces_jours: d.limite ? Number(d.acces_jours) || 0 : null, renouveler: !!d.renouveler }); await chargerApprenants(); },
+         `Fiche de ${d.nom} enregistrée.`);
+  };
+  const ouvrirPaiements = async (a) => {
+    setCompta(null);
+    ouvrir("paiements", { ...a, salle_id: "", date: aujourdhui(), montant: "", moyen: "orange_money", reference: "" });
+    try {
+      const x = (await centreApi.get(`/centre/admin/apprenants/${a.id}/paiements`)).data;
+      setCompta(x);
+      const premiere = x.salles.find((s_) => !s_.ouvert) || x.salles[0];
+      if (premiere) setFenetre((f) => (f ? { ...f, donnees: { ...f.donnees, salle_id: premiere.id, montant: premiere.reste || "" } } : f));
+    } catch (err) { toast.error(messageErreur(err)); }
+  };
+  const enregistrerPaiement = async (e) => {
+    e.preventDefault();
+    setAttente(true);
+    try {
+      const x = (await centreApi.post("/centre/admin/paiements", { user_id: d.id, salle_id: d.salle_id, date: d.date, montant: Number(d.montant) || 0, moyen: d.moyen, reference: d.reference || "" })).data;
+      setCompta(x);
+      saisir({ montant: "", reference: "" });
+      toast.success(x.paiement.preuve === "sms" ? "Paiement enregistré et VÉRIFIÉ par le SMS de paiement reçu." : "Paiement enregistré (déclaré : aucun SMS de paiement ne porte cette référence).");
+      chargerApprenants().catch(() => {});
+    } catch (err) { toast.error(messageErreur(err)); } finally { setAttente(false); }
+  };
+  const retirerPaiement = async (id) => {
+    if (!window.confirm("Supprimer ce paiement ?")) return;
+    try { await centreApi.delete(`/centre/admin/paiements/${id}`); setCompta((await centreApi.get(`/centre/admin/apprenants/${d.id}/paiements`)).data); chargerApprenants().catch(() => {}); toast.success("Paiement supprimé."); }
+    catch (err) { toast.error(messageErreur(err)); }
+  };
   const enregistrerTiroir = (e) => { e.preventDefault(); const corps = { salle_id: d.salle_id, nom: d.nom, description: d.description, ordre: Number(d.ordre) || 0, publie: !!d.publie };
     agir(() => (d.id ? centreApi.put(`/centre/admin/tiroirs/${d.id}`, corps) : centreApi.post("/centre/admin/tiroirs", corps)), `Tiroir « ${d.nom} » enregistré.`); };
   const enregistrerContenu = (e) => {
@@ -185,17 +251,19 @@ export default function Admin() {
           {salles.length === 0 ? <p className="vide">Aucune salle. Créez la première avec le bouton orange « + ».</p> : (
             <Cadre lignes={salles.length}><table>
               <thead><tr><ThTri cle="ordre" {...triSalles} nombre>Ordre</ThTri><ThTri cle="nom" {...triSalles}>Salle</ThTri><ThTri cle="type" {...triSalles}>Type</ThTri>
-                <ThTri cle="tiroirs" {...triSalles} nombre>Tiroirs</ThTri><ThTri cle="publie" {...triSalles}>État</ThTri><th>Actions</th></tr></thead>
+                <ThTri cle="tiroirs" {...triSalles} nombre>Tiroirs</ThTri><ThTri cle="cout" {...triSalles} nombre>Accès</ThTri><ThTri cle="publie" {...triSalles}>État</ThTri><th>Actions</th></tr></thead>
               <tbody>{triSalles.lignes.map((s) => (
                 <tr key={s.id} className={`cliquable ${s.id === salleId ? "ligne-selectionnee" : ""}`} aria-selected={s.id === salleId} onClick={() => setSalleId(s.id)}>
-                  <td className="nombre">{s.ordre}</td><td className="ref">{s.nom}</td><td><Pico nom={s.type} taille={14} /> {arbre.types_salle[s.type]}</td>
-                  <td className="nombre">{s.nb_tiroirs}</td><td><Publie oui={s.publie} /></td>
+                  <td className="nombre">{s.ordre}</td>
+                  <td className="ref">{s.image ? <img className="mini-image" src={`${API}/centre/public/salles/${s.id}/image?v=${s.image}`} alt="" /> : <span className="mini-image"><Pico nom="image" taille={14} /></span>} {s.nom}</td>
+                  <td><Pico nom={s.type} taille={14} /> {arbre.types_salle[s.type]}</td>
+                  <td className="nombre">{s.nb_tiroirs}</td><td className="nombre"><BadgeSalle p={{ payant: s.payant, cout: s.cout, devise: arbre.devise, paye: 0 }} /></td><td><Publie oui={s.publie} /></td>
                   <td><div className="actions" onClick={(e) => e.stopPropagation()}>
                     <BoutonIcone nom="modifier" titre={`Modifier la salle ${s.nom}`} onClick={() => ouvrir("salle", s)} />
                     <BoutonIcone nom="supprimer" titre={`Supprimer la salle ${s.nom}`} variante="danger" onClick={() => supprimer(`la salle « ${s.nom} »`, `/centre/admin/salles/${s.id}`)} />
                   </div></td>
                 </tr>))}</tbody>
-              <tfoot className="totaux"><tr><td className="nombre">{salles.length}</td><td colSpan={2}>salle(s)</td><td className="nombre">{arbre.tiroirs.length}</td><td colSpan={2} /></tr></tfoot>
+              <tfoot className="totaux"><tr><td className="nombre">{salles.length}</td><td colSpan={2}>salle(s)</td><td className="nombre">{arbre.tiroirs.length}</td><td colSpan={3} /></tr></tfoot>
             </table></Cadre>
           )}
 
@@ -327,30 +395,45 @@ export default function Admin() {
       {/* ================================================= 4. APPRENANTS ================================================= */}
       {onglet === "apprenants" && (!apprenants ? <Attente /> : apprenants.length === 0 ? <p className="vide">Aucun inscrit pour le moment. Adresse à communiquer : <b>{window.location.origin}/centre</b></p> : (
         <Cadre lignes={apprenants.length}><table>
-          <thead><tr><ThTri cle="nom" {...triApprenants}>Apprenant</ThTri><ThTri cle="secteur" {...triApprenants}>Secteur</ThTri><ThTri cle="ouverts" {...triApprenants} nombre>Consultés</ThTri>
+          <thead><tr><ThTri cle="nom" {...triApprenants}>Apprenant</ThTri><ThTri cle="client" {...triApprenants}>Client</ThTri><ThTri cle="acces" {...triApprenants} nombre>Accès</ThTri>
+            <ThTri cle="paye" {...triApprenants} nombre>Payé ({arbre.devise})</ThTri><ThTri cle="ouverts" {...triApprenants} nombre>Consultés</ThTri>
             <ThTri cle="termines" {...triApprenants} nombre>Terminés</ThTri><ThTri cle="evaluations" {...triApprenants} nombre>Évaluations</ThTri><ThTri cle="moyenne" {...triApprenants} nombre>Moyenne</ThTri>
-            <ThTri cle="vu" {...triApprenants}>Dernière visite</ThTri><ThTri cle="inscrit" {...triApprenants}>Inscrit le</ThTri><th>Détail</th></tr></thead>
+            <ThTri cle="vu" {...triApprenants}>Dernière visite</ThTri><th>Actions</th></tr></thead>
           <tbody>{triApprenants.lignes.map((a) => (
             <tr key={a.id}>
               <td><span style={{ display: "inline-flex", gap: 10, alignItems: "center" }}><Avatar id={a.avatar} taille={30} /><span><b className="ref">{a.nom}</b><br /><small style={{ color: "var(--doux)" }}>{a.email}</small></span></span></td>
-              <td>{a.secteur || "—"}</td><td className="nombre">{a.ouverts}</td><td className="nombre ok-texte">{a.termines}</td><td className="nombre">{a.evaluations}</td>
+              <td>{a.client ? <><b>{a.client.nom}</b><br /><BadgeContrat contrat={a.client.contrat} /></> : a.client_renseigne ? <span className="badge e-non"><Pico nom="attente" taille={12} />Aucun client</span> : <span className="badge e-brouillon"><Pico nom="alerte" taille={12} />Nouveau : à renseigner</span>}</td>
+              <td className={`nombre ${a.acces?.expire ? "alerte-texte" : ""}`}>{accesLisible(a.acces)}</td><td className="nombre ok-texte">{nombre(a.paye)}</td><td className="nombre">{a.ouverts}</td><td className="nombre ok-texte">{a.termines}</td><td className="nombre">{a.evaluations}</td>
               <td className={`nombre ${a.moyenne !== null && a.moyenne < 70 ? "alerte-texte" : "ok-texte"}`}>{a.moyenne === null ? "—" : `${a.moyenne} %`}</td>
-              <td>{dateHeure(a.vu_le)}</td><td>{dateHeure(a.inscrit_le)}</td>
-              <td><BoutonIcone nom="voir" titre={`Fiche de ${a.nom}`} variante="bleu" onClick={() => ouvrir("apprenant", a)} /></td>
+              <td>{dateHeure(a.vu_le)}</td>
+              <td><div className="actions">
+                <BoutonIcone nom="client" titre={`Fiche de ${a.nom} : client et durée d'accès`} variante="bleu" onClick={() => ouvrirFiche(a)} />
+                <BoutonIcone nom="paiement" titre={`Paiements de ${a.nom} (salles payantes)`} variante="vert" onClick={() => ouvrirPaiements(a)} />
+              </div></td>
             </tr>))}</tbody>
-          <tfoot className="totaux"><tr><td>{triApprenants.lignes.length} apprenant(s)</td><td /><td className="nombre">{apprenants.reduce((n, a) => n + a.ouverts, 0)}</td>
-            <td className="nombre">{apprenants.reduce((n, a) => n + a.termines, 0)}</td><td className="nombre">{apprenants.reduce((n, a) => n + a.evaluations, 0)}</td><td colSpan={4} /></tr></tfoot>
+          <tfoot className="totaux"><tr><td>{triApprenants.lignes.length} apprenant(s)</td><td colSpan={2} /><td className="nombre">{nombre(apprenants.reduce((n, a) => n + a.paye, 0))}</td><td className="nombre">{apprenants.reduce((n, a) => n + a.ouverts, 0)}</td>
+            <td className="nombre">{apprenants.reduce((n, a) => n + a.termines, 0)}</td><td className="nombre">{apprenants.reduce((n, a) => n + a.evaluations, 0)}</td><td colSpan={3} /></tr></tfoot>
         </table></Cadre>
       ))}
 
       {/* ================================================= FENÊTRES ================================================= */}
       {fenetre?.genre === "salle" && (
-        <Modale titre={d.id ? "Modifier la salle" : "Créer une salle"} fermer={() => setFenetre(null)}>
+        <Modale large titre={d.id ? "Modifier la salle" : "Créer une salle"} fermer={() => setFenetre(null)}>
           <form onSubmit={enregistrerSalle} style={{ display: "grid", gap: 12 }}>
             <label className="champ">Type de salle<select value={d.type} onChange={(e) => saisir({ type: e.target.value })}>{Object.entries(arbre.types_salle).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
             <label className="champ">Nom de la salle<input value={d.nom} onChange={(e) => saisir({ nom: e.target.value })} minLength={2} maxLength={80} placeholder="Formations aux logiciels de santé" required autoFocus /></label>
             <label className="champ">Description<textarea value={d.description} onChange={(e) => saisir({ description: e.target.value })} maxLength={600} /></label>
-            <label className="champ">Ordre d'affichage<input type="number" min={0} max={999} value={d.ordre} onChange={(e) => saisir({ ordre: e.target.value })} /></label>
+            <label className="champ">Image de présentation (jpg, png ou webp · 4 Mo au plus){d.image ? " — une image est déjà en place : en choisir une autre la remplace" : ""}
+              <input ref={imageSalle} type="file" accept=".jpg,.jpeg,.png,.webp" style={{ height: "auto", padding: 10 }} />
+            </label>
+            {d.id && d.image && <div className="actions"><img className="mini-image" style={{ width: 112, height: 63 }} src={`${API}/centre/public/salles/${d.id}/image?v=${d.image}`} alt="Image actuelle de la salle" /><Bouton nom="supprimer" variante="danger" onClick={retirerImage}>Retirer l'image</Bouton></div>}
+            <div className="grille2">
+              <label className="champ">Accès à la salle
+                <select value={d.payant ? "payant" : "gratuit"} onChange={(e) => saisir({ payant: e.target.value === "payant" })}><option value="gratuit">Gratuit</option><option value="payant">Payant</option></select>
+              </label>
+              {d.payant && <label className="champ">Coût ({arbre.devise})<input type="number" min={1} step={1} inputMode="numeric" value={d.cout} onChange={(e) => saisir({ cout: e.target.value })} required /></label>}
+              <label className="champ">Ordre d'affichage<input type="number" min={0} max={999} value={d.ordre} onChange={(e) => saisir({ ordre: e.target.value })} /></label>
+            </div>
             <label style={{ display: "flex", gap: 10, alignItems: "center" }}><input type="checkbox" style={{ width: 18, height: 18, padding: 0 }} checked={!!d.publie} onChange={(e) => saisir({ publie: e.target.checked })} />Publiée (visible des apprenants)</label>
             {attente ? <Attente /> : <div className="actions"><Bouton nom="enregistrer" variante="primaire" type="submit">Enregistrer</Bouton><Bouton nom="fermer" onClick={() => setFenetre(null)}>Annuler</Bouton></div>}
           </form>
@@ -422,15 +505,81 @@ export default function Admin() {
         </Modale>
       )}
       {fenetre?.genre === "apprenant" && (
-        <Modale titre={d.nom} fermer={() => setFenetre(null)}>
-          <div className="compte-ligne"><div><b>WhatsApp</b><small>{d.whatsapp || "—"}</small></div>
-            <span className={`badge ${d.whatsapp_verifie ? "e-fini" : "e-non"}`}><Pico nom={d.whatsapp_verifie ? "valide" : "attente"} taille={12} />{d.whatsapp_verifie ? "Vérifié (code reçu)" : "Non vérifié"}</span></div>
-          <div className="compte-ligne"><div><b>Secteur d'activité</b><small>{d.secteur || "—"} · déclaré, non vérifiable</small></div></div>
-          <div className="compte-ligne"><div><b>Souhaite apprendre</b><small>{d.a_apprendre.join(", ") || "—"}</small></div></div>
-          <div className="compte-ligne"><div><b>Utilise déjà</b><small>{d.utilises.join(", ") || "—"}</small></div></div>
-          <div className="compte-ligne"><div><b>Parcours</b><small>{d.ouverts} contenu(s) consulté(s), {d.termines} terminé(s) · {d.evaluations} évaluation(s){d.moyenne !== null ? `, moyenne ${d.moyenne} %` : ""}</small></div></div>
-          {d.corrige_vu_avant > 0 && <p className="alerte-texte" style={{ margin: 0 }}><Pico nom="alerte" taille={14} /> {d.corrige_vu_avant} évaluation(s) passée(s) après lecture du corrigé.</p>}
-          <div className="actions"><Bouton nom="fermer" onClick={() => setFenetre(null)}>Fermer</Bouton></div>
+        <Modale large titre={d.nom} fermer={() => setFenetre(null)}>
+          <form onSubmit={enregistrerFiche} style={{ display: "grid", gap: 12 }}>
+            <div className="compte-ligne"><div><b>WhatsApp</b><small>{d.whatsapp || "—"}</small></div>
+              <span className={`badge ${d.whatsapp_verifie ? "e-fini" : "e-non"}`}><Pico nom={d.whatsapp_verifie ? "valide" : "attente"} taille={12} />{d.whatsapp_verifie ? "Vérifié (code reçu)" : "Non vérifié"}</span></div>
+            <div className="compte-ligne"><div><b>Secteur · logiciels</b><small>{d.secteur || "—"} (déclaré) · veut apprendre : {d.a_apprendre.join(", ") || "—"} · utilise : {d.utilises.join(", ") || "—"}</small></div></div>
+            <div className="compte-ligne"><div><b>Parcours</b><small>Inscrit le {dateHeure(d.inscrit_le)} · {d.ouverts} contenu(s) consulté(s), {d.termines} terminé(s) · {d.evaluations} évaluation(s){d.moyenne !== null ? `, moyenne ${d.moyenne} %` : ""}{d.corrige_vu_avant > 0 ? ` · ${d.corrige_vu_avant} passée(s) après lecture du corrigé` : ""}</small></div></div>
+            <h3><Pico nom="client" /> Client / Tenant</h3>
+            {!clients ? <Attente texte="Patientez… lecture des clients" /> : (
+              <>
+                {clients.length > 10 && <input type="search" placeholder="Chercher un client…" value={filtreClient} onChange={(e) => setFiltreClient(e.target.value)} aria-label="Chercher un client" />}
+                <label className="champ">Client auquel appartient cet apprenant
+                  <select value={d.client_id} onChange={(e) => saisir({ client_id: e.target.value })}>
+                    <option value="">Aucun client</option>
+                    {clients.filter((c) => c.id === d.client_id || !filtreClient.trim() || (c.nom || "").toLowerCase().includes(filtreClient.trim().toLowerCase())).map((c) => <option key={c.id} value={c.id}>{c.nom} — {c.contrat.libelle}</option>)}
+                  </select>
+                </label>
+                {d.client_id && clients.find((c) => c.id === d.client_id) && (() => { const c = clients.find((x) => x.id === d.client_id); return (
+                  <div className="compte-ligne"><div><b>{c.nom}</b><small>{c.contrat.numero ? `Contrat ${c.contrat.numero}` : "Aucun numéro de contrat"}{c.contrat.echeance ? ` · échéance ${new Date(c.contrat.echeance).toLocaleDateString("fr-FR")}` : ""}</small></div><BadgeContrat contrat={c.contrat} /></div>); })()}
+              </>
+            )}
+            <h3><Pico nom="duree" /> Durée de l'accès</h3>
+            <div className="grille2">
+              <label className="champ">Accès au centre
+                <select value={d.limite ? "limite" : "illimite"} onChange={(e) => saisir({ limite: e.target.value === "limite" })}><option value="illimite">Illimité</option><option value="limite">Limité à un nombre de jours</option></select>
+              </label>
+              {d.limite && <label className="champ">Nombre de jours accordés<input type="number" min={1} max={3650} step={1} inputMode="numeric" value={d.acces_jours} onChange={(e) => saisir({ acces_jours: e.target.value })} required /></label>}
+            </div>
+            {d.limite && d.acces?.mode === "limite" && (
+              <>
+                <p className="aide" style={{ margin: 0 }}>Aujourd'hui : {d.acces.expire ? "accès expiré" : `${d.acces.jours_restants} jour(s) restant(s)`}, fin le {dateHeure(d.acces.fin)}. Changer le nombre de jours repart d'aujourd'hui.</p>
+                <label style={{ display: "flex", gap: 10, alignItems: "center" }}><input type="checkbox" style={{ width: 18, height: 18, padding: 0 }} checked={!!d.renouveler} onChange={(e) => saisir({ renouveler: e.target.checked })} />Renouveler : repartir d'aujourd'hui pour la même durée</label>
+              </>
+            )}
+            {attente ? <Attente /> : <div className="actions"><Bouton nom="enregistrer" variante="primaire" type="submit">Enregistrer</Bouton><Bouton nom="fermer" onClick={() => setFenetre(null)}>Fermer</Bouton></div>}
+          </form>
+        </Modale>
+      )}
+      {fenetre?.genre === "paiements" && (
+        <Modale large titre={`Paiements de ${d.nom}`} fermer={() => setFenetre(null)}>
+          {!compta ? <Attente texte="Patientez… lecture des paiements" /> : compta.salles.length === 0 ? (
+            <><p className="vide" style={{ padding: 0 }}>Aucune salle n'est payante. Rendez une salle payante dans « Salles Et Tiroirs » (bouton crayon), avec son coût.</p>
+              <div className="actions"><Bouton nom="fermer" onClick={() => setFenetre(null)}>Fermer</Bouton></div></>
+          ) : (
+            <>
+              {compta.salles.map((x) => (
+                <div className="compte-ligne" key={x.id}><div><b>{x.nom}</b><small>Coût {nombre(x.cout)} {x.devise} · payé {nombre(x.paye)} · reste {nombre(x.reste)}</small></div>
+                  <span className={`badge ${x.ouvert ? "e-fini" : "e-alerte"}`}><Pico nom={x.ouvert ? "ok" : "cadenas"} taille={12} />{x.ouvert ? "Accès ouvert" : "Accès fermé"}</span></div>
+              ))}
+              <h3><Pico nom="ajouter" /> Enregistrer un paiement</h3>
+              <form onSubmit={enregistrerPaiement} style={{ display: "grid", gap: 12 }}>
+                <div className="grille2">
+                  <label className="champ">Salle payante<select value={d.salle_id} onChange={(e) => saisir({ salle_id: e.target.value })} required>{compta.salles.map((x) => <option key={x.id} value={x.id}>{x.nom}</option>)}</select></label>
+                  <label className="champ">Date du paiement<input type="date" value={d.date} max={aujourdhui()} onChange={(e) => saisir({ date: e.target.value })} required /></label>
+                  <label className="champ">Montant ({arbre.devise})<input type="number" min={1} step={1} inputMode="numeric" value={d.montant} onChange={(e) => saisir({ montant: e.target.value })} required /></label>
+                  <label className="champ">Moyen de paiement<select value={d.moyen} onChange={(e) => saisir({ moyen: e.target.value })}>{Object.entries(compta.moyens).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+                </div>
+                <label className="champ">Référence de la transaction (facultatif : rapprochée du SMS de paiement reçu par SAWALI)<input value={d.reference} maxLength={60} placeholder="PP261130.1234.A12345" onChange={(e) => saisir({ reference: e.target.value })} /></label>
+                {attente ? <Attente /> : <div className="actions"><Bouton nom="enregistrer" variante="primaire" type="submit">Enregistrer le paiement</Bouton><Bouton nom="fermer" onClick={() => setFenetre(null)}>Fermer</Bouton></div>}
+              </form>
+              {compta.paiements.length > 0 && (
+                <>
+                  <h3><Pico nom="paiement" /> Paiements enregistrés</h3>
+                  <Cadre lignes={compta.paiements.length}><table>
+                    <thead><tr><th>Date</th><th className="nombre">Montant</th><th>Moyen Et Preuve</th><th>Action</th></tr></thead>
+                    <tbody>{compta.paiements.map((x) => (
+                      <tr key={x.id}><td>{new Date(x.date).toLocaleDateString("fr-FR")}<br /><small style={{ color: "var(--doux)" }}>{compta.salles.find((y) => y.id === x.salle_id)?.nom || "—"}</small></td><td className="nombre ok-texte">{nombre(x.montant)}</td>
+                        <td className="cellule-longue" style={{ minWidth: 0 }}>{compta.moyens[x.moyen] || x.moyen}{x.reference && <> · <small className="ref">{x.reference}</small></>}<br />
+                          {x.preuve === "sms" ? <span className="badge e-fini"><Pico nom="valide" taille={12} />Vérifié par SMS</span> : <span className="badge e-non"><Pico nom="modifier" taille={12} />Déclaré</span>}</td>
+                        <td><BoutonIcone nom="supprimer" titre="Supprimer ce paiement" variante="danger" onClick={() => retirerPaiement(x.id)} /></td></tr>))}</tbody>
+                    <tfoot className="totaux"><tr><td>{compta.paiements.length} paiement(s)</td><td className="nombre">{nombre(compta.paiements.reduce((n, x) => n + x.montant, 0))}</td><td colSpan={2} /></tr></tfoot>
+                  </table></Cadre>
+                </>
+              )}
+            </>
+          )}
         </Modale>
       )}
       {apercu && <Lecteur contenu={apercu} fermer={fermerApercu} />}

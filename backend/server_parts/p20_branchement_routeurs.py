@@ -648,6 +648,11 @@ _attach_parc(api=api, db=db, get_current_user=get_current_user, fonction_active=
              envoyer_email=_parc_envoyer_email, notifier_admin=_parc_notifier_admin,
              client_ip=_client_ip_from_request)
 
+# Lot 513 — Pannes (incidents) du parc informatique, déclaration par WhatsApp et MTTR — routes/parc_incidents.py
+from routes.parc_incidents import attach_parc_incidents_routes as _attach_parc_incidents  # noqa: E402
+_attach_parc_incidents(api=api, db=db, get_current_user=get_current_user, fonction_active=_fonction_active,
+                       slugify_code=_slugify_code, is_admin_like=_is_admin_or_superviseur, notifier_admin=_parc_notifier_admin)
+
 # Lot 44 — « Voir en tant que » (super-admin, lecture seule par défaut, journal) et comptes
 # de test en un clic : routes/voir_en_tant_que.py. Le contrôle des sessions « en tant que »
 # est un intergiciel HTTP placé devant toutes les routes (ajouté au plus près des routes).

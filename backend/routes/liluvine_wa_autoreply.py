@@ -540,6 +540,18 @@ async def autoreply_to_inbound(
         except Exception as exc:  # noqa: BLE001 — une panne ici ne doit jamais bloquer la réponse habituelle
             logger.warning("[wa_autoreply] commande HFSQL par WhatsApp échouée : %s", exc)
 
+    # Lot 513 — DÉCLARATION DE PANNE PAR WHATSAPP (comme GeMAO) : « PANNE <n° d'inventaire> <description> » d'un numéro connu d'un client dont le
+    # Parc informatique est activé : la panne est enregistrée (INC-…), l'équipement passe « En panne », l'équipe est prévenue. Autre phrase : traitement habituel.
+    if (inbound_doc.get("message_type") or "text") == "text":
+        try:
+            import parc_incidents_wa_pont
+            rep_panne = await parc_incidents_wa_pont.traiter(db, phone_digits, text)
+            if rep_panne:
+                await _send_mirrored(from_num, rep_panne, "parc_panne")
+                return {"ok": True, "reason": "parc_panne", "autoreply": True}
+        except Exception as exc:  # noqa: BLE001 — une panne ici ne doit jamais bloquer la réponse habituelle
+            logger.warning("[wa_autoreply] déclaration de panne par WhatsApp échouée : %s", exc)
+
     # Lot 457 — consignes à Liluvine données PAR WHATSAPP : seul un numéro autorisé par l'administrateur, et seulement avec « consigne… » ou en réponse OUI / NON à une
     # proposition récente ; rien n'est activé ni envoyé sans confirmation. Toute autre phrase suit le traitement habituel.
     if (inbound_doc.get("message_type") or "text") == "text":

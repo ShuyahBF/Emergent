@@ -18,6 +18,18 @@
 
 NOUVEAUTES = [
     {
+        "lot": "513", "date": "2026-12-01",
+        "titre": "🖥️ Parc informatique : pannes, MTTR et déclaration par WhatsApp",
+        "description": "Onglets Pannes et MTTR : chaque incident va du signalement à la remise en service, relié à son intervention ; temps moyen de rétablissement, MTBF et disponibilité par catégorie, site ou fabricant. Un client peut déclarer par WhatsApp : « PANNE n° d'inventaire description ».",
+        "rubrique": "🖥️ Parc informatique — pannes et MTTR",
+    },
+    {
+        "lot": "513", "date": "2026-12-01",
+        "titre": "📞 Liluvine au téléphone : annonce courte et directives",
+        "description": "Annonce par défaut « Bonjour, SAWALI, je suis Liluvine, je vous écoute. » ; longueur maximale des réponses et directives de réponse réglables (bouton « Utiliser l'annonce recommandée » si l'ancienne annonce longue est enregistrée).",
+        "rubrique": "🤖📞 Liluvine décroche les appels WhatsApp",
+    },
+    {
         "lot": "512.4", "date": "2026-11-30",
         "titre": "🎓 Centre : sélection liée salles, tiroirs et contenus",
         "description": "Choisir une salle filtre l'onglet Tiroirs (titre « Tiroirs de la salle … ») ; choisir un tiroir filtre l'onglet Contenus (titre « Contenus du tiroir … »). Les pastilles des onglets indiquent le nombre de lignes affichées et chaque recherche porte sur les lignes de son onglet.",

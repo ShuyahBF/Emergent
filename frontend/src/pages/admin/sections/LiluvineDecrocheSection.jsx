@@ -61,6 +61,9 @@ export default function LiluvineDecrocheSection() {
         liluvine_decroche_ouverture_fin: e.ouverture_fin || "18:00",
         liluvine_decroche_jours: e.jours || [1, 2, 3, 4, 5, 6],
         liluvine_decroche_accueil: e.accueil || "",
+        // Lot 513 — directives de réponse (texte libre) et longueur maximale d'une réponse au téléphone
+        liluvine_decroche_directives: s.liluvine_decroche_directives || e.directives || "",
+        liluvine_decroche_max_mots: e.max_mots || 25,
         liluvine_decroche_duree_max_min: Math.round((e.duree_max_s || 300) / 60),
         liluvine_decroche_silence_s: e.silence_s || 20,
         liluvine_decroche_voix: e.voix || "auto",
@@ -117,6 +120,7 @@ export default function LiluvineDecrocheSection() {
       liluvine_decroche_duree_max_min: Math.min(30, Math.max(1, Number(form.liluvine_decroche_duree_max_min) || 5)),
       liluvine_decroche_silence_s: Math.min(120, Math.max(5, Number(form.liluvine_decroche_silence_s) || 20)),
       liluvine_decroche_max_simultanes: Math.min(5, Math.max(1, Number(form.liluvine_decroche_max_simultanes) || 2)),
+      liluvine_decroche_max_mots: Math.min(80, Math.max(8, Number(form.liluvine_decroche_max_mots) || 25)),
     });
     await charger();
   }, () => "Réglages enregistrés");
@@ -262,9 +266,29 @@ export default function LiluvineDecrocheSection() {
       </div>
 
       <label className="block text-xs">
-        <span className="font-semibold text-slate-700">Message d'accueil</span>
-        <textarea rows={2} value={form.liluvine_decroche_accueil} onChange={(e) => maj("liluvine_decroche_accueil", e.target.value)} className={champ} />
+        <span className="font-semibold text-slate-700">Annonce de décroché (courte)</span>
+        <textarea rows={2} value={form.liluvine_decroche_accueil} onChange={(e) => maj("liluvine_decroche_accueil", e.target.value)} className={champ}
+          placeholder="Bonjour, SAWALI, je suis Liluvine, je vous écoute." />
+        <span className="mt-1 flex flex-wrap items-center gap-2 text-slate-500">
+          La première phrase que l'appelant entend : gardez-la brève. Vide = annonce recommandée.
+          <button type="button" className="rounded-full border border-violet-300 px-2 py-0.5 text-violet-700 hover:bg-violet-50" data-testid="decroche-annonce-courte"
+            onClick={() => maj("liluvine_decroche_accueil", "Bonjour, SAWALI, je suis Liluvine, je vous écoute.")}>Utiliser l'annonce recommandée</button>
+        </span>
       </label>
+
+      <div className="grid gap-3 sm:grid-cols-[1fr_12rem] text-xs">
+        <label className="block">
+          <span className="font-semibold text-slate-700">Directives de réponse (facultatif)</span>
+          <textarea rows={3} maxLength={1500} value={form.liluvine_decroche_directives} onChange={(e) => maj("liluvine_decroche_directives", e.target.value)} className={champ}
+            placeholder="Ex. : Va droit au but. Ne cite jamais de prix par téléphone. Pour une panne, demande le numéro d'inventaire puis propose d'écrire « PANNE … » sur WhatsApp." />
+          <span className="mt-1 block text-slate-500">Ajoutées au prompt de Liluvine pendant l'appel et prioritaires sur son style habituel.</span>
+        </label>
+        <label className="block">
+          <span className="font-semibold text-slate-700">Mots au plus par réponse</span>
+          <input type="number" min="8" max="80" value={form.liluvine_decroche_max_mots} onChange={(e) => maj("liluvine_decroche_max_mots", e.target.value)} className={champ} data-testid="decroche-max-mots" />
+          <span className="mt-1 block text-slate-500">25 = une ou deux phrases courtes. Une réponse plus longue est raccourcie à la fin d'une phrase.</span>
+        </label>
+      </div>
 
       <div className="grid gap-3 sm:grid-cols-3 text-xs">
         <label className="block">

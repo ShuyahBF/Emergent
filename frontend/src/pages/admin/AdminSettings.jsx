@@ -179,6 +179,7 @@ const NEW_LOTS = {
   "📅 Rendez-vous fictifs — Liluvine": "211",   // lot 211 : programme de rendez-vous fictifs préparé chaque matin dès 6 h
   "🧩 Offre du client — Liluvine": "210.3",   // lot 210.3 : avis du propriétaire (« rappel 1,2 ») et montant par client ; lot 210.2 : message paramétrable et modèle Meta associé ; lot 210.1 : fin de mois calendaire ; lot 210 : durée, échéance et rappels WhatsApp aux décisionnaires ; lot 169 : copie de la liste d'un client à un autre ; lot 163 : logiciels, produits et services du client connus de Liluvine ; assistance refusée si contrat pas à jour
   "💬 Ligne VIP — contrat valide": "158",   // lot 158 : ligne VIP réservée aux contrats valides, message paramétrable, canal choisi dans la conversation
+  "🖥️ Parc informatique — pannes et MTTR": "513",   // lot 513 : pannes, interventions reliées, MTTR, déclaration par WhatsApp
   "🖥️ Parc informatique — sites": "146",   // lot 146 : rupture par nom de site, renommage, complément depuis Loois
   "🖼️ Cadre des cartes": "136",   // lot 136 : filet autour des cartes, couleur réglable
   "🔑 Postes Loois sans clé client (alerte)": "118",   // lot 118 : Ignorer / Réactiver un poste, bouton × ; lot 89 : alerte admin + superviseur, aucun message sur le poste
@@ -263,6 +264,7 @@ const NEW_SECTIONS = {
   "📅 Rendez-vous fictifs — Liluvine": "2026-10-16",   // lot 211
   "🧩 Offre du client — Liluvine": "2026-10-16",   // lot 210 (lot 169 : 2026-10-15 ; lot 163 : 2026-10-14)
   "💬 Ligne VIP — contrat valide": "2026-10-14",   // lot 158
+  "🖥️ Parc informatique — pannes et MTTR": "2026-12-01",   // lot 513
   "🖥️ Parc informatique — sites": "2026-10-14",   // lot 146
   "🖼️ Cadre des cartes": "2026-10-13",   // lot 136
   "🔑 Postes Loois sans clé client (alerte)": "2026-10-12",   // lot 118 (créée au lot 89)
@@ -400,6 +402,7 @@ const NEW_DESCRIPTIONS = {
   "📅 Rendez-vous fictifs — Liluvine": "Chaque matin dès 6 h, Liluvine prépare 2 à 4 rendez-vous fictifs par jour ouvré pour la semaine (réunions, formations, dépannages, suivis, assistances…) dans l'agenda Google relié ; sans invité ni notification ; à activer ici.",
   "🧩 Offre du client — Liluvine": "Liste des logiciels, produits et services de chaque client (fiche client → SMART Communications) : Liluvine ne pose plus de questions sur nos produits ; contrat pas à jour + demande d'assistance = refus signé par l'assistant IA, ticket et escalade (à activer ici) ; rappels d'échéance des produits : récapitulatif pour avis du propriétaire (« rappel 1,2 ») puis WhatsApp aux décisionnaires, avec montant par client (lots 210 à 210.3).",
   "💬 Ligne VIP — contrat valide": "La ligne Liluvine VIP est réservée aux clients dont le contrat est valide : message automatique paramétrable et activable, canal choisi dans la conversation, réponse forcée sur la ligne standard avec notification (lot 158).",
+  "🖥️ Parc informatique — pannes et MTTR": "Déclarer une panne (portail ou WhatsApp « PANNE n° description »), la prendre en charge, la relier à son intervention, puis suivre le MTTR, la disponibilité et le MTBF par catégorie, site ou fabricant (lot 513).",
   "🖥️ Parc informatique — sites": "Équipements du Parc informatique regroupés par nom de site ; « Renommer / Définir le site » pour tout un groupe ; « Compléter les sites (Loois) » reprend le site du dernier signal des machines sans site (lot 146).",
   "🖼️ Cadre des cartes": "Mince filet foncé autour des cartes d'information (noir par défaut, gris foncé, bleu ou aucun) : le gris sur gris se distinguait mal ; réglage commun à tous les écrans (lot 136).",
   "🔑 Postes Loois sans clé client (alerte)": "« Ignorer ce poste » (serveur, clé commune voulue) : il reste listé, grisé, et se réactive d'un clic ; bouton × sur l'alerte (lot 118).",
@@ -1840,6 +1843,19 @@ export default function AdminSettings() {
             Sur l'en-tête d'un groupe, <b>Renommer le site</b> / <b>Définir le site</b> change le site de toutes les machines du groupe.
             Le bouton <b>Compléter les sites (Loois)</b> renseigne le site des machines Loois qui n'en ont pas, d'après leur dernier signal (ou la clé client).
             Les sites saisis à la main ne sont jamais écrasés par Loois.</p>
+          <Link to="/admin/parc" className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700">
+            <MapPin className="h-3.5 w-3.5" /> Ouvrir le parc informatique
+          </Link>
+        </div>
+      </Filterable>
+
+      {/* Lot 513 — Parc informatique : pannes, MTTR et déclaration par WhatsApp (rubrique d'information et accès à l'écran) */}
+      <Filterable title="🖥️ Parc informatique — pannes et MTTR" anchorId="s-parc-pannes" category="modules">
+        <div className="space-y-2 text-sm text-slate-700">
+          <p>Dans <b>Parc informatique</b>, l'onglet <b>Pannes</b> enregistre chaque incident (n° INC), de son signalement à la remise en service ;
+            l'onglet <b>MTTR</b> calcule le temps moyen de rétablissement, la médiane, le délai de prise en charge, le MTBF et la disponibilité, par catégorie, site, fabricant ou équipement (export CSV).</p>
+          <p><b>Par WhatsApp</b> : un utilisateur du client écrit à Liluvine <code>PANNE &lt;n° d'inventaire&gt; &lt;ce qui ne va pas&gt;</code>. Son numéro WhatsApp doit être celui d'un compte ou d'un responsable du client,
+            et la fonction « Parc informatique » doit être activée pour ce client. Une intervention créée depuis la panne (bouton « Traiter ») la clôture quand l'équipement est remis en service.</p>
           <Link to="/admin/parc" className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700">
             <MapPin className="h-3.5 w-3.5" /> Ouvrir le parc informatique
           </Link>

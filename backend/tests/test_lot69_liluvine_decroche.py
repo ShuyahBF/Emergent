@@ -63,7 +63,7 @@ def test_reglages_par_defaut():
     c = ld.reglages_decroche({})
     assert c["actif"] is False and c["mode"] == "delai" and c["delai_s"] == 20
     assert c["duree_max_s"] == 300 and c["silence_s"] == 20 and c["max_simultanes"] == 2
-    assert c["accueil"].startswith("Bonjour, ici Liluvine") and c["resume_proprio"] and c["transfert_actif"]
+    assert c["accueil"].startswith("Bonjour, SAWALI, je suis Liluvine") and c["resume_proprio"] and c["transfert_actif"]
     assert c["lignes"] == [] and c["jours"] == [1, 2, 3, 4, 5, 6]
     # Valeurs hors bornes ramenées dans les limites, mode inconnu → délai
     c = ld.reglages_decroche({"liluvine_decroche_delai_s": 500, "liluvine_decroche_mode": "x",

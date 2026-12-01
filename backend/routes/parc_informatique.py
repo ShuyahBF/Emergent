@@ -310,6 +310,7 @@ class InterventionIn(BaseModel):
     recommandations: Optional[str] = Field(None, max_length=4000)
     etat_apres: Optional[Literal["en_service", "en_panne", "en_reparation", "en_stock", "reforme"]] = None
     responsable: Optional[ResponsableIn] = None
+    incident_id: Optional[str] = None            # lot 513 : panne (INC-…) que cette intervention traite
 
 
 class CategorieIn(BaseModel):
@@ -821,6 +822,9 @@ def attach_parc_routes(*, api, db, get_current_user, fonction_active=None,
         if await db.parc_interventions.find_one({"equipement_ids": eid}, {"_id": 1}):
             raise HTTPException(status_code=409, detail="Cet équipement a un historique d'interventions : "
                                                         "passez-le à l'état « Réformé » au lieu de le supprimer")
+        if await db.parc_incidents.find_one({"equipement_id": eid}, {"_id": 1}):      # lot 513 : l'historique des pannes sert au MTTR
+            raise HTTPException(status_code=409, detail="Cet équipement a un historique de pannes : "
+                                                        "passez-le à l'état « Réformé » au lieu de le supprimer")
         await db.parc_equipements.delete_one({"id": eid})
         return {"ok": True}
 
@@ -905,6 +909,9 @@ def attach_parc_routes(*, api, db, get_current_user, fonction_active=None,
             maj["etat"] = iv["etat_apres"]
         await db.parc_equipements.update_many({"id": {"$in": iv["equipement_ids"]}, "tenant_id": iv["tenant_id"]},
                                               {"$set": maj})
+        # Lot 513 : intervention terminée + équipement « en service » après → les pannes reliées sont rétablies (heure de fin)
+        from routes.parc_incidents import cloturer_apres_intervention
+        await cloturer_apres_intervention(db, iv)
 
     def _responsable(data: Optional[ResponsableIn], defaut: Dict[str, Any]) -> Dict[str, Any]:
         r = {k: ((getattr(data, k) if data else None) or "").strip() or (defaut.get(k) or "")
@@ -944,6 +951,9 @@ def attach_parc_routes(*, api, db, get_current_user, fonction_active=None,
                "photos": [], "rapport": None, "signature": None, "envois": [],
                "auteur": {"id": user["id"], "nom": _auteur(user)}, "cree_le": _maintenant(), "maj_le": _maintenant()}
         await db.parc_interventions.insert_one(dict(doc))
+        if data.incident_id:                                           # lot 513 : l'intervention prend en charge la panne
+            from routes.parc_incidents import relier_intervention
+            await relier_intervention(db, tenant_id, data.incident_id, doc)
         await _reporter_etat(doc)
         return _presenter(doc)
 

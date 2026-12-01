@@ -20,6 +20,7 @@ import { toast } from "sonner";
 import { Download, Loader2, Monitor, Pencil, Plus, Search, Trash2, Upload, Wrench, X } from "lucide-react";
 import { apiClient } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import ParcPannes from "@/components/ParcPannes";
 import ParcInterventions, { BadgeSignature, ETATS, FormulaireIntervention, PhotosParc, TYPES, champ, dateHeureFr, erreur, telecharger } from "@/components/ParcInterventions";
 
 import { Pencil as Ico15Pencil, X as Ico15X } from "lucide-react";
@@ -371,13 +372,15 @@ export default function ParcInformatique() {
         )}
       </div>
       <div className="flex gap-1 border-b border-slate-200">
-        {[["equipements", `Équipements (${donnees?.total ?? "…"})`], ["interventions", "Interventions"]].map(([k, l]) => (
+        {[["equipements", `Équipements (${donnees?.total ?? "…"})`], ["pannes", "Pannes"], ["interventions", "Interventions"], ["mttr", "MTTR"]].map(([k, l]) => (
           <button key={k} type="button" onClick={() => setOnglet(k)} data-testid={`parc-onglet-${k}`}
             className={`-mb-px border-b-2 px-3 py-2 text-sm ${onglet === k ? "border-indigo-600 font-semibold text-indigo-700" : "border-transparent text-slate-500"}`}>{l}</button>
         ))}
       </div>
 
-      {onglet === "interventions" ? (
+      {onglet === "pannes" || onglet === "mttr" ? (
+        <ParcPannes vue={onglet} compteClientId={compte} equipements={equipements} admin={clients.admin} onChange={charger} />
+      ) : onglet === "interventions" ? (
         <ParcInterventions compteClientId={compte} equipements={equipements} onChange={charger} />
       ) : (
         <>

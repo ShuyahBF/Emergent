@@ -135,14 +135,14 @@ const VIDE = { equipement_ids: [], type_intervention: "curative", debut: "", fin
   pieces: [], resultat: "", recommandations: "", etat_apres: "", responsable: { nom: "", fonction: "", telephone: "", email: "" } };
 
 // Formulaire d'intervention (nouvelle ou existante) ; `equipementsInitiaux` : ids présélectionnés
-export function FormulaireIntervention({ intervention, equipements, compteClientId, equipementsInitiaux, onClose, onEnregistre }) {
+export function FormulaireIntervention({ intervention, equipements, compteClientId, equipementsInitiaux, incidentId, problemeInitial, onClose, onEnregistre }) {
   const [iv, setIv] = useState(intervention);
   const [f, setF] = useState(() => (intervention ? {
     ...VIDE, ...intervention, debut: versChamp(intervention.debut), fin: versChamp(intervention.fin),
     etat_apres: intervention.etat_apres || "", responsable: { ...VIDE.responsable, ...(intervention.responsable || {}) },
     probleme: intervention.probleme || "", actions: intervention.actions || "", resultat: intervention.resultat || "",
     recommandations: intervention.recommandations || "",
-  } : { ...VIDE, equipement_ids: equipementsInitiaux || [] }));
+  } : { ...VIDE, equipement_ids: equipementsInitiaux || [], probleme: problemeInitial || "" }));
   const [suggestions, setSuggestions] = useState([]);
   const [filtre, setFiltre] = useState("");
   const [occupe, setOccupe] = useState(false);
@@ -171,7 +171,7 @@ export function FormulaireIntervention({ intervention, equipements, compteClient
     const corps = { equipement_ids: f.equipement_ids, type_intervention: f.type_intervention, debut: f.debut || null, fin: f.fin || null,
       equipe: f.equipe, probleme: f.probleme, actions: f.actions, resultat: f.resultat, recommandations: f.recommandations,
       pieces: f.pieces.filter((p) => p.designation.trim()).map((p) => ({ ...p, quantite: Number(p.quantite) || 1 })),
-      etat_apres: f.etat_apres || null, responsable: f.responsable };
+      etat_apres: f.etat_apres || null, responsable: f.responsable, ...(incidentId && !iv ? { incident_id: incidentId } : {}) };   // lot 513 : panne traitée par cette intervention
     try {
       const r = iv ? await apiClient.put(`/me/parc/interventions/${iv.id}`, corps) : await apiClient.post("/me/parc/interventions", corps);
       toast.success(iv ? "Intervention mise à jour" : `Intervention ${r.data.numero} créée`);

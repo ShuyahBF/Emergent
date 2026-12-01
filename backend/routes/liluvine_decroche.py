@@ -59,7 +59,10 @@ MODELE_LLM = "claude-haiku-4-5-20251001"
 # Fréquence de travail de la détection de parole et de la transcription (16 kHz mono)
 FREQ_ANALYSE = 16000
 # Accueil par défaut
-ACCUEIL_DEFAUT = "Bonjour, ici Liluvine, l'assistante de SAWALI. Comment puis-je vous aider ?"
+# Lot 513 (propriétaire, 01/12/2026) : l'annonce reste COURTE (l'appelant veut parler, pas écouter) ; elle se règle dans Paramètres (« Message d'accueil »).
+ACCUEIL_DEFAUT = "Bonjour, SAWALI, je suis Liluvine, je vous écoute."
+# Lot 513 : longueur maximale d'une réponse au téléphone, en mots (réglable de 8 à 80) ; les directives libres s'ajoutent au prompt de l'appel
+MAX_MOTS_DEFAUT = 25
 # Modes de décroché
 MODES = ("toujours", "delai", "hors_heures")
 # Modèles de transcription proposés (OpenAI)
@@ -88,6 +91,13 @@ CONSIGNE_TELEPHONE = (
     f"dis au revoir en une phrase et termine ta réponse par {MARQUEUR_FIN}.\n"
     "- N'invente jamais d'informations ; ne donne aucune donnée confidentielle."
 )
+def consigne_longueur(max_mots: int) -> str:
+    """Lot 513 — consigne de BRIÈVETÉ au téléphone : l'appelant veut une réponse, pas un discours."""
+    return (f"\n- LONGUEUR : {int(max_mots)} mots au plus par réponse (une ou deux phrases courtes). Réponds d'abord à la question, "
+            "sans introduction, sans reformuler ce que l'appelant vient de dire, sans formule de politesse superflue (« n'hésitez pas à… »). "
+            "Si la réponse est longue, donne l'essentiel puis propose de l'envoyer par WhatsApp.")
+
+
 # Consigne « transmettre à un humain » (option activée) ou repli (option désactivée)
 CONSIGNE_HUMAIN = (
     "\n- Si la personne demande à parler à un humain, à un conseiller ou au responsable, ou si tu ne peux "
@@ -161,6 +171,9 @@ def reglages_decroche(s: Dict[str, Any]) -> Dict[str, Any]:
         "ouverture_fin": s.get("liluvine_decroche_ouverture_fin") or s.get("business_close_time") or "18:00",
         "jours": _jours(s.get("liluvine_decroche_jours")),
         "accueil": (s.get("liluvine_decroche_accueil") or "").strip() or ACCUEIL_DEFAUT,
+        # Lot 513 — directives de réponse (texte libre ajouté au prompt de l'appel) et longueur maximale d'une réponse (mots)
+        "directives": (s.get("liluvine_decroche_directives") or "").strip()[:1500],
+        "max_mots": ap._entier(s.get("liluvine_decroche_max_mots"), MAX_MOTS_DEFAUT, 8, 80),
         "duree_max_s": ap._entier(s.get("liluvine_decroche_duree_max_min"), 5, 1, 30) * 60,
         "silence_s": ap._entier(s.get("liluvine_decroche_silence_s"), 20, 5, 120),
         "voix": (s.get("liluvine_decroche_voix") or "auto").strip() or "auto",
@@ -374,14 +387,19 @@ async def transcrire(wav: bytes, s: Dict[str, Any], cfg: Dict[str, Any]) -> Tupl
     raise RuntimeError(erreur or "transcription impossible")
 
 
-async def repondre_llm(systeme: str, historique: List[Dict[str, str]], texte: str) -> Dict[str, Any]:
+def jetons_pour(max_mots: int) -> int:
+    """Plafond de jetons d'une réponse parlée : ~2,6 jetons par mot en français (marqueurs [FIN] / [HUMAIN] compris), entre 60 et 220."""
+    return max(60, min(220, round(max_mots * 2.6)))
+
+
+async def repondre_llm(systeme: str, historique: List[Dict[str, str]], texte: str, max_tokens: int = 220) -> Dict[str, Any]:
     """Réponse de Liluvine (même chemin que l'auto-réponse WhatsApp : ia_client, Claude Haiku).
     Renvoie {texte, entree, sortie} (jetons consommés)."""
     from ia_client import LlmChat, UserMessage, cle_ia
     if not cle_ia("anthropic"):
         raise RuntimeError("clé ANTHROPIC_API_KEY absente")
     chat = LlmChat(session_id=f"appel-{uuid.uuid4()}", system_message=systeme,
-                   initial_messages=historique).with_model("anthropic", MODELE_LLM).with_params(max_tokens=220)
+                   initial_messages=historique).with_model("anthropic", MODELE_LLM).with_params(max_tokens=max_tokens)
     rep = await asyncio.wait_for(chat.send_message_with_tools(UserMessage(text=texte)), timeout=25)
     return {"texte": rep.content or "", "entree": rep.usage.input_tokens, "sortie": rep.usage.output_tokens}
 
@@ -441,9 +459,12 @@ async def synthese_vocale(texte: str, s: Dict[str, Any], cfg: Dict[str, Any]) ->
 
 def assembler_prompt(base: str, *, contact_nom: Optional[str], telephone: str, plateforme: Optional[str],
                      ligne: Optional[Dict[str, Any]], connaissances: str = "",
-                     consignes_ligne: str = "", transfert: bool = True) -> str:
+                     consignes_ligne: str = "", transfert: bool = True, max_mots: int = MAX_MOTS_DEFAUT,
+                     directives: str = "") -> str:
     """Prompt système d'un appel (fonction pure, testée)."""
-    morceaux = [(base or "").strip(), CONSIGNE_TELEPHONE, CONSIGNE_HUMAIN if transfert else CONSIGNE_SANS_HUMAIN]
+    morceaux = [(base or "").strip(), CONSIGNE_TELEPHONE, consigne_longueur(max_mots), CONSIGNE_HUMAIN if transfert else CONSIGNE_SANS_HUMAIN]
+    if (directives or "").strip():       # lot 513 : directives du propriétaire, prioritaires sur le style par défaut
+        morceaux.append("\n\n[Directives de réponse de SAWALI — à respecter en priorité]\n" + directives.strip())
     if connaissances:
         morceaux.append("\n\n" + connaissances.strip())
     if contact_nom and re.fullmatch(r"\+?[\d\s().-]+", contact_nom):
@@ -548,6 +569,27 @@ def style_telephone(texte: str, *, deja_salue: bool) -> str:
     return une_seule_question(t)
 
 
+def limiter_mots(texte: str, max_mots: int) -> str:
+    """Lot 513 — filet de sécurité : une réponse parlée dépasse rarement la limite, mais si c'est le cas on la raccourcit à la FIN d'une phrase.
+    On garde toujours la première phrase ; si la réponse se termine par une QUESTION, elle est conservée (l'appelant doit savoir quoi répondre)."""
+    phrases = [m.strip() for m in re.split(r"(?<=[.!?…])\s+", texte or "") if m.strip()]
+    mots = lambda t: len(t.split())  # noqa: E731
+    if mots(texte or "") <= max_mots * 1.4 or len(phrases) < 2:
+        return (texte or "").strip()
+    budget = max_mots * 1.4
+    question = phrases[-1] if phrases[-1].endswith("?") else ""
+    gardees: List[str] = []
+    reste = budget - (mots(question) if question else 0)
+    for ph in phrases[: len(phrases) - (1 if question else 0)]:
+        if gardees and mots(ph) > reste:
+            break
+        gardees.append(ph)
+        reste -= mots(ph)
+    if question and not gardees:
+        return question
+    return " ".join(gardees + ([question] if question else [])).strip()
+
+
 def decouper_phrases(texte: str) -> List[str]:
     """Découpe une réponse en phrases (la première est dite pendant que la suivante est synthétisée)."""
     morceaux = [m.strip() for m in re.split(r"(?<=[.!?…])\s+", texte or "") if m.strip()]
@@ -593,7 +635,8 @@ async def prompt_de_l_appel(db, s: Dict[str, Any], appel: Dict[str, Any]) -> str
     return assembler_prompt(base, contact_nom=(contact or {}).get("name") or appel.get("contact_nom"),
                             telephone=appel.get("telephone") or "", plateforme=plateforme, ligne=ligne,
                             connaissances=connaissances, consignes_ligne=consignes,
-                            transfert=reglages_decroche(s)["transfert_actif"])
+                            transfert=reglages_decroche(s)["transfert_actif"],
+                            max_mots=reglages_decroche(s)["max_mots"], directives=reglages_decroche(s)["directives"])
 
 
 # ---------------------------------------------------------------------------
@@ -983,12 +1026,12 @@ class Conversation:
             # b. Réponse de Liluvine (prompt système + consigne téléphone + historique)
             try:
                 hist = historique_llm(transcription[:-1])
-                rep = await repondre_llm(prompt, hist, texte)
+                rep = await repondre_llm(prompt, hist, texte, jetons_pour(cfg["max_mots"]))
                 mesures["llm_entree"] += int(rep.get("entree") or 0)
                 mesures["llm_sortie"] += int(rep.get("sortie") or 0)
                 reponse, marque = analyser_reponse(rep.get("texte") or "")
                 # Lot 70 — style oral : pas de seconde salutation, une seule question à la fois
-                reponse = style_telephone(reponse, deja_salue=any(x["qui"] == "liluvine" for x in transcription))
+                reponse = limiter_mots(style_telephone(reponse, deja_salue=any(x["qui"] == "liluvine" for x in transcription)), cfg["max_mots"])
             except Exception:  # noqa: BLE001
                 logger.warning("[liluvine_decroche] réponse IA impossible", exc_info=True)
                 reponse, marque = TEXTE_ERREUR, "erreur"
@@ -1126,6 +1169,7 @@ CHAMPS = {
     "liluvine_decroche_actif": bool, "liluvine_decroche_lignes": list, "liluvine_decroche_mode": str,
     "liluvine_decroche_delai_s": int, "liluvine_decroche_ouverture_debut": str,
     "liluvine_decroche_ouverture_fin": str, "liluvine_decroche_jours": str, "liluvine_decroche_accueil": str,
+    "liluvine_decroche_directives": str, "liluvine_decroche_max_mots": int,      # lot 513
     "liluvine_decroche_duree_max_min": int, "liluvine_decroche_silence_s": int, "liluvine_decroche_voix": str,
     "liluvine_decroche_voix_elevenlabs": str, "liluvine_decroche_transfert_actif": bool,
     "liluvine_decroche_resume_proprio": bool, "liluvine_decroche_max_simultanes": int,

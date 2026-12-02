@@ -426,6 +426,161 @@ def identifiant_medecin_valide(identifiant: Any) -> bool:
     return bool(re.match(r"^[A-Za-z0-9_-]{1,20}$", str(identifiant or "")))
 
 
+# ------------------------------------------------------------------------------------------------------------------------ lot 513 : menu « Tiers » = tables Assurance et PreneurC
+# Deux listes (assurances, preneurs en charge) que le SUPERVISEUR de Biolog peut créer ou modifier (décision du propriétaire, 02/12/2026). Colonnes lues PAR POSITION (voir TIERS[...]["colonnes"]).
+# Écriture : seulement ces colonnes (jamais _Synchro, ni les paramètres fiscaux FN_*, ni frais de bons, part assuré fixe, remises : gérés par Biolog). Pas de suppression : on INACTIVE (EstActif).
+# Le CODE n'est jamais modifiable ; à la création il est SAISI (format inconnu du serveur : le serveur ne propose que « le suivant » quand les codes existants sont numériques) et refusé s'il existe déjà.
+TIERS = {
+    "assurance": {"table": "Assurance", "cle": "Assurance", "libelle": "assurance",
+                  "colonnes": ["Assurance", "Nom", "Adresse", "[Téléphone]", "Fax", "EMail", "PPC", "EstActif"],
+                  "champs": ["id", "nom", "adresse", "telephone", "fax", "email", "ppc", "actif"]},
+    "preneur": {"table": "PreneurC", "cle": "Code_PreneurC", "libelle": "preneur en charge",
+                "colonnes": ["Code_PreneurC", "Nom", "Adresse", "[Téléphone]", "Fax", "EMail", "PPC", "EstActif", "Code_Assurance", "Ville", "Bp", "IFU", "RCCM", "PlafondConsultation"],
+                "champs": ["id", "nom", "adresse", "telephone", "fax", "email", "ppc", "actif", "code_assurance", "ville", "bp", "ifu", "rccm", "plafond"]},
+}
+LIMITES_TIERS = {"id": 19, "nom": 60, "adresse": 260, "telephone": 15, "fax": 10, "email": 50, "code_assurance": 50, "ville": 50, "bp": 60, "ifu": 15, "rccm": 20}
+MAX_TIERS = 400
+PLAFOND_MAX = 1_000_000_000.0
+
+
+def tiers_type_valide(t: Any) -> bool:
+    return t in TIERS
+
+
+def sql_liste_tiers(t: str) -> str:
+    d = TIERS[t]
+    return f"SELECT {', '.join(d['colonnes'])} FROM {d['table']}"
+
+
+def sql_recherche_tiers(t: str, texte: str) -> str:
+    """Liste tronquée par le client (200 lignes) : la recherche est faite par HFSQL (texte : lettres, chiffres, espace et tiret seulement)."""
+    d = TIERS[t]
+    x = echapper("".join(c for c in str(texte or "") if c.isalnum() or c in " -")[:30])
+    return f"SELECT {', '.join(d['colonnes'])} FROM {d['table']} WHERE Nom LIKE '%{x}%' OR {d['cle']} LIKE '%{x}%'"
+
+
+def sql_nom_proche_tiers(t: str, nom: str) -> str:
+    """Contrôle de doublon quand la liste est tronquée : noms commençant comme celui donné (3 premières lettres), comparés ensuite sans accents."""
+    d = TIERS[t]
+    x = echapper("".join(c for c in str(nom or "") if c.isalnum())[:3])
+    return f"SELECT {', '.join(d['colonnes'])} FROM {d['table']} WHERE Nom LIKE '{x}%'"
+
+
+def sql_un_tiers(t: str, code: str) -> str:
+    d = TIERS[t]
+    return f"SELECT {', '.join(d['colonnes'])} FROM {d['table']} WHERE {d['cle']} = '{echapper(code)}'"
+
+
+def lire_tiers(t: str, lignes: List[List[Any]]) -> List[Dict[str, Any]]:
+    """Lignes de `sql_liste_tiers` → fiches pour l'écran. EstActif vide (anciennes lignes) = actif ; PPC et plafond lus comme nombres (virgule tolérée)."""
+    champs = TIERS[t]["champs"]
+    sortie = []
+    for l in lignes:
+        f: Dict[str, Any] = {}
+        for i, c in enumerate(champs):
+            v = _cellule(l, i)
+            if c == "actif":
+                f[c] = True if v == "" else vrai(v)
+            elif c == "ppc":
+                f[c] = int(round(nombre(v)))
+            elif c == "plafond":
+                f[c] = nombre(v)
+            else:
+                f[c] = v
+        sortie.append(f)
+    return sortie
+
+
+def code_tiers_valide(code: Any) -> bool:
+    return bool(re.match(r"^[A-Za-z0-9_.-]{1,19}$", str(code or "")))
+
+
+def code_suivant_tiers(fiches: List[Dict[str, Any]]) -> str:
+    """Code SUGGÉRÉ pour une création : seulement si tous les codes existants sont numériques (« 00012 » → « 00013 », largeur conservée) ; sinon vide (l'utilisateur tape le code)."""
+    codes = [f["id"] for f in fiches if f["id"]]
+    if not codes or not all(c.isdigit() for c in codes):
+        return ""
+    plus_grand = max(codes, key=lambda c: (int(c), len(c)))
+    return str(int(plus_grand) + 1).zfill(len(plus_grand))
+
+
+def tiers_doublon(nom: Any, fiches: List[Dict[str, Any]], sauf_id: str = "") -> Optional[Dict[str, Any]]:
+    """Fiche existante de même nom (sans tenir compte des accents, majuscules, ponctuation), hors elle-même quand on la modifie, ou None."""
+    cible = identite_normalisee(nom, "")
+    for f in fiches:
+        if sauf_id and f["id"] == sauf_id:
+            continue
+        if identite_normalisee(f["nom"], "") == cible:
+            return f
+    return None
+
+
+def tiers_valide(t: str, corps: Dict[str, Any]) -> Dict[str, Any]:
+    """Champs contrôlés (ValueError avec un message clair) : nom obligatoire, longueurs des colonnes HFSQL, e-mail plausible, PPC entier de 0 à 100, plafond positif, aucun saut de ligne."""
+    propre: Dict[str, Any] = {}
+    for c in TIERS[t]["champs"]:
+        if c in ("actif", "ppc", "plafond"):
+            continue
+        maxi = LIMITES_TIERS[c]
+        v = str(corps.get(c) or "").replace("\r", " ").replace("\n", " ")
+        v = v.strip() if c == "adresse" else " ".join(v.split())
+        if len(v) > maxi:
+            raise ValueError(f"« {c} » est trop long ({maxi} caractères au plus).")
+        propre[c] = v
+    if not propre["nom"]:
+        raise ValueError(f"Le nom de l'{TIERS[t]['libelle']} est obligatoire." if t == "assurance" else f"Le nom du {TIERS[t]['libelle']} est obligatoire.")
+    if propre["email"] and not re.match(r"^[^@\s']+@[^@\s']+\.[^@\s']+$", propre["email"]):
+        raise ValueError("Adresse e-mail invalide.")
+    ppc = corps.get("ppc")
+    ppc = 0.0 if ppc in (None, "") else float(ppc)
+    if not (0 <= ppc <= 100) or ppc != ppc or ppc != int(ppc):
+        raise ValueError("Le pourcentage de prise en charge (PPC) est un nombre entier entre 0 et 100.")
+    propre["ppc"] = int(ppc)
+    if t == "preneur":
+        plafond = corps.get("plafond")
+        plafond = 0.0 if plafond in (None, "") else float(plafond)
+        if not (0 <= plafond <= PLAFOND_MAX) or plafond != plafond:
+            raise ValueError("Le plafond de consultation doit être un montant positif.")
+        propre["plafond"] = plafond
+    propre["actif"] = bool(corps.get("actif", True))
+    return propre
+
+
+def sql_inserer_tiers(t: str, code: str, d: Dict[str, Any]) -> str:
+    spec = TIERS[t]
+    valeurs = []
+    for c in spec["champs"]:
+        if c == "id":
+            valeurs.append(f"'{echapper(code)}'")
+        elif c == "actif":
+            valeurs.append("1" if d[c] else "0")
+        elif c == "ppc":
+            valeurs.append(str(int(d[c])))
+        elif c == "plafond":
+            valeurs.append(_decimal_sql(d[c]))
+        else:
+            valeurs.append(f"'{echapper(d[c])}'")
+    return f"INSERT INTO {spec['table']} ({', '.join(spec['colonnes'])}) VALUES ({', '.join(valeurs)})"
+
+
+def sql_modifier_tiers(t: str, code: str, d: Dict[str, Any]) -> str:
+    spec = TIERS[t]
+    affectations = []
+    for c, col in zip(spec["champs"], spec["colonnes"]):
+        if c == "id":
+            continue                                           # le code n'est jamais modifiable
+        if c == "actif":
+            v = "1" if d[c] else "0"
+        elif c == "ppc":
+            v = str(int(d[c]))
+        elif c == "plafond":
+            v = _decimal_sql(d[c])
+        else:
+            v = f"'{echapper(d[c])}'"
+        affectations.append(f"{col} = {v}")
+    return f"UPDATE {spec['table']} SET {', '.join(affectations)} WHERE {spec['cle']} = '{echapper(code)}'"
+
+
 def sql_validite_clinique() -> str:
     return "SELECT Validité_recu FROM Clinique"
 
@@ -535,6 +690,8 @@ def droits(espace: Dict[str, Any], login: str, groupe: str, autoriser_correction
     return {"administrateur": admin, "laboratoire": labo, "voir_tous_les_recus": admin or labo, "caisse": bool(espace.get("caisse")),
             # Lot 510 : comptes des médecins (MédecinT) = le SUPERVISEUR de BIOLOG seulement (zones docx=) ; Aizenta n'a pas de médecins ; jamais le laboratoire
             "medecins": bool(espace.get("caisse")) and admin and not labo,
+            # Lot 513 : menu « Tiers » (tables Assurance et PreneurC) = même règle que les médecins : le SUPERVISEUR de Biolog seulement
+            "tiers": bool(espace.get("caisse")) and admin and not labo,
             "corrections": bool(espace.get("caisse")) and (admin or labo or autoriser_correction), "consultation_seule": labo, "supprimer_recu": peut_supprimer and not labo,
             # Lot 483 : tableau de bord de suivi = l'administrateur, ou le téléphone d'un responsable d'établissement (profil « client » choisi par l'administrateur de SAWALI) ; jamais le laboratoire
             # Lot 502 : le téléphone du super-administrateur n'a aucune restriction liée à l'appareil (tableau de bord compris)

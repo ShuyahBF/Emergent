@@ -23,7 +23,7 @@ data class Reglages(val mode: String, val urlsLocales: List<String>) {
 data class ZoneChoix(val zone: String, val libelle: String, val base: String)
 
 data class Droits(val administrateur: Boolean, val laboratoire: Boolean, val voirTousLesRecus: Boolean, val caisse: Boolean, val corrections: Boolean, val consultationSeule: Boolean,
-                  val tableauDeBord: Boolean = false, val medecins: Boolean = false)     // medecins : lot M14 (comptes des médecins, superviseur de Biolog)
+                  val tableauDeBord: Boolean = false, val medecins: Boolean = false, val tiers: Boolean = false)     // medecins : lot M14 (comptes des médecins) ; tiers : lot M15 (Assurance et PreneurC) ; superviseur de Biolog
 
 data class Utilisateur(val login: String, val groupe: String, val espace: String)
 
@@ -131,6 +131,51 @@ fun medecinCorrespond(m: Medecin, recherche: String): Boolean {
     return cible.isEmpty() || norm("${m.id} ${m.titre} ${m.nom} ${m.prenoms} ${m.domaineLibelle}").contains(cible)
 }
 
+// ============================================================================ tiers (lot M15 : tables Assurance et PreneurC, SAWALI lot 513)
+const val TYPE_ASSURANCE = "assurance"
+const val TYPE_PRENEUR = "preneur"
+
+/** Une assurance ou un preneur en charge. `id` = le code (Assurance.Assurance / PreneurC.Code_PreneurC) : saisi à la création, jamais modifiable ensuite. Les champs `codeAssurance` à `plafond` ne servent qu'aux preneurs. */
+data class Tiers(val id: String = "", val nom: String = "", val adresse: String = "", val telephone: String = "", val fax: String = "", val email: String = "", val ppc: Int = 0, val actif: Boolean = true,
+                 val codeAssurance: String = "", val ville: String = "", val bp: String = "", val ifu: String = "", val rccm: String = "", val plafond: Double = 0.0)
+
+/** `codeSuivant` = code suggéré pour une création (vide si les codes existants ne sont pas numériques) ; `assurances` = assurances proposées dans la fiche d'un preneur (code + nom). */
+data class ListeTiers(val type: String, val fiches: List<Tiers>, val total: Int, val tronque: Boolean, val codeSuivant: String, val assurances: List<Specialite>)
+
+fun lireTiers(j: JSONObject) = Tiers(j.optString("id"), j.optString("nom"), j.optString("adresse"), j.optString("telephone"), j.optString("fax"), j.optString("email"), j.optInt("ppc"), j.optBoolean("actif", true),
+    j.optString("code_assurance"), j.optString("ville"), j.optString("bp"), j.optString("ifu"), j.optString("rccm"), j.optDouble("plafond", 0.0))
+
+fun lireListeTiers(j: JSONObject): ListeTiers {
+    val a = j.optJSONArray("fiches"); val c = j.optJSONArray("assurances")
+    return ListeTiers(j.optString("type"), if (a == null) emptyList() else (0 until a.length()).map { lireTiers(a.getJSONObject(it)) }, j.optInt("total"), j.optBoolean("tronque"), j.optString("code_suivant"),
+        if (c == null) emptyList() else (0 until c.length()).map { c.getJSONObject(it) }.map { Specialite(it.optString("code"), it.optString("libelle").ifBlank { it.optString("code") }) })
+}
+
+/** Corps envoyé à SAWALI pour créer (nouveau = vrai) ou modifier une fiche. */
+fun tiersVersJson(type: String, t: Tiers, nouveau: Boolean): JSONObject = JSONObject().put("type", type).put("nouveau", nouveau).put("id", t.id).put("nom", t.nom).put("adresse", t.adresse).put("telephone", t.telephone)
+    .put("fax", t.fax).put("email", t.email).put("ppc", t.ppc).put("actif", t.actif).put("code_assurance", t.codeAssurance).put("ville", t.ville).put("bp", t.bp).put("ifu", t.ifu).put("rccm", t.rccm).put("plafond", t.plafond)
+
+/** Contrôle fait sur le téléphone AVANT l'envoi (SAWALI refait les mêmes contrôles) : texte d'erreur, ou null si la fiche est enregistrable. */
+fun erreurTiers(t: Tiers): String? = when {
+    t.id.isBlank() -> "Le code est obligatoire."
+    !Regex("^[A-Za-z0-9_.-]{1,19}$").matches(t.id.trim()) -> "Code invalide : 19 caractères au plus (lettres, chiffres, point, tiret ou souligné)."
+    t.nom.isBlank() -> "Le nom est obligatoire."
+    t.nom.trim().length > 60 -> "Le nom est trop long (60 caractères au plus)."
+    t.telephone.trim().length > 15 -> "Le téléphone est trop long (15 caractères au plus)."
+    t.fax.trim().length > 10 -> "Le fax est trop long (10 caractères au plus)."
+    t.email.isNotBlank() && !Regex("^[^@\\s']+@[^@\\s']+\\.[^@\\s']+$").matches(t.email.trim()) -> "Adresse e-mail invalide."
+    t.ppc !in 0..100 -> "Le PPC est un pourcentage entier entre 0 et 100."
+    t.plafond < 0 -> "Le plafond de consultation doit être positif."
+    else -> null
+}
+
+/** Recherche sur le téléphone (sans accents ni majuscules) dans le code, le nom et la ville. */
+fun tiersCorrespond(t: Tiers, recherche: String): Boolean {
+    fun norm(x: String) = java.text.Normalizer.normalize(x, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").uppercase().replace(Regex("[^A-Z0-9]+"), " ").trim()
+    val cible = norm(recherche)
+    return cible.isEmpty() || norm("${t.id} ${t.nom} ${t.ville}").contains(cible)
+}
+
 // ============================================================================ lecture JSON
 
 private fun JSONObject.texte(cle: String) = optString(cle, "")
@@ -180,7 +225,7 @@ fun expirationTicket(ticket: String?): Long? = try {
 fun dateHeureDepuisSecondes(s: Long): String = java.time.LocalDateTime.ofEpochSecond(s, 0, ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
 
 fun lireDroits(j: JSONObject) = Droits(j.optBoolean("administrateur"), j.optBoolean("laboratoire"), j.optBoolean("voir_tous_les_recus"), j.optBoolean("caisse"), j.optBoolean("corrections"),
-    j.optBoolean("consultation_seule"), j.optBoolean("tableau_de_bord"), j.optBoolean("medecins"))
+    j.optBoolean("consultation_seule"), j.optBoolean("tableau_de_bord"), j.optBoolean("medecins"), j.optBoolean("tiers"))
 
 fun lireRecu(j: JSONObject) = Recu(j.texte("reference"), j.texte("date_vente"), j.texte("heure"), j.texte("date_heure_iso"), j.texte("code_client"), j.texte("patient"), j.optDouble("montant", 0.0),
     j.texte("caissier"), j.optDouble("ppc", 0.0), j.optDouble("part_assure", 0.0), j.optDouble("part_assureur", 0.0), j.optInt("lignes_a_corriger", 0), j.optBoolean("a_corriger"))

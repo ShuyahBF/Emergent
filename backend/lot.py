@@ -9,4 +9,4 @@
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
 LOT = "513"
-LOT_LIBELLE = "Parc informatique : pannes, MTTR, déclaration par WhatsApp ; Liluvine : annonce de décroché courte et directives paramétrables."
+LOT_LIBELLE = "Loois mobile 1.14.0 : menu Tiers (assurances et preneurs en charge : liste, création, modification)."

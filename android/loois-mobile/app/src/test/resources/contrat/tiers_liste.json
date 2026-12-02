@@ -1,0 +1,50 @@
+{
+  "type": "preneur",
+  "fiches": [
+    {
+      "id": "00010",
+      "nom": "BANQUE ATLANTIQUE",
+      "adresse": "",
+      "telephone": "",
+      "fax": "",
+      "email": "",
+      "ppc": 100,
+      "actif": true,
+      "code_assurance": "",
+      "ville": "OUAGA",
+      "bp": "",
+      "ifu": "",
+      "rccm": "",
+      "plafond": 15000.0
+    },
+    {
+      "id": "00011",
+      "nom": "MINISTERE SANTE",
+      "adresse": "",
+      "telephone": "",
+      "fax": "",
+      "email": "",
+      "ppc": 80,
+      "actif": true,
+      "code_assurance": "00001",
+      "ville": "",
+      "bp": "",
+      "ifu": "",
+      "rccm": "",
+      "plafond": 0.0
+    }
+  ],
+  "total": 2,
+  "tronque": false,
+  "code_suivant": "00012",
+  "assurances": [
+    {
+      "code": "00002",
+      "libelle": "ALLIANZ"
+    },
+    {
+      "code": "00001",
+      "libelle": "SONAR ASSURANCES"
+    }
+  ]
+}

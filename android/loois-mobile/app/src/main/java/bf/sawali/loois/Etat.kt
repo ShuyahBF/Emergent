@@ -15,7 +15,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Écrans de l'application. */
-enum class Ecran { DEMARRAGE, ATTENTE_AUTORISATION, CHOIX_ZONE, CONNEXION, MENU, HISTORIQUE, DETAIL, CORRECTIONS, TABLEAU, RAPIDE, PARAMETRES, POINTAGE, MEDECINS }   // MEDECINS : lot M14 ; POINTAGE : lot M9 ; CHOIX_ZONE : lot M10
+enum class Ecran { DEMARRAGE, ATTENTE_AUTORISATION, CHOIX_ZONE, CONNEXION, MENU, HISTORIQUE, DETAIL, CORRECTIONS, TABLEAU, RAPIDE, PARAMETRES, POINTAGE, MEDECINS, TIERS }   // MEDECINS : lot M14 ; POINTAGE : lot M9 ; CHOIX_ZONE : lot M10
 
 /** Tout ce que l'interface affiche (un seul objet : l'écran se redessine quand il change). */
 data class UiEtat(
@@ -62,6 +62,12 @@ data class UiEtat(
     val rechercheMedecin: String = "",
     val medecinsActifsSeulement: Boolean = false,
     val ficheMedecin: Medecin? = null,                // fiche ouverte (id vide = nouveau médecin)
+    val tiers: Map<String, ListeTiers> = emptyMap(),   // lot M15 : listes lues (clés « assurance » et « preneur »)
+    val typeTiers: String = TYPE_ASSURANCE,            // onglet affiché
+    val rechercheTiers: String = "",
+    val tiersActifsSeulement: Boolean = false,
+    val ficheTiers: Tiers? = null,                    // fiche ouverte
+    val ficheTiersNouveau: Boolean = false,           // vrai = création (le code est saisi), faux = modification
     val zoneConfirmee: Boolean = false,               // lot M10 : la zone a été choisie pour cette ouverture de l'application (téléphone à plusieurs zones)
 )
 
@@ -240,14 +246,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun choisirZone(zone: String) {
         stockage.zoneChoisie = zone
         api.session = null
-        maj { it.copy(zoneConfirmee = true, utilisateur = null, droits = null, historique = null, corrections = null, detail = null, tableau = null, semaine = null, selection = null, medecins = null, ficheMedecin = null) }
+        maj { it.copy(zoneConfirmee = true, utilisateur = null, droits = null, historique = null, corrections = null, detail = null, tableau = null, semaine = null, selection = null, medecins = null, ficheMedecin = null, tiers = emptyMap(), ficheTiers = null) }
         rafraichirStatut()
     }
 
     /** Revient à l'écran « Choisir la zone » (bouton « Changer de zone ») : l'utilisateur est déconnecté. */
     fun changerZone() {
         api.session = null
-        maj { it.copy(zoneConfirmee = false, ecran = Ecran.CHOIX_ZONE, utilisateur = null, droits = null, historique = null, corrections = null, detail = null, tableau = null, semaine = null, selection = null, medecins = null, ficheMedecin = null) }
+        maj { it.copy(zoneConfirmee = false, ecran = Ecran.CHOIX_ZONE, utilisateur = null, droits = null, historique = null, corrections = null, detail = null, tableau = null, semaine = null, selection = null, medecins = null, ficheMedecin = null, tiers = emptyMap(), ficheTiers = null) }
     }
 
     /** Zone mise en avant à l'écran de choix : la dernière choisie si elle est encore permise, sinon la zone principale. */
@@ -413,7 +419,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Lot M9 : ouvre le pointage d'inventaire depuis n'importe quel écran (aucune connexion Loois nécessaire) et retient où revenir. */
     fun allerPointage() = maj { it.copy(retourPointage = it.ecran, ecran = Ecran.POINTAGE) }
     fun retour() = maj {
-        it.copy(ecran = when (it.ecran) { Ecran.DETAIL -> it.retourDetail; Ecran.POINTAGE -> it.retourPointage; Ecran.HISTORIQUE, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS -> if (it.utilisateur != null) Ecran.MENU else Ecran.CONNEXION; else -> it.ecran })
+        it.copy(ecran = when (it.ecran) { Ecran.DETAIL -> it.retourDetail; Ecran.POINTAGE -> it.retourPointage; Ecran.HISTORIQUE, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS -> if (it.utilisateur != null) Ecran.MENU else Ecran.CONNEXION; else -> it.ecran })
     }
     fun changerJour(jour: String) = maj { it.copy(jour = jour) }
     fun changerCaissier(c: String) = maj { it.copy(caissierFiltre = c) }
@@ -612,6 +618,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 appelSawali { b -> api.appeler(b, "/api/android/medecins/supprimer", JSONObject().put("id", m.id)) }
                 maj { it.copy(ficheMedecin = null, medecins = it.medecins?.let { l -> l.copy(medecins = l.medecins.filter { x -> x.id != m.id }, total = l.total - 1) }, message = "✔ Médecin ${m.nom} supprimé.") }
+            } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------------------ lot M15 : tiers = Assurance et PreneurC (SAWALI lot 513)
+    // Comme les médecins : lecture ET écriture passent par SAWALI ; rien n'est affiché « enregistré » avant la relecture faite par le serveur.
+    fun chargerTiers(type: String) {
+        if (_etat.value.enCours) return
+        viewModelScope.launch {
+            maj { it.copy(enCours = true, message = "Patientez… lecture de la liste en cours") }
+            try {
+                val r = lireListeTiers(appelSawali { b -> api.appeler(b, "/api/android/tiers/liste", JSONObject().put("type", type).put("recherche", "").put("actifs_seulement", false)) })
+                maj { it.copy(tiers = it.tiers + (type to r), message = "${r.total} fiche(s)${if (r.tronque) " (liste limitée : affinez la recherche)" else ""}") }
+            } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
+        }
+    }
+    /** Change d'onglet (la recherche repart de zéro) et lit la liste si elle n'a pas encore été lue. */
+    fun choisirTypeTiers(type: String) {
+        maj { it.copy(typeTiers = type, rechercheTiers = "") }
+        if (_etat.value.tiers[type] == null) chargerTiers(type)
+    }
+    fun changerRechercheTiers(t: String) = maj { it.copy(rechercheTiers = t) }
+    fun filtrerTiersActifs(v: Boolean) = maj { it.copy(tiersActifsSeulement = v) }
+    /** Ouvre une fiche existante, ou une NOUVELLE (null) dont le code suggéré par SAWALI est pré-rempli (modifiable). */
+    fun ouvrirFicheTiers(t: Tiers?) = maj { it.copy(ficheTiers = t ?: Tiers(id = it.tiers[it.typeTiers]?.codeSuivant ?: ""), ficheTiersNouveau = t == null) }
+    fun fermerFicheTiers() = maj { it.copy(ficheTiers = null, ficheTiersNouveau = false) }
+
+    fun enregistrerTiers(t: Tiers) {
+        val propre = t.copy(id = t.id.trim(), nom = t.nom.trim())
+        val erreur = erreurTiers(propre)
+        if (erreur != null) { dire(erreur); return }
+        if (_etat.value.enCours) return
+        val type = _etat.value.typeTiers; val nouveau = _etat.value.ficheTiersNouveau
+        viewModelScope.launch {
+            maj { it.copy(enCours = true, message = "Patientez… enregistrement en cours") }
+            try {
+                val r = appelSawali { b -> api.appeler(b, "/api/android/tiers/enregistrer", tiersVersJson(type, propre, nouveau)) }
+                val relu = lireTiers(r.getJSONObject("fiche"))
+                maj {
+                    val l = it.tiers[type]; val vue = l?.fiches ?: emptyList()
+                    val nouvelle = if (vue.any { x -> x.id == relu.id }) vue.map { x -> if (x.id == relu.id) relu else x } else vue + relu
+                    val suivant = if (nouveau && relu.id.isNotBlank() && relu.id.all { c -> c.isDigit() }) (relu.id.toLong() + 1).toString().padStart(relu.id.length, '0') else (l?.codeSuivant ?: "")
+                    val maj = (l ?: ListeTiers(type, emptyList(), 0, false, "", emptyList())).copy(fiches = nouvelle, total = nouvelle.size, codeSuivant = suivant)
+                    it.copy(tiers = it.tiers + (type to maj), ficheTiers = null, ficheTiersNouveau = false,
+                        message = if (r.optBoolean("ajoute")) "✔ Fiche ajoutée (code ${relu.id}) : ${relu.nom}" else "✔ ${relu.nom} enregistré.")
+                }
             } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
         }
     }

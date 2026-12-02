@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "513", "date": "2026-12-02",
+        "titre": "📱 Loois mobile 1.14.0 : menu Tiers (assurances et preneurs en charge)",
+        "description": "Nouveau menu « Tiers » : deux listes (tables Assurance et PreneurC) avec recherche, création (code saisi, doublons refusés) et modification, inactivation par « Actif ». Réservé au superviseur des zones /docx= (Biolog) ; écriture relue avant confirmation et journalisée.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "513", "date": "2026-12-01",
         "titre": "🖥️ Parc informatique : pannes, MTTR et déclaration par WhatsApp",
         "description": "Onglets Pannes et MTTR : chaque incident va du signalement à la remise en service, relié à son intervention ; temps moyen de rétablissement, MTBF et disponibilité par catégorie, site ou fabricant. Un client peut déclarer par WhatsApp : « PANNE n° d'inventaire description ».",

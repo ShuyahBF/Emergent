@@ -1,0 +1,20 @@
+{
+  "fiche": {
+    "id": "00012",
+    "nom": "CNSS",
+    "adresse": "",
+    "telephone": "",
+    "fax": "",
+    "email": "",
+    "ppc": 60,
+    "actif": true,
+    "code_assurance": "00002",
+    "ville": "BOBO",
+    "bp": "",
+    "ifu": "",
+    "rccm": "",
+    "plafond": 20000.0
+  },
+  "ajoute": true,
+  "type": "preneur"
+}

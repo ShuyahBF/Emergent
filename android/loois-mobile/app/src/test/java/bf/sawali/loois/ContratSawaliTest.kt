@@ -3,6 +3,7 @@ package bf.sawali.loois
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -153,5 +154,22 @@ class ContratSawaliTest {
         val e = charger("medecin_enregistrer")
         assertTrue(e.getBoolean("ajoute")); val m = lireMedecin(e.getJSONObject("medecin"))
         assertEquals("00014", m.id); assertEquals("SAWADOGO", m.nom); assertEquals("PED", m.domaine); assertEquals("PÉDIATRIE", m.domaineLibelle); assertTrue(m.enActivite)
+    }
+
+    // ------------------------------------------------------------------------------------------------ lot M15 : tiers (SAWALI lot 513)
+    @Test fun tiers() {
+        val l = lireListeTiers(charger("tiers_liste"))
+        assertEquals(TYPE_PRENEUR, l.type); assertEquals(2, l.total); assertFalse(l.tronque); assertEquals("00012", l.codeSuivant)
+        assertEquals(listOf(Specialite("00002", "ALLIANZ"), Specialite("00001", "SONAR ASSURANCES")), l.assurances)
+        val b = l.fiches.first { it.id == "00010" }
+        assertEquals("BANQUE ATLANTIQUE", b.nom); assertEquals(100, b.ppc); assertEquals("OUAGA", b.ville); assertEquals(15000.0, b.plafond, 0.001); assertTrue(b.actif)
+        val e = charger("tiers_enregistrer")
+        assertTrue(e.getBoolean("ajoute")); val t = lireTiers(e.getJSONObject("fiche"))
+        assertEquals("00012", t.id); assertEquals("CNSS", t.nom); assertEquals("00002", t.codeAssurance); assertEquals(20000.0, t.plafond, 0.001)
+        // contrôles faits sur le téléphone avant l'envoi
+        assertNull(erreurTiers(t)); assertNotNull(erreurTiers(t.copy(id = ""))); assertNotNull(erreurTiers(t.copy(nom = " "))); assertNotNull(erreurTiers(t.copy(ppc = 101))); assertNotNull(erreurTiers(t.copy(email = "x@")))
+        assertTrue(tiersCorrespond(b, "atlantique")); assertTrue(tiersCorrespond(b, "ouaga")); assertFalse(tiersCorrespond(b, "sonar"))
+        // le corps envoyé reprend les champs et dit s'il s'agit d'une création
+        val j = tiersVersJson(TYPE_PRENEUR, t, true); assertTrue(j.getBoolean("nouveau")); assertEquals("00012", j.getString("id")); assertEquals(60, j.getInt("ppc"))
     }
 }

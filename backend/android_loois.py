@@ -459,16 +459,26 @@ def _colonnes(t: str) -> List[str]:
     return [c[1] for c in TIERS[t]["champs"]]
 
 
-def sql_liste_tiers(t: str) -> str:
-    d = TIERS[t]
-    return f"SELECT {', '.join(_colonnes(t))} FROM {d['table']}"
+PAGE_TIERS = 200        # le client SQL à distance ne renvoie que 200 lignes par requête : les listes se lisent PAR PAGES (LIMIT … OFFSET), comme l'historique des reçus de Loois
 
 
-def sql_recherche_tiers(t: str, texte: str) -> str:
-    """Liste tronquée par le client (200 lignes) : la recherche est faite par HFSQL (texte : lettres, chiffres, espace et tiret seulement)."""
+def sql_liste_tiers(t: str, decalage: int = 0, recherche: str = "") -> str:
+    """Une PAGE de la liste, triée par nom (tri stable : indispensable à la pagination). `recherche` : lettres, chiffres, espace et tiret seulement, cherchés dans le nom ET le code par HFSQL (toute la table, pas seulement les pages lues)."""
     d = TIERS[t]
-    x = echapper("".join(c for c in str(texte or "") if c.isalnum() or c in " -")[:30])
-    return f"SELECT {', '.join(_colonnes(t))} FROM {d['table']} WHERE Nom LIKE '%{x}%' OR {d['cle']} LIKE '%{x}%'"
+    filtre = ""
+    x = echapper("".join(c for c in str(recherche or "") if c.isalnum() or c in " -")[:30])
+    if x:
+        filtre = f" WHERE Nom LIKE '%{x}%' OR {d['cle']} LIKE '%{x}%'"
+    return f"SELECT {', '.join(_colonnes(t))} FROM {d['table']}{filtre} ORDER BY Nom LIMIT {PAGE_TIERS} OFFSET {max(0, int(decalage))}"
+
+
+def sql_souscripteurs(decalage: int = 0) -> str:
+    """Preneurs rattachés à une assurance (« Liste des Souscripteurs Affiliés »), par pages : code, nom, téléphone, PPC, plafond, code de l'assurance."""
+    return (f"SELECT Code_PreneurC, Nom, [Téléphone], PPC, PlafondConsultation, Code_Assurance FROM PreneurC WHERE Code_Assurance <> '' ORDER BY Nom LIMIT {PAGE_TIERS} OFFSET {max(0, int(decalage))}")
+
+
+def lire_souscripteurs(lignes: List[List[Any]]) -> List[Dict[str, Any]]:
+    return [{"id": _cellule(l, 0), "nom": _cellule(l, 1), "telephone": _cellule(l, 2), "ppc": int(round(nombre(_cellule(l, 3)))), "plafond": nombre(_cellule(l, 4)), "code_assurance": _cellule(l, 5)} for l in lignes]
 
 
 def sql_nom_proche_tiers(t: str, nom: str) -> str:

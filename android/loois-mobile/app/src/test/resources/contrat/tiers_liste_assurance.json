@@ -30,15 +30,17 @@
       "pct_penalite": 15.0
     }
   ],
-  "total": 2,
-  "tronque": false,
+  "decalage": 0,
+  "suivant": 2,
+  "a_suite": false,
+  "recherche": "",
   "souscripteurs": [
     {
       "id": "AIR BURKINA",
       "nom": "AIR BURKINA 80%",
       "telephone": "",
-      "plafond": 8000.0,
       "ppc": 80,
+      "plafond": 8000.0,
       "code_assurance": "ALLIANZ"
     }
   ]

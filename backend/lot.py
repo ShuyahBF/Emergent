@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "513.1"
-LOT_LIBELLE = "Loois mobile 1.15.0 : menu Tiers calqué sur Biolog (code automatique, pénalités, souscripteurs affiliés)."
+LOT = "513.2"
+LOT_LIBELLE = "Loois mobile 1.15.1 : listes des tiers lues par pages de 200 (Charger la suite) et recherche sur toute la table."

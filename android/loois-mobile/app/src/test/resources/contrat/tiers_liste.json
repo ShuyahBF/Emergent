@@ -44,8 +44,10 @@
       "type_ppc": ""
     }
   ],
-  "total": 2,
-  "tronque": false,
+  "decalage": 0,
+  "suivant": 2,
+  "a_suite": false,
+  "recherche": "",
   "assurances": [
     {
       "code": "ALLIANZ",

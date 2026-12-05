@@ -159,7 +159,7 @@ class ContratSawaliTest {
     // ------------------------------------------------------------------------------------------------ lot M15 : tiers (SAWALI lot 513, écrans calqués sur Biolog)
     @Test fun tiers() {
         val l = lireListeTiers(charger("tiers_liste"))
-        assertEquals(TYPE_PRENEUR, l.type); assertEquals(2, l.total); assertFalse(l.tronque); assertEquals(listOf("SARL"), l.formes)
+        assertEquals(TYPE_PRENEUR, l.type); assertEquals(2, l.fiches.size); assertFalse(l.aSuite); assertEquals(2, l.suivant); assertEquals(listOf("SARL"), l.formes)       // 2 fiches < 200 : pas de suite
         assertEquals(setOf("ALLIANZ", "SONAR ASSURANCES"), l.assurances.map { it.code }.toSet())
         val air = l.fiches.first { it.id == "AIR BURKINA" }
         assertEquals("AIR BURKINA 80%", air.nom); assertEquals(80, air.ppc); assertEquals(1600.0, air.partFixe, 0.001); assertEquals(8000.0, air.plafond, 0.001); assertEquals(45, air.limiteBons); assertEquals("ALLIANZ", air.codeAssurance)

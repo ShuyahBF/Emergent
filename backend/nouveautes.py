@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "513.2", "date": "2026-12-05",
+        "titre": "📱 Loois mobile 1.15.1 : listes des tiers au-delà de 200 fiches",
+        "description": "Les listes d'assurances et de preneurs en charge se lisent par pages de 200 (bouton « Charger la suite ») ; la recherche (loupe) interroge toute la table, pas seulement les fiches déjà lues.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "513.1", "date": "2026-12-05",
         "titre": "📱 Loois mobile 1.15.0 : menu Tiers calqué sur les écrans de Biolog",
         "description": "Fiches et listes des assurances et des preneurs en charge reprenant les champs et colonnes de Biolog : code attribué automatiquement (nom sans pourcentage), bloc fiscal du preneur, pénalités de retard et souscripteurs affiliés d'une assurance. Réservé au superviseur des zones /docx= ; écriture relue avant confirmation.",

@@ -14,11 +14,11 @@
     "ifu": "0001",
     "regime": "",
     "division": "",
+    "type_ppc": "INT",
     "frais_bon": 0.0,
     "part_fixe": 0.0,
     "plafond": 0.0,
-    "limite_bons": 0,
-    "type_ppc": ""
+    "limite_bons": 0
   },
   "ajoute": true,
   "type": "preneur"

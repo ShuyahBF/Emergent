@@ -144,6 +144,9 @@ data class Tiers(val id: String = "", val nom: String = "", val telephone: Strin
                  val codeAssurance: String = "", val raisonSociale: String = "", val formeJuridique: String = "", val adresseGeo: String = "", val regime: String = "", val division: String = "",
                  val fraisBon: Double = 0.0, val partFixe: Double = 0.0, val plafond: Double = 0.0, val limiteBons: Int = 0, val typePpc: String = "")
 
+/** Type Prise en Charge (liste de la fiche d'un preneur dans Biolog) : code enregistré dans TypePPC → libellé affiché. Un nouveau preneur est « BON NORMAL » par défaut. */
+val TYPES_PPC = listOf(Specialite("INT", "INTERNE"), Specialite("BON", "BON NORMAL"), Specialite("EXT", "EXTERNE"))
+
 /** Un souscripteur affilié à une assurance (preneur dont Code_Assurance est cette assurance) : « Liste des Souscripteurs Affiliés » de Biolog. */
 data class Souscripteur(val id: String, val nom: String, val telephone: String, val plafond: Double, val ppc: Int, val codeAssurance: String)
 
@@ -170,7 +173,7 @@ fun lireListeTiers(j: JSONObject): ListeTiers {
 fun tiersVersJson(type: String, t: Tiers, nouveau: Boolean): JSONObject = JSONObject().put("type", type).put("nouveau", nouveau).put("id", t.id).put("nom", t.nom).put("telephone", t.telephone)
     .put("fax", t.fax).put("email", t.email).put("ppc", t.ppc).put("adresse", t.adresse).put("rccm", t.rccm).put("ifu", t.ifu).put("penalites", t.penalites).put("date_effet", t.dateEffet)
     .put("pct_penalite", t.pctPenalite).put("code_assurance", t.codeAssurance).put("raison_sociale", t.raisonSociale).put("forme_juridique", t.formeJuridique).put("adresse_geo", t.adresseGeo)
-    .put("regime", t.regime).put("division", t.division)
+    .put("regime", t.regime).put("division", t.division).put("type_ppc", t.typePpc)
 
 /** Contrôle fait sur le téléphone AVANT l'envoi (SAWALI refait les mêmes contrôles) : texte d'erreur, ou null si la fiche est enregistrable. */
 fun erreurTiers(type: String, t: Tiers): String? = when {

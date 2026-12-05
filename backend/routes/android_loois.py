@@ -130,6 +130,7 @@ class DemandeTiers(BaseModel):
     adresse_geo: str = Field(default="", max_length=800)
     regime: str = Field(default="", max_length=100)
     division: str = Field(default="", max_length=200)
+    type_ppc: str = Field(default="", max_length=3)           # preneur : « INT » (INTERNE), « BON » (BON NORMAL), « EXT » (EXTERNE)
 
 
 class DemandeRecherche(BaseModel):
@@ -612,7 +613,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
     async def _assurances_choix(a: Dict[str, Any]) -> List[Dict[str, str]]:
         """Assurances proposées dans la fiche d'un preneur (liste FINIE : règle 10) : [{code, libelle}] par nom ; vide si la table est illisible."""
         fiches = await _toutes_les_fiches(a, "assurance", tolerant=True)
-        return sorted(({"code": f["id"], "libelle": f["nom"] or f["id"]} for f in fiches if f["id"]), key=lambda x: al.identite_normalisee(x["libelle"], ""))
+        return sorted(({"code": f["id"], "libelle": f"{f['nom'] or f['id']} ({f['ppc']}%)"} for f in fiches if f["id"]), key=lambda x: al.identite_normalisee(x["libelle"], ""))
 
     @api.post("/android/tiers/liste", tags=["Loois mobile (Android)"])
     async def tiers_liste(corps: DemandeListeTiers, s: Dict[str, Any] = Depends(_session)):

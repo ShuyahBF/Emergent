@@ -174,6 +174,20 @@ def test_pagination_au_dela_de_200_fiches_et_recherche_sur_toute_la_table():
     assert [f["id"] for f in trouve["fiches"]] == ["P447"] and trouve["recherche"] == "PRENEUR 447"
 
 
+def test_type_prise_en_charge_int_bon_ext_et_libelle_des_assurances():
+    c, b, h, tables = _banc_tiers()
+    p = c.post("/api/android/tiers/liste", json={"type": "preneur"}, headers=h).json()
+    assert {x["code"]: x["libelle"] for x in p["assurances"]} == {"ALLIANZ": "ALLIANZ 100% (100%)", "SONAR ASSURANCES": "SONAR ASSURANCES (80%)"}     # « NOM (PPC %) » comme dans Biolog
+    base = {"type": "preneur", "nouveau": True, "ppc": 100}
+    assert c.post("/api/android/tiers/enregistrer", json={**base, "nom": "AIR FRANCE 100%", "type_ppc": "ZZZ"}, headers=h).status_code == 422
+    r = c.post("/api/android/tiers/enregistrer", json={**base, "nom": "AIR FRANCE 100%", "type_ppc": "EXT", "code_assurance": "ALLIANZ"}, headers=h)
+    assert r.status_code == 200 and r.json()["fiche"]["id"] == "AIR FRANCE" and r.json()["fiche"]["type_ppc"] == "EXT"
+    # modification sans type précisé : la valeur enregistrée n'est pas touchée
+    r = c.post("/api/android/tiers/enregistrer", json={"type": "preneur", "id": "AIR FRANCE", "nom": "AIR FRANCE 100%", "ppc": 100, "telephone": "70"}, headers=h)
+    assert r.status_code == 200 and r.json()["fiche"]["type_ppc"] == "EXT"
+    assert al.TYPES_PPC == {"INT": "INTERNE", "BON": "BON NORMAL", "EXT": "EXTERNE"}
+
+
 def test_tiers_reserves_au_superviseur_de_biolog():
     assert al.droits(al.ESPACES["aizenta"], "AIZ", "", False, False)["tiers"] is False
     assert al.droits(al.ESPACES["biolog"], "SUPERVISEU", "", False, False)["tiers"] is True

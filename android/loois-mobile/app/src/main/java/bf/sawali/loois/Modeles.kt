@@ -355,7 +355,8 @@ fun formaterNombreSaisi(v: Double): String = if (Math.abs(v - Math.round(v)) < 0
 // ============================================================================ lot M16 : Registre des prestations (SAWALI lot 514)
 /** Une ligne du registre : une prestation d'un reçu avec son prestataire (code = Realisé_par, identité = « Nom Prénoms (Titre) »). */
 data class LigneRegistre(val reference: String, val date: String, val codeProduit: String, val produit: String, val quantite: Double, val prix: Double, val montant: Double, val domaine: String,
-                         val codePrestataire: String, val identitePrestataire: String, val prestataire: String, val patient: String, val dossier: String, val partAssure: Double, val partAssureur: Double) {
+                         val codePrestataire: String, val identitePrestataire: String, val prestataire: String, val patient: String, val dossier: String, val partAssure: Double, val partAssureur: Double,
+                         val codeClient: String = "") {
     /** Clé d'une ligne dans la sélection (A_Acheté n'a pas de numéro de ligne : reçu + produit + prestataire actuel). */
     val cle: String get() = "$reference|$codeProduit|$codePrestataire|$identitePrestataire"
 }
@@ -363,15 +364,17 @@ data class LigneRegistre(val reference: String, val date: String, val codeProdui
 data class MedecinChoix(val code: String, val identite: String, val actif: Boolean)
 
 /** Une page du registre : lignes, « d'autres reçus suivent ? », et (première page) médecins et domaines des filtres. */
-data class PageRegistre(val lignes: List<LigneRegistre>, val suivant: Int, val aSuite: Boolean, val recusLus: Int, val medecins: List<MedecinChoix>, val domaines: List<Specialite>)
+data class PageRegistre(val lignes: List<LigneRegistre>, val suivant: Int, val aSuite: Boolean, val recusLus: Int, val medecins: List<MedecinChoix>, val domaines: List<Specialite>,
+                      val souscripteurs: List<Specialite> = emptyList())
 
 fun lireLigneRegistre(j: JSONObject) = LigneRegistre(j.optString("reference"), j.optString("date"), j.optString("code_produit"), j.optString("produit"), j.optDouble("quantite"), j.optDouble("prix"), j.optDouble("montant"),
-    j.optString("domaine"), j.optString("code_prestataire"), j.optString("identite_prestataire"), j.optString("prestataire"), j.optString("patient"), j.optString("dossier"), j.optDouble("part_assure"), j.optDouble("part_assureur"))
+    j.optString("domaine"), j.optString("code_prestataire"), j.optString("identite_prestataire"), j.optString("prestataire"), j.optString("patient"), j.optString("dossier"), j.optDouble("part_assure"), j.optDouble("part_assureur"), j.optString("code_client"))
 
 fun lirePageRegistre(j: JSONObject): PageRegistre {
     fun <T> liste(cle: String, f: (JSONObject) -> T): List<T> { val a = j.optJSONArray(cle) ?: return emptyList(); return (0 until a.length()).map { f(a.getJSONObject(it)) } }
     return PageRegistre(liste("lignes") { lireLigneRegistre(it) }, j.optInt("suivant"), j.optBoolean("a_suite"), j.optInt("recus_lus"),
-        liste("medecins") { MedecinChoix(it.optString("code"), it.optString("identite"), it.optBoolean("actif", true)) }, liste("domaines") { Specialite(it.optString("code"), it.optString("libelle")) })
+        liste("medecins") { MedecinChoix(it.optString("code"), it.optString("identite"), it.optBoolean("actif", true)) }, liste("domaines") { Specialite(it.optString("code"), it.optString("libelle")) },
+        liste("souscripteurs") { Specialite(it.optString("code"), it.optString("libelle")) })
 }
 
 /** Filtre « sans prestataire » (même valeur que le serveur). */
@@ -380,9 +383,10 @@ const val SANS_PRESTATAIRE = "__sans__"
 /** Tout l'état du registre (filtres, lignes lues, sélection) : un seul objet dans l'état de l'application. */
 data class RegistreUi(
     val debut: String = LocalDate.now().toString(), val fin: String = LocalDate.now().toString(),
-    val patient: String = "", val recu: String = "", val medecin: String = "", val domaine: String = "",
+    val patient: String = "", val recu: String = "", val medecin: String = "", val domaine: String = "", val client: String = "",
     val lignes: List<LigneRegistre> = emptyList(), val suivant: Int = 0, val aSuite: Boolean = false, val lu: Boolean = false,
-    val medecins: List<MedecinChoix> = emptyList(), val domaines: List<Specialite> = emptyList(),
+    val medecins: List<MedecinChoix> = emptyList(), val domaines: List<Specialite> = emptyList(), val souscripteurs: List<Specialite> = emptyList(),
+    val criteresOuverts: Boolean = true,            // bloc des critères : replié dès que la recherche est lancée (plus de place pour les résultats)
     val selection: Set<String> = emptySet(), val correction: Boolean = false)
 
 /** Dates « AAAA-MM-JJ » valides, fin après début, 31 jours au plus (limite du serveur). Rend le message d'erreur ou null. */

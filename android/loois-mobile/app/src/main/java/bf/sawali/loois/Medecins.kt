@@ -93,10 +93,10 @@ fun ListeChoix(etiquette: String, valeur: String, choix: List<Specialite>, modif
     val options = if (valeur.isBlank() || choix.any { it.code == valeur }) choix else choix + Specialite(valeur, valeur)
     val affiche = options.firstOrNull { it.code == valeur }?.libelle ?: valeur
     Box(modifier) {
-        OutlinedTextField(affiche, {}, readOnly = true, label = { Text(etiquette) }, singleLine = true, modifier = Modifier.fillMaxWidth(), trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) })
+        OutlinedTextField(affiche, {}, readOnly = true, label = { Text(etiquette) }, maxLines = 2, modifier = Modifier.fillMaxWidth(), trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) })   // champ assez haut pour un libellé long (2 lignes)
         Box(Modifier.matchParentSize().clickable { ouvert = true })
-        DropdownMenu(ouvert, { ouvert = false }) {
-            options.forEach { o -> DropdownMenuItem(text = { Text(o.libelle) }, onClick = { onChange(o); ouvert = false }) }
+        DropdownMenu(ouvert, { ouvert = false }, modifier = Modifier.heightIn(max = 420.dp)) {    // menu haut, défilant : tout le contenu s'affiche
+            options.forEach { o -> DropdownMenuItem(text = { Text(o.libelle, maxLines = 3) }, onClick = { onChange(o); ouvert = false }) }
         }
     }
 }

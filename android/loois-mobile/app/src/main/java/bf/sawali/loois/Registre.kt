@@ -38,8 +38,16 @@ fun EcranRegistre(e: UiEtat, vm: AppViewModel) {
         BarreHaut(titreAvecZone("Registre des Prestations", e.statut), { vm.retour() }) {
             IconButton(onClick = { vm.chargerRegistre() }, enabled = !e.enCours) { Icon(Icons.Filled.Refresh, "Actualiser le registre", tint = Color.White) }
         }
-        // --- filtres : période, patient, reçu, médecin, catégorie ---
-        Column(Modifier.verticalScroll(rememberScrollState()).heightIn(max = 330.dp).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // --- critères : bloc qui SE REPLIE dès que la recherche est lancée (plus de place pour les résultats) ---
+        val nomMedecin = if (r.medecin.isBlank()) "tous les médecins" else if (r.medecin == SANS_PRESTATAIRE) "sans prestataire" else r.medecins.firstOrNull { it.code == r.medecin }?.identite ?: r.medecin
+        val nomClient = if (r.client.isBlank()) "" else " · ${r.souscripteurs.firstOrNull { it.code == r.client }?.libelle ?: r.client}"
+        Row(Modifier.fillMaxWidth().background(Color(0xFFEFF6FF)).clickable { vm.basculerCriteresRegistre() }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.FilterAlt, null, tint = Couleurs.BleuCiel)
+            Spacer(Modifier.width(8.dp))
+            Text(if (r.criteresOuverts) "Critères de recherche" else "${r.debut} → ${r.fin} · $nomMedecin$nomClient", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2)
+            Icon(if (r.criteresOuverts) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (r.criteresOuverts) "Replier les critères" else "Déplier les critères")
+        }
+        if (r.criteresOuverts) Column(Modifier.verticalScroll(rememberScrollState()).weight(1f, fill = false).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(r.debut, { vm.filtresRegistre(debut = it.take(10)) }, label = { Text("Du (AAAA-MM-JJ)") }, singleLine = true, modifier = Modifier.weight(1f))
                 OutlinedTextField(r.fin, { vm.filtresRegistre(fin = it.take(10)) }, label = { Text("Au (AAAA-MM-JJ)") }, singleLine = true, modifier = Modifier.weight(1f))
@@ -54,10 +62,11 @@ fun EcranRegistre(e: UiEtat, vm: AppViewModel) {
             val choixMedecin = listOf(Specialite("", "(Tous les médecins)"), Specialite(SANS_PRESTATAIRE, "(Sans prestataire)")) + r.medecins.map { Specialite(it.code, it.identite) }
             ListeChoix("Médecin / Spécialiste", r.medecin, choixMedecin, Modifier.fillMaxWidth()) { vm.filtresRegistre(medecin = it.code) }
             ListeChoix("Catégorie / Domaine", r.domaine, listOf(Specialite("", "(Toutes les catégories)")) + r.domaines, Modifier.fillMaxWidth()) { vm.filtresRegistre(domaine = it.code) }
-            BoutonAction("Filtrer Maintenant", Icons.Filled.FilterAlt, !e.enCours) { vm.chargerRegistre() }
+            // souscripteur = colonne « Code Client » de VenteClinique (liste PreneurC lue par SAWALI à la première recherche)
+            ListeChoix("Souscripteur (Code Client)", r.client, listOf(Specialite("", "(Tous les souscripteurs)")) + r.souscripteurs, Modifier.fillMaxWidth()) { vm.filtresRegistre(client = it.code) }
         }
         // --- liste ---
-        if (!r.lu) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Text(if (e.enCours) "Patientez…" else "Choisissez la période puis « Filtrer Maintenant ».", color = Couleurs.Gris) }
+        if (!r.lu) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Text(if (e.enCours) "Patientez…" else "Choisissez les critères puis touchez la loupe.", color = Couleurs.Gris) }
         else LazyColumn(Modifier.weight(1f)) {
             items(r.lignes, key = { it.cle }) { l -> LigneRegistreUi(l, l.cle in r.selection) { vm.basculerLigneRegistre(l.cle) } }
             if (r.lignes.isEmpty()) item { Text("Aucune ligne ne correspond.", Modifier.padding(16.dp), color = Couleurs.Gris) }
@@ -67,8 +76,11 @@ fun EcranRegistre(e: UiEtat, vm: AppViewModel) {
             Text("${r.lignes.size} ligne(s) · Qté ${formaterNombreSaisi(r.lignes.sumOf { it.quantite })} · ${milliers(r.lignes.sumOf { it.montant })} F", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
             if (r.aSuite) TextButton(onClick = { vm.chargerRegistre(suite = true) }, enabled = !e.enCours) { Icon(Icons.Filled.ExpandMore, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Charger la suite") }
         }
-        if (r.lu) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { vm.toutSelectionnerRegistre(choisies.size < r.lignes.size) }, enabled = r.lignes.isNotEmpty()) { Text(if (choisies.size < r.lignes.size) "Tout sélectionner" else "Tout désélectionner") }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // pictogramme de recherche : lance la lecture du registre avec les critères choisis (remplace « Tout sélectionner »)
+            FilledIconButton(onClick = { vm.chargerRegistre() }, enabled = !e.enCours, modifier = Modifier.size(48.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Couleurs.BleuCiel)) {
+                Icon(Icons.Filled.Search, "Lancer la recherche", tint = Color.White)
+            }
             Spacer(Modifier.weight(1f))
             BoutonAction("Corriger le prestataire (${choisies.size})", Icons.Filled.EditNote, !e.enCours && choisies.isNotEmpty()) { vm.ouvrirCorrectionRegistre() }
         }
@@ -103,12 +115,18 @@ fun FenetreCorrectionRegistre(r: RegistreUi, choisies: List<LigneRegistre>, e: U
     var code by remember { mutableStateOf<String?>(null) }
     val options = listOf(Specialite(AUCUN, "(aucun prestataire)")) + r.medecins.filter { it.actif }.map { Specialite(it.code, it.identite) }
     val actuels = choisies.map { it.prestataire.ifBlank { "(aucun)" } }.distinct().take(3).joinToString(" ; ")
+    val recus = choisies.map { it.reference }.distinct().let { l -> l.take(4).joinToString(" ; ") + if (l.size > 4) " … (+${l.size - 4})" else "" }
     AlertDialog(
         onDismissRequest = { if (!e.enCours) vm.fermerCorrectionRegistre() },
         title = { Text("Corriger le prestataire", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${choisies.size} ligne(s) sélectionnée(s) · prestataire actuel : $actuels", fontSize = 13.sp)
+                // rappel de ce que l'on change, EN BLEU, au-dessus de la liste : prestataire en cours de correction + numéro(s) de reçu
+                Column(Modifier.fillMaxWidth().background(Color(0xFFEFF6FF)).padding(8.dp)) {
+                    Text("Reçu : $recus", color = Couleurs.BleuCiel, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Prestataire actuel : $actuels", color = Couleurs.BleuCiel, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("${choisies.size} ligne(s) sélectionnée(s)", color = Couleurs.Gris, fontSize = 12.sp)
+                }
                 ListeChoix("Nouveau prestataire *", code ?: "", options, Modifier.fillMaxWidth()) { code = it.code }
                 Text("Écrit « Realisé_par » (code) et « IdentitéPrestataire » (Nom Prénoms (Titre)) dans A_Acheté ; SAWALI relit chaque ligne pour confirmer.", color = Couleurs.Gris, fontSize = 11.sp)
                 if (code != null) Text("● à enregistrer", color = Couleurs.OrangeFonce, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)

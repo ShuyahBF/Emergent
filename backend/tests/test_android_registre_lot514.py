@@ -36,8 +36,8 @@ def _banc_registre():
         {"Référence": "R-202683991", "Code Produit": "P1", "Qte Livrée": "1", "Prix Public": "8000", "Domaine": "CONSULT", "Realisé_par": "", "IdentitéPrestataire": ""},
         {"Référence": "R-202684067", "Code Produit": "P2", "Qte Livrée": "1", "Prix Public": "10000", "Domaine": "NEURO", "Realisé_par": "M7", "IdentitéPrestataire": "BARRAALI (DR)"},
     ]
-    recus = [{"Référence": "R-202683991", "Date Vente": "20261003", "Libellé": "diallo karfa", "Dossier": "340167", "PArtAssuré": "0", "PArtAssureur": "8000"},
-             {"Référence": "R-202684067", "Date Vente": "20261003", "Libellé": "barraali x", "Dossier": "340253", "PArtAssuré": "10000", "PArtAssureur": "0"}]
+    recus = [{"Référence": "R-202683991", "Date Vente": "20261003", "Libellé": "diallo karfa", "Dossier": "340167", "PArtAssuré": "0", "PArtAssureur": "8000", "Code Client": "CL1"},
+             {"Référence": "R-202684067", "Date Vente": "20261003", "Libellé": "barraali x", "Dossier": "340253", "PArtAssuré": "10000", "PArtAssureur": "0", "Code Client": "CL2"}]
     medecins = [["M7", "DR", "BARRAALI", "", "", "", "", "", "NEURO", "1", "0", "0"], ["M9", "DR", "TRAORE", "Ali", "", "", "", "", "GYNECO", "1", "0", "0"]]
     original = lsd.INTERNE["detail"]
     b["ecritures"] = []
@@ -46,11 +46,13 @@ def _banc_registre():
         sql = b["envoyees"][int(rid[1:])][0]
         lignes = []
         if "FROM VenteClinique" in sql and "LIMIT 200 OFFSET" in sql:
-            lignes = [[r[k] for k in ("Référence", "Date Vente", "Libellé", "Dossier", "PArtAssuré", "PArtAssureur")] for r in recus
-                      if (not re.search(r"Libellé LIKE '%([^%]*)%'", sql) or re.search(r"Libellé LIKE '%([^%]*)%'", sql).group(1).lower() in r["Libellé"].lower())]
+            lignes = [[r[k] for k in ("Référence", "Date Vente", "Libellé", "Dossier", "PArtAssuré", "PArtAssureur", "Code Client")] for r in recus
+                      if (not re.search(r"\[Code Client\] = '([^']*)'", sql) or re.search(r"\[Code Client\] = '([^']*)'", sql).group(1) == r["Code Client"]) and (not re.search(r"Libellé LIKE '%([^%]*)%'", sql) or re.search(r"Libellé LIKE '%([^%]*)%'", sql).group(1).lower() in r["Libellé"].lower())]
         elif "FROM A_Acheté WHERE Référence IN" in sql:
             refs = re.findall(r"'(R-[^']*)'", sql)
             lignes = [[x[k] for k in ("Référence", "Code Produit", "Qte Livrée", "Prix Public", "Domaine", "Realisé_par", "IdentitéPrestataire")] for x in lignes_achat if x["Référence"] in refs]
+        elif "FROM PreneurC" in sql:
+            lignes = [["CL2", "SONABEL"], ["CL1", "AIR BURKINA"]]
         elif "FROM ProduitClinique" in sql:
             lignes = [["P1", "CONSULTATION GENERALE (-)"], ["P2", "CONSULTATION NEUROLOGIE (-)"]]
         elif "FROM MédecinT WHERE IDMédecin = " in sql:
@@ -88,6 +90,9 @@ def test_lecture_par_page_filtres_et_referentiels():
     sans = c.post("/api/android/registre/lire", json={"debut": "2026-10-03", "fin": "2026-10-03", "medecin": al.SANS_PRESTATAIRE}, headers=h).json()
     assert [l["reference"] for l in sans["lignes"]] == ["R-202683991"] and "medecins" in sans
     suite = c.post("/api/android/registre/lire", json={"debut": "2026-10-03", "fin": "2026-10-03", "decalage": 200}, headers=h).json()
+    assert [x["code"] for x in r["souscripteurs"]] == ["CL1", "CL2"] and r["lignes"][0]["code_client"] == "CL1"      # liste du filtre « souscripteur », triée par libellé
+    par_client = c.post("/api/android/registre/lire", json={"debut": "2026-10-03", "fin": "2026-10-03", "client": "CL2"}, headers=h).json()
+    assert [l["reference"] for l in par_client["lignes"]] == ["R-202684067"]                              # filtre fait par HFSQL sur [Code Client]
     assert "medecins" not in suite                                                  # listes de filtre : première page seulement
     assert [l["reference"] for l in c.post("/api/android/registre/lire", json={"debut": "2026-10-03", "fin": "2026-10-03", "patient": "diallo"}, headers=h).json()["lignes"]] == ["R-202683991"]
     assert c.post("/api/android/registre/lire", json={"debut": "2026-10-01", "fin": "2026-12-31"}, headers=h).status_code == 422          # plus de 31 jours

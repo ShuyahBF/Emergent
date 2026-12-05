@@ -15,7 +15,8 @@
    "patient": "DIALLO KARFA",
    "dossier": "340167",
    "part_assure": 0.0,
-   "part_assureur": 8000.0
+   "part_assureur": 8000.0,
+   "code_client": "CL1"
   },
   {
    "reference": "R-202684067",
@@ -32,7 +33,8 @@
    "patient": "BARRAALI X",
    "dossier": "340253",
    "part_assure": 10000.0,
-   "part_assureur": 0.0
+   "part_assureur": 0.0,
+   "code_client": "CL2"
   }
  ],
  "suivant": 2,
@@ -58,6 +60,16 @@
   {
    "code": "NEURO",
    "libelle": "Neurologie"
+  }
+ ],
+ "souscripteurs": [
+  {
+   "code": "CL1",
+   "libelle": "AIR BURKINA"
+  },
+  {
+   "code": "CL2",
+   "libelle": "SONABEL"
   }
  ]
 }

@@ -188,6 +188,7 @@ class ContratSawaliTest {
         assertEquals("M7", l1.codePrestataire); assertEquals("BARRAALI (DR)", l1.identitePrestataire); assertEquals("BARRAALI (DR)", l1.prestataire)
         assertEquals(listOf("M7", "M9"), p.medecins.map { it.code }); assertEquals("TRAORE Ali (DR)", p.medecins[1].identite); assertEquals(setOf("NEURO", "CONSULT"), p.domaines.map { it.code }.toSet())
         assertTrue(l0.cle != l1.cle)
+        assertEquals("CL1", l0.codeClient); assertEquals(listOf("CL1", "CL2"), p.souscripteurs.map { it.code }); assertEquals("AIR BURKINA", p.souscripteurs[0].libelle)   // filtre souscripteur
         val c = charger("registre_corriger")
         assertEquals(1, c.getInt("corrigees")); assertEquals("M9", c.getString("code_prestataire")); assertEquals("TRAORE Ali (DR)", c.getString("identite_prestataire")); assertTrue(c.getJSONArray("resultats").getJSONObject(0).getBoolean("ok"))
     }

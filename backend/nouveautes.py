@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "514.1", "date": "2026-12-05",
+        "titre": "📒 Registre des prestations (Loois mobile 1.17.0)",
+        "description": "Filtre par souscripteur (Code Client), critères repliés après la recherche, loupe de recherche, listes déroulantes plus hautes et rappel du reçu et du prestataire à corriger.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "514", "date": "2026-12-05",
         "titre": "📒 Registre des prestations (Loois mobile 1.16.0)",
         "description": "La comptabilité passe en revue les lignes des reçus d'une période (filtres médecin, catégorie, patient, reçu) et corrige le médecin associé avant les états d'honoraires.",

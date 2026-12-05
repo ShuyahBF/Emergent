@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "514.4", "date": "2026-12-05",
+        "titre": "📒 Loois mobile 1.18.2 : bouton Détails du journal SQL",
+        "description": "Le journal des requêtes SQL est compact ; le bouton Détails ouvre la requête entière dans une fenêtre, avec état, machine, auteur et bouton Copier.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "514.3", "date": "2026-12-05",
         "titre": "📒 Loois mobile 1.18.1 : journal SQL complet",
         "description": "Le journal des requêtes SQL du super-administrateur montre le texte complet de chaque requête (WHERE compris), sélectionnable avec un bouton Copier.",

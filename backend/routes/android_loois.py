@@ -795,8 +795,8 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         a = s["appareil"]
         doc = await db.loois_reglages.find_one({"id": "sql_distant"}, {"_id": 0, "requetes": 1}) or {}
         mes = [r for r in doc.get("requetes", []) if r.get("client") == a["client_code"]]
-        sortie = [{"quand": r.get("cree_le", ""), "sql": str(r.get("sql", ""))[:600], "etat": r.get("etat", ""), "ok": r.get("ok"), "machine": r.get("machine") or "", "par": r.get("cree_par") or "Loois",
-                   "message": str(r.get("message", ""))[:200]} for r in reversed(mes)][:corps.limite]
+        sortie = [{"quand": r.get("cree_le", ""), "sql": str(r.get("sql", ""))[:4000], "etat": r.get("etat", ""), "ok": r.get("ok"), "machine": r.get("machine") or "", "par": r.get("cree_par") or "Loois",
+                   "message": str(r.get("message", ""))[:300]} for r in reversed(mes)][:corps.limite]       # texte SQL COMPLET (WHERE, ORDER BY, LIMIT compris)
         await _journal(a, s["login"], "journal_sql", f"{len(sortie)} requête(s)", "ok")
         return {"requetes": sortie, "total": len(sortie)}
 

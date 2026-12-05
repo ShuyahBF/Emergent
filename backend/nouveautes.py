@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "514.3", "date": "2026-12-05",
+        "titre": "📒 Loois mobile 1.18.1 : journal SQL complet",
+        "description": "Le journal des requêtes SQL du super-administrateur montre le texte complet de chaque requête (WHERE compris), sélectionnable avec un bouton Copier.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "514.2", "date": "2026-12-05",
         "titre": "📒 Loois mobile 1.18.0 : souscripteur corrigé, listes à l'ouverture, journal SQL",
         "description": "Le filtre souscripteur du registre trouve les reçus (codes comparés sans espaces), les listes de filtre se remplissent dès l'ouverture, et le super-administrateur voit le journal horodaté des requêtes SQL.",

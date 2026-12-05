@@ -129,6 +129,7 @@ def test_journal_sql_reserve_au_super_administrateur():
     run(aa.modifier(b["db"], b["fiche"]["id"], {"profil": "super_admin"}))
     run(b["db"].loois_reglages.update_one({"id": "sql_distant"}, {"$set": {"requetes": [
         {"id": "a", "client": b["fiche"]["client_code"], "sql": "SELECT 1", "etat": "terminee", "ok": True, "machine": "SRV", "cree_par": "Android x", "cree_le": "2026-12-05T10:00:00+00:00", "message": ""},
+        {"id": "l", "client": b["fiche"]["client_code"], "sql": "SELECT x FROM T WHERE a IN (" + ",".join(["'R-1'"] * 200) + ") ORDER BY x LIMIT 200", "etat": "terminee", "ok": True, "cree_le": "2026-12-05T10:00:30+00:00"},
         {"id": "b", "client": "AUTRE", "sql": "SELECT 2", "etat": "terminee", "ok": True, "cree_le": "2026-12-05T10:01:00+00:00"},
         {"id": "c", "client": b["fiche"]["client_code"], "sql": "UPDATE T SET x = 1 WHERE y = 2", "etat": "echec", "ok": False, "cree_le": "2026-12-05T10:02:00+00:00", "message": "refusé"}]}}, upsert=True))
     cx = se_connecter(c, b).json()
@@ -139,3 +140,5 @@ def test_journal_sql_reserve_au_super_administrateur():
     un = next(x for x in r["requetes"] if x["sql"] == "SELECT 1")
     assert un["quand"].startswith("2026-12-05T10:00") and un["machine"] == "SRV" and un["par"] == "Android x"
     assert not any("mot de passe" in x["sql"].lower() and "secret" in x["sql"].lower() for x in r["requetes"])
+    long = next(x for x in r["requetes"] if x["sql"].startswith("SELECT x FROM T"))
+    assert long["sql"].endswith("ORDER BY x LIMIT 200") and len(long["sql"]) > 1000              # texte COMPLet : WHERE, ORDER BY et LIMIT visibles

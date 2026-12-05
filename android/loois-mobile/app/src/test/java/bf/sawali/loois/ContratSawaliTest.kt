@@ -171,7 +171,7 @@ class ContratSawaliTest {
         // fiche enregistrée : le code est attribué par SAWALI (nom sans pourcentage, puis avec pourcentage si pris)
         val e = charger("tiers_enregistrer")
         assertTrue(e.getBoolean("ajoute")); val t = lireTiers(e.getJSONObject("fiche"))
-        assertEquals("AIR BURKINA100", t.id); assertEquals("Air Burkina SA", t.raisonSociale); assertEquals("BF-1", t.rccm); assertEquals("ALLIANZ", t.codeAssurance)
+        assertEquals("INT", t.typePpc); assertEquals("INTERNE", TYPES_PPC.first { it.code == t.typePpc }.libelle); assertEquals("AIR BURKINA100", t.id); assertEquals("Air Burkina SA", t.raisonSociale); assertEquals("BF-1", t.rccm); assertEquals("ALLIANZ", t.codeAssurance)
         // contrôles faits sur le téléphone avant l'envoi
         assertNull(erreurTiers(TYPE_PRENEUR, t)); assertNotNull(erreurTiers(TYPE_PRENEUR, t.copy(nom = " "))); assertNotNull(erreurTiers(TYPE_PRENEUR, t.copy(ppc = 101))); assertNotNull(erreurTiers(TYPE_PRENEUR, t.copy(email = "x@")))
         assertNotNull(erreurTiers(TYPE_ASSURANCE, t.copy(dateEffet = "31/01/2026"))); assertNull(erreurTiers(TYPE_ASSURANCE, t.copy(dateEffet = "2026-01-31")))

@@ -16,11 +16,11 @@
       "ifu": "",
       "regime": "",
       "division": "",
+      "type_ppc": "",
       "frais_bon": 0.0,
       "part_fixe": 0.0,
       "plafond": 0.0,
-      "limite_bons": 45,
-      "type_ppc": ""
+      "limite_bons": 45
     },
     {
       "id": "AIR BURKINA",
@@ -37,11 +37,11 @@
       "ifu": "",
       "regime": "",
       "division": "",
+      "type_ppc": "",
       "frais_bon": 0.0,
       "part_fixe": 1600.0,
       "plafond": 8000.0,
-      "limite_bons": 45,
-      "type_ppc": ""
+      "limite_bons": 45
     }
   ],
   "decalage": 0,
@@ -51,11 +51,11 @@
   "assurances": [
     {
       "code": "ALLIANZ",
-      "libelle": "ALLIANZ 100%"
+      "libelle": "ALLIANZ 100% (100%)"
     },
     {
       "code": "SONAR ASSURANCES",
-      "libelle": "SONAR ASSURANCES"
+      "libelle": "SONAR ASSURANCES (80%)"
     }
   ],
   "formes_juridiques": [

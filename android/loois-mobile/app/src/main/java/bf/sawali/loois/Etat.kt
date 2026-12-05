@@ -652,7 +652,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun changerRechercheTiers(t: String) = maj { it.copy(rechercheTiers = t) }
     /** Ouvre une fiche existante, ou une NOUVELLE (null) : code vide (attribué par SAWALI à l'enregistrement). */
-    fun ouvrirFicheTiers(t: Tiers?) = maj { it.copy(ficheTiers = t ?: Tiers(), ficheTiersNouveau = t == null) }
+    fun ouvrirFicheTiers(t: Tiers?) = maj { it.copy(ficheTiers = t ?: Tiers(typePpc = if (it.typeTiers == TYPE_PRENEUR) "BON" else ""), ficheTiersNouveau = t == null) }
     fun fermerFicheTiers() = maj { it.copy(ficheTiers = null, ficheTiersNouveau = false) }
 
     fun enregistrerTiers(t: Tiers) {

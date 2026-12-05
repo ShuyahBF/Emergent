@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "513.3", "date": "2026-12-05",
+        "titre": "📱 Loois mobile 1.15.2 : Type Prise en Charge des preneurs",
+        "description": "La fiche d'un preneur en charge propose la liste de Biolog (INTERNE, BON NORMAL, EXTERNE ; codes INT, BON, EXT) et la liste des assurances affiche « nom (pourcentage) » comme dans Biolog.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "513.2", "date": "2026-12-05",
         "titre": "📱 Loois mobile 1.15.1 : listes des tiers au-delà de 200 fiches",
         "description": "Les listes d'assurances et de preneurs en charge se lisent par pages de 200 (bouton « Charger la suite ») ; la recherche (loupe) interroge toute la table, pas seulement les fiches déjà lues.",

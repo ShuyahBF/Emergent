@@ -441,11 +441,13 @@ TIERS = {
         ("id", "Code_PreneurC", "txt", 19, False), ("nom", "Nom", "txt", 60, True), ("telephone", "[Téléphone]", "txt", 15, True), ("fax", "Fax", "txt", 10, True), ("email", "EMail", "txt", 50, True),
         ("ppc", "PPC", "int", 100, True), ("code_assurance", "Code_Assurance", "txt", 50, True), ("raison_sociale", "FN_Raison_Sociale", "txt", 260, True), ("forme_juridique", "FN_FormeJuridique", "txt", 50, True),
         ("adresse_geo", "FN_AdresseGeo", "txt", 500, True), ("rccm", "RCCM", "txt", 20, True), ("ifu", "IFU", "txt", 15, True), ("regime", "FN_RegimeImposition", "txt", 50, True),
-        ("division", "FN_DivisionFiscale", "txt", 100, True),
+        ("division", "FN_DivisionFiscale", "txt", 100, True), ("type_ppc", "TypePPC", "txt", 3, True),
         # lecture seule (colonnes des listes de Biolog)
         ("frais_bon", "Frais_Traitement_Bon", "num", 0, False), ("part_fixe", "Part_Assure_Fixe", "num", 0, False), ("plafond", "PlafondConsultation", "num", 0, False),
-        ("limite_bons", "[LimiteBons_Relevé]", "int", 0, False), ("type_ppc", "TypePPC", "txt", 3, False)]},
+        ("limite_bons", "[LimiteBons_Relevé]", "int", 0, False)]},
 }
+# Type Prise en Charge (liste de la fiche d'un preneur dans Biolog, capture du propriétaire 05/12/2026) : code enregistré dans TypePPC → libellé affiché
+TYPES_PPC = {"INT": "INTERNE", "BON": "BON NORMAL", "EXT": "EXTERNE"}
 # Colonnes écrites EN PLUS (même valeur que le champ donné) : le fiscal « FN_ » doublonne RCCM / IFU chez le preneur (ceux de Biolog sont lus dans l'un ou l'autre selon l'écran)
 DOUBLONS_PRENEUR = {"rccm": "FN_RCCM", "ifu": "FN_IFU"}
 MAX_TIERS = 400
@@ -582,6 +584,8 @@ def tiers_valide(t: str, corps: Dict[str, Any]) -> Dict[str, Any]:
                 except ValueError:
                     raise ValueError("Date d'effet invalide.")
             propre[cle] = d
+    if t == "preneur" and propre.get("type_ppc") and propre["type_ppc"] not in TYPES_PPC:
+        raise ValueError("Type Prise en Charge : choisissez INTERNE, BON NORMAL ou EXTERNE.")
     if not propre["nom"]:
         raise ValueError("Le nom est obligatoire.")
     if propre.get("email") and not re.match(r"^[^@\s']+@[^@\s']+\.[^@\s']+$", propre["email"]):
@@ -605,8 +609,8 @@ def _ecritures(t: str, d: Dict[str, Any]) -> List[Tuple[str, str]]:
     """(colonne, valeur SQL) à écrire : les champs modifiables (la date d'effet vide n'est PAS écrite : colonne laissée telle quelle), plus les doublons FN_ du preneur."""
     sortie: List[Tuple[str, str]] = []
     for cle, col, genre, _lim, modifiable in TIERS[t]["champs"]:
-        if not modifiable or (genre == "date" and not d.get(cle)):
-            continue
+        if not modifiable or (genre == "date" and not d.get(cle)) or (cle == "type_ppc" and not d.get(cle)):
+            continue                                         # date d'effet vide, ou type de prise en charge non précisé : colonne laissée telle quelle
         sortie.append((col, _valeur_sql(genre, d[cle])))
         if t == "preneur" and cle in DOUBLONS_PRENEUR:
             sortie.append((DOUBLONS_PRENEUR[cle], _valeur_sql(genre, d[cle])))

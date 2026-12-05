@@ -196,8 +196,8 @@ fun FichePreneur(origine: Tiers, e: UiEtat, vm: AppViewModel) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ChampCode("Code de la Société", t.id, nouveau)
                 Champ("Nom/Dénomination *", t.nom, 60) { t = t.copy(nom = it) }
-                // Type Prise en Charge et SANS/AVEC : réglés dans Biolog (liste de valeurs non connue) ; ici on n'affiche que la valeur enregistrée
-                if (!nouveau) Text("Type Prise en Charge : ${t.typePpc.ifBlank { "—" }}", color = Couleurs.Gris, fontSize = 12.sp)
+                // Type Prise en Charge : liste de Biolog (INTERNE / BON NORMAL / EXTERNE), on voit le libellé, on enregistre le code. Le bouton SANS/AVEC de Biolog n'est pas repris (rôle non confirmé).
+                ListeChoix("Type Prise en Charge", t.typePpc, TYPES_PPC, Modifier.fillMaxWidth()) { t = t.copy(typePpc = it.code) }
                 // Bloc encadré (informations fiscales)
                 Column(Modifier.fillMaxWidth().border(BorderStroke(1.dp, Couleurs.BleuCiel)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Champ("Raison Sociale", t.raisonSociale, 260, lignes = 2) { t = t.copy(raisonSociale = it) }

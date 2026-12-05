@@ -15,7 +15,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Écrans de l'application. */
-enum class Ecran { DEMARRAGE, ATTENTE_AUTORISATION, CHOIX_ZONE, CONNEXION, MENU, HISTORIQUE, DETAIL, CORRECTIONS, TABLEAU, RAPIDE, PARAMETRES, POINTAGE, MEDECINS, TIERS, REGISTRE }   // MEDECINS : lot M14 ; POINTAGE : lot M9 ; CHOIX_ZONE : lot M10
+enum class Ecran { DEMARRAGE, ATTENTE_AUTORISATION, CHOIX_ZONE, CONNEXION, MENU, HISTORIQUE, DETAIL, CORRECTIONS, TABLEAU, RAPIDE, PARAMETRES, POINTAGE, MEDECINS, TIERS, REGISTRE, JOURNAL_SQL }   // MEDECINS : lot M14 ; POINTAGE : lot M9 ; CHOIX_ZONE : lot M10
 
 /** Tout ce que l'interface affiche (un seul objet : l'écran se redessine quand il change). */
 data class UiEtat(
@@ -67,6 +67,7 @@ data class UiEtat(
     val rechercheTiers: String = "",
     val ficheTiers: Tiers? = null,                    // fiche ouverte
     val registre: RegistreUi? = null,                 // lot M16 : Registre des prestations (filtres, lignes lues, sélection)
+    val journalSql: List<RequeteSqlJournal>? = null,  // lot M16.1 : journal des requêtes SQL (super-administrateur)
     val ficheTiersNouveau: Boolean = false,           // vrai = création (le code est saisi), faux = modification
     val zoneConfirmee: Boolean = false,               // lot M10 : la zone a été choisie pour cette ouverture de l'application (téléphone à plusieurs zones)
 )
@@ -419,7 +420,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Lot M9 : ouvre le pointage d'inventaire depuis n'importe quel écran (aucune connexion Loois nécessaire) et retient où revenir. */
     fun allerPointage() = maj { it.copy(retourPointage = it.ecran, ecran = Ecran.POINTAGE) }
     fun retour() = maj {
-        it.copy(ecran = when (it.ecran) { Ecran.DETAIL -> it.retourDetail; Ecran.POINTAGE -> it.retourPointage; Ecran.HISTORIQUE, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS, Ecran.REGISTRE -> if (it.utilisateur != null) Ecran.MENU else Ecran.CONNEXION; else -> it.ecran })
+        it.copy(ecran = when (it.ecran) { Ecran.DETAIL -> it.retourDetail; Ecran.POINTAGE -> it.retourPointage; Ecran.HISTORIQUE, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS, Ecran.REGISTRE, Ecran.JOURNAL_SQL -> if (it.utilisateur != null) Ecran.MENU else Ecran.CONNEXION; else -> it.ecran })
     }
     fun changerJour(jour: String) = maj { it.copy(jour = jour) }
     fun changerCaissier(c: String) = maj { it.copy(caissierFiltre = c) }
@@ -685,7 +686,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------------------------------------------------ lot M16 : Registre des prestations (SAWALI lot 514)
     private fun majRegistre(f: (RegistreUi) -> RegistreUi) = maj { it.copy(registre = f(it.registre ?: RegistreUi())) }
-    fun ouvrirRegistre() = maj { it.copy(ecran = Ecran.REGISTRE, registre = it.registre ?: RegistreUi()) }
+    fun ouvrirRegistre() {
+        maj { it.copy(ecran = Ecran.REGISTRE, registre = it.registre ?: RegistreUi()) }
+        if (_etat.value.registre?.medecins.isNullOrEmpty()) chargerListesRegistre()       // listes de filtre remplies DÈS L'OUVERTURE, avant toute recherche
+    }
+
+    /** Lit seulement les listes des filtres (médecins, catégories, souscripteurs), sans lire de reçus ; silencieux en cas d'échec (la 1re recherche les rapportera). */
+    fun chargerListesRegistre() {
+        viewModelScope.launch {
+            try {
+                val r0 = _etat.value.registre ?: RegistreUi()
+                val corps = JSONObject().put("debut", r0.debut.trim()).put("fin", r0.fin.trim()).put("listes", true)
+                val p = lirePageRegistre(appelSawali { b -> api.appeler(b, "/api/android/registre/lire", corps) })
+                majRegistre { r -> r.copy(medecins = p.medecins, domaines = p.domaines, souscripteurs = p.souscripteurs) }
+            } catch (e: Exception) { /* pas de message : les listes viendront avec la première recherche */ }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------------------ lot M16.1 : journal des requêtes SQL (super-administrateur)
+    fun ouvrirJournalSql() { maj { it.copy(ecran = Ecran.JOURNAL_SQL) }; chargerJournalSql() }
+    /** Relit les 100 dernières requêtes SQL du client (toutes sources) ; toast « … en cours » puis résultat (règle 17). */
+    fun chargerJournalSql() {
+        if (_etat.value.enCours) return
+        viewModelScope.launch {
+            maj { it.copy(enCours = true, message = "Patientez… lecture du journal des requêtes SQL en cours") }
+            try {
+                val l = lireJournalSql(appelSawali { b -> api.appeler(b, "/api/android/sql/journal", JSONObject().put("limite", 100)) })
+                maj { it.copy(journalSql = l) }
+                dire("${l.size} requête(s) lue(s)")
+            } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
+        }
+    }
     /** Filtres du registre : période, patient, n° de reçu (envoyés à HFSQL), médecin et catégorie (appliqués par SAWALI). Rien n'est lu avant « Filtrer ». */
     fun filtresRegistre(debut: String? = null, fin: String? = null, patient: String? = null, recu: String? = null, medecin: String? = null, domaine: String? = null, client: String? = null) =
         majRegistre { r -> r.copy(client = client ?: r.client, debut = debut ?: r.debut, fin = fin ?: r.fin, patient = patient ?: r.patient, recu = recu ?: r.recu, medecin = medecin ?: r.medecin, domaine = domaine ?: r.domaine) }

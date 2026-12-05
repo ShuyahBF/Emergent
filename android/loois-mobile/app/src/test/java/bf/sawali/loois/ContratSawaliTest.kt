@@ -200,5 +200,8 @@ class ContratSawaliTest {
         assertEquals("2026-12-04" to "2026-12-04", periodeRegistre("Hier", j)); assertEquals("2026-11-29" to "2026-12-05", periodeRegistre("7 derniers jours", j))
         assertEquals("2026-12-01" to "2026-12-05", periodeRegistre("Mois en cours", j)); assertEquals("2026-12-05" to "2026-12-05", periodeRegistre("Aujourd'hui", j))
         assertTrue(lireDroits(JSONObject().put("registre", true)).registre); assertFalse(lireDroits(JSONObject()).registre)
+        assertTrue(lireDroits(JSONObject().put("journal_sql", true)).journalSql); assertFalse(lireDroits(JSONObject()).journalSql)
+        val jr = lireJournalSql(JSONObject("""{"requetes":[{"quand":"2026-12-05T10:02:11+00:00","sql":"SELECT 1","etat":"terminee","ok":true,"machine":"SRV","par":"Android x","message":""}]}"""))
+        assertEquals("05/12/2026 10:02:11", jr[0].quandAffiche); assertEquals("SRV", jr[0].machine); assertEquals(true, jr[0].ok)
     }
 }

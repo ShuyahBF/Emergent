@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "514.1"
-LOT_LIBELLE = "Registre des prestations : filtre par souscripteur (Code Client), critères repliables, loupe de recherche, rappel du prestataire à corriger (SAWALI + Loois mobile 1.17.0)."
+LOT = "514.2"
+LOT_LIBELLE = "Registre : filtre souscripteur corrigé, listes de filtre remplies à l'ouverture, journal des requêtes SQL du super-administrateur (SAWALI + Loois mobile 1.18.0)."

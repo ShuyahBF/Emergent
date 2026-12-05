@@ -23,7 +23,7 @@ data class Reglages(val mode: String, val urlsLocales: List<String>) {
 data class ZoneChoix(val zone: String, val libelle: String, val base: String)
 
 data class Droits(val administrateur: Boolean, val laboratoire: Boolean, val voirTousLesRecus: Boolean, val caisse: Boolean, val corrections: Boolean, val consultationSeule: Boolean,
-                  val tableauDeBord: Boolean = false, val medecins: Boolean = false, val tiers: Boolean = false, val registre: Boolean = false)     // medecins : lot M14 (comptes des médecins) ; tiers : lot M15 (Assurance et PreneurC) ; superviseur de Biolog
+                  val tableauDeBord: Boolean = false, val medecins: Boolean = false, val tiers: Boolean = false, val registre: Boolean = false, val journalSql: Boolean = false)     // medecins : lot M14 (comptes des médecins) ; tiers : lot M15 (Assurance et PreneurC) ; superviseur de Biolog
 
 data class Utilisateur(val login: String, val groupe: String, val espace: String)
 
@@ -250,7 +250,7 @@ fun expirationTicket(ticket: String?): Long? = try {
 fun dateHeureDepuisSecondes(s: Long): String = java.time.LocalDateTime.ofEpochSecond(s, 0, ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
 
 fun lireDroits(j: JSONObject) = Droits(j.optBoolean("administrateur"), j.optBoolean("laboratoire"), j.optBoolean("voir_tous_les_recus"), j.optBoolean("caisse"), j.optBoolean("corrections"),
-    j.optBoolean("consultation_seule"), j.optBoolean("tableau_de_bord"), j.optBoolean("medecins"), j.optBoolean("tiers"), j.optBoolean("registre"))
+    j.optBoolean("consultation_seule"), j.optBoolean("tableau_de_bord"), j.optBoolean("medecins"), j.optBoolean("tiers"), j.optBoolean("registre"), j.optBoolean("journal_sql"))
 
 fun lireRecu(j: JSONObject) = Recu(j.texte("reference"), j.texte("date_vente"), j.texte("heure"), j.texte("date_heure_iso"), j.texte("code_client"), j.texte("patient"), j.optDouble("montant", 0.0),
     j.texte("caissier"), j.optDouble("ppc", 0.0), j.optDouble("part_assure", 0.0), j.optDouble("part_assureur", 0.0), j.optInt("lignes_a_corriger", 0), j.optBoolean("a_corriger"))
@@ -375,6 +375,17 @@ fun lirePageRegistre(j: JSONObject): PageRegistre {
     return PageRegistre(liste("lignes") { lireLigneRegistre(it) }, j.optInt("suivant"), j.optBoolean("a_suite"), j.optInt("recus_lus"),
         liste("medecins") { MedecinChoix(it.optString("code"), it.optString("identite"), it.optBoolean("actif", true)) }, liste("domaines") { Specialite(it.optString("code"), it.optString("libelle")) },
         liste("souscripteurs") { Specialite(it.optString("code"), it.optString("libelle")) })
+}
+
+/** Lot M16.1 : une requête SQL du journal du super-administrateur (heure UTC = heure du Burkina Faso). */
+data class RequeteSqlJournal(val quand: String, val sql: String, val etat: String, val ok: Boolean?, val machine: String, val par: String, val message: String) {
+    /** « 05/12/2026 10:02:11 » à partir de l'horodatage ISO du serveur. */
+    val quandAffiche: String get() = runCatching { java.time.OffsetDateTime.parse(quand).withOffsetSameInstant(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss")) }.getOrDefault(quand)
+}
+
+fun lireJournalSql(j: JSONObject): List<RequeteSqlJournal> {
+    val a = j.optJSONArray("requetes") ?: return emptyList()
+    return (0 until a.length()).map { val o = a.getJSONObject(it); RequeteSqlJournal(o.optString("quand"), o.optString("sql"), o.optString("etat"), if (o.isNull("ok")) null else o.optBoolean("ok"), o.optString("machine"), o.optString("par"), o.optString("message")) }
 }
 
 /** Filtre « sans prestataire » (même valeur que le serveur). */

@@ -826,10 +826,43 @@ def _egal_sql(colonne: str, valeur: str) -> str:
     return f"({colonne} = '' OR {colonne} IS NULL)" if not valeur else f"{colonne} = '{echapper(valeur)}'"
 
 
-def sql_corriger_prestataire(reference: str, code_produit: str, ancien_code: str, ancienne_identite: str, nouveau_code: str, nouvelle_identite: str) -> str:
-    """Corrige UNE ligne : écrit le code ET l'identité ; la ligne est retrouvée par reçu + produit + ANCIEN prestataire (A_Acheté n'a pas de numéro de ligne)."""
-    return (f"UPDATE A_Acheté SET Realisé_par = '{echapper(nouveau_code)}', IdentitéPrestataire = '{echapper(nouvelle_identite)}' "
+def horodatage_hfsql(moment: datetime) -> str:
+    """Date/heure au format d'écriture HFSQL (comme DateHeure_Modiffication des reçus supprimés) : « 20261205103045123 »."""
+    return moment.strftime("%Y%m%d%H%M%S") + f"{moment.microsecond // 1000:03d}"
+
+
+def sql_corriger_prestataire(reference: str, code_produit: str, ancien_code: str, ancienne_identite: str, nouveau_code: str, nouvelle_identite: str, moment: Optional[datetime] = None) -> str:
+    """Corrige UNE ligne : écrit le code ET l'identité (et, si `moment` est donné, Dateheure_modification = date/heure de la correction) ; la ligne est retrouvée par reçu + produit + ANCIEN prestataire (A_Acheté n'a pas de numéro de ligne)."""
+    date_modif = f", Dateheure_modification = '{horodatage_hfsql(moment)}'" if moment else ""
+    return (f"UPDATE A_Acheté SET Realisé_par = '{echapper(nouveau_code)}', IdentitéPrestataire = '{echapper(nouvelle_identite)}'{date_modif} "
             f"WHERE Référence = '{echapper(reference)}' AND [Code Produit] = '{echapper(code_produit)}' AND {_egal_sql('Realisé_par', ancien_code)} AND {_egal_sql('IdentitéPrestataire', ancienne_identite)}")
+
+
+def sql_rapprochement_lire(reference: str, ancien_code: str) -> str:
+    """Lignes du rapprochement des honoraires (ComptaMédecinsRapprochementPrestations) du reçu pour l'ANCIEN prestataire : intitulé de la prestation de chacune."""
+    return (f"SELECT Prestation FROM ComptaMédecinsRapprochementPrestations WHERE NumRecuPrestation = '{echapper(reference)}' AND CodeMédecin = '{echapper(ancien_code)}' LIMIT 50")
+
+
+def choisir_rapprochement(prestations: List[Any], produit: str) -> Optional[str]:
+    """Quelle ligne du rapprochement correspond à la prestation corrigée ? Une seule ligne pour ce médecin sur ce reçu = celle-là ; plusieurs = celle dont l'intitulé est celui du produit (sans accents ni casse, l'un contient l'autre) ;
+    sinon None (ambigu : on ne touche à rien plutôt que de déplacer la mauvaise ligne)."""
+    liste = sorted({str(p).strip() for p in prestations if str(p).strip()})
+    if len(liste) == 1:
+        return liste[0]
+    cible = identite_normalisee(produit, "")
+    if not cible:
+        return None
+    egales = [p for p in liste if identite_normalisee(p, "") == cible]
+    if len(egales) == 1:
+        return egales[0]
+    proches = [p for p in liste if cible in identite_normalisee(p, "") or identite_normalisee(p, "") in cible]
+    return proches[0] if len(proches) == 1 else None
+
+
+def sql_rapprochement_maj(reference: str, ancien_code: str, prestation: str, nouveau_code: str, nouveau_nom: str) -> str:
+    """Répercute la correction dans le rapprochement : nouveau code et nouveau « Nom Prénoms » du médecin sur LA ligne lue (reçu + ancien médecin + intitulé exact). Rapproché / date de rapprochement ne sont jamais touchés."""
+    return (f"UPDATE ComptaMédecinsRapprochementPrestations SET CodeMédecin = '{echapper(nouveau_code)}', NomPrénomsMédecin = '{echapper(nouveau_nom)}' "
+            f"WHERE NumRecuPrestation = '{echapper(reference)}' AND CodeMédecin = '{echapper(ancien_code)}' AND Prestation = '{echapper(prestation)}'")
 
 
 def sql_relire_prestataire(reference: str, code_produit: str) -> str:

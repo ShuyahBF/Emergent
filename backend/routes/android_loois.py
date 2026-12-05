@@ -112,6 +112,7 @@ class DemandeRegistre(BaseModel):
     recu: str = Field(default="", max_length=20)
     medecin: str = Field(default="", max_length=40)          # code du médecin, ou « __sans__ » = lignes sans prestataire
     domaine: str = Field(default="", max_length=60)
+    client: str = Field(default="", max_length=40)           # souscripteur : VenteClinique.[Code Client] (filtre fait par HFSQL)
 
 
 class LigneCorrectionRegistre(BaseModel):
@@ -783,7 +784,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         if (fin - debut).days > 31:
             raise HTTPException(status_code=422, detail="La période est limitée à 31 jours : réduisez-la.")
         await _client_en_ligne(a)
-        etat = await _executer(a, al.sql_registre_recus(debut, fin, corps.decalage, corps.patient, corps.recu))
+        etat = await _executer(a, al.sql_registre_recus(debut, fin, corps.decalage, corps.patient, corps.recu, corps.client))
         brutes = etat.get("lignes") or []
         recus = al.lire_registre_recus(brutes)
         refs = [r["reference"] for r in recus]
@@ -802,6 +803,8 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
             reponse["medecins"] = sorted(({"code": m["id"], "identite": al.identite_prestataire(m["nom"], m["prenoms"], m["titre"]), "actif": m["en_activite"]} for m in medecins if m["id"]),
                                          key=lambda x: al.identite_normalisee(x["identite"], ""))
             reponse["domaines"] = await _domaines(a)
+            souscripteurs = await _toutes_les_fiches(a, "preneur", tolerant=True)           # liste du filtre « souscripteur » (PreneurC : code, nom)
+            reponse["souscripteurs"] = sorted(({"code": f["id"], "libelle": f["nom"] or f["id"]} for f in souscripteurs if f["id"]), key=lambda x: al.identite_normalisee(x["libelle"], ""))
         await _journal(a, s["login"], "registre_lire", f"{debut}..{fin} p{corps.decalage}", "ok")
         return reponse
 

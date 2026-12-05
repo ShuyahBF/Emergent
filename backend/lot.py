@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "514"
-LOT_LIBELLE = "Registre des prestations (Biolog) : lecture par pages des lignes de reçus et correction du médecin associé (SAWALI + Loois mobile 1.16.0)."
+LOT = "514.1"
+LOT_LIBELLE = "Registre des prestations : filtre par souscripteur (Code Client), critères repliables, loupe de recherche, rappel du prestataire à corriger (SAWALI + Loois mobile 1.17.0)."

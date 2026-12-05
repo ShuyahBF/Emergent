@@ -758,9 +758,9 @@ def _recherche_sql(texte: Any, longueur: int = 30) -> str:
     return echapper("".join(c for c in str(texte or "") if c.isalnum() or c in " -_.")[:longueur].strip())
 
 
-def sql_registre_recus(debut: date, fin: date, decalage: int = 0, patient: str = "", numero: str = "") -> str:
+def sql_registre_recus(debut: date, fin: date, decalage: int = 0, patient: str = "", numero: str = "", client: str = "") -> str:
     """UNE page (200) de reçus de caisse de la période (R-…, non supprimés), triés par référence ; patient (Libellé) et numéro de reçu filtrés par HFSQL.
-    Colonnes : Référence, [Date Vente], Libellé, Dossier, PArtAssuré, PArtAssureur."""
+    `client` = souscripteur (VenteClinique.[Code Client]). Colonnes : Référence, [Date Vente], Libellé, Dossier, PArtAssuré, PArtAssureur, [Code Client]."""
     b1, b2 = debut.strftime("%Y%m%d"), (fin + timedelta(days=1)).strftime("%Y%m%d")
     filtre = ""
     p, n = _recherche_sql(patient), _recherche_sql(numero, 20)
@@ -768,7 +768,9 @@ def sql_registre_recus(debut: date, fin: date, decalage: int = 0, patient: str =
         filtre += f" AND Libellé LIKE '%{p}%'"
     if n:
         filtre += f" AND Référence LIKE '%{n}%'"
-    return (f"SELECT Référence, [Date Vente], Libellé, Dossier, PArtAssuré, PArtAssureur FROM VenteClinique WHERE {_FILTRE_RECUS} AND [Date Vente] >= '{b1}' AND [Date Vente] < '{b2}'{filtre} "
+    if client.strip():
+        filtre += f" AND [Code Client] = '{echapper(client.strip())}'"
+    return (f"SELECT Référence, [Date Vente], Libellé, Dossier, PArtAssuré, PArtAssureur, [Code Client] FROM VenteClinique WHERE {_FILTRE_RECUS} AND [Date Vente] >= '{b1}' AND [Date Vente] < '{b2}'{filtre} "
             f"ORDER BY Référence LIMIT {PAGE_REGISTRE} OFFSET {max(0, int(decalage))}")
 
 
@@ -784,7 +786,7 @@ def lire_registre_recus(lignes: List[List[Any]]) -> List[Dict[str, Any]]:
     for l in lignes:
         d = date_vente(_cellule(l, 1))
         sortie.append({"reference": _cellule(l, 0), "date": d.strftime("%Y-%m-%d") if d else "", "patient": _cellule(l, 2).upper(), "dossier": _cellule(l, 3),
-                       "part_assure": nombre(_cellule(l, 4)), "part_assureur": nombre(_cellule(l, 5))})
+                       "part_assure": nombre(_cellule(l, 4)), "part_assureur": nombre(_cellule(l, 5)), "code_client": _cellule(l, 6)})
     return [r for r in sortie if r["reference"]]
 
 
@@ -801,7 +803,7 @@ def assembler_registre(recus: List[Dict[str, Any]], lignes: List[List[Any]], pro
         code_p, identite = _cellule(l, 5), _cellule(l, 6)
         sortie.append({"reference": r["reference"], "date": r["date"], "code_produit": code, "produit": produits.get(code) or code, "quantite": qte, "prix": prix, "montant": round(qte * prix, 2),
                        "domaine": _cellule(l, 4), "code_prestataire": code_p, "identite_prestataire": identite, "prestataire": identite or code_p,
-                       "patient": r["patient"], "dossier": r["dossier"], "part_assure": r["part_assure"], "part_assureur": r["part_assureur"]})
+                       "patient": r["patient"], "dossier": r["dossier"], "part_assure": r["part_assure"], "part_assureur": r["part_assureur"], "code_client": r.get("code_client", "")})
     return sorted(sortie, key=lambda x: (x["reference"], identite_normalisee(x["produit"], "")))
 
 

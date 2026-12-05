@@ -687,10 +687,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun majRegistre(f: (RegistreUi) -> RegistreUi) = maj { it.copy(registre = f(it.registre ?: RegistreUi())) }
     fun ouvrirRegistre() = maj { it.copy(ecran = Ecran.REGISTRE, registre = it.registre ?: RegistreUi()) }
     /** Filtres du registre : période, patient, n° de reçu (envoyés à HFSQL), médecin et catégorie (appliqués par SAWALI). Rien n'est lu avant « Filtrer ». */
-    fun filtresRegistre(debut: String? = null, fin: String? = null, patient: String? = null, recu: String? = null, medecin: String? = null, domaine: String? = null) =
-        majRegistre { r -> r.copy(debut = debut ?: r.debut, fin = fin ?: r.fin, patient = patient ?: r.patient, recu = recu ?: r.recu, medecin = medecin ?: r.medecin, domaine = domaine ?: r.domaine) }
+    fun filtresRegistre(debut: String? = null, fin: String? = null, patient: String? = null, recu: String? = null, medecin: String? = null, domaine: String? = null, client: String? = null) =
+        majRegistre { r -> r.copy(client = client ?: r.client, debut = debut ?: r.debut, fin = fin ?: r.fin, patient = patient ?: r.patient, recu = recu ?: r.recu, medecin = medecin ?: r.medecin, domaine = domaine ?: r.domaine) }
     fun basculerLigneRegistre(cle: String) = majRegistre { r -> r.copy(selection = if (cle in r.selection) r.selection - cle else r.selection + cle) }
-    fun toutSelectionnerRegistre(oui: Boolean) = majRegistre { r -> r.copy(selection = if (oui) r.lignes.map { it.cle }.toSet() else emptySet()) }
+    /** Déplie ou replie le bloc des critères. */
+    fun basculerCriteresRegistre() = majRegistre { it.copy(criteresOuverts = !it.criteresOuverts) }
     fun fermerCorrectionRegistre() = majRegistre { it.copy(correction = false) }
     fun ouvrirCorrectionRegistre() = majRegistre { it.copy(correction = it.selection.isNotEmpty()) }
 
@@ -705,11 +706,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             maj { it.copy(enCours = true, message = if (suite) "Patientez… lecture de la suite du registre en cours" else "Patientez… lecture du registre en cours") }
             try {
                 val corps = JSONObject().put("debut", r0.debut.trim()).put("fin", r0.fin.trim()).put("decalage", decalage).put("patient", r0.patient.trim()).put("recu", r0.recu.trim())
-                    .put("medecin", r0.medecin).put("domaine", r0.domaine)
+                    .put("medecin", r0.medecin).put("domaine", r0.domaine).put("client", r0.client)
                 val p = lirePageRegistre(appelSawali { b -> api.appeler(b, "/api/android/registre/lire", corps) })
                 majRegistre { r ->
                     val lignes = if (suite) r.lignes + p.lignes.filter { n -> r.lignes.none { x -> x.cle == n.cle } } else p.lignes
-                    r.copy(lignes = lignes, suivant = p.suivant, aSuite = p.aSuite, lu = true, selection = if (suite) r.selection else emptySet(),
+                    r.copy(lignes = lignes, suivant = p.suivant, aSuite = p.aSuite, lu = true, selection = if (suite) r.selection else emptySet(), criteresOuverts = if (suite) r.criteresOuverts else false,
+                        souscripteurs = if (p.souscripteurs.isNotEmpty()) p.souscripteurs else r.souscripteurs,
                         medecins = if (p.medecins.isNotEmpty()) p.medecins else r.medecins, domaines = if (p.domaines.isNotEmpty()) p.domaines else r.domaines)
                 }
                 dire("${_etat.value.registre?.lignes?.size ?: 0} ligne(s) lue(s)${if (p.aSuite) " : d'autres reçus suivent (Charger la suite)" else ""}")

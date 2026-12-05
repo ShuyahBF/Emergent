@@ -15,7 +15,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Écrans de l'application. */
-enum class Ecran { DEMARRAGE, ATTENTE_AUTORISATION, CHOIX_ZONE, CONNEXION, MENU, HISTORIQUE, DETAIL, CORRECTIONS, TABLEAU, RAPIDE, PARAMETRES, POINTAGE, MEDECINS, TIERS }   // MEDECINS : lot M14 ; POINTAGE : lot M9 ; CHOIX_ZONE : lot M10
+enum class Ecran { DEMARRAGE, ATTENTE_AUTORISATION, CHOIX_ZONE, CONNEXION, MENU, HISTORIQUE, DETAIL, CORRECTIONS, TABLEAU, RAPIDE, PARAMETRES, POINTAGE, MEDECINS, TIERS, REGISTRE }   // MEDECINS : lot M14 ; POINTAGE : lot M9 ; CHOIX_ZONE : lot M10
 
 /** Tout ce que l'interface affiche (un seul objet : l'écran se redessine quand il change). */
 data class UiEtat(
@@ -66,6 +66,7 @@ data class UiEtat(
     val typeTiers: String = TYPE_ASSURANCE,            // onglet affiché
     val rechercheTiers: String = "",
     val ficheTiers: Tiers? = null,                    // fiche ouverte
+    val registre: RegistreUi? = null,                 // lot M16 : Registre des prestations (filtres, lignes lues, sélection)
     val ficheTiersNouveau: Boolean = false,           // vrai = création (le code est saisi), faux = modification
     val zoneConfirmee: Boolean = false,               // lot M10 : la zone a été choisie pour cette ouverture de l'application (téléphone à plusieurs zones)
 )
@@ -245,14 +246,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun choisirZone(zone: String) {
         stockage.zoneChoisie = zone
         api.session = null
-        maj { it.copy(zoneConfirmee = true, utilisateur = null, droits = null, historique = null, corrections = null, detail = null, tableau = null, semaine = null, selection = null, medecins = null, ficheMedecin = null, tiers = emptyMap(), ficheTiers = null) }
+        maj { it.copy(zoneConfirmee = true, utilisateur = null, droits = null, historique = null, corrections = null, detail = null, tableau = null, semaine = null, selection = null, medecins = null, ficheMedecin = null, tiers = emptyMap(), ficheTiers = null, registre = null) }
         rafraichirStatut()
     }
 
     /** Revient à l'écran « Choisir la zone » (bouton « Changer de zone ») : l'utilisateur est déconnecté. */
     fun changerZone() {
         api.session = null
-        maj { it.copy(zoneConfirmee = false, ecran = Ecran.CHOIX_ZONE, utilisateur = null, droits = null, historique = null, corrections = null, detail = null, tableau = null, semaine = null, selection = null, medecins = null, ficheMedecin = null, tiers = emptyMap(), ficheTiers = null) }
+        maj { it.copy(zoneConfirmee = false, ecran = Ecran.CHOIX_ZONE, utilisateur = null, droits = null, historique = null, corrections = null, detail = null, tableau = null, semaine = null, selection = null, medecins = null, ficheMedecin = null, tiers = emptyMap(), ficheTiers = null, registre = null) }
     }
 
     /** Zone mise en avant à l'écran de choix : la dernière choisie si elle est encore permise, sinon la zone principale. */
@@ -418,7 +419,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Lot M9 : ouvre le pointage d'inventaire depuis n'importe quel écran (aucune connexion Loois nécessaire) et retient où revenir. */
     fun allerPointage() = maj { it.copy(retourPointage = it.ecran, ecran = Ecran.POINTAGE) }
     fun retour() = maj {
-        it.copy(ecran = when (it.ecran) { Ecran.DETAIL -> it.retourDetail; Ecran.POINTAGE -> it.retourPointage; Ecran.HISTORIQUE, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS -> if (it.utilisateur != null) Ecran.MENU else Ecran.CONNEXION; else -> it.ecran })
+        it.copy(ecran = when (it.ecran) { Ecran.DETAIL -> it.retourDetail; Ecran.POINTAGE -> it.retourPointage; Ecran.HISTORIQUE, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS, Ecran.REGISTRE -> if (it.utilisateur != null) Ecran.MENU else Ecran.CONNEXION; else -> it.ecran })
     }
     fun changerJour(jour: String) = maj { it.copy(jour = jour) }
     fun changerCaissier(c: String) = maj { it.copy(caissierFiltre = c) }
@@ -677,6 +678,67 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(tiers = tiers2 + (type to maj), ficheTiers = null, ficheTiersNouveau = false,
                         message = if (r.optBoolean("ajoute")) "✔ Fiche ajoutée (code ${relu.id}) : ${relu.nom}" else "✔ ${relu.nom} enregistré.")
                 }
+            } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
+        }
+    }
+
+
+    // ------------------------------------------------------------------------------------------------------------ lot M16 : Registre des prestations (SAWALI lot 514)
+    private fun majRegistre(f: (RegistreUi) -> RegistreUi) = maj { it.copy(registre = f(it.registre ?: RegistreUi())) }
+    fun ouvrirRegistre() = maj { it.copy(ecran = Ecran.REGISTRE, registre = it.registre ?: RegistreUi()) }
+    /** Filtres du registre : période, patient, n° de reçu (envoyés à HFSQL), médecin et catégorie (appliqués par SAWALI). Rien n'est lu avant « Filtrer ». */
+    fun filtresRegistre(debut: String? = null, fin: String? = null, patient: String? = null, recu: String? = null, medecin: String? = null, domaine: String? = null) =
+        majRegistre { r -> r.copy(debut = debut ?: r.debut, fin = fin ?: r.fin, patient = patient ?: r.patient, recu = recu ?: r.recu, medecin = medecin ?: r.medecin, domaine = domaine ?: r.domaine) }
+    fun basculerLigneRegistre(cle: String) = majRegistre { r -> r.copy(selection = if (cle in r.selection) r.selection - cle else r.selection + cle) }
+    fun toutSelectionnerRegistre(oui: Boolean) = majRegistre { r -> r.copy(selection = if (oui) r.lignes.map { it.cle }.toSet() else emptySet()) }
+    fun fermerCorrectionRegistre() = majRegistre { it.copy(correction = false) }
+    fun ouvrirCorrectionRegistre() = majRegistre { it.copy(correction = it.selection.isNotEmpty()) }
+
+    /** Lit UNE page de 200 reçus (première page ou suite : les lignes lues s'AJOUTENT) ; toast « … en cours » puis résultat (règle 17). */
+    fun chargerRegistre(suite: Boolean = false) {
+        if (_etat.value.enCours) return
+        val r0 = _etat.value.registre ?: RegistreUi()
+        val erreur = erreurPeriodeRegistre(r0.debut, r0.fin)
+        if (erreur != null) { dire(erreur); return }
+        viewModelScope.launch {
+            val decalage = if (suite) r0.suivant else 0
+            maj { it.copy(enCours = true, message = if (suite) "Patientez… lecture de la suite du registre en cours" else "Patientez… lecture du registre en cours") }
+            try {
+                val corps = JSONObject().put("debut", r0.debut.trim()).put("fin", r0.fin.trim()).put("decalage", decalage).put("patient", r0.patient.trim()).put("recu", r0.recu.trim())
+                    .put("medecin", r0.medecin).put("domaine", r0.domaine)
+                val p = lirePageRegistre(appelSawali { b -> api.appeler(b, "/api/android/registre/lire", corps) })
+                majRegistre { r ->
+                    val lignes = if (suite) r.lignes + p.lignes.filter { n -> r.lignes.none { x -> x.cle == n.cle } } else p.lignes
+                    r.copy(lignes = lignes, suivant = p.suivant, aSuite = p.aSuite, lu = true, selection = if (suite) r.selection else emptySet(),
+                        medecins = if (p.medecins.isNotEmpty()) p.medecins else r.medecins, domaines = if (p.domaines.isNotEmpty()) p.domaines else r.domaines)
+                }
+                dire("${_etat.value.registre?.lignes?.size ?: 0} ligne(s) lue(s)${if (p.aSuite) " : d'autres reçus suivent (Charger la suite)" else ""}")
+            } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
+        }
+    }
+
+    /** Corrige le prestataire des lignes SÉLECTIONNÉES (code vide = aucun prestataire) ; SAWALI écrit, relit et répond ligne par ligne ; les lignes confirmées sont mises à jour sur place. */
+    fun corrigerRegistre(codeMedecin: String) {
+        val r = _etat.value.registre ?: return
+        val choisies = r.lignes.filter { it.cle in r.selection }
+        if (choisies.isEmpty() || _etat.value.enCours) return
+        viewModelScope.launch {
+            maj { it.copy(enCours = true, message = "Patientez… correction des prestataires en cours") }
+            try {
+                val tableau = org.json.JSONArray()
+                choisies.forEach { l -> tableau.put(JSONObject().put("reference", l.reference).put("code_produit", l.codeProduit).put("code_prestataire", l.codePrestataire).put("identite_prestataire", l.identitePrestataire)) }
+                val rep = appelSawali { b -> api.appeler(b, "/api/android/registre/corriger", JSONObject().put("lignes", tableau).put("code_medecin", codeMedecin)) }
+                val nouveauCode = rep.optString("code_prestataire"); val nouvelleIdentite = rep.optString("identite_prestataire")
+                val res = rep.optJSONArray("resultats"); val reussies = HashSet<String>(); val echecs = ArrayList<String>()
+                if (res != null) for (i in 0 until res.length()) {
+                    val o = res.getJSONObject(i); val cle = "${o.optString("reference")}|${o.optString("code_produit")}"
+                    if (o.optBoolean("ok")) reussies.add(cle) else echecs.add("${o.optString("reference")} : ${o.optString("message")}")
+                }
+                majRegistre { x ->
+                    val lignes = x.lignes.map { l -> if (l.cle in x.selection && "${l.reference}|${l.codeProduit}" in reussies) l.copy(codePrestataire = nouveauCode, identitePrestataire = nouvelleIdentite, prestataire = nouvelleIdentite.ifBlank { nouveauCode }) else l }
+                    x.copy(lignes = lignes, selection = emptySet(), correction = false)
+                }
+                dire(if (echecs.isEmpty()) "✔ Prestataire corrigé sur ${reussies.size} ligne(s)." else "${reussies.size} ligne(s) corrigée(s), ${echecs.size} en échec : ${echecs.take(2).joinToString(" ; ")}")
             } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
         }
     }

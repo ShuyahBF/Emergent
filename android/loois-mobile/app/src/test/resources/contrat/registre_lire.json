@@ -1,0 +1,63 @@
+{
+ "lignes": [
+  {
+   "reference": "R-202683991",
+   "date": "2026-10-03",
+   "code_produit": "P1",
+   "produit": "CONSULTATION GENERALE (-)",
+   "quantite": 1.0,
+   "prix": 8000.0,
+   "montant": 8000.0,
+   "domaine": "CONSULT",
+   "code_prestataire": "",
+   "identite_prestataire": "",
+   "prestataire": "",
+   "patient": "DIALLO KARFA",
+   "dossier": "340167",
+   "part_assure": 0.0,
+   "part_assureur": 8000.0
+  },
+  {
+   "reference": "R-202684067",
+   "date": "2026-10-03",
+   "code_produit": "P2",
+   "produit": "CONSULTATION NEUROLOGIE (-)",
+   "quantite": 1.0,
+   "prix": 10000.0,
+   "montant": 10000.0,
+   "domaine": "NEURO",
+   "code_prestataire": "M7",
+   "identite_prestataire": "BARRAALI (DR)",
+   "prestataire": "BARRAALI (DR)",
+   "patient": "BARRAALI X",
+   "dossier": "340253",
+   "part_assure": 10000.0,
+   "part_assureur": 0.0
+  }
+ ],
+ "suivant": 2,
+ "a_suite": false,
+ "recus_lus": 2,
+ "medecins": [
+  {
+   "code": "M7",
+   "identite": "BARRAALI (DR)",
+   "actif": true
+  },
+  {
+   "code": "M9",
+   "identite": "TRAORE Ali (DR)",
+   "actif": true
+  }
+ ],
+ "domaines": [
+  {
+   "code": "CONSULT",
+   "libelle": "Consultation"
+  },
+  {
+   "code": "NEURO",
+   "libelle": "Neurologie"
+  }
+ ]
+}

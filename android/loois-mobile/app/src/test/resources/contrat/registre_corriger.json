@@ -1,0 +1,13 @@
+{
+ "code_prestataire": "M9",
+ "identite_prestataire": "TRAORE Ali (DR)",
+ "resultats": [
+  {
+   "reference": "R-202684067",
+   "code_produit": "P2",
+   "ok": true,
+   "message": ""
+  }
+ ],
+ "corrigees": 1
+}

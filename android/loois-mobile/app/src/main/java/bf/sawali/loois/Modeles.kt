@@ -23,7 +23,7 @@ data class Reglages(val mode: String, val urlsLocales: List<String>) {
 data class ZoneChoix(val zone: String, val libelle: String, val base: String)
 
 data class Droits(val administrateur: Boolean, val laboratoire: Boolean, val voirTousLesRecus: Boolean, val caisse: Boolean, val corrections: Boolean, val consultationSeule: Boolean,
-                  val tableauDeBord: Boolean = false, val medecins: Boolean = false, val tiers: Boolean = false)     // medecins : lot M14 (comptes des médecins) ; tiers : lot M15 (Assurance et PreneurC) ; superviseur de Biolog
+                  val tableauDeBord: Boolean = false, val medecins: Boolean = false, val tiers: Boolean = false, val registre: Boolean = false)     // medecins : lot M14 (comptes des médecins) ; tiers : lot M15 (Assurance et PreneurC) ; superviseur de Biolog
 
 data class Utilisateur(val login: String, val groupe: String, val espace: String)
 
@@ -250,7 +250,7 @@ fun expirationTicket(ticket: String?): Long? = try {
 fun dateHeureDepuisSecondes(s: Long): String = java.time.LocalDateTime.ofEpochSecond(s, 0, ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
 
 fun lireDroits(j: JSONObject) = Droits(j.optBoolean("administrateur"), j.optBoolean("laboratoire"), j.optBoolean("voir_tous_les_recus"), j.optBoolean("caisse"), j.optBoolean("corrections"),
-    j.optBoolean("consultation_seule"), j.optBoolean("tableau_de_bord"), j.optBoolean("medecins"), j.optBoolean("tiers"))
+    j.optBoolean("consultation_seule"), j.optBoolean("tableau_de_bord"), j.optBoolean("medecins"), j.optBoolean("tiers"), j.optBoolean("registre"))
 
 fun lireRecu(j: JSONObject) = Recu(j.texte("reference"), j.texte("date_vente"), j.texte("heure"), j.texte("date_heure_iso"), j.texte("code_client"), j.texte("patient"), j.optDouble("montant", 0.0),
     j.texte("caissier"), j.optDouble("ppc", 0.0), j.optDouble("part_assure", 0.0), j.optDouble("part_assureur", 0.0), j.optInt("lignes_a_corriger", 0), j.optBoolean("a_corriger"))
@@ -350,3 +350,57 @@ fun lireNombreSaisi(t: String?): Double? = t?.replace(Regex("[\\s\u00A0\u202F]")
 
 /** Nombre rendu à la saisie : sans décimales s'il est entier (12000), sinon deux décimales (12000.50). */
 fun formaterNombreSaisi(v: Double): String = if (Math.abs(v - Math.round(v)) < 0.005) Math.round(v).toString() else String.format(java.util.Locale.US, "%.2f", v)
+
+
+// ============================================================================ lot M16 : Registre des prestations (SAWALI lot 514)
+/** Une ligne du registre : une prestation d'un reçu avec son prestataire (code = Realisé_par, identité = « Nom Prénoms (Titre) »). */
+data class LigneRegistre(val reference: String, val date: String, val codeProduit: String, val produit: String, val quantite: Double, val prix: Double, val montant: Double, val domaine: String,
+                         val codePrestataire: String, val identitePrestataire: String, val prestataire: String, val patient: String, val dossier: String, val partAssure: Double, val partAssureur: Double) {
+    /** Clé d'une ligne dans la sélection (A_Acheté n'a pas de numéro de ligne : reçu + produit + prestataire actuel). */
+    val cle: String get() = "$reference|$codeProduit|$codePrestataire|$identitePrestataire"
+}
+
+data class MedecinChoix(val code: String, val identite: String, val actif: Boolean)
+
+/** Une page du registre : lignes, « d'autres reçus suivent ? », et (première page) médecins et domaines des filtres. */
+data class PageRegistre(val lignes: List<LigneRegistre>, val suivant: Int, val aSuite: Boolean, val recusLus: Int, val medecins: List<MedecinChoix>, val domaines: List<Specialite>)
+
+fun lireLigneRegistre(j: JSONObject) = LigneRegistre(j.optString("reference"), j.optString("date"), j.optString("code_produit"), j.optString("produit"), j.optDouble("quantite"), j.optDouble("prix"), j.optDouble("montant"),
+    j.optString("domaine"), j.optString("code_prestataire"), j.optString("identite_prestataire"), j.optString("prestataire"), j.optString("patient"), j.optString("dossier"), j.optDouble("part_assure"), j.optDouble("part_assureur"))
+
+fun lirePageRegistre(j: JSONObject): PageRegistre {
+    fun <T> liste(cle: String, f: (JSONObject) -> T): List<T> { val a = j.optJSONArray(cle) ?: return emptyList(); return (0 until a.length()).map { f(a.getJSONObject(it)) } }
+    return PageRegistre(liste("lignes") { lireLigneRegistre(it) }, j.optInt("suivant"), j.optBoolean("a_suite"), j.optInt("recus_lus"),
+        liste("medecins") { MedecinChoix(it.optString("code"), it.optString("identite"), it.optBoolean("actif", true)) }, liste("domaines") { Specialite(it.optString("code"), it.optString("libelle")) })
+}
+
+/** Filtre « sans prestataire » (même valeur que le serveur). */
+const val SANS_PRESTATAIRE = "__sans__"
+
+/** Tout l'état du registre (filtres, lignes lues, sélection) : un seul objet dans l'état de l'application. */
+data class RegistreUi(
+    val debut: String = LocalDate.now().toString(), val fin: String = LocalDate.now().toString(),
+    val patient: String = "", val recu: String = "", val medecin: String = "", val domaine: String = "",
+    val lignes: List<LigneRegistre> = emptyList(), val suivant: Int = 0, val aSuite: Boolean = false, val lu: Boolean = false,
+    val medecins: List<MedecinChoix> = emptyList(), val domaines: List<Specialite> = emptyList(),
+    val selection: Set<String> = emptySet(), val correction: Boolean = false)
+
+/** Dates « AAAA-MM-JJ » valides, fin après début, 31 jours au plus (limite du serveur). Rend le message d'erreur ou null. */
+fun erreurPeriodeRegistre(debut: String, fin: String): String? {
+    val d = runCatching { LocalDate.parse(debut.trim()) }.getOrNull(); val f = runCatching { LocalDate.parse(fin.trim()) }.getOrNull()
+    return when {
+        d == null || f == null -> "Dates invalides : écrivez-les « AAAA-MM-JJ »."
+        f.isBefore(d) -> "La date de fin est avant la date de début."
+        java.time.temporal.ChronoUnit.DAYS.between(d, f) > 31 -> "La période est limitée à 31 jours."
+        else -> null
+    }
+}
+
+/** Période prédéfinie : « Aujourd'hui », « Hier », « 7 derniers jours », « Mois en cours » → (début, fin) « AAAA-MM-JJ ». */
+fun periodeRegistre(nom: String, aujourdhui: LocalDate = LocalDate.now()): Pair<String, String> = when (nom) {
+    "Hier" -> aujourdhui.minusDays(1).let { it.toString() to it.toString() }
+    "7 derniers jours" -> aujourdhui.minusDays(6).toString() to aujourdhui.toString()
+    "Mois en cours" -> aujourdhui.withDayOfMonth(1).toString() to aujourdhui.toString()
+    else -> aujourdhui.toString() to aujourdhui.toString()
+}
+val PERIODES_REGISTRE = listOf("Aujourd'hui", "Hier", "7 derniers jours", "Mois en cours")

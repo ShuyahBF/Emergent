@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "514", "date": "2026-12-05",
+        "titre": "📒 Registre des prestations (Loois mobile 1.16.0)",
+        "description": "La comptabilité passe en revue les lignes des reçus d'une période (filtres médecin, catégorie, patient, reçu) et corrige le médecin associé avant les états d'honoraires.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "513.3", "date": "2026-12-05",
         "titre": "📱 Loois mobile 1.15.2 : Type Prise en Charge des preneurs",
         "description": "La fiche d'un preneur en charge propose la liste de Biolog (INTERNE, BON NORMAL, EXTERNE ; codes INT, BON, EXT) et la liste des assurances affiche « nom (pourcentage) » comme dans Biolog.",

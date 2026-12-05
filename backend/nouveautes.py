@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "514.5", "date": "2026-12-05",
+        "titre": "📒 Loois mobile 1.19.0 : correction répercutée dans le rapprochement des honoraires",
+        "description": "Chaque ligne corrigée au registre met aussi à jour ComptaMédecinsRapprochementPrestations et écrit Dateheure_modification (date et heure de la correction) dans A_Acheté.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "514.4", "date": "2026-12-05",
         "titre": "📒 Loois mobile 1.18.2 : bouton Détails du journal SQL",
         "description": "Le journal des requêtes SQL est compact ; le bouton Détails ouvre la requête entière dans une fenêtre, avec état, machine, auteur et bouton Copier.",

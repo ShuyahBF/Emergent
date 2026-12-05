@@ -762,16 +762,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 choisies.forEach { l -> tableau.put(JSONObject().put("reference", l.reference).put("code_produit", l.codeProduit).put("code_prestataire", l.codePrestataire).put("identite_prestataire", l.identitePrestataire)) }
                 val rep = appelSawali { b -> api.appeler(b, "/api/android/registre/corriger", JSONObject().put("lignes", tableau).put("code_medecin", codeMedecin)) }
                 val nouveauCode = rep.optString("code_prestataire"); val nouvelleIdentite = rep.optString("identite_prestataire")
-                val res = rep.optJSONArray("resultats"); val reussies = HashSet<String>(); val echecs = ArrayList<String>()
+                val res = rep.optJSONArray("resultats"); val reussies = HashSet<String>(); val echecs = ArrayList<String>(); var rapproches = 0
                 if (res != null) for (i in 0 until res.length()) {
                     val o = res.getJSONObject(i); val cle = "${o.optString("reference")}|${o.optString("code_produit")}"
-                    if (o.optBoolean("ok")) reussies.add(cle) else echecs.add("${o.optString("reference")} : ${o.optString("message")}")
+                    if (o.optBoolean("ok")) { reussies.add(cle); if (o.optString("rapprochement") == "mis_a_jour") rapproches++ } else echecs.add("${o.optString("reference")} : ${o.optString("message")}")
                 }
                 majRegistre { x ->
                     val lignes = x.lignes.map { l -> if (l.cle in x.selection && "${l.reference}|${l.codeProduit}" in reussies) l.copy(codePrestataire = nouveauCode, identitePrestataire = nouvelleIdentite, prestataire = nouvelleIdentite.ifBlank { nouveauCode }) else l }
                     x.copy(lignes = lignes, selection = emptySet(), correction = false)
                 }
-                dire(if (echecs.isEmpty()) "✔ Prestataire corrigé sur ${reussies.size} ligne(s)." else "${reussies.size} ligne(s) corrigée(s), ${echecs.size} en échec : ${echecs.take(2).joinToString(" ; ")}")
+                dire(if (echecs.isEmpty()) "✔ Prestataire corrigé sur ${reussies.size} ligne(s) ; rapprochement des honoraires mis à jour sur $rapproches." else "${reussies.size} ligne(s) corrigée(s), ${echecs.size} en échec : ${echecs.take(2).joinToString(" ; ")}")
             } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
         }
     }

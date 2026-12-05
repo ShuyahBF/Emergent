@@ -843,6 +843,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         a = _droit_registre(s)
         code = corps.code_medecin.strip()
         identite = ""
+        nom_complet = ""
         await _client_en_ligne(a)
         if code:
             if not al.code_prestataire_valide(code):
@@ -851,16 +852,44 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
             if not m:
                 raise HTTPException(status_code=404, detail="Ce médecin n'existe pas dans la table MédecinT.")
             identite = al.identite_prestataire(m[0]["nom"], m[0]["prenoms"], m[0]["titre"])
+            nom_complet = " ".join(x for x in (m[0]["nom"], m[0]["prenoms"]) if x)            # « Nom Prénoms » pour NomPrénomsMédecin (rapprochement)
         resultats: List[Dict[str, Any]] = []
         for l in corps.lignes:
             if not al.reference_valide(l.reference):
                 resultats.append({"reference": l.reference, "code_produit": l.code_produit, "ok": False, "message": "Référence invalide."})
                 continue
             try:
-                await _executer(a, al.sql_corriger_prestataire(l.reference, l.code_produit, l.code_prestataire.strip(), l.identite_prestataire.strip(), code, identite))
+                ancien = l.code_prestataire.strip()
+                try:      # Dateheure_modification = date/heure de la correction de CETTE ligne ; si HFSQL refuse la date, la correction est faite sans elle (message)
+                    await _executer(a, al.sql_corriger_prestataire(l.reference, l.code_produit, ancien, l.identite_prestataire.strip(), code, identite, datetime.now(timezone.utc)))
+                    note = ""
+                except HTTPException:
+                    await _executer(a, al.sql_corriger_prestataire(l.reference, l.code_produit, ancien, l.identite_prestataire.strip(), code, identite))
+                    note = "Dateheure_modification non écrite (refusée par HFSQL). "
                 relues = (await _executer(a, al.sql_relire_prestataire(l.reference, l.code_produit))).get("lignes") or []
                 ok = al.correction_confirmee(relues, code, identite)
-                resultats.append({"reference": l.reference, "code_produit": l.code_produit, "ok": ok, "message": "" if ok else "La base ne confirme pas la correction : actualisez."})
+                rapprochement = ""
+                if ok and code and ancien:                        # répercussion dans ComptaMédecinsRapprochementPrestations (jamais bloquante)
+                    try:
+                        prestations = [x[0] for x in ((await _executer(a, al.sql_rapprochement_lire(l.reference, ancien))).get("lignes") or []) if x]
+                        if len(prestations) > 1:
+                            designation = (await _executer(a, al.sql_designations([l.code_produit]) or "", tolerant=True)).get("lignes") or []
+                            produit = str(designation[0][1]) if designation and len(designation[0]) > 1 else ""
+                        else:
+                            produit = ""
+                        choisie = al.choisir_rapprochement(prestations, produit)
+                        if not prestations:
+                            rapprochement = "aucune"
+                        elif choisie is None:
+                            rapprochement = "ambigu"
+                        else:
+                            await _executer(a, al.sql_rapprochement_maj(l.reference, ancien, choisie, code, nom_complet))
+                            rapprochement = "mis_a_jour"
+                    except HTTPException as e:
+                        rapprochement = "echec"
+                        note += f"Rapprochement non mis à jour : {str(e.detail)[:120]} "
+                resultats.append({"reference": l.reference, "code_produit": l.code_produit, "ok": ok, "rapprochement": rapprochement,
+                                  "message": (note + ("" if ok else "La base ne confirme pas la correction : actualisez.")).strip()})
             except HTTPException as e:
                 resultats.append({"reference": l.reference, "code_produit": l.code_produit, "ok": False, "message": str(e.detail)})
         corrigees = sum(1 for r in resultats if r["ok"])

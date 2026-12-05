@@ -1,7 +1,7 @@
 """Lot 514 — Loois mobile : Registre des prestations (Biolog) : lecture par pages des lignes de reçus d'une période, filtres, correction du médecin (Realisé_par + IdentitéPrestataire) relue, droits.
 Aucun accès réseau (file SQL simulée). Mêmes règles que Loois Windows (RegistrePrestationsLogique)."""
 import re
-from datetime import date
+from datetime import date, datetime
 
 import android_loois as al
 import routes.loois_sql_distant as lsd
@@ -41,6 +41,7 @@ def _banc_registre():
     medecins = [["M7", "DR", "BARRAALI", "", "", "", "", "", "NEURO", "1", "0", "0"], ["M9", "DR", "TRAORE", "Ali", "", "", "", "", "GYNECO", "1", "0", "0"]]
     original = lsd.INTERNE["detail"]
     b["ecritures"] = []
+    b["rapprochement"] = [{"Ref": "R-202684067", "Code": "M7", "Nom": "BARRAALI", "Prestation": "CONSULTATION NEUROLOGIE"}]
 
     async def detail(rid):
         sql = b["envoyees"][int(rid[1:])][0]
@@ -62,9 +63,17 @@ def _banc_registre():
             lignes = medecins
         elif "FROM Prestations" in sql:
             lignes = [["NEURO", "Neurologie"], ["CONSULT", "Consultation"]]
+        elif sql.startswith("SELECT Prestation FROM ComptaMédecinsRapprochementPrestations"):
+            ref, cod = re.search(r"NumRecuPrestation = '([^']*)' AND CodeMédecin = '([^']*)'", sql).groups()
+            lignes = [[x["Prestation"]] for x in b["rapprochement"] if x["Ref"] == ref and x["Code"] == cod]
+        elif sql.startswith("UPDATE ComptaMédecinsRapprochementPrestations"):
+            m = re.search(r"SET CodeMédecin = '([^']*)', NomPrénomsMédecin = '([^']*)' WHERE NumRecuPrestation = '([^']*)' AND CodeMédecin = '([^']*)' AND Prestation = '([^']*)'", sql)
+            for x in b["rapprochement"]:
+                if (x["Ref"], x["Code"], x["Prestation"]) == (m.group(3), m.group(4), m.group(5)):
+                    x["Code"], x["Nom"] = m.group(1), m.group(2)
         elif sql.startswith("UPDATE A_Acheté"):
             b["ecritures"].append(sql)
-            m = re.search(r"SET Realisé_par = '([^']*)', IdentitéPrestataire = '((?:[^']|'')*)' WHERE Référence = '([^']*)' AND \[Code Produit\] = '([^']*)'", sql)
+            m = re.search(r"SET Realisé_par = '([^']*)', IdentitéPrestataire = '((?:[^']|'')*)'(?:, Dateheure_modification = '\d{17}')? WHERE Référence = '([^']*)' AND \[Code Produit\] = '([^']*)'", sql)
             for x in lignes_achat:
                 if x["Référence"] == m.group(3) and x["Code Produit"] == m.group(4):
                     x["Realisé_par"], x["IdentitéPrestataire"] = m.group(1), m.group(2).replace("''", "'")
@@ -110,6 +119,8 @@ def test_correction_ecrit_code_et_identite_calculee_par_le_serveur_et_releue():
     r = c.post("/api/android/registre/corriger", json=corps, headers=h).json()
     assert r["corrigees"] == 1 and r["identite_prestataire"] == "TRAORE Ali (DR)" and r["resultats"][0]["ok"] is True
     assert (achat[1]["Realisé_par"], achat[1]["IdentitéPrestataire"]) == ("M9", "TRAORE Ali (DR)")
+    assert re.search(r"Dateheure_modification = '\d{17}' WHERE", b["ecritures"][0])                                                      # date/heure de la correction écrite sur la ligne
+    assert r["resultats"][0]["rapprochement"] == "mis_a_jour" and (b["rapprochement"][0]["Code"], b["rapprochement"][0]["Nom"]) == ("M9", "TRAORE Ali")      # répercuté dans le rapprochement
     assert "WHERE Référence = 'R-202684067'" in b["ecritures"][0] and "Realisé_par = 'M7'" in b["ecritures"][0]       # l'ancien prestataire sert à retrouver la ligne
     vide = c.post("/api/android/registre/corriger", json={"code_medecin": "", "lignes": [{"reference": "R-202684067", "code_produit": "P2", "code_prestataire": "M9", "identite_prestataire": "TRAORE Ali (DR)"}]}, headers=h).json()
     assert vide["corrigees"] == 1 and (achat[1]["Realisé_par"], achat[1]["IdentitéPrestataire"]) == ("", "")                # « aucun prestataire »
@@ -142,3 +153,11 @@ def test_journal_sql_reserve_au_super_administrateur():
     assert not any("mot de passe" in x["sql"].lower() and "secret" in x["sql"].lower() for x in r["requetes"])
     long = next(x for x in r["requetes"] if x["sql"].startswith("SELECT x FROM T"))
     assert long["sql"].endswith("ORDER BY x LIMIT 200") and len(long["sql"]) > 1000              # texte COMPLet : WHERE, ORDER BY et LIMIT visibles
+
+
+def test_choix_de_la_ligne_du_rapprochement():
+    assert al.choisir_rapprochement(["CONSULTATION NEUROLOGIE"], "") == "CONSULTATION NEUROLOGIE"                       # une seule ligne pour ce médecin sur ce reçu
+    assert al.choisir_rapprochement(["ECHO", "RX FEMUR"], "Rx fémur") == "RX FEMUR"                                     # plusieurs : l'intitulé du produit tranche
+    assert al.choisir_rapprochement(["ECHO", "RX FEMUR"], "AUTRE") is None and al.choisir_rapprochement([], "X") is None  # ambigu ou absent : on ne touche à rien
+    assert al.horodatage_hfsql(datetime(2026, 12, 5, 10, 30, 45, 123000)) == "20261205103045123"
+    assert "Rapproché" not in al.sql_rapprochement_maj("R-1", "M7", "ECHO", "M9", "TRAORE Ali")                          # Rapproché et sa date ne sont jamais écrits

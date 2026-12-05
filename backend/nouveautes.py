@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "513.1", "date": "2026-12-05",
+        "titre": "📱 Loois mobile 1.15.0 : menu Tiers calqué sur les écrans de Biolog",
+        "description": "Fiches et listes des assurances et des preneurs en charge reprenant les champs et colonnes de Biolog : code attribué automatiquement (nom sans pourcentage), bloc fiscal du preneur, pénalités de retard et souscripteurs affiliés d'une assurance. Réservé au superviseur des zones /docx= ; écriture relue avant confirmation.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "513", "date": "2026-12-02",
         "titre": "📱 Loois mobile 1.14.0 : menu Tiers (assurances et preneurs en charge)",
         "description": "Nouveau menu « Tiers » : deux listes (tables Assurance et PreneurC) avec recherche, création (code saisi, doublons refusés) et modification, inactivation par « Actif ». Réservé au superviseur des zones /docx= (Biolog) ; écriture relue avant confirmation et journalisée.",

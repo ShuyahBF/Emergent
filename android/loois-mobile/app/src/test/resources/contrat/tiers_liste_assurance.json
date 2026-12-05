@@ -1,0 +1,45 @@
+{
+  "type": "assurance",
+  "fiches": [
+    {
+      "id": "ALLIANZ",
+      "nom": "ALLIANZ 100%",
+      "adresse": "",
+      "telephone": "",
+      "fax": "",
+      "email": "",
+      "ppc": 100,
+      "rccm": "",
+      "ifu": "",
+      "penalites": true,
+      "date_effet": "2026-01-01",
+      "pct_penalite": 15.0
+    },
+    {
+      "id": "SONAR ASSURANCES",
+      "nom": "SONAR ASSURANCES",
+      "adresse": "",
+      "telephone": "",
+      "fax": "",
+      "email": "",
+      "ppc": 80,
+      "rccm": "",
+      "ifu": "",
+      "penalites": false,
+      "date_effet": "",
+      "pct_penalite": 15.0
+    }
+  ],
+  "total": 2,
+  "tronque": false,
+  "souscripteurs": [
+    {
+      "id": "AIR BURKINA",
+      "nom": "AIR BURKINA 80%",
+      "telephone": "",
+      "plafond": 8000.0,
+      "ppc": 80,
+      "code_assurance": "ALLIANZ"
+    }
+  ]
+}

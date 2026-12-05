@@ -106,26 +106,29 @@ class DemandeIdMedecin(BaseModel):
 class DemandeListeTiers(BaseModel):
     type: str = Field(min_length=1, max_length=20)           # lot 513 : « assurance » ou « preneur » (PreneurC)
     recherche: str = Field(default="", max_length=60)
-    actifs_seulement: bool = False
 
 
 class DemandeTiers(BaseModel):
     type: str = Field(min_length=1, max_length=20)
-    id: str = Field(default="", max_length=19)               # le CODE : jamais modifiable ; à la création il est saisi et refusé s'il existe déjà
-    nouveau: bool = False                                    # True = création (le code doit alors être donné), False = modification d'une fiche existante
+    id: str = Field(default="", max_length=19)               # le CODE : attribué par le serveur à la création (vide), jamais modifiable ensuite
+    nouveau: bool = False                                    # True = création, False = modification d'une fiche existante (id obligatoire)
     nom: str = Field(default="", max_length=200)
-    adresse: str = Field(default="", max_length=600)
+    adresse: str = Field(default="", max_length=600)         # assurance
     telephone: str = Field(default="", max_length=60)
     fax: str = Field(default="", max_length=60)
     email: str = Field(default="", max_length=200)
     ppc: float = 0
-    actif: bool = True
-    code_assurance: str = Field(default="", max_length=100)  # preneur seulement
-    ville: str = Field(default="", max_length=100)
-    bp: str = Field(default="", max_length=120)
-    ifu: str = Field(default="", max_length=60)
     rccm: str = Field(default="", max_length=60)
-    plafond: float = 0                                       # PlafondConsultation (preneur seulement)
+    ifu: str = Field(default="", max_length=60)
+    penalites: bool = False                                  # assurance : pénalités de retard de paiements
+    date_effet: str = Field(default="", max_length=10)       # assurance : « AAAA-MM-JJ »
+    pct_penalite: float = 15                                 # assurance : % pénalité retard
+    code_assurance: str = Field(default="", max_length=100)  # preneur
+    raison_sociale: str = Field(default="", max_length=400)
+    forme_juridique: str = Field(default="", max_length=100)
+    adresse_geo: str = Field(default="", max_length=800)
+    regime: str = Field(default="", max_length=100)
+    division: str = Field(default="", max_length=200)
 
 
 class DemandeRecherche(BaseModel):
@@ -601,25 +604,29 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
 
     @api.post("/android/tiers/liste", tags=["Loois mobile (Android)"])
     async def tiers_liste(corps: DemandeListeTiers, s: Dict[str, Any] = Depends(_session)):
-        """Lot 513 — liste d'une table de tiers (recherche sans accents ni majuscules sur le code et le nom) ; actifs en premier, puis par nom ; code suggéré pour une création ; assurances proposées pour un preneur."""
+        """Lot 513 — liste d'une table de tiers (recherche sans accents ni majuscules sur le code et le nom), par nom. Assurances : + souscripteurs affiliés (preneurs rattachés). Preneurs : + assurances proposées et formes juridiques déjà utilisées."""
         a = _superviseur_tiers(s)
         t = _type_tiers(corps.type)
         await _client_en_ligne(a)
         fiches, tronque_serveur = await _toutes_les_fiches(a, t)
-        suggestion = "" if tronque_serveur else al.code_suivant_tiers(fiches)
         if tronque_serveur and corps.recherche.strip():
             fiches = al.lire_tiers(t, (await _executer(a, al.sql_recherche_tiers(t, corps.recherche))).get("lignes") or [])
         cible = al.identite_normalisee(corps.recherche, "")
-        trouves = [f for f in fiches if (not corps.actifs_seulement or f["actif"]) and (not cible or cible in al.identite_normalisee(f"{f['id']} {f['nom']}", ""))]
-        trouves.sort(key=lambda f: (not f["actif"], al.identite_normalisee(f["nom"], "")))
-        choix = await _assurances_choix(a) if t == "preneur" else []
+        trouves = [f for f in fiches if not cible or cible in al.identite_normalisee(f"{f['id']} {f['nom']}", "")]
+        trouves.sort(key=lambda f: al.identite_normalisee(f["nom"], ""))
+        reponse: Dict[str, Any] = {"type": t, "fiches": trouves[:MAX_TIERS_LISTE], "total": len(trouves), "tronque": len(trouves) > MAX_TIERS_LISTE or (tronque_serveur and not corps.recherche.strip())}
+        if t == "assurance":
+            pren, _ = await _toutes_les_fiches(a, "preneur")
+            reponse["souscripteurs"] = [{"id": p["id"], "nom": p["nom"], "telephone": p["telephone"], "plafond": p["plafond"], "ppc": p["ppc"], "code_assurance": p["code_assurance"]} for p in pren if p["code_assurance"]]
+        else:
+            reponse["assurances"] = await _assurances_choix(a)
+            reponse["formes_juridiques"] = sorted({f["forme_juridique"] for f in fiches if f["forme_juridique"]}, key=lambda x: al.identite_normalisee(x, ""))
         await _journal(a, s["login"], "tiers_liste", f"{t} {corps.recherche[:30]}", "ok")
-        return {"type": t, "fiches": trouves[:MAX_TIERS_LISTE], "total": len(trouves), "tronque": len(trouves) > MAX_TIERS_LISTE or (tronque_serveur and not corps.recherche.strip()),
-                "code_suivant": suggestion, "assurances": choix}
+        return reponse
 
     @api.post("/android/tiers/enregistrer", tags=["Loois mobile (Android)"])
     async def tiers_enregistrer(corps: DemandeTiers, s: Dict[str, Any] = Depends(_session)):
-        """Lot 513 — CRÉE (nouveau = vrai : code donné, refusé s'il existe ou si un nom identique existe) ou MODIFIE une fiche (le code n'est jamais modifiable) ; écrit dans HFSQL, RELU pour confirmation, journalisé."""
+        """Lot 513 — CRÉE (nouveau = vrai : code ATTRIBUÉ par le serveur, refus si un nom identique existe) ou MODIFIE une fiche (le code n'est jamais modifiable) ; écrit dans HFSQL, RELU pour confirmation, journalisé."""
         a = _superviseur_tiers(s)
         t = _type_tiers(corps.type)
         try:
@@ -627,8 +634,8 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         except (ValueError, TypeError) as e:
             raise HTTPException(status_code=422, detail=str(e))
         code = corps.id.strip()
-        if not al.code_tiers_valide(code):
-            raise HTTPException(status_code=422, detail="Code invalide : 1 à 19 caractères (lettres, chiffres, point, tiret ou souligné)." if corps.nouveau else "Code de la fiche manquant ou invalide.")
+        if not corps.nouveau and not al.code_tiers_valide(code):
+            raise HTTPException(status_code=422, detail="Code de la fiche manquant ou invalide.")
         await _client_en_ligne(a)
         # Le preneur ne peut dépendre que d'une assurance EXISTANTE (liste finie) ; celle qu'il a déjà reste permise
         if t == "preneur" and d["code_assurance"]:
@@ -640,20 +647,24 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
             if connues and d["code_assurance"] not in connues and d["code_assurance"] != actuel:
                 raise HTTPException(status_code=422, detail=f"Assurance inconnue : « {d['code_assurance']} ». Choisissez-la dans la liste.")
         fiches, tronque_serveur = await _toutes_les_fiches(a, t)
-        if tronque_serveur:                                       # liste partielle : doublon de nom cherché par HFSQL (même début de nom) ; l'existence du code l'est toujours par le code lui-même
+        if tronque_serveur:                                       # liste partielle : doublon de nom cherché par HFSQL (même début de nom)
             fiches = al.lire_tiers(t, (await _executer(a, al.sql_nom_proche_tiers(t, d["nom"]))).get("lignes") or [])
         doublon = al.tiers_doublon(d["nom"], fiches, code if not corps.nouveau else "")
         if doublon:
             await _journal(a, s["login"], "tiers_enregistrer", f"{t} doublon {doublon['id']}", "refuse")
             raise HTTPException(status_code=409, detail=f"Un(e) {al.TIERS[t]['libelle']} de même nom existe déjà : {doublon['nom']} (code {doublon['id']}).")
-        existante = al.lire_tiers(t, (await _executer(a, al.sql_un_tiers(t, code))).get("lignes") or [])
         if corps.nouveau:
-            if existante:
-                await _journal(a, s["login"], "tiers_enregistrer", f"{t} code {code} existe", "refuse")
-                raise HTTPException(status_code=409, detail=f"Ce code existe déjà ({existante[0]['nom']}). Choisissez un autre code.")
+            # Code attribué automatiquement : premier candidat libre (nom sans pourcentage, puis avec pourcentage, puis avec numéro)
+            code = ""
+            for candidat in al.candidats_code(d["nom"], d["ppc"]):
+                if not al.lire_tiers(t, (await _executer(a, al.sql_un_tiers(t, candidat))).get("lignes") or []):
+                    code = candidat
+                    break
+            if not code:
+                raise HTTPException(status_code=409, detail="Aucun code libre n'a pu être attribué : changez légèrement le nom.")
             sql, action = al.sql_inserer_tiers(t, code, d), "ajouter"
         else:
-            if not existante:
+            if not al.lire_tiers(t, (await _executer(a, al.sql_un_tiers(t, code))).get("lignes") or []):
                 raise HTTPException(status_code=404, detail="Fiche introuvable.")
             sql, action = al.sql_modifier_tiers(t, code, d), "modifier"
         try:
@@ -662,7 +673,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
             await _journal(a, s["login"], "tiers_enregistrer", f"{t} {action} {code}", f"erreur {e.status_code}")
             raise
         relu = al.lire_tiers(t, (await _executer(a, al.sql_un_tiers(t, code))).get("lignes") or [])
-        ok = bool(relu) and al.identite_normalisee(relu[0]["nom"], "") == al.identite_normalisee(d["nom"], "") and relu[0]["actif"] == d["actif"] and relu[0]["ppc"] == d["ppc"]
+        ok = bool(relu) and al.identite_normalisee(relu[0]["nom"], "") == al.identite_normalisee(d["nom"], "") and relu[0]["ppc"] == d["ppc"]
         await _journal(a, s["login"], "tiers_enregistrer", f"{t} {action} {code}", "ok" if ok else "non confirmé")
         if not ok:
             raise HTTPException(status_code=502, detail="L'enregistrement a été envoyé mais la base ne le confirme pas : actualisez la liste pour vérifier.")

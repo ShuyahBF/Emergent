@@ -2,49 +2,61 @@
   "type": "preneur",
   "fiches": [
     {
-      "id": "00010",
-      "nom": "BANQUE ATLANTIQUE",
-      "adresse": "",
-      "telephone": "",
-      "fax": "",
-      "email": "",
-      "ppc": 100,
-      "actif": true,
-      "code_assurance": "",
-      "ville": "OUAGA",
-      "bp": "",
-      "ifu": "",
-      "rccm": "",
-      "plafond": 15000.0
-    },
-    {
-      "id": "00011",
-      "nom": "MINISTERE SANTE",
-      "adresse": "",
+      "id": "AFDC",
+      "nom": "AFDC 80%",
       "telephone": "",
       "fax": "",
       "email": "",
       "ppc": 80,
-      "actif": true,
-      "code_assurance": "00001",
-      "ville": "",
-      "bp": "",
-      "ifu": "",
+      "code_assurance": "",
+      "raison_sociale": "",
+      "forme_juridique": "",
+      "adresse_geo": "",
       "rccm": "",
-      "plafond": 0.0
+      "ifu": "",
+      "regime": "",
+      "division": "",
+      "frais_bon": 0.0,
+      "part_fixe": 0.0,
+      "plafond": 0.0,
+      "limite_bons": 45,
+      "type_ppc": ""
+    },
+    {
+      "id": "AIR BURKINA",
+      "nom": "AIR BURKINA 80%",
+      "telephone": "",
+      "fax": "",
+      "email": "",
+      "ppc": 80,
+      "code_assurance": "ALLIANZ",
+      "raison_sociale": "",
+      "forme_juridique": "SARL",
+      "adresse_geo": "",
+      "rccm": "",
+      "ifu": "",
+      "regime": "",
+      "division": "",
+      "frais_bon": 0.0,
+      "part_fixe": 1600.0,
+      "plafond": 8000.0,
+      "limite_bons": 45,
+      "type_ppc": ""
     }
   ],
   "total": 2,
   "tronque": false,
-  "code_suivant": "00012",
   "assurances": [
     {
-      "code": "00002",
-      "libelle": "ALLIANZ"
+      "code": "ALLIANZ",
+      "libelle": "ALLIANZ 100%"
     },
     {
-      "code": "00001",
+      "code": "SONAR ASSURANCES",
       "libelle": "SONAR ASSURANCES"
     }
+  ],
+  "formes_juridiques": [
+    "SARL"
   ]
 }

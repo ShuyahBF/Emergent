@@ -623,13 +623,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------------------------------------------------ lot M15 : tiers = Assurance et PreneurC (SAWALI lot 513)
     // Comme les médecins : lecture ET écriture passent par SAWALI ; rien n'est affiché « enregistré » avant la relecture faite par le serveur.
-    fun chargerTiers(type: String) {
+    /**
+     * Lit la liste PAR PAGES de 200 (limite du client SQL à distance). `suite` = vrai : lit la page suivante et l'AJOUTE à celle déjà lue. `recherche` non vide : SAWALI cherche dans TOUTE la table (pas seulement les pages lues)
+     * et la liste affichée est remplacée par le résultat. Sinon : première page.
+     */
+    fun chargerTiers(type: String, recherche: String = "", suite: Boolean = false) {
         if (_etat.value.enCours) return
         viewModelScope.launch {
-            maj { it.copy(enCours = true, message = "Patientez… lecture de la liste en cours") }
+            val actuelle = _etat.value.tiers[type]
+            val decalage = if (suite && actuelle != null) actuelle.suivant else 0
+            maj { it.copy(enCours = true, message = if (suite) "Patientez… lecture des fiches suivantes en cours" else "Patientez… lecture de la liste en cours") }
             try {
-                val r = lireListeTiers(appelSawali { b -> api.appeler(b, "/api/android/tiers/liste", JSONObject().put("type", type).put("recherche", "")) })
-                maj { it.copy(tiers = it.tiers + (type to r), message = "${r.total} fiche(s)${if (r.tronque) " (liste limitée : affinez la recherche)" else ""}") }
+                val r = lireListeTiers(appelSawali { b -> api.appeler(b, "/api/android/tiers/liste", JSONObject().put("type", type).put("recherche", recherche).put("decalage", decalage)) })
+                val fusion = if (suite && actuelle != null) {
+                    val deja = actuelle.fiches.map { f -> f.id }.toSet()
+                    actuelle.copy(fiches = actuelle.fiches + r.fiches.filter { f -> f.id !in deja }, aSuite = r.aSuite, suivant = r.suivant)
+                } else r.copy(                                                      // première page : les listes annexes (assurances, formes, souscripteurs) viennent avec elle ; une recherche garde celles déjà lues
+                    assurances = if (r.assurances.isEmpty()) actuelle?.assurances ?: emptyList() else r.assurances, formes = if (r.formes.isEmpty()) actuelle?.formes ?: emptyList() else r.formes,
+                    souscripteurs = if (r.souscripteurs.isEmpty()) actuelle?.souscripteurs ?: emptyList() else r.souscripteurs)
+                maj { it.copy(tiers = it.tiers + (type to fusion), message = "${fusion.fiches.size} fiche(s) lue(s)${if (fusion.aSuite) " : d'autres suivent (Charger la suite)" else ""}") }
             } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
         }
     }
@@ -657,7 +669,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 maj {
                     val l = it.tiers[type]; val vue = l?.fiches ?: emptyList()
                     val nouvelle = if (vue.any { x -> x.id == relu.id }) vue.map { x -> if (x.id == relu.id) relu else x } else vue + relu
-                    val maj = (l ?: ListeTiers(type, emptyList(), 0, false, emptyList(), emptyList(), emptyList())).copy(fiches = nouvelle, total = nouvelle.size)
+                    val maj = (l ?: ListeTiers(type, emptyList(), false, 0, "", emptyList(), emptyList(), emptyList())).copy(fiches = nouvelle)
                     // Un preneur rattaché (ou détaché) change la « Liste des Souscripteurs Affiliés » de l'assurance : mise à jour sur place
                     val assur = it.tiers[TYPE_ASSURANCE]
                     val tiers2 = if (type == TYPE_PRENEUR && assur != null) it.tiers + (TYPE_ASSURANCE to assur.copy(souscripteurs = assur.souscripteurs.filter { x -> x.id != relu.id } +

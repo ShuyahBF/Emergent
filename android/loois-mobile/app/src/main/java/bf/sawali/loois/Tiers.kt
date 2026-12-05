@@ -41,12 +41,19 @@ fun EcranTiers(e: UiEtat, vm: AppViewModel) {
             IconButton(onClick = { vm.ouvrirFicheTiers(null) }, enabled = !e.enCours && liste != null) { Icon(Icons.Filled.AddBusiness, "Ajouter $libelleType", tint = Color.White) }
         }
         TabRow(selectedTabIndex = if (type == TYPE_ASSURANCE) 0 else 1) {
-            Tab(selected = type == TYPE_ASSURANCE, onClick = { vm.choisirTypeTiers(TYPE_ASSURANCE) }, text = { Text("Assurances${e.tiers[TYPE_ASSURANCE]?.let { " (${it.total})" } ?: ""}", fontWeight = FontWeight.SemiBold) })
-            Tab(selected = type == TYPE_PRENEUR, onClick = { vm.choisirTypeTiers(TYPE_PRENEUR) }, text = { Text("Preneurs en charge${e.tiers[TYPE_PRENEUR]?.let { " (${it.total})" } ?: ""}", fontWeight = FontWeight.SemiBold) })
+            Tab(selected = type == TYPE_ASSURANCE, onClick = { vm.choisirTypeTiers(TYPE_ASSURANCE) }, text = { Text("Assurances${e.tiers[TYPE_ASSURANCE]?.let { " (${it.fiches.size}${if (it.aSuite) "+" else ""})" } ?: ""}", fontWeight = FontWeight.SemiBold) })
+            Tab(selected = type == TYPE_PRENEUR, onClick = { vm.choisirTypeTiers(TYPE_PRENEUR) }, text = { Text("Preneurs en charge${e.tiers[TYPE_PRENEUR]?.let { " (${it.fiches.size}${if (it.aSuite) "+" else ""})" } ?: ""}", fontWeight = FontWeight.SemiBold) })
         }
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
             OutlinedTextField(e.rechercheTiers, { vm.changerRechercheTiers(it) }, label = { Text("Rechercher (code, nom)") }, singleLine = true,
-                leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth())
+                leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth(),
+                trailingIcon = {
+                    // Recherche dans TOUTE la table (SAWALI interroge HFSQL) quand la liste lue n'est pas complète ; croix : revient à la liste complète
+                    if (e.rechercheTiers.isNotBlank() && (liste?.aSuite == true || liste?.recherche?.isNotBlank() == true)) {
+                        IconButton(onClick = { vm.chargerTiers(type, e.rechercheTiers) }, enabled = !e.enCours) { Icon(Icons.Filled.TravelExplore, "Chercher dans toute la liste") }
+                    }
+                })
+            if (liste?.recherche?.isNotBlank() == true) Text("Résultat de la recherche « ${liste.recherche} » dans toute la liste. Effacez le champ puis Actualiser pour revenir à la liste complète.", color = Couleurs.Gris, fontSize = 11.sp)
         }
         if (liste == null) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Text(if (e.enCours) "Patientez…" else "Touchez Actualiser pour lire la liste.", color = Couleurs.Gris) }
         else LazyColumn(Modifier.weight(1f)) {
@@ -59,8 +66,11 @@ fun EcranTiers(e: UiEtat, vm: AppViewModel) {
         // Total toujours visible (règle 25) : nombre de fiches affichées (le PPC est un pourcentage ; part fixe, plafond et frais d'un preneur ne s'additionnent pas entre preneurs)
         liste?.let {
             Row(Modifier.fillMaxWidth().background(Color(0xFFE0F2FE)).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${affichage.size} fiche(s)", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                if (it.tronque) Text("liste limitée", color = Couleurs.OrangeFonce, fontSize = 11.sp)
+                Text("${affichage.size} fiche(s)${if (it.aSuite) " lue(s) · d'autres suivent" else ""}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                // La liste est lue par pages de 200 : « Suite » lit les 200 suivantes ; « Toute la liste » cherche le texte saisi dans TOUTE la table (pas seulement dans les pages déjà lues)
+                if (it.aSuite) {
+                    TextButton(onClick = { vm.chargerTiers(type, it.recherche, suite = true) }, enabled = !e.enCours) { Icon(Icons.Filled.ExpandMore, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Charger la suite") }
+                }
             }
         }
         PiedVersion()

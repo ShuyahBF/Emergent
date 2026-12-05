@@ -106,6 +106,7 @@ class DemandeIdMedecin(BaseModel):
 class DemandeListeTiers(BaseModel):
     type: str = Field(min_length=1, max_length=20)           # lot 513 : « assurance » ou « preneur » (PreneurC)
     recherche: str = Field(default="", max_length=60)
+    decalage: int = Field(default=0, ge=0, le=100000)        # nombre de fiches déjà reçues : la liste se lit PAR PAGES de 200 (« Charger la suite »)
 
 
 class DemandeTiers(BaseModel):
@@ -591,36 +592,49 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
             raise HTTPException(status_code=422, detail="Type inconnu : « assurance » ou « preneur ».")
         return t
 
-    async def _toutes_les_fiches(a: Dict[str, Any], t: str) -> Tuple[List[Dict[str, Any]], bool]:
-        """Fiches lues et « liste tronquée ? » (le client ne renvoie que 200 lignes : au-delà, aucune décision ne se prend sur la liste partielle)."""
-        etat = await _executer(a, al.sql_liste_tiers(t))
-        return al.lire_tiers(t, etat.get("lignes") or []), bool(etat.get("tronque"))
+    async def _page_fiches(a: Dict[str, Any], t: str, decalage: int = 0, recherche: str = "") -> Tuple[List[Dict[str, Any]], bool]:
+        """Une page de 200 fiches et « y a-t-il une suite ? » (page pleine)."""
+        etat = await _executer(a, al.sql_liste_tiers(t, decalage, recherche))
+        lignes = etat.get("lignes") or []
+        return al.lire_tiers(t, lignes), len(lignes) >= al.PAGE_TIERS
+
+    async def _toutes_les_fiches(a: Dict[str, Any], t: str, pages_max: int = 6, tolerant: bool = False) -> List[Dict[str, Any]]:
+        """Toutes les fiches (jusqu'à `pages_max` pages de 200) : listes de choix internes (assurances, formes juridiques)."""
+        sortie: List[Dict[str, Any]] = []
+        for p in range(pages_max):
+            etat = await _executer(a, al.sql_liste_tiers(t, p * al.PAGE_TIERS), tolerant=tolerant)
+            lignes = etat.get("lignes") or []
+            sortie += al.lire_tiers(t, lignes)
+            if len(lignes) < al.PAGE_TIERS:
+                break
+        return sortie
 
     async def _assurances_choix(a: Dict[str, Any]) -> List[Dict[str, str]]:
         """Assurances proposées dans la fiche d'un preneur (liste FINIE : règle 10) : [{code, libelle}] par nom ; vide si la table est illisible."""
-        etat = await _executer(a, al.sql_liste_tiers("assurance"), tolerant=True)
-        fiches = al.lire_tiers("assurance", etat.get("lignes") or [])
+        fiches = await _toutes_les_fiches(a, "assurance", tolerant=True)
         return sorted(({"code": f["id"], "libelle": f["nom"] or f["id"]} for f in fiches if f["id"]), key=lambda x: al.identite_normalisee(x["libelle"], ""))
 
     @api.post("/android/tiers/liste", tags=["Loois mobile (Android)"])
     async def tiers_liste(corps: DemandeListeTiers, s: Dict[str, Any] = Depends(_session)):
-        """Lot 513 — liste d'une table de tiers (recherche sans accents ni majuscules sur le code et le nom), par nom. Assurances : + souscripteurs affiliés (preneurs rattachés). Preneurs : + assurances proposées et formes juridiques déjà utilisées."""
+        """Lot 513 — UNE PAGE (200 fiches, `decalage` = fiches déjà reçues) d'une table de tiers, triée par nom ; recherche faite par HFSQL sur le code et le nom de TOUTE la table. `a_suite` = page pleine (d'autres fiches suivent). Première page : assurances → souscripteurs affiliés ; preneurs → assurances proposées et formes juridiques."""
         a = _superviseur_tiers(s)
         t = _type_tiers(corps.type)
         await _client_en_ligne(a)
-        fiches, tronque_serveur = await _toutes_les_fiches(a, t)
-        if tronque_serveur and corps.recherche.strip():
-            fiches = al.lire_tiers(t, (await _executer(a, al.sql_recherche_tiers(t, corps.recherche))).get("lignes") or [])
-        cible = al.identite_normalisee(corps.recherche, "")
-        trouves = [f for f in fiches if not cible or cible in al.identite_normalisee(f"{f['id']} {f['nom']}", "")]
-        trouves.sort(key=lambda f: al.identite_normalisee(f["nom"], ""))
-        reponse: Dict[str, Any] = {"type": t, "fiches": trouves[:MAX_TIERS_LISTE], "total": len(trouves), "tronque": len(trouves) > MAX_TIERS_LISTE or (tronque_serveur and not corps.recherche.strip())}
-        if t == "assurance":
-            pren, _ = await _toutes_les_fiches(a, "preneur")
-            reponse["souscripteurs"] = [{"id": p["id"], "nom": p["nom"], "telephone": p["telephone"], "plafond": p["plafond"], "ppc": p["ppc"], "code_assurance": p["code_assurance"]} for p in pren if p["code_assurance"]]
-        else:
-            reponse["assurances"] = await _assurances_choix(a)
-            reponse["formes_juridiques"] = sorted({f["forme_juridique"] for f in fiches if f["forme_juridique"]}, key=lambda x: al.identite_normalisee(x, ""))
+        fiches, a_suite = await _page_fiches(a, t, corps.decalage, corps.recherche)
+        fiches.sort(key=lambda f: al.identite_normalisee(f["nom"], ""))
+        reponse: Dict[str, Any] = {"type": t, "fiches": fiches, "decalage": corps.decalage, "suivant": corps.decalage + len(fiches), "a_suite": a_suite, "recherche": corps.recherche.strip()}
+        if corps.decalage == 0:                                   # listes annexes : une seule fois, avec la première page
+            if t == "assurance":
+                affilies: List[Dict[str, Any]] = []
+                for p in range(6):
+                    lignes = (await _executer(a, al.sql_souscripteurs(p * al.PAGE_TIERS), tolerant=True)).get("lignes") or []
+                    affilies += al.lire_souscripteurs(lignes)
+                    if len(lignes) < al.PAGE_TIERS:
+                        break
+                reponse["souscripteurs"] = affilies
+            else:
+                reponse["assurances"] = await _assurances_choix(a)
+                reponse["formes_juridiques"] = sorted({f["forme_juridique"] for f in await _toutes_les_fiches(a, t) if f["forme_juridique"]}, key=lambda x: al.identite_normalisee(x, ""))
         await _journal(a, s["login"], "tiers_liste", f"{t} {corps.recherche[:30]}", "ok")
         return reponse
 
@@ -646,9 +660,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
                 actuel = deja[0]["code_assurance"] if deja else ""
             if connues and d["code_assurance"] not in connues and d["code_assurance"] != actuel:
                 raise HTTPException(status_code=422, detail=f"Assurance inconnue : « {d['code_assurance']} ». Choisissez-la dans la liste.")
-        fiches, tronque_serveur = await _toutes_les_fiches(a, t)
-        if tronque_serveur:                                       # liste partielle : doublon de nom cherché par HFSQL (même début de nom)
-            fiches = al.lire_tiers(t, (await _executer(a, al.sql_nom_proche_tiers(t, d["nom"]))).get("lignes") or [])
+        fiches = al.lire_tiers(t, (await _executer(a, al.sql_nom_proche_tiers(t, d["nom"]))).get("lignes") or [])      # doublon de nom cherché par HFSQL (même début de nom) : pas besoin de lire toute la table
         doublon = al.tiers_doublon(d["nom"], fiches, code if not corps.nouveau else "")
         if doublon:
             await _journal(a, s["login"], "tiers_enregistrer", f"{t} doublon {doublon['id']}", "refuse")

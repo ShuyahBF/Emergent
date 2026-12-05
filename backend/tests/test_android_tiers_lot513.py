@@ -44,9 +44,24 @@ def _banc_tiers():
         lignes = []
         if sql.startswith("SELECT"):
             colonnes = [sans(x) for x in _separer(re.match(r"SELECT (.*?) FROM", sql).group(1))]
-            w = re.search(rf"WHERE {cle} = '((?:[^']|'')*)'$", sql)
-            n = re.search(r"Nom LIKE '%([^%]*)%'", sql)
-            sel = [x for x in lignes_t if x[cle] == w.group(1).replace("''", "'")] if w else [x for x in lignes_t if n.group(1).upper() in x["Nom"].upper()] if n else list(lignes_t)
+            pag = re.search(r" ORDER BY Nom LIMIT (\d+) OFFSET (\d+)$", sql)
+            sql_sans = sql[:pag.start()] if pag else sql
+            w = re.search(rf"WHERE {cle} = '((?:[^']|'')*)'$", sql_sans)
+            n = re.search(r"Nom LIKE '%([^%]*)%'", sql_sans)
+            d = re.search(r"Nom LIKE '([^%']*)%'$", sql_sans)
+            affilies = "Code_Assurance <> ''" in sql_sans
+            if w:
+                sel = [x for x in lignes_t if x[cle] == w.group(1).replace("''", "'")]
+            elif n:
+                sel = [x for x in lignes_t if n.group(1).upper() in x["Nom"].upper() or n.group(1).upper() in x[cle].upper()]
+            elif d:
+                sel = [x for x in lignes_t if x["Nom"].upper().startswith(d.group(1).upper())]
+            elif affilies:
+                sel = [x for x in lignes_t if x.get("Code_Assurance")]
+            else:
+                sel = list(lignes_t)
+            if pag:
+                sel = sorted(sel, key=lambda x: x["Nom"])[int(pag.group(2)):][:int(pag.group(1))]      # LIMIT … OFFSET comme HFSQL
             lignes = [[x.get(col, "") for col in colonnes] for x in sel]
         elif sql.startswith("INSERT INTO"):
             cols = [sans(x) for x in _separer(re.search(r"\((.*?)\) VALUES", sql).group(1))]
@@ -104,7 +119,7 @@ def test_regles_pures_code_automatique_validation_et_sql():
 def test_listes_colonnes_de_biolog_souscripteurs_et_droits():
     c, b, h, _ = _banc_tiers()
     r = c.post("/api/android/tiers/liste", json={"type": "assurance"}, headers=h).json()
-    assert r["total"] == 2 and [f["id"] for f in r["fiches"]] == ["ALLIANZ", "SONAR ASSURANCES"]
+    assert r["a_suite"] is False and r["suivant"] == 2 and [f["id"] for f in r["fiches"]] == ["ALLIANZ", "SONAR ASSURANCES"]
     allianz = r["fiches"][0]
     assert allianz["penalites"] is True and allianz["date_effet"] == "2026-01-01" and allianz["pct_penalite"] == 15.0 and allianz["ppc"] == 100
     assert [x["id"] for x in r["souscripteurs"]] == ["AIR BURKINA"] and r["souscripteurs"][0]["code_assurance"] == "ALLIANZ" and r["souscripteurs"][0]["plafond"] == 8000.0
@@ -142,6 +157,21 @@ def test_modification_garde_le_code_et_ne_touche_pas_aux_parametres_de_facturati
     assert r.status_code == 200 and r.json()["fiche"]["penalites"] is True and r.json()["fiche"]["date_effet"] == "2026-02-01" and r.json()["fiche"]["pct_penalite"] == 20.0
     assert c.post("/api/android/tiers/enregistrer", json={"type": "assurance", "id": "FANTOME", "nom": "FANTOME", "ppc": 1}, headers=h).status_code == 404
     assert c.post("/api/android/tiers/enregistrer", json={"type": "assurance", "id": "SONAR ASSURANCES", "nom": "ALLIANZ 100%", "ppc": 1}, headers=h).status_code == 409       # nom déjà pris par une autre fiche
+
+
+def test_pagination_au_dela_de_200_fiches_et_recherche_sur_toute_la_table():
+    c, b, h, tables = _banc_tiers()
+    tables["PreneurC"][0].extend({"Code_PreneurC": f"P{i:03d}", "Nom": f"PRENEUR {i:03d}", "PPC": "80"} for i in range(448))        # 450 preneurs en tout
+    p1 = c.post("/api/android/tiers/liste", json={"type": "preneur"}, headers=h).json()
+    assert len(p1["fiches"]) == 200 and p1["a_suite"] is True and p1["suivant"] == 200 and "assurances" in p1                                  # annexes seulement avec la 1re page
+    p2 = c.post("/api/android/tiers/liste", json={"type": "preneur", "decalage": p1["suivant"]}, headers=h).json()
+    p3 = c.post("/api/android/tiers/liste", json={"type": "preneur", "decalage": p2["suivant"]}, headers=h).json()
+    assert len(p2["fiches"]) == 200 and p2["a_suite"] is True and len(p3["fiches"]) == 50 and p3["a_suite"] is False and "assurances" not in p2
+    ids = [f["id"] for f in p1["fiches"] + p2["fiches"] + p3["fiches"]]
+    assert len(ids) == 450 and len(set(ids)) == 450                                                                                           # aucune fiche perdue ni répétée
+    # la recherche porte sur TOUTE la table (pas seulement sur les pages lues)
+    trouve = c.post("/api/android/tiers/liste", json={"type": "preneur", "recherche": "PRENEUR 447"}, headers=h).json()
+    assert [f["id"] for f in trouve["fiches"]] == ["P447"] and trouve["recherche"] == "PRENEUR 447"
 
 
 def test_tiers_reserves_au_superviseur_de_biolog():

@@ -147,8 +147,11 @@ data class Tiers(val id: String = "", val nom: String = "", val telephone: Strin
 /** Un souscripteur affilié à une assurance (preneur dont Code_Assurance est cette assurance) : « Liste des Souscripteurs Affiliés » de Biolog. */
 data class Souscripteur(val id: String, val nom: String, val telephone: String, val plafond: Double, val ppc: Int, val codeAssurance: String)
 
-/** `assurances` = assurances proposées dans la fiche d'un preneur (code + nom) ; `formes` = formes juridiques déjà utilisées (suggestions) ; `souscripteurs` = preneurs rattachés (liste des assurances). */
-data class ListeTiers(val type: String, val fiches: List<Tiers>, val total: Int, val tronque: Boolean, val assurances: List<Specialite>, val formes: List<String>, val souscripteurs: List<Souscripteur>)
+/**
+ * Fiches LUES jusqu'ici (la liste se lit par pages de 200) : `aSuite` = d'autres fiches suivent (« Charger la suite »), `suivant` = nombre de fiches déjà reçues (décalage de la page suivante), `recherche` = texte cherché
+ * par SAWALI dans TOUTE la table (vide = liste complète). `assurances` = assurances proposées dans la fiche d'un preneur (code + nom) ; `formes` = formes juridiques déjà utilisées (suggestions) ; `souscripteurs` = preneurs rattachés.
+ */
+data class ListeTiers(val type: String, val fiches: List<Tiers>, val aSuite: Boolean, val suivant: Int, val recherche: String, val assurances: List<Specialite>, val formes: List<String>, val souscripteurs: List<Souscripteur>)
 
 fun lireTiers(j: JSONObject) = Tiers(j.optString("id"), j.optString("nom"), j.optString("telephone"), j.optString("fax"), j.optString("email"), j.optInt("ppc"),
     j.optString("adresse"), j.optString("rccm"), j.optString("ifu"), j.optBoolean("penalites"), j.optString("date_effet"), j.optDouble("pct_penalite", 15.0),
@@ -157,7 +160,7 @@ fun lireTiers(j: JSONObject) = Tiers(j.optString("id"), j.optString("nom"), j.op
 
 fun lireListeTiers(j: JSONObject): ListeTiers {
     fun <T> liste(cle: String, f: (JSONObject) -> T): List<T> { val a = j.optJSONArray(cle) ?: return emptyList(); return (0 until a.length()).map { f(a.getJSONObject(it)) } }
-    return ListeTiers(j.optString("type"), liste("fiches") { lireTiers(it) }, j.optInt("total"), j.optBoolean("tronque"),
+    return ListeTiers(j.optString("type"), liste("fiches") { lireTiers(it) }, j.optBoolean("a_suite"), j.optInt("suivant"), j.optString("recherche"),
         liste("assurances") { Specialite(it.optString("code"), it.optString("libelle").ifBlank { it.optString("code") }) },
         (j.optJSONArray("formes_juridiques")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()),
         liste("souscripteurs") { Souscripteur(it.optString("id"), it.optString("nom"), it.optString("telephone"), it.optDouble("plafond", 0.0), it.optInt("ppc"), it.optString("code_assurance")) })

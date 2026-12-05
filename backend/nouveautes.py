@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "514.2", "date": "2026-12-05",
+        "titre": "📒 Loois mobile 1.18.0 : souscripteur corrigé, listes à l'ouverture, journal SQL",
+        "description": "Le filtre souscripteur du registre trouve les reçus (codes comparés sans espaces), les listes de filtre se remplissent dès l'ouverture, et le super-administrateur voit le journal horodaté des requêtes SQL.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "514.1", "date": "2026-12-05",
         "titre": "📒 Registre des prestations (Loois mobile 1.17.0)",
         "description": "Filtre par souscripteur (Code Client), critères repliés après la recherche, loupe de recherche, listes déroulantes plus hautes et rappel du reçu et du prestataire à corriger.",

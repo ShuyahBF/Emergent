@@ -769,7 +769,7 @@ def sql_registre_recus(debut: date, fin: date, decalage: int = 0, patient: str =
     if n:
         filtre += f" AND Référence LIKE '%{n}%'"
     if client.strip():
-        filtre += f" AND [Code Client] = '{echapper(client.strip())}'"
+        filtre += f" AND [Code Client] LIKE '{echapper(client.strip())}%'"          # début du code (HFSQL garde parfois des espaces à la fin) ; l'égalité exacte est refaite par SAWALI
     return (f"SELECT Référence, [Date Vente], Libellé, Dossier, PArtAssuré, PArtAssureur, [Code Client] FROM VenteClinique WHERE {_FILTRE_RECUS} AND [Date Vente] >= '{b1}' AND [Date Vente] < '{b2}'{filtre} "
             f"ORDER BY Référence LIMIT {PAGE_REGISTRE} OFFSET {max(0, int(decalage))}")
 
@@ -855,7 +855,9 @@ def droits(espace: Dict[str, Any], login: str, groupe: str, autoriser_correction
             "corrections": bool(espace.get("caisse")) and (admin or labo or autoriser_correction), "consultation_seule": labo, "supprimer_recu": peut_supprimer and not labo,
             # Lot 483 : tableau de bord de suivi = l'administrateur, ou le téléphone d'un responsable d'établissement (profil « client » choisi par l'administrateur de SAWALI) ; jamais le laboratoire
             # Lot 502 : le téléphone du super-administrateur n'a aucune restriction liée à l'appareil (tableau de bord compris)
-            "tableau_de_bord": bool(espace.get("caisse")) and not labo and (admin or profil in ("client", "super_admin"))}
+            "tableau_de_bord": bool(espace.get("caisse")) and not labo and (admin or profil in ("client", "super_admin")),
+            # Lot 514.2 : journal de TOUTES les requêtes SQL exécutées chez le client (horodatées) = le téléphone du SUPER-ADMINISTRATEUR seulement
+            "journal_sql": profil == "super_admin"}
 
 
 # ------------------------------------------------------------------------------------------------------------------------ essais de connexion

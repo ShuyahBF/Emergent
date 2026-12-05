@@ -37,7 +37,7 @@ def _banc_registre():
         {"Référence": "R-202684067", "Code Produit": "P2", "Qte Livrée": "1", "Prix Public": "10000", "Domaine": "NEURO", "Realisé_par": "M7", "IdentitéPrestataire": "BARRAALI (DR)"},
     ]
     recus = [{"Référence": "R-202683991", "Date Vente": "20261003", "Libellé": "diallo karfa", "Dossier": "340167", "PArtAssuré": "0", "PArtAssureur": "8000", "Code Client": "CL1"},
-             {"Référence": "R-202684067", "Date Vente": "20261003", "Libellé": "barraali x", "Dossier": "340253", "PArtAssuré": "10000", "PArtAssureur": "0", "Code Client": "CL2"}]
+             {"Référence": "R-202684067", "Date Vente": "20261003", "Libellé": "barraali x", "Dossier": "340253", "PArtAssuré": "10000", "PArtAssureur": "0", "Code Client": "CL2   "}]
     medecins = [["M7", "DR", "BARRAALI", "", "", "", "", "", "NEURO", "1", "0", "0"], ["M9", "DR", "TRAORE", "Ali", "", "", "", "", "GYNECO", "1", "0", "0"]]
     original = lsd.INTERNE["detail"]
     b["ecritures"] = []
@@ -47,7 +47,7 @@ def _banc_registre():
         lignes = []
         if "FROM VenteClinique" in sql and "LIMIT 200 OFFSET" in sql:
             lignes = [[r[k] for k in ("Référence", "Date Vente", "Libellé", "Dossier", "PArtAssuré", "PArtAssureur", "Code Client")] for r in recus
-                      if (not re.search(r"\[Code Client\] = '([^']*)'", sql) or re.search(r"\[Code Client\] = '([^']*)'", sql).group(1) == r["Code Client"]) and (not re.search(r"Libellé LIKE '%([^%]*)%'", sql) or re.search(r"Libellé LIKE '%([^%]*)%'", sql).group(1).lower() in r["Libellé"].lower())]
+                      if (not re.search(r"\[Code Client\] LIKE '([^']*)%'", sql) or r["Code Client"].startswith(re.search(r"\[Code Client\] LIKE '([^']*)%'", sql).group(1))) and (not re.search(r"Libellé LIKE '%([^%]*)%'", sql) or re.search(r"Libellé LIKE '%([^%]*)%'", sql).group(1).lower() in r["Libellé"].lower())]
         elif "FROM A_Acheté WHERE Référence IN" in sql:
             refs = re.findall(r"'(R-[^']*)'", sql)
             lignes = [[x[k] for k in ("Référence", "Code Produit", "Qte Livrée", "Prix Public", "Domaine", "Realisé_par", "IdentitéPrestataire")] for x in lignes_achat if x["Référence"] in refs]
@@ -93,6 +93,8 @@ def test_lecture_par_page_filtres_et_referentiels():
     assert [x["code"] for x in r["souscripteurs"]] == ["CL1", "CL2"] and r["lignes"][0]["code_client"] == "CL1"      # liste du filtre « souscripteur », triée par libellé
     par_client = c.post("/api/android/registre/lire", json={"debut": "2026-10-03", "fin": "2026-10-03", "client": "CL2"}, headers=h).json()
     assert [l["reference"] for l in par_client["lignes"]] == ["R-202684067"]                              # filtre fait par HFSQL sur [Code Client]
+    listes = c.post("/api/android/registre/lire", json={"debut": "2026-10-03", "fin": "2026-10-03", "listes": True}, headers=h).json()
+    assert listes["lignes"] if False else "lignes" not in listes and [x["code"] for x in listes["souscripteurs"]] == ["CL1", "CL2"] and [m["code"] for m in listes["medecins"]] == ["M7", "M9"]   # listes SEULES, avant toute recherche
     assert "medecins" not in suite                                                  # listes de filtre : première page seulement
     assert [l["reference"] for l in c.post("/api/android/registre/lire", json={"debut": "2026-10-03", "fin": "2026-10-03", "patient": "diallo"}, headers=h).json()["lignes"]] == ["R-202683991"]
     assert c.post("/api/android/registre/lire", json={"debut": "2026-10-01", "fin": "2026-12-31"}, headers=h).status_code == 422          # plus de 31 jours
@@ -118,3 +120,22 @@ def test_correction_ecrit_code_et_identite_calculee_par_le_serveur_et_releue():
     b["etat"]["login"] = "tassembh"
     s2 = se_connecter(c, b).json()["session"]
     assert c.post("/api/android/registre/corriger", json=corps, headers=entetes(b, s2)).status_code == 403
+
+
+def test_journal_sql_reserve_au_super_administrateur():
+    from tests.test_android_loois_lot475 import run, aa
+    c, b, h, _ = _banc_registre()
+    assert c.post("/api/android/sql/journal", json={}, headers=h).status_code == 403            # superviseur ordinaire : refusé
+    run(aa.modifier(b["db"], b["fiche"]["id"], {"profil": "super_admin"}))
+    run(b["db"].loois_reglages.update_one({"id": "sql_distant"}, {"$set": {"requetes": [
+        {"id": "a", "client": b["fiche"]["client_code"], "sql": "SELECT 1", "etat": "terminee", "ok": True, "machine": "SRV", "cree_par": "Android x", "cree_le": "2026-12-05T10:00:00+00:00", "message": ""},
+        {"id": "b", "client": "AUTRE", "sql": "SELECT 2", "etat": "terminee", "ok": True, "cree_le": "2026-12-05T10:01:00+00:00"},
+        {"id": "c", "client": b["fiche"]["client_code"], "sql": "UPDATE T SET x = 1 WHERE y = 2", "etat": "echec", "ok": False, "cree_le": "2026-12-05T10:02:00+00:00", "message": "refusé"}]}}, upsert=True))
+    cx = se_connecter(c, b).json()
+    assert cx["droits"]["journal_sql"] is True
+    r = c.post("/api/android/sql/journal", json={}, headers=entetes(b, cx["session"])).json()
+    sqls = [x["sql"] for x in r["requetes"]]
+    assert "SELECT 2" not in sqls and sqls.index("UPDATE T SET x = 1 WHERE y = 2") < sqls.index("SELECT 1")          # seulement ce client, la plus récente d'abord
+    un = next(x for x in r["requetes"] if x["sql"] == "SELECT 1")
+    assert un["quand"].startswith("2026-12-05T10:00") and un["machine"] == "SRV" and un["par"] == "Android x"
+    assert not any("mot de passe" in x["sql"].lower() and "secret" in x["sql"].lower() for x in r["requetes"])

@@ -112,7 +112,12 @@ class DemandeRegistre(BaseModel):
     recu: str = Field(default="", max_length=20)
     medecin: str = Field(default="", max_length=40)          # code du médecin, ou « __sans__ » = lignes sans prestataire
     domaine: str = Field(default="", max_length=60)
-    client: str = Field(default="", max_length=40)           # souscripteur : VenteClinique.[Code Client] (filtre fait par HFSQL)
+    client: str = Field(default="", max_length=40)           # souscripteur : VenteClinique.[Code Client] (début de code par HFSQL, égalité exacte par SAWALI)
+    listes: bool = False                                     # lot 514.2 : true = ne rendre QUE les listes de filtre (médecins, domaines, souscripteurs), sans lire de reçus
+
+
+class DemandeJournalSql(BaseModel):
+    limite: int = Field(default=100, ge=1, le=100)           # lot 514.2 : nombre de requêtes rendues (100 au plus : taille de l'historique gardé)
 
 
 class LigneCorrectionRegistre(BaseModel):
@@ -773,6 +778,28 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
             return a1 + a2
         return lignes
 
+    async def _listes_registre(a: Dict[str, Any]) -> Dict[str, Any]:
+        """Listes des filtres du registre : médecins (code, identité, actif), domaines, souscripteurs (PreneurC : code, nom)."""
+        (medecins, _), domaines, souscripteurs = await asyncio.gather(_tous_les_medecins(a), _domaines(a), _toutes_les_fiches(a, "preneur", tolerant=True))
+        return {"medecins": sorted(({"code": m["id"], "identite": al.identite_prestataire(m["nom"], m["prenoms"], m["titre"]), "actif": m["en_activite"]} for m in medecins if m["id"]),
+                                   key=lambda x: al.identite_normalisee(x["identite"], "")),
+                "domaines": domaines,
+                "souscripteurs": sorted(({"code": f["id"], "libelle": f["nom"] or f["id"]} for f in souscripteurs if f["id"]), key=lambda x: al.identite_normalisee(x["libelle"], ""))}
+
+    @api.post("/android/sql/journal", tags=["Loois mobile (Android)"])
+    async def sql_journal(corps: DemandeJournalSql, s: Dict[str, Any] = Depends(_session)):
+        """Lot 514.2 — SUPER-ADMINISTRATEUR : les dernières requêtes SQL passées chez le client de l'appareil (toutes sources : Loois mobile, Loois Windows, WhatsApp), la plus récente d'abord, avec horodatage (UTC), état, machine
+        qui a répondu et auteur. L'historique gardé par SAWALI compte 100 requêtes au plus (tous clients confondus). Les mots de passe de connexion y sont déjà masqués."""
+        if not s["d"].get("journal_sql"):
+            raise HTTPException(status_code=403, detail="Le journal des requêtes SQL est réservé au téléphone du super-administrateur.")
+        a = s["appareil"]
+        doc = await db.loois_reglages.find_one({"id": "sql_distant"}, {"_id": 0, "requetes": 1}) or {}
+        mes = [r for r in doc.get("requetes", []) if r.get("client") == a["client_code"]]
+        sortie = [{"quand": r.get("cree_le", ""), "sql": str(r.get("sql", ""))[:600], "etat": r.get("etat", ""), "ok": r.get("ok"), "machine": r.get("machine") or "", "par": r.get("cree_par") or "Loois",
+                   "message": str(r.get("message", ""))[:200]} for r in reversed(mes)][:corps.limite]
+        await _journal(a, s["login"], "journal_sql", f"{len(sortie)} requête(s)", "ok")
+        return {"requetes": sortie, "total": len(sortie)}
+
     @api.post("/android/registre/lire", tags=["Loois mobile (Android)"])
     async def registre_lire(corps: DemandeRegistre, s: Dict[str, Any] = Depends(_session)):
         """Lot 514 — UNE page (200 reçus) du registre : lignes des reçus de la période avec prestataire, patient, parts ; patient et n° de reçu filtrés par HFSQL, médecin et domaine ensuite. `a_suite` = page pleine.
@@ -784,9 +811,16 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         if (fin - debut).days > 31:
             raise HTTPException(status_code=422, detail="La période est limitée à 31 jours : réduisez-la.")
         await _client_en_ligne(a)
+        if corps.listes:                                          # listes de filtre SEULES : l'écran les remplit à son ouverture, avant toute recherche
+            reponse = await _listes_registre(a)
+            await _journal(a, s["login"], "registre_listes", "", "ok")
+            return reponse
         etat = await _executer(a, al.sql_registre_recus(debut, fin, corps.decalage, corps.patient, corps.recu, corps.client))
         brutes = etat.get("lignes") or []
         recus = al.lire_registre_recus(brutes)
+        if corps.client.strip():                                  # égalité EXACTE du souscripteur, sans espaces ni casse (le début de code a déjà été filtré par HFSQL)
+            voulu = corps.client.strip().upper()
+            recus = [r for r in recus if str(r.get("code_client", "")).strip().upper() == voulu]
         refs = [r["reference"] for r in recus]
         groupes = [refs[i:i + 30] for i in range(0, len(refs), 30)]
         lignes_brutes = [l for g in await asyncio.gather(*[_lignes_registre(a, g) for g in groupes]) for l in g] if groupes else []
@@ -798,13 +832,8 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
                     produits[str(l[0]).strip()] = str(l[1] or "").strip() if len(l) > 1 else ""
         lignes = al.filtrer_registre(al.assembler_registre(recus, lignes_brutes, produits), corps.medecin.strip(), corps.domaine.strip())
         reponse: Dict[str, Any] = {"lignes": lignes, "suivant": corps.decalage + len(brutes), "a_suite": len(brutes) >= al.PAGE_REGISTRE, "recus_lus": len(recus)}
-        if corps.decalage == 0:                                   # listes de filtre : une seule fois, avec la première page
-            medecins, _ = await _tous_les_medecins(a)
-            reponse["medecins"] = sorted(({"code": m["id"], "identite": al.identite_prestataire(m["nom"], m["prenoms"], m["titre"]), "actif": m["en_activite"]} for m in medecins if m["id"]),
-                                         key=lambda x: al.identite_normalisee(x["identite"], ""))
-            reponse["domaines"] = await _domaines(a)
-            souscripteurs = await _toutes_les_fiches(a, "preneur", tolerant=True)           # liste du filtre « souscripteur » (PreneurC : code, nom)
-            reponse["souscripteurs"] = sorted(({"code": f["id"], "libelle": f["nom"] or f["id"]} for f in souscripteurs if f["id"]), key=lambda x: al.identite_normalisee(x["libelle"], ""))
+        if corps.decalage == 0:                                   # listes de filtre : une seule fois, avec la première page (l'écran les a normalement déjà reçues à son ouverture)
+            reponse.update(await _listes_registre(a))
         await _journal(a, s["login"], "registre_lire", f"{debut}..{fin} p{corps.decalage}", "ok")
         return reponse
 

@@ -53,7 +53,7 @@ fun Racine(vm: AppViewModel, pvm: PointageVM? = null) {
     val e by vm.etat.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(e.message) { e.message?.let { snack.showSnackbar(it); vm.messageAffiche() } }
-    BackHandler(enabled = e.ecran in setOf(Ecran.HISTORIQUE, Ecran.DETAIL, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS, Ecran.REGISTRE)) { vm.retour() }
+    BackHandler(enabled = e.ecran in setOf(Ecran.HISTORIQUE, Ecran.DETAIL, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS, Ecran.REGISTRE, Ecran.JOURNAL_SQL)) { vm.retour() }
     Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = Couleurs.Fond) { marge ->
         Box(Modifier.padding(marge).fillMaxSize()) {
             when (e.ecran) {
@@ -68,6 +68,7 @@ fun Racine(vm: AppViewModel, pvm: PointageVM? = null) {
                 Ecran.MEDECINS -> EcranMedecins(e, vm)          // lot M14
                 Ecran.TIERS -> EcranTiers(e, vm)                // lot M15
                 Ecran.REGISTRE -> EcranRegistre(e, vm)          // lot M16
+                Ecran.JOURNAL_SQL -> EcranJournalSql(e, vm)     // lot M16.1
                 Ecran.RAPIDE -> EcranRapide(e, vm)
                 Ecran.DETAIL -> EcranDetail(e, vm)
                 Ecran.PARAMETRES -> EcranParametres(e, vm)
@@ -275,6 +276,9 @@ fun EcranMenu(e: UiEtat, vm: AppViewModel) {
             }
             if (e.droits?.registre == true) {      // lot M16 : Registre des prestations (superviseur de Biolog)
                 TuileMenu("Registre des Prestations", "Corriger le médecin des prestations des reçus d'une période", Icons.Filled.MenuBook, Color(0xFF0E7490)) { vm.ouvrirRegistre() }
+            }
+            if (e.droits?.journalSql == true) {    // lot M16.1 : journal des requêtes SQL, téléphone du super-administrateur seulement
+                TuileMenu("Journal Des Requêtes SQL", "Toutes les requêtes exécutées chez le client, avec date et heure", Icons.Filled.Terminal, Color(0xFF475569)) { vm.ouvrirJournalSql() }
             }
             if (e.droits?.caisse != true && e.droits?.tableauDeBord != true && e.droits?.medecins != true) Text("La caisse n'est pas disponible pour cette zone (${e.utilisateur?.espace ?: ""}).", color = Couleurs.Gris)
             TuileMenu("Pointage d'Inventaire", "Comptage au téléphone, même sans Internet ; fusion des téléphones", Icons.Filled.Inventory, Color(0xFF7C3AED)) { vm.allerPointage() }

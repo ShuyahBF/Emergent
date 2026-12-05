@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "514.3"
-LOT_LIBELLE = "Journal des requêtes SQL : texte complet (WHERE compris), sélectionnable et copiable (SAWALI + Loois mobile 1.18.1)."
+LOT = "514.4"
+LOT_LIBELLE = "Journal des requêtes SQL : liste compacte et bouton Détails (requête entière en fenêtre) (Loois mobile 1.18.2)."

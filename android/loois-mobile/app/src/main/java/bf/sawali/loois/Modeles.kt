@@ -131,50 +131,69 @@ fun medecinCorrespond(m: Medecin, recherche: String): Boolean {
     return cible.isEmpty() || norm("${m.id} ${m.titre} ${m.nom} ${m.prenoms} ${m.domaineLibelle}").contains(cible)
 }
 
-// ============================================================================ tiers (lot M15 : tables Assurance et PreneurC, SAWALI lot 513)
+// ============================================================================ tiers (lot M15 : tables Assurance et PreneurC, SAWALI lot 513 ; écrans calqués sur Biolog)
 const val TYPE_ASSURANCE = "assurance"
 const val TYPE_PRENEUR = "preneur"
 
-/** Une assurance ou un preneur en charge. `id` = le code (Assurance.Assurance / PreneurC.Code_PreneurC) : saisi à la création, jamais modifiable ensuite. Les champs `codeAssurance` à `plafond` ne servent qu'aux preneurs. */
-data class Tiers(val id: String = "", val nom: String = "", val adresse: String = "", val telephone: String = "", val fax: String = "", val email: String = "", val ppc: Int = 0, val actif: Boolean = true,
-                 val codeAssurance: String = "", val ville: String = "", val bp: String = "", val ifu: String = "", val rccm: String = "", val plafond: Double = 0.0)
+/**
+ * Une assurance ou un preneur en charge. `id` = le CODE (Assurance.Assurance / PreneurC.Code_PreneurC) : vide pour une NOUVELLE fiche (attribué par SAWALI à l'enregistrement, grisé comme dans Biolog), jamais modifiable ensuite.
+ * Assurance : adresse, pénalités (penalites, dateEffet, pctPenalite), rccm, ifu. Preneur : bloc fiscal (raisonSociale … division), codeAssurance ; fraisBon, partFixe, plafond, limiteBons et typePpc sont LUS (colonnes de la liste de Biolog), jamais écrits.
+ */
+data class Tiers(val id: String = "", val nom: String = "", val telephone: String = "", val fax: String = "", val email: String = "", val ppc: Int = 0,
+                 val adresse: String = "", val rccm: String = "", val ifu: String = "", val penalites: Boolean = false, val dateEffet: String = "", val pctPenalite: Double = 15.0,
+                 val codeAssurance: String = "", val raisonSociale: String = "", val formeJuridique: String = "", val adresseGeo: String = "", val regime: String = "", val division: String = "",
+                 val fraisBon: Double = 0.0, val partFixe: Double = 0.0, val plafond: Double = 0.0, val limiteBons: Int = 0, val typePpc: String = "")
 
-/** `codeSuivant` = code suggéré pour une création (vide si les codes existants ne sont pas numériques) ; `assurances` = assurances proposées dans la fiche d'un preneur (code + nom). */
-data class ListeTiers(val type: String, val fiches: List<Tiers>, val total: Int, val tronque: Boolean, val codeSuivant: String, val assurances: List<Specialite>)
+/** Un souscripteur affilié à une assurance (preneur dont Code_Assurance est cette assurance) : « Liste des Souscripteurs Affiliés » de Biolog. */
+data class Souscripteur(val id: String, val nom: String, val telephone: String, val plafond: Double, val ppc: Int, val codeAssurance: String)
 
-fun lireTiers(j: JSONObject) = Tiers(j.optString("id"), j.optString("nom"), j.optString("adresse"), j.optString("telephone"), j.optString("fax"), j.optString("email"), j.optInt("ppc"), j.optBoolean("actif", true),
-    j.optString("code_assurance"), j.optString("ville"), j.optString("bp"), j.optString("ifu"), j.optString("rccm"), j.optDouble("plafond", 0.0))
+/** `assurances` = assurances proposées dans la fiche d'un preneur (code + nom) ; `formes` = formes juridiques déjà utilisées (suggestions) ; `souscripteurs` = preneurs rattachés (liste des assurances). */
+data class ListeTiers(val type: String, val fiches: List<Tiers>, val total: Int, val tronque: Boolean, val assurances: List<Specialite>, val formes: List<String>, val souscripteurs: List<Souscripteur>)
+
+fun lireTiers(j: JSONObject) = Tiers(j.optString("id"), j.optString("nom"), j.optString("telephone"), j.optString("fax"), j.optString("email"), j.optInt("ppc"),
+    j.optString("adresse"), j.optString("rccm"), j.optString("ifu"), j.optBoolean("penalites"), j.optString("date_effet"), j.optDouble("pct_penalite", 15.0),
+    j.optString("code_assurance"), j.optString("raison_sociale"), j.optString("forme_juridique"), j.optString("adresse_geo"), j.optString("regime"), j.optString("division"),
+    j.optDouble("frais_bon", 0.0), j.optDouble("part_fixe", 0.0), j.optDouble("plafond", 0.0), j.optInt("limite_bons"), j.optString("type_ppc"))
 
 fun lireListeTiers(j: JSONObject): ListeTiers {
-    val a = j.optJSONArray("fiches"); val c = j.optJSONArray("assurances")
-    return ListeTiers(j.optString("type"), if (a == null) emptyList() else (0 until a.length()).map { lireTiers(a.getJSONObject(it)) }, j.optInt("total"), j.optBoolean("tronque"), j.optString("code_suivant"),
-        if (c == null) emptyList() else (0 until c.length()).map { c.getJSONObject(it) }.map { Specialite(it.optString("code"), it.optString("libelle").ifBlank { it.optString("code") }) })
+    fun <T> liste(cle: String, f: (JSONObject) -> T): List<T> { val a = j.optJSONArray(cle) ?: return emptyList(); return (0 until a.length()).map { f(a.getJSONObject(it)) } }
+    return ListeTiers(j.optString("type"), liste("fiches") { lireTiers(it) }, j.optInt("total"), j.optBoolean("tronque"),
+        liste("assurances") { Specialite(it.optString("code"), it.optString("libelle").ifBlank { it.optString("code") }) },
+        (j.optJSONArray("formes_juridiques")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()),
+        liste("souscripteurs") { Souscripteur(it.optString("id"), it.optString("nom"), it.optString("telephone"), it.optDouble("plafond", 0.0), it.optInt("ppc"), it.optString("code_assurance")) })
 }
 
-/** Corps envoyé à SAWALI pour créer (nouveau = vrai) ou modifier une fiche. */
-fun tiersVersJson(type: String, t: Tiers, nouveau: Boolean): JSONObject = JSONObject().put("type", type).put("nouveau", nouveau).put("id", t.id).put("nom", t.nom).put("adresse", t.adresse).put("telephone", t.telephone)
-    .put("fax", t.fax).put("email", t.email).put("ppc", t.ppc).put("actif", t.actif).put("code_assurance", t.codeAssurance).put("ville", t.ville).put("bp", t.bp).put("ifu", t.ifu).put("rccm", t.rccm).put("plafond", t.plafond)
+/** Corps envoyé à SAWALI pour créer (nouveau = vrai : code vide, attribué par le serveur) ou modifier une fiche. */
+fun tiersVersJson(type: String, t: Tiers, nouveau: Boolean): JSONObject = JSONObject().put("type", type).put("nouveau", nouveau).put("id", t.id).put("nom", t.nom).put("telephone", t.telephone)
+    .put("fax", t.fax).put("email", t.email).put("ppc", t.ppc).put("adresse", t.adresse).put("rccm", t.rccm).put("ifu", t.ifu).put("penalites", t.penalites).put("date_effet", t.dateEffet)
+    .put("pct_penalite", t.pctPenalite).put("code_assurance", t.codeAssurance).put("raison_sociale", t.raisonSociale).put("forme_juridique", t.formeJuridique).put("adresse_geo", t.adresseGeo)
+    .put("regime", t.regime).put("division", t.division)
 
 /** Contrôle fait sur le téléphone AVANT l'envoi (SAWALI refait les mêmes contrôles) : texte d'erreur, ou null si la fiche est enregistrable. */
-fun erreurTiers(t: Tiers): String? = when {
-    t.id.isBlank() -> "Le code est obligatoire."
-    !Regex("^[A-Za-z0-9_.-]{1,19}$").matches(t.id.trim()) -> "Code invalide : 19 caractères au plus (lettres, chiffres, point, tiret ou souligné)."
+fun erreurTiers(type: String, t: Tiers): String? = when {
     t.nom.isBlank() -> "Le nom est obligatoire."
     t.nom.trim().length > 60 -> "Le nom est trop long (60 caractères au plus)."
     t.telephone.trim().length > 15 -> "Le téléphone est trop long (15 caractères au plus)."
     t.fax.trim().length > 10 -> "Le fax est trop long (10 caractères au plus)."
     t.email.isNotBlank() && !Regex("^[^@\\s']+@[^@\\s']+\\.[^@\\s']+$").matches(t.email.trim()) -> "Adresse e-mail invalide."
-    t.ppc !in 0..100 -> "Le PPC est un pourcentage entier entre 0 et 100."
-    t.plafond < 0 -> "Le plafond de consultation doit être positif."
+    t.email.trim().length > 50 -> "L'e-mail est trop long (50 caractères au plus)."
+    t.ppc !in 0..100 -> "Le pourcentage de prise en charge est un entier entre 0 et 100."
+    type == TYPE_PRENEUR && t.rccm.trim().length > 20 -> "Le RCCM est trop long (20 caractères au plus)."
+    type == TYPE_PRENEUR && t.ifu.trim().length > 15 -> "L'IFU est trop long (15 caractères au plus)."
+    t.pctPenalite !in 0.0..100.0 -> "Le pourcentage de pénalité est entre 0 et 100."
+    t.dateEffet.isNotBlank() && !Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(t.dateEffet.trim()) -> "Date d'effet : écrivez-la AAAA-MM-JJ (ex. 2026-01-31)."
     else -> null
 }
 
-/** Recherche sur le téléphone (sans accents ni majuscules) dans le code, le nom et la ville. */
+/** Recherche sur le téléphone (sans accents ni majuscules) dans le code et le nom. */
 fun tiersCorrespond(t: Tiers, recherche: String): Boolean {
     fun norm(x: String) = java.text.Normalizer.normalize(x, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").uppercase().replace(Regex("[^A-Z0-9]+"), " ").trim()
     val cible = norm(recherche)
-    return cible.isEmpty() || norm("${t.id} ${t.nom} ${t.ville}").contains(cible)
+    return cible.isEmpty() || norm("${t.id} ${t.nom}").contains(cible)
 }
+
+/** Montant avec séparateur de milliers (« 1 600 », « 8 000 ») comme dans les listes de Biolog. */
+fun milliers(v: Double): String = String.format(java.util.Locale.FRANCE, "%,.0f", v).replace('\u202f', ' ').replace('\u00a0', ' ')
 
 // ============================================================================ lecture JSON
 

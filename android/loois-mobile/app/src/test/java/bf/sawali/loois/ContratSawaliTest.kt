@@ -156,20 +156,26 @@ class ContratSawaliTest {
         assertEquals("00014", m.id); assertEquals("SAWADOGO", m.nom); assertEquals("PED", m.domaine); assertEquals("PÉDIATRIE", m.domaineLibelle); assertTrue(m.enActivite)
     }
 
-    // ------------------------------------------------------------------------------------------------ lot M15 : tiers (SAWALI lot 513)
+    // ------------------------------------------------------------------------------------------------ lot M15 : tiers (SAWALI lot 513, écrans calqués sur Biolog)
     @Test fun tiers() {
         val l = lireListeTiers(charger("tiers_liste"))
-        assertEquals(TYPE_PRENEUR, l.type); assertEquals(2, l.total); assertFalse(l.tronque); assertEquals("00012", l.codeSuivant)
-        assertEquals(listOf(Specialite("00002", "ALLIANZ"), Specialite("00001", "SONAR ASSURANCES")), l.assurances)
-        val b = l.fiches.first { it.id == "00010" }
-        assertEquals("BANQUE ATLANTIQUE", b.nom); assertEquals(100, b.ppc); assertEquals("OUAGA", b.ville); assertEquals(15000.0, b.plafond, 0.001); assertTrue(b.actif)
+        assertEquals(TYPE_PRENEUR, l.type); assertEquals(2, l.total); assertFalse(l.tronque); assertEquals(listOf("SARL"), l.formes)
+        assertEquals(setOf("ALLIANZ", "SONAR ASSURANCES"), l.assurances.map { it.code }.toSet())
+        val air = l.fiches.first { it.id == "AIR BURKINA" }
+        assertEquals("AIR BURKINA 80%", air.nom); assertEquals(80, air.ppc); assertEquals(1600.0, air.partFixe, 0.001); assertEquals(8000.0, air.plafond, 0.001); assertEquals(45, air.limiteBons); assertEquals("ALLIANZ", air.codeAssurance)
+        // liste des assurances : pénalités, date d'effet, souscripteurs affiliés
+        val a = lireListeTiers(charger("tiers_liste_assurance"))
+        val allianz = a.fiches.first { it.id == "ALLIANZ" }
+        assertTrue(allianz.penalites); assertEquals("2026-01-01", allianz.dateEffet); assertEquals(15.0, allianz.pctPenalite, 0.001)
+        assertEquals(listOf("AIR BURKINA"), a.souscripteurs.map { it.id })
+        // fiche enregistrée : le code est attribué par SAWALI (nom sans pourcentage, puis avec pourcentage si pris)
         val e = charger("tiers_enregistrer")
         assertTrue(e.getBoolean("ajoute")); val t = lireTiers(e.getJSONObject("fiche"))
-        assertEquals("00012", t.id); assertEquals("CNSS", t.nom); assertEquals("00002", t.codeAssurance); assertEquals(20000.0, t.plafond, 0.001)
+        assertEquals("AIR BURKINA100", t.id); assertEquals("Air Burkina SA", t.raisonSociale); assertEquals("BF-1", t.rccm); assertEquals("ALLIANZ", t.codeAssurance)
         // contrôles faits sur le téléphone avant l'envoi
-        assertNull(erreurTiers(t)); assertNotNull(erreurTiers(t.copy(id = ""))); assertNotNull(erreurTiers(t.copy(nom = " "))); assertNotNull(erreurTiers(t.copy(ppc = 101))); assertNotNull(erreurTiers(t.copy(email = "x@")))
-        assertTrue(tiersCorrespond(b, "atlantique")); assertTrue(tiersCorrespond(b, "ouaga")); assertFalse(tiersCorrespond(b, "sonar"))
-        // le corps envoyé reprend les champs et dit s'il s'agit d'une création
-        val j = tiersVersJson(TYPE_PRENEUR, t, true); assertTrue(j.getBoolean("nouveau")); assertEquals("00012", j.getString("id")); assertEquals(60, j.getInt("ppc"))
+        assertNull(erreurTiers(TYPE_PRENEUR, t)); assertNotNull(erreurTiers(TYPE_PRENEUR, t.copy(nom = " "))); assertNotNull(erreurTiers(TYPE_PRENEUR, t.copy(ppc = 101))); assertNotNull(erreurTiers(TYPE_PRENEUR, t.copy(email = "x@")))
+        assertNotNull(erreurTiers(TYPE_ASSURANCE, t.copy(dateEffet = "31/01/2026"))); assertNull(erreurTiers(TYPE_ASSURANCE, t.copy(dateEffet = "2026-01-31")))
+        assertTrue(tiersCorrespond(air, "burkina")); assertFalse(tiersCorrespond(air, "sonar")); assertEquals("1 600", milliers(1600.0))
+        val j = tiersVersJson(TYPE_PRENEUR, Tiers(nom = "X", ppc = 60), true); assertTrue(j.getBoolean("nouveau")); assertEquals("", j.getString("id")); assertEquals(60, j.getInt("ppc"))
     }
 }

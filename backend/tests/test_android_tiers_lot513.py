@@ -1,4 +1,4 @@
-"""Lot 513 — Loois mobile : menu « Tiers » (tables Assurance et PreneurC) : liste, recherche, création (code saisi, doublons refusés), modification, inactivation, droits. Aucun accès réseau (file SQL simulée)."""
+"""Lot 513 — Loois mobile : menu « Tiers » (tables Assurance et PreneurC, écrans calqués sur Biolog) : liste, recherche, création avec CODE AUTOMATIQUE, modification, doublons, droits. Aucun accès réseau (file SQL simulée)."""
 import re
 
 import android_loois as al
@@ -6,13 +6,31 @@ import routes.loois_sql_distant as lsd
 from tests.test_android_loois_lot475 import construire_banc, entetes, se_connecter  # noqa: F401
 
 
+def _separer(texte):
+    """Découpe « a, 'b, c', 3 » en éléments, sans couper dans les apostrophes (doublées : '')."""
+    morceaux, courant, dans = [], "", False
+    for c in texte:
+        if c == "'":
+            dans = not dans
+        if c == "," and not dans:
+            morceaux.append(courant.strip()); courant = ""
+        else:
+            courant += c
+    morceaux.append(courant.strip())
+    return morceaux
+
+
+def _valeur(v):
+    return v[1:-1].replace("''", "'") if v.startswith("'") else v
+
+
 def _banc_tiers():
     c, b = construire_banc()
-    # Assurance : Assurance, Nom, Adresse, Téléphone, Fax, EMail, PPC, EstActif
-    assurances = [["00001", "SONAR ASSURANCES", "Ouaga", "25300000", "", "", "80", "1"], ["00002", "ALLIANZ", "", "", "", "", "70", "0"]]
-    # PreneurC : Code_PreneurC, Nom, Adresse, Téléphone, Fax, EMail, PPC, EstActif, Code_Assurance, Ville, Bp, IFU, RCCM, PlafondConsultation
-    preneurs = [["00010", "BANQUE ATLANTIQUE", "", "", "", "", "100", "1", "", "OUAGA", "", "", "", "15000"],
-                ["00011", "MINISTERE SANTE", "", "", "", "", "80", "1", "00001", "", "", "", "", ""]]
+    # lignes = dictionnaires colonne → valeur (colonnes HFSQL sans crochets), rendues dans l'ordre demandé par la requête
+    assurances = [{"Assurance": "SONAR ASSURANCES", "Nom": "SONAR ASSURANCES", "PPC": "80", "pourcPénalitéRetard": "15", "avecPénalitésRetardPaiement": "0", "DateEffetCalculPénalités": ""},
+                  {"Assurance": "ALLIANZ", "Nom": "ALLIANZ 100%", "PPC": "100", "pourcPénalitéRetard": "15", "avecPénalitésRetardPaiement": "1", "DateEffetCalculPénalités": "20260101"}]
+    preneurs = [{"Code_PreneurC": "AIR BURKINA", "Nom": "AIR BURKINA 80%", "PPC": "80", "Part_Assure_Fixe": "1600", "PlafondConsultation": "8000", "LimiteBons_Relevé": "45", "Frais_Traitement_Bon": "0", "Code_Assurance": "ALLIANZ", "FN_FormeJuridique": "SARL"},
+                {"Code_PreneurC": "AFDC", "Nom": "AFDC 80%", "PPC": "80", "LimiteBons_Relevé": "45"}]
     tables = {"Assurance": (assurances, "Assurance"), "PreneurC": (preneurs, "Code_PreneurC")}
     original = lsd.INTERNE["detail"]
 
@@ -22,29 +40,27 @@ def _banc_tiers():
         if not m:
             return await original(rid)
         lignes_t, cle = tables[m.group(1)]
+        sans = lambda x: x.strip("[]")
         lignes = []
         if sql.startswith("SELECT"):
+            colonnes = [sans(x) for x in _separer(re.match(r"SELECT (.*?) FROM", sql).group(1))]
             w = re.search(rf"WHERE {cle} = '((?:[^']|'')*)'$", sql)
             n = re.search(r"Nom LIKE '%([^%]*)%'", sql)
-            p = re.search(r"Nom LIKE '([^%]*)%'$", sql)
-            if w:
-                lignes = [x for x in lignes_t if x[0] == w.group(1).replace("''", "'")]
-            elif n:
-                lignes = [x for x in lignes_t if n.group(1).upper() in x[1].upper()]
-            elif p:
-                lignes = [x for x in lignes_t if x[1].upper().startswith(p.group(1).upper())]
-            else:
-                lignes = list(lignes_t)
+            sel = [x for x in lignes_t if x[cle] == w.group(1).replace("''", "'")] if w else [x for x in lignes_t if n.group(1).upper() in x["Nom"].upper()] if n else list(lignes_t)
+            lignes = [[x.get(col, "") for col in colonnes] for x in sel]
         elif sql.startswith("INSERT INTO"):
-            v = re.findall(r"'((?:[^']|'')*)'|(?<![\w'])(-?[0-9]+(?:\.[0-9]+)?)(?![\w'])", sql.split("VALUES")[1])
-            lignes_t.append([(a or b2).replace("''", "'") for a, b2 in v])
+            cols = [sans(x) for x in _separer(re.search(r"\((.*?)\) VALUES", sql).group(1))]
+            vals = [_valeur(v) for v in _separer(sql.split("VALUES (", 1)[1].rsplit(")", 1)[0])]
+            assert len(cols) == len(vals)
+            lignes_t.append(dict(zip(cols, vals)))
         elif sql.startswith("UPDATE"):
-            code = re.search(rf"WHERE {cle} = '([^']*)'$", sql).group(1)
+            code = re.search(rf"WHERE {cle} = '((?:[^']|'')*)'$", sql).group(1)
+            corps = sql.split(" SET ", 1)[1].rsplit(" WHERE ", 1)[0]
             for x in lignes_t:
-                if x[0] == code:
-                    x[1] = re.search(r"Nom = '((?:[^']|'')*)'", sql).group(1).replace("''", "'")
-                    x[6] = re.search(r"PPC = (\d+)", sql).group(1)
-                    x[7] = re.search(r"EstActif = (\d)", sql).group(1)
+                if x[cle] == code:
+                    for aff in _separer(corps):
+                        col, val = aff.split(" = ", 1)
+                        x[sans(col)] = _valeur(val)
         return {"id": rid, "etat": "terminee", "ok": True, "lignes": lignes[:200], "colonnes": [], "message": "", "tronque": False}
     lsd.INTERNE["detail"] = detail
     b["etat"]["login"] = "supervisEU"
@@ -53,63 +69,79 @@ def _banc_tiers():
     return c, b, entetes(b, r.json()["session"]), tables
 
 
-def test_regles_pures_validation_code_suivant_et_doublon():
-    assert al.code_suivant_tiers([{"id": "00009"}, {"id": "00012"}]) == "00013"
-    assert al.code_suivant_tiers([{"id": "A1"}, {"id": "00012"}]) == ""          # codes non numériques : pas de suggestion
-    assert al.code_suivant_tiers([]) == ""
-    assert al.code_tiers_valide("0042") and not al.code_tiers_valide("a b") and not al.code_tiers_valide("x" * 20)
-    d = al.tiers_valide("preneur", {"nom": "  Banque   Atlantique ", "ppc": "80", "plafond": "12 000".replace(" ", ""), "email": "a@b.bf"})
-    assert d["nom"] == "Banque Atlantique" and d["ppc"] == 80 and d["plafond"] == 12000.0
-    for mauvais in ({"nom": ""}, {"nom": "X", "ppc": 101}, {"nom": "X", "ppc": 80.5}, {"nom": "X", "email": "pas-un-mail"}, {"nom": "x" * 61}):
+def test_regles_pures_code_automatique_validation_et_sql():
+    # code automatique comme dans Biolog : nom sans son pourcentage ; avec le pourcentage collé si déjà pris
+    assert al.candidats_code("AFDC 80%", 80)[:2] == ["AFDC", "AFDC80"]
+    assert al.candidats_code("AIR BURKINA 100 %", 100)[:2] == ["AIR BURKINA", "AIR BURKINA100"]
+    assert al.candidats_code("ALINK TELECOM FASO 80%", 80)[0] == "ALINK TELECOM FASO" and all(len(x) <= 19 for x in al.candidats_code("UNE ASSURANCE AU NOM VRAIMENT TROP LONG 80%", 80))
+    assert al.code_tiers_valide("AIR BURKINA") and al.code_tiers_valide("A C I") and not al.code_tiers_valide(" X") and not al.code_tiers_valide("x" * 20) and not al.code_tiers_valide("")
+    d = al.tiers_valide("preneur", {"nom": "  AFDC   80% ", "ppc": "80", "telephone": "70", "rccm": "R1", "ifu": "I1", "raison_sociale": "Action"})
+    assert d["nom"] == "AFDC 80%" and d["ppc"] == 80
+    sql = al.sql_inserer_tiers("preneur", "AFDC", d)
+    assert sql.startswith("INSERT INTO PreneurC (Code_PreneurC, Nom, [Téléphone]") and "RCCM, FN_RCCM, IFU, FN_IFU" in sql and sql.endswith("1)") and "Frais_Traitement_Bon" not in sql and "PlafondConsultation" not in sql
+    upd = al.sql_modifier_tiers("preneur", "AFDC", d)
+    assert upd.endswith("WHERE Code_PreneurC = 'AFDC'") and "EstActif" not in upd and "Code_PreneurC =" not in upd.split(" WHERE ")[0]
+    da = al.tiers_valide("assurance", {"nom": "L'UNION", "ppc": 70, "penalites": True, "date_effet": "2026-01-31", "pct_penalite": 12.5})
+    assert "'20260131'" in al.sql_inserer_tiers("assurance", "UNION", da) and "L''UNION" in al.sql_inserer_tiers("assurance", "UNION", da)
+    sans_date = al.sql_modifier_tiers("assurance", "UNION", al.tiers_valide("assurance", {"nom": "X", "ppc": 1}))
+    assert "DateEffetCalculPénalités" not in sans_date                          # date vide : colonne laissée telle quelle
+    assert al.date_hfsql("20260115") == "2026-01-15" and al.date_hfsql("00000000") == "" and al.date_hfsql("") == ""
+    for mauvais in ({"nom": ""}, {"nom": "X", "ppc": 101}, {"nom": "X", "ppc": 80.5}, {"nom": "X", "email": "pas-un-mail"}, {"nom": "x" * 61}, {"nom": "X", "date_effet": "31/01/2026"}, {"nom": "X", "pct_penalite": 150}):
         try:
             al.tiers_valide("assurance", mauvais)
             raise AssertionError("aurait dû être refusé")
         except ValueError:
             pass
+    try:
+        al.tiers_valide("preneur", {"nom": "X", "rccm": "x" * 21})
+        raise AssertionError("RCCM trop long")
+    except ValueError:
+        pass
     assert al.tiers_doublon("Sonar  assurances", [{"id": "1", "nom": "SONAR ASSURANCES"}]) is not None
     assert al.tiers_doublon("Sonar assurances", [{"id": "1", "nom": "SONAR ASSURANCES"}], sauf_id="1") is None
-    sql = al.sql_modifier_tiers("assurance", "00001", al.tiers_valide("assurance", {"nom": "L'Union", "ppc": 60}))
-    assert sql.startswith("UPDATE Assurance SET Nom = 'L''Union'") and sql.endswith("WHERE Assurance = '00001'") and "Assurance = '00001', " not in sql
 
 
-def test_liste_recherche_et_droits():
+def test_listes_colonnes_de_biolog_souscripteurs_et_droits():
     c, b, h, _ = _banc_tiers()
-    r = c.post("/api/android/tiers/liste", json={"type": "assurance"}, headers=h)
-    assert r.status_code == 200 and r.json()["total"] == 2 and r.json()["fiches"][0]["actif"] is True and r.json()["code_suivant"] == "00003"
-    assert [f["nom"] for f in c.post("/api/android/tiers/liste", json={"type": "assurance", "recherche": "allianz"}, headers=h).json()["fiches"]] == ["ALLIANZ"]
-    assert all(f["actif"] for f in c.post("/api/android/tiers/liste", json={"type": "assurance", "actifs_seulement": True}, headers=h).json()["fiches"])
+    r = c.post("/api/android/tiers/liste", json={"type": "assurance"}, headers=h).json()
+    assert r["total"] == 2 and [f["id"] for f in r["fiches"]] == ["ALLIANZ", "SONAR ASSURANCES"]
+    allianz = r["fiches"][0]
+    assert allianz["penalites"] is True and allianz["date_effet"] == "2026-01-01" and allianz["pct_penalite"] == 15.0 and allianz["ppc"] == 100
+    assert [x["id"] for x in r["souscripteurs"]] == ["AIR BURKINA"] and r["souscripteurs"][0]["code_assurance"] == "ALLIANZ" and r["souscripteurs"][0]["plafond"] == 8000.0
     p = c.post("/api/android/tiers/liste", json={"type": "preneur"}, headers=h).json()
-    assert p["total"] == 2 and {f["id"]: f["plafond"] for f in p["fiches"]} == {"00010": 15000.0, "00011": 0.0}
-    assert {x["code"] for x in p["assurances"]} == {"00001", "00002"}
+    air = next(f for f in p["fiches"] if f["id"] == "AIR BURKINA")
+    assert (air["part_fixe"], air["plafond"], air["limite_bons"], air["frais_bon"]) == (1600.0, 8000.0, 45, 0.0) and air["code_assurance"] == "ALLIANZ"
+    assert p["formes_juridiques"] == ["SARL"] and {x["code"] for x in p["assurances"]} == {"ALLIANZ", "SONAR ASSURANCES"}
+    assert [f["nom"] for f in c.post("/api/android/tiers/liste", json={"type": "preneur", "recherche": "afdc"}, headers=h).json()["fiches"]] == ["AFDC 80%"]
     assert c.post("/api/android/tiers/liste", json={"type": "inconnu"}, headers=h).status_code == 422
     b["etat"]["login"] = "tassembh"
     s2 = se_connecter(c, b).json()["session"]
     assert c.post("/api/android/tiers/liste", json={"type": "assurance"}, headers=entetes(b, s2)).status_code == 403
 
 
-def test_creation_refuse_code_existant_et_nom_identique_puis_confirme():
+def test_creation_attribue_le_code_automatiquement_et_refuse_le_doublon():
     c, b, h, tables = _banc_tiers()
-    base = {"type": "assurance", "nouveau": True, "ppc": 75}
-    assert c.post("/api/android/tiers/enregistrer", json={**base, "id": "00001", "nom": "AUTRE NOM"}, headers=h).status_code == 409          # code existant
-    assert c.post("/api/android/tiers/enregistrer", json={**base, "id": "00003", "nom": "sonar assurances"}, headers=h).status_code == 409    # nom identique
-    assert c.post("/api/android/tiers/enregistrer", json={**base, "id": "", "nom": "NSIA"}, headers=h).status_code == 422                       # code obligatoire
-    r = c.post("/api/android/tiers/enregistrer", json={**base, "id": "00003", "nom": "NSIA VIE"}, headers=h)
-    assert r.status_code == 200 and r.json()["ajoute"] is True and r.json()["fiche"]["id"] == "00003" and r.json()["fiche"]["ppc"] == 75
-    assert [x[1] for x in tables["Assurance"][0]][-1] == "NSIA VIE"
+    base = {"type": "preneur", "nouveau": True}
+    assert c.post("/api/android/tiers/enregistrer", json={**base, "nom": "afdc 80%", "ppc": 80}, headers=h).status_code == 409                    # nom identique
+    assert c.post("/api/android/tiers/enregistrer", json={**base, "nom": "NSIA", "ppc": 80, "code_assurance": "ZZZ"}, headers=h).status_code == 422     # assurance inconnue
+    r = c.post("/api/android/tiers/enregistrer", json={**base, "nom": "AIR BURKINA 100 %", "ppc": 100, "raison_sociale": "Air Burkina SA", "rccm": "BF-1", "ifu": "0001"}, headers=h)
+    assert r.status_code == 200 and r.json()["ajoute"] is True and r.json()["fiche"]["id"] == "AIR BURKINA100"                                 # « AIR BURKINA » est pris : pourcentage collé
+    ligne = next(x for x in tables["PreneurC"][0] if x["Code_PreneurC"] == "AIR BURKINA100")
+    assert ligne["FN_Raison_Sociale"] == "Air Burkina SA" and ligne["RCCM"] == "BF-1" and ligne["FN_RCCM"] == "BF-1" and ligne["EstActif"] == "1"
+    r = c.post("/api/android/tiers/enregistrer", json={"type": "assurance", "nouveau": True, "nom": "NSIA VIE 70%", "ppc": 70}, headers=h)
+    assert r.status_code == 200 and r.json()["fiche"]["id"] == "NSIA VIE" and r.json()["fiche"]["penalites"] is False
 
 
-def test_modification_inactivation_et_preneur_avec_assurance_connue():
+def test_modification_garde_le_code_et_ne_touche_pas_aux_parametres_de_facturation():
     c, b, h, tables = _banc_tiers()
-    r = c.post("/api/android/tiers/enregistrer", json={"type": "assurance", "id": "00002", "nom": "ALLIANZ BF", "ppc": 70, "actif": True}, headers=h)
-    assert r.status_code == 200 and r.json()["ajoute"] is False and r.json()["fiche"]["actif"] is True and tables["Assurance"][0][1][1] == "ALLIANZ BF"
-    r = c.post("/api/android/tiers/enregistrer", json={"type": "assurance", "id": "00001", "nom": "SONAR ASSURANCES", "ppc": 80, "actif": False}, headers=h)
-    assert r.status_code == 200 and tables["Assurance"][0][0][7] == "0"                                                                       # inactivée, jamais supprimée
-    assert c.post("/api/android/tiers/enregistrer", json={"type": "assurance", "id": "99999", "nom": "FANTOME", "ppc": 1}, headers=h).status_code == 404
-    # preneur : l'assurance doit exister
-    ko = c.post("/api/android/tiers/enregistrer", json={"type": "preneur", "nouveau": True, "id": "00012", "nom": "NOUVEAU", "ppc": 50, "code_assurance": "ZZZ"}, headers=h)
-    assert ko.status_code == 422 and "Assurance inconnue" in ko.json()["detail"]
-    ok = c.post("/api/android/tiers/enregistrer", json={"type": "preneur", "nouveau": True, "id": "00012", "nom": "NOUVEAU", "ppc": 50, "code_assurance": "00002", "plafond": 20000}, headers=h)
-    assert ok.status_code == 200 and ok.json()["fiche"]["code_assurance"] == "00002" and ok.json()["fiche"]["plafond"] == 20000.0
+    r = c.post("/api/android/tiers/enregistrer", json={"type": "preneur", "id": "AIR BURKINA", "nom": "AIR BURKINA 80%", "ppc": 85, "code_assurance": "SONAR ASSURANCES", "telephone": "25000000"}, headers=h)
+    assert r.status_code == 200 and r.json()["ajoute"] is False and r.json()["fiche"]["ppc"] == 85 and r.json()["fiche"]["code_assurance"] == "SONAR ASSURANCES"
+    ligne = tables["PreneurC"][0][0]
+    assert ligne["Code_PreneurC"] == "AIR BURKINA" and ligne["PlafondConsultation"] == "8000" and ligne["Part_Assure_Fixe"] == "1600"        # facturation intacte
+    r = c.post("/api/android/tiers/enregistrer", json={"type": "assurance", "id": "SONAR ASSURANCES", "nom": "SONAR ASSURANCES", "ppc": 80, "penalites": True, "date_effet": "2026-02-01", "pct_penalite": 20}, headers=h)
+    assert r.status_code == 200 and r.json()["fiche"]["penalites"] is True and r.json()["fiche"]["date_effet"] == "2026-02-01" and r.json()["fiche"]["pct_penalite"] == 20.0
+    assert c.post("/api/android/tiers/enregistrer", json={"type": "assurance", "id": "FANTOME", "nom": "FANTOME", "ppc": 1}, headers=h).status_code == 404
+    assert c.post("/api/android/tiers/enregistrer", json={"type": "assurance", "id": "SONAR ASSURANCES", "nom": "ALLIANZ 100%", "ppc": 1}, headers=h).status_code == 409       # nom déjà pris par une autre fiche
 
 
 def test_tiers_reserves_au_superviseur_de_biolog():

@@ -65,7 +65,6 @@ data class UiEtat(
     val tiers: Map<String, ListeTiers> = emptyMap(),   // lot M15 : listes lues (clés « assurance » et « preneur »)
     val typeTiers: String = TYPE_ASSURANCE,            // onglet affiché
     val rechercheTiers: String = "",
-    val tiersActifsSeulement: Boolean = false,
     val ficheTiers: Tiers? = null,                    // fiche ouverte
     val ficheTiersNouveau: Boolean = false,           // vrai = création (le code est saisi), faux = modification
     val zoneConfirmee: Boolean = false,               // lot M10 : la zone a été choisie pour cette ouverture de l'application (téléphone à plusieurs zones)
@@ -629,7 +628,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             maj { it.copy(enCours = true, message = "Patientez… lecture de la liste en cours") }
             try {
-                val r = lireListeTiers(appelSawali { b -> api.appeler(b, "/api/android/tiers/liste", JSONObject().put("type", type).put("recherche", "").put("actifs_seulement", false)) })
+                val r = lireListeTiers(appelSawali { b -> api.appeler(b, "/api/android/tiers/liste", JSONObject().put("type", type).put("recherche", "")) })
                 maj { it.copy(tiers = it.tiers + (type to r), message = "${r.total} fiche(s)${if (r.tronque) " (liste limitée : affinez la recherche)" else ""}") }
             } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
         }
@@ -640,17 +639,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_etat.value.tiers[type] == null) chargerTiers(type)
     }
     fun changerRechercheTiers(t: String) = maj { it.copy(rechercheTiers = t) }
-    fun filtrerTiersActifs(v: Boolean) = maj { it.copy(tiersActifsSeulement = v) }
-    /** Ouvre une fiche existante, ou une NOUVELLE (null) dont le code suggéré par SAWALI est pré-rempli (modifiable). */
-    fun ouvrirFicheTiers(t: Tiers?) = maj { it.copy(ficheTiers = t ?: Tiers(id = it.tiers[it.typeTiers]?.codeSuivant ?: ""), ficheTiersNouveau = t == null) }
+    /** Ouvre une fiche existante, ou une NOUVELLE (null) : code vide (attribué par SAWALI à l'enregistrement). */
+    fun ouvrirFicheTiers(t: Tiers?) = maj { it.copy(ficheTiers = t ?: Tiers(), ficheTiersNouveau = t == null) }
     fun fermerFicheTiers() = maj { it.copy(ficheTiers = null, ficheTiersNouveau = false) }
 
     fun enregistrerTiers(t: Tiers) {
+        val type = _etat.value.typeTiers; val nouveau = _etat.value.ficheTiersNouveau
         val propre = t.copy(id = t.id.trim(), nom = t.nom.trim())
-        val erreur = erreurTiers(propre)
+        val erreur = erreurTiers(type, propre)
         if (erreur != null) { dire(erreur); return }
         if (_etat.value.enCours) return
-        val type = _etat.value.typeTiers; val nouveau = _etat.value.ficheTiersNouveau
         viewModelScope.launch {
             maj { it.copy(enCours = true, message = "Patientez… enregistrement en cours") }
             try {
@@ -659,9 +657,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 maj {
                     val l = it.tiers[type]; val vue = l?.fiches ?: emptyList()
                     val nouvelle = if (vue.any { x -> x.id == relu.id }) vue.map { x -> if (x.id == relu.id) relu else x } else vue + relu
-                    val suivant = if (nouveau && relu.id.isNotBlank() && relu.id.all { c -> c.isDigit() }) (relu.id.toLong() + 1).toString().padStart(relu.id.length, '0') else (l?.codeSuivant ?: "")
-                    val maj = (l ?: ListeTiers(type, emptyList(), 0, false, "", emptyList())).copy(fiches = nouvelle, total = nouvelle.size, codeSuivant = suivant)
-                    it.copy(tiers = it.tiers + (type to maj), ficheTiers = null, ficheTiersNouveau = false,
+                    val maj = (l ?: ListeTiers(type, emptyList(), 0, false, emptyList(), emptyList(), emptyList())).copy(fiches = nouvelle, total = nouvelle.size)
+                    // Un preneur rattaché (ou détaché) change la « Liste des Souscripteurs Affiliés » de l'assurance : mise à jour sur place
+                    val assur = it.tiers[TYPE_ASSURANCE]
+                    val tiers2 = if (type == TYPE_PRENEUR && assur != null) it.tiers + (TYPE_ASSURANCE to assur.copy(souscripteurs = assur.souscripteurs.filter { x -> x.id != relu.id } +
+                        (if (relu.codeAssurance.isBlank()) emptyList() else listOf(Souscripteur(relu.id, relu.nom, relu.telephone, relu.plafond, relu.ppc, relu.codeAssurance))))) else it.tiers
+                    it.copy(tiers = tiers2 + (type to maj), ficheTiers = null, ficheTiersNouveau = false,
                         message = if (r.optBoolean("ajoute")) "✔ Fiche ajoutée (code ${relu.id}) : ${relu.nom}" else "✔ ${relu.nom} enregistré.")
                 }
             } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }

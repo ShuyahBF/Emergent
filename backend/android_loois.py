@@ -427,81 +427,100 @@ def identifiant_medecin_valide(identifiant: Any) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------------------------------ lot 513 : menu « Tiers » = tables Assurance et PreneurC
-# Deux listes (assurances, preneurs en charge) que le SUPERVISEUR de Biolog peut créer ou modifier (décision du propriétaire, 02/12/2026). Colonnes lues PAR POSITION (voir TIERS[...]["colonnes"]).
-# Écriture : seulement ces colonnes (jamais _Synchro, ni les paramètres fiscaux FN_*, ni frais de bons, part assuré fixe, remises : gérés par Biolog). Pas de suppression : on INACTIVE (EstActif).
-# Le CODE n'est jamais modifiable ; à la création il est SAISI (format inconnu du serveur : le serveur ne propose que « le suivant » quand les codes existants sont numériques) et refusé s'il existe déjà.
+# Écrans calqués sur les captures de Biolog (02/12/2026) : « FICHE d'un Preneur en charge/Souscripteur », « Liste des Preneurs en Charge/Souscripteurs », « FICHE ASSURANCE », « Liste des Compagnies d'Assurance ».
+# Réservé au SUPERVISEUR de Biolog. Le CODE est ATTRIBUÉ AUTOMATIQUEMENT (champ grisé dans Biolog) : le nom SANS son pourcentage final (« AFDC 80% » → « AFDC »), puis avec le pourcentage
+# (« AIR BURKINA100 ») si ce code existe déjà, puis avec un numéro. Jamais modifiable ensuite. Pas de suppression ; EstActif n'est pas touché (mis à 1 à la création).
+# Chaque champ : (clé, colonne HFSQL, genre, limite, modifiable). Colonnes lues PAR POSITION, dans l'ordre de la liste. Les paramètres de facturation (frais de traitement des bons, part assuré fixe, plafond,
+# limite de bons, type de prise en charge) sont LUS (colonnes des listes de Biolog) mais jamais écrits ici : ils ne sont pas dans la fiche de Biolog.
 TIERS = {
-    "assurance": {"table": "Assurance", "cle": "Assurance", "libelle": "assurance",
-                  "colonnes": ["Assurance", "Nom", "Adresse", "[Téléphone]", "Fax", "EMail", "PPC", "EstActif"],
-                  "champs": ["id", "nom", "adresse", "telephone", "fax", "email", "ppc", "actif"]},
-    "preneur": {"table": "PreneurC", "cle": "Code_PreneurC", "libelle": "preneur en charge",
-                "colonnes": ["Code_PreneurC", "Nom", "Adresse", "[Téléphone]", "Fax", "EMail", "PPC", "EstActif", "Code_Assurance", "Ville", "Bp", "IFU", "RCCM", "PlafondConsultation"],
-                "champs": ["id", "nom", "adresse", "telephone", "fax", "email", "ppc", "actif", "code_assurance", "ville", "bp", "ifu", "rccm", "plafond"]},
+    "assurance": {"table": "Assurance", "cle": "Assurance", "libelle": "assurance", "champs": [
+        ("id", "Assurance", "txt", 19, False), ("nom", "Nom", "txt", 60, True), ("adresse", "Adresse", "txt", 260, True), ("telephone", "[Téléphone]", "txt", 15, True),
+        ("fax", "Fax", "txt", 10, True), ("email", "EMail", "txt", 50, True), ("ppc", "PPC", "int", 100, True), ("rccm", "FN_RCCM", "txt", 50, True), ("ifu", "FN_IFU", "txt", 50, True),
+        ("penalites", "[avecPénalitésRetardPaiement]", "bool", 0, True), ("date_effet", "[DateEffetCalculPénalités]", "date", 0, True), ("pct_penalite", "[pourcPénalitéRetard]", "num", 100, True)]},
+    "preneur": {"table": "PreneurC", "cle": "Code_PreneurC", "libelle": "preneur en charge", "champs": [
+        ("id", "Code_PreneurC", "txt", 19, False), ("nom", "Nom", "txt", 60, True), ("telephone", "[Téléphone]", "txt", 15, True), ("fax", "Fax", "txt", 10, True), ("email", "EMail", "txt", 50, True),
+        ("ppc", "PPC", "int", 100, True), ("code_assurance", "Code_Assurance", "txt", 50, True), ("raison_sociale", "FN_Raison_Sociale", "txt", 260, True), ("forme_juridique", "FN_FormeJuridique", "txt", 50, True),
+        ("adresse_geo", "FN_AdresseGeo", "txt", 500, True), ("rccm", "RCCM", "txt", 20, True), ("ifu", "IFU", "txt", 15, True), ("regime", "FN_RegimeImposition", "txt", 50, True),
+        ("division", "FN_DivisionFiscale", "txt", 100, True),
+        # lecture seule (colonnes des listes de Biolog)
+        ("frais_bon", "Frais_Traitement_Bon", "num", 0, False), ("part_fixe", "Part_Assure_Fixe", "num", 0, False), ("plafond", "PlafondConsultation", "num", 0, False),
+        ("limite_bons", "[LimiteBons_Relevé]", "int", 0, False), ("type_ppc", "TypePPC", "txt", 3, False)]},
 }
-LIMITES_TIERS = {"id": 19, "nom": 60, "adresse": 260, "telephone": 15, "fax": 10, "email": 50, "code_assurance": 50, "ville": 50, "bp": 60, "ifu": 15, "rccm": 20}
+# Colonnes écrites EN PLUS (même valeur que le champ donné) : le fiscal « FN_ » doublonne RCCM / IFU chez le preneur (ceux de Biolog sont lus dans l'un ou l'autre selon l'écran)
+DOUBLONS_PRENEUR = {"rccm": "FN_RCCM", "ifu": "FN_IFU"}
 MAX_TIERS = 400
-PLAFOND_MAX = 1_000_000_000.0
 
 
 def tiers_type_valide(t: Any) -> bool:
     return t in TIERS
 
 
+def _colonnes(t: str) -> List[str]:
+    return [c[1] for c in TIERS[t]["champs"]]
+
+
 def sql_liste_tiers(t: str) -> str:
     d = TIERS[t]
-    return f"SELECT {', '.join(d['colonnes'])} FROM {d['table']}"
+    return f"SELECT {', '.join(_colonnes(t))} FROM {d['table']}"
 
 
 def sql_recherche_tiers(t: str, texte: str) -> str:
     """Liste tronquée par le client (200 lignes) : la recherche est faite par HFSQL (texte : lettres, chiffres, espace et tiret seulement)."""
     d = TIERS[t]
     x = echapper("".join(c for c in str(texte or "") if c.isalnum() or c in " -")[:30])
-    return f"SELECT {', '.join(d['colonnes'])} FROM {d['table']} WHERE Nom LIKE '%{x}%' OR {d['cle']} LIKE '%{x}%'"
+    return f"SELECT {', '.join(_colonnes(t))} FROM {d['table']} WHERE Nom LIKE '%{x}%' OR {d['cle']} LIKE '%{x}%'"
 
 
 def sql_nom_proche_tiers(t: str, nom: str) -> str:
     """Contrôle de doublon quand la liste est tronquée : noms commençant comme celui donné (3 premières lettres), comparés ensuite sans accents."""
     d = TIERS[t]
     x = echapper("".join(c for c in str(nom or "") if c.isalnum())[:3])
-    return f"SELECT {', '.join(d['colonnes'])} FROM {d['table']} WHERE Nom LIKE '{x}%'"
+    return f"SELECT {', '.join(_colonnes(t))} FROM {d['table']} WHERE Nom LIKE '{x}%'"
 
 
 def sql_un_tiers(t: str, code: str) -> str:
     d = TIERS[t]
-    return f"SELECT {', '.join(d['colonnes'])} FROM {d['table']} WHERE {d['cle']} = '{echapper(code)}'"
+    return f"SELECT {', '.join(_colonnes(t))} FROM {d['table']} WHERE {d['cle']} = '{echapper(code)}'"
+
+
+def date_hfsql(v: Any) -> str:
+    """Date HFSQL lue (« 20260115 », « 2026-01-15 », avec heure éventuelle) → « 2026-01-15 » ; vide ou « 00000000 » → ""."""
+    t = re.sub(r"\D", "", str(v or ""))[:8]
+    if len(t) < 8 or t == "00000000":
+        return ""
+    return f"{t[:4]}-{t[4:6]}-{t[6:8]}"
 
 
 def lire_tiers(t: str, lignes: List[List[Any]]) -> List[Dict[str, Any]]:
-    """Lignes de `sql_liste_tiers` → fiches pour l'écran. EstActif vide (anciennes lignes) = actif ; PPC et plafond lus comme nombres (virgule tolérée)."""
-    champs = TIERS[t]["champs"]
+    """Lignes de `sql_liste_tiers` → fiches pour l'écran (lecture par position, décimaux tolérants à la virgule, booléens HFSQL, dates normalisées)."""
     sortie = []
     for l in lignes:
         f: Dict[str, Any] = {}
-        for i, c in enumerate(champs):
+        for i, (cle, _col, genre, _lim, _mod) in enumerate(TIERS[t]["champs"]):
             v = _cellule(l, i)
-            if c == "actif":
-                f[c] = True if v == "" else vrai(v)
-            elif c == "ppc":
-                f[c] = int(round(nombre(v)))
-            elif c == "plafond":
-                f[c] = nombre(v)
-            else:
-                f[c] = v
+            f[cle] = int(round(nombre(v))) if genre == "int" else nombre(v) if genre == "num" else vrai(v) if genre == "bool" else date_hfsql(v) if genre == "date" else v
         sortie.append(f)
     return sortie
 
 
 def code_tiers_valide(code: Any) -> bool:
-    return bool(re.match(r"^[A-Za-z0-9_.-]{1,19}$", str(code or "")))
+    """Code d'un tiers : 1 à 19 caractères imprimables (espaces permis à l'intérieur : « AIR BURKINA », « A C I »), sans espace au début ni à la fin."""
+    c = str(code or "")
+    return 1 <= len(c) <= 19 and c == c.strip() and c.isprintable()
 
 
-def code_suivant_tiers(fiches: List[Dict[str, Any]]) -> str:
-    """Code SUGGÉRÉ pour une création : seulement si tous les codes existants sont numériques (« 00012 » → « 00013 », largeur conservée) ; sinon vide (l'utilisateur tape le code)."""
-    codes = [f["id"] for f in fiches if f["id"]]
-    if not codes or not all(c.isdigit() for c in codes):
-        return ""
-    plus_grand = max(codes, key=lambda c: (int(c), len(c)))
-    return str(int(plus_grand) + 1).zfill(len(plus_grand))
+def candidats_code(nom: str, ppc: int) -> List[str]:
+    """Codes proposés dans l'ordre (le premier libre est retenu) : le nom sans son pourcentage final, puis avec le pourcentage collé (« AIR BURKINA100 »), puis avec un numéro. 19 caractères au plus."""
+    base = re.sub(r"\s*\d{1,3}\s*%\s*$", "", " ".join(str(nom or "").upper().split())).strip()
+    if not base:
+        base = " ".join(str(nom or "").upper().split())
+    def avec(suffixe: str) -> str:
+        return (base[: 19 - len(suffixe)].rstrip() + suffixe)[:19]
+    sortie, vus = [], set()
+    for c in [avec(""), avec(str(int(ppc))), *[avec(f"{ppc}-{n}") for n in range(2, 9)]]:
+        if c and c not in vus and code_tiers_valide(c):
+            vus.add(c); sortie.append(c)
+    return sortie
 
 
 def tiers_doublon(nom: Any, fiches: List[Dict[str, Any]], sauf_id: str = "") -> Optional[Dict[str, Any]]:
@@ -516,69 +535,83 @@ def tiers_doublon(nom: Any, fiches: List[Dict[str, Any]], sauf_id: str = "") -> 
 
 
 def tiers_valide(t: str, corps: Dict[str, Any]) -> Dict[str, Any]:
-    """Champs contrôlés (ValueError avec un message clair) : nom obligatoire, longueurs des colonnes HFSQL, e-mail plausible, PPC entier de 0 à 100, plafond positif, aucun saut de ligne."""
+    """Champs modifiables contrôlés (ValueError avec un message clair) : nom obligatoire, longueurs des colonnes HFSQL, e-mail plausible, PPC entier de 0 à 100, pénalités, aucun saut de ligne."""
     propre: Dict[str, Any] = {}
-    for c in TIERS[t]["champs"]:
-        if c in ("actif", "ppc", "plafond"):
+    for cle, _col, genre, limite, modifiable in TIERS[t]["champs"]:
+        if not modifiable:
             continue
-        maxi = LIMITES_TIERS[c]
-        v = str(corps.get(c) or "").replace("\r", " ").replace("\n", " ")
-        v = v.strip() if c == "adresse" else " ".join(v.split())
-        if len(v) > maxi:
-            raise ValueError(f"« {c} » est trop long ({maxi} caractères au plus).")
-        propre[c] = v
+        v = corps.get(cle)
+        if genre == "txt":
+            v = str(v or "").replace("\r", " ").replace("\n", " ")
+            v = v.strip() if cle in ("adresse", "adresse_geo") else " ".join(v.split())
+            maxi = limite
+            if t == "preneur" and cle in ("rccm", "ifu"):
+                maxi = limite                                      # même limite que la colonne de la table (RCCM 20, IFU 15)
+            if len(v) > maxi:
+                raise ValueError(f"« {cle} » est trop long ({maxi} caractères au plus).")
+            propre[cle] = v
+        elif genre == "int":
+            x = 0.0 if v in (None, "") else float(v)
+            if not (0 <= x <= 100) or x != x or x != int(x):
+                raise ValueError("Le pourcentage de prise en charge (PPC) est un nombre entier entre 0 et 100.")
+            propre[cle] = int(x)
+        elif genre == "num":
+            x = 15.0 if v in (None, "") else float(v)
+            if not (0 <= x <= 100) or x != x:
+                raise ValueError("Le pourcentage de pénalité de retard est un nombre entre 0 et 100.")
+            propre[cle] = x
+        elif genre == "bool":
+            propre[cle] = bool(v)
+        elif genre == "date":
+            d = str(v or "").strip()
+            if d and not re.match(r"^\d{4}-\d{2}-\d{2}$", d):
+                raise ValueError("Date d'effet : écrivez-la AAAA-MM-JJ (ex. 2026-01-31).")
+            if d:
+                try:
+                    datetime.strptime(d, "%Y-%m-%d")
+                except ValueError:
+                    raise ValueError("Date d'effet invalide.")
+            propre[cle] = d
     if not propre["nom"]:
-        raise ValueError(f"Le nom de l'{TIERS[t]['libelle']} est obligatoire." if t == "assurance" else f"Le nom du {TIERS[t]['libelle']} est obligatoire.")
-    if propre["email"] and not re.match(r"^[^@\s']+@[^@\s']+\.[^@\s']+$", propre["email"]):
+        raise ValueError("Le nom est obligatoire.")
+    if propre.get("email") and not re.match(r"^[^@\s']+@[^@\s']+\.[^@\s']+$", propre["email"]):
         raise ValueError("Adresse e-mail invalide.")
-    ppc = corps.get("ppc")
-    ppc = 0.0 if ppc in (None, "") else float(ppc)
-    if not (0 <= ppc <= 100) or ppc != ppc or ppc != int(ppc):
-        raise ValueError("Le pourcentage de prise en charge (PPC) est un nombre entier entre 0 et 100.")
-    propre["ppc"] = int(ppc)
-    if t == "preneur":
-        plafond = corps.get("plafond")
-        plafond = 0.0 if plafond in (None, "") else float(plafond)
-        if not (0 <= plafond <= PLAFOND_MAX) or plafond != plafond:
-            raise ValueError("Le plafond de consultation doit être un montant positif.")
-        propre["plafond"] = plafond
-    propre["actif"] = bool(corps.get("actif", True))
     return propre
+
+
+def _valeur_sql(genre: str, v: Any) -> str:
+    if genre == "bool":
+        return "1" if v else "0"
+    if genre == "int":
+        return str(int(v))
+    if genre == "num":
+        return _decimal_sql(v)
+    if genre == "date":
+        return "'" + str(v).replace("-", "") + "'"
+    return f"'{echapper(v)}'"
+
+
+def _ecritures(t: str, d: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """(colonne, valeur SQL) à écrire : les champs modifiables (la date d'effet vide n'est PAS écrite : colonne laissée telle quelle), plus les doublons FN_ du preneur."""
+    sortie: List[Tuple[str, str]] = []
+    for cle, col, genre, _lim, modifiable in TIERS[t]["champs"]:
+        if not modifiable or (genre == "date" and not d.get(cle)):
+            continue
+        sortie.append((col, _valeur_sql(genre, d[cle])))
+        if t == "preneur" and cle in DOUBLONS_PRENEUR:
+            sortie.append((DOUBLONS_PRENEUR[cle], _valeur_sql(genre, d[cle])))
+    return sortie
 
 
 def sql_inserer_tiers(t: str, code: str, d: Dict[str, Any]) -> str:
     spec = TIERS[t]
-    valeurs = []
-    for c in spec["champs"]:
-        if c == "id":
-            valeurs.append(f"'{echapper(code)}'")
-        elif c == "actif":
-            valeurs.append("1" if d[c] else "0")
-        elif c == "ppc":
-            valeurs.append(str(int(d[c])))
-        elif c == "plafond":
-            valeurs.append(_decimal_sql(d[c]))
-        else:
-            valeurs.append(f"'{echapper(d[c])}'")
-    return f"INSERT INTO {spec['table']} ({', '.join(spec['colonnes'])}) VALUES ({', '.join(valeurs)})"
+    ecr = [(spec["cle"], f"'{echapper(code)}'")] + _ecritures(t, d) + [("EstActif", "1")]
+    return f"INSERT INTO {spec['table']} ({', '.join(c for c, _ in ecr)}) VALUES ({', '.join(v for _, v in ecr)})"
 
 
 def sql_modifier_tiers(t: str, code: str, d: Dict[str, Any]) -> str:
     spec = TIERS[t]
-    affectations = []
-    for c, col in zip(spec["champs"], spec["colonnes"]):
-        if c == "id":
-            continue                                           # le code n'est jamais modifiable
-        if c == "actif":
-            v = "1" if d[c] else "0"
-        elif c == "ppc":
-            v = str(int(d[c]))
-        elif c == "plafond":
-            v = _decimal_sql(d[c])
-        else:
-            v = f"'{echapper(d[c])}'"
-        affectations.append(f"{col} = {v}")
-    return f"UPDATE {spec['table']} SET {', '.join(affectations)} WHERE {spec['cle']} = '{echapper(code)}'"
+    return f"UPDATE {spec['table']} SET {', '.join(f'{c} = {v}' for c, v in _ecritures(t, d))} WHERE {spec['cle']} = '{echapper(code)}'"
 
 
 def sql_validite_clinique() -> str:

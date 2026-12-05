@@ -24,119 +24,191 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // ================================================================================================================ lot M15 : menu « Tiers » = tables Assurance et PreneurC (SAWALI lot 513)
-// Un écran à DEUX onglets (Assurances / Preneurs en charge) : chaque onglet est une liste ; un toucher ouvre la fiche (fenêtre, règle 20), le « + » crée.
-// Réservé au superviseur de Biolog ; les écritures passent par SAWALI (Internet) et sont relues par le serveur avant d'afficher « enregistré ». Pas de suppression : on inactive (EstActif).
+// Écrans calqués sur les captures de Biolog (02/12/2026) : « Liste des Compagnies d'Assurance » / « FICHE ASSURANCE » et « Liste des Preneurs en Charge/Souscripteurs » / « FICHE d'un Preneur en charge/Souscripteur ».
+// Deux onglets (Assurances / Preneurs en charge) ; un toucher ouvre la fiche (fenêtre, règle 20), le « + » crée. Le CODE est grisé : attribué automatiquement par SAWALI à l'enregistrement, comme dans Biolog.
+// Réservé au superviseur de Biolog ; les écritures passent par SAWALI (Internet) et sont relues par le serveur avant d'afficher « enregistré ».
 
-/** Écran « Tiers » : onglets, recherche, filtre « actifs seulement », ajout (+), actualisation ; ligne de total toujours visible (règle 25). */
+/** Écran « Tiers » : onglets, recherche, ajout (+), actualisation ; ligne de total toujours visible (règle 25). */
 @Composable
 fun EcranTiers(e: UiEtat, vm: AppViewModel) {
     val type = e.typeTiers
     val liste = e.tiers[type]
-    val affichage = remember(liste, e.rechercheTiers, e.tiersActifsSeulement) {
-        (liste?.fiches ?: emptyList()).filter { (!e.tiersActifsSeulement || it.actif) && tiersCorrespond(it, e.rechercheTiers) }
-            .sortedWith(compareBy<Tiers>({ !it.actif }, { it.nom.lowercase() }))
-    }
-    val libelleType = if (type == TYPE_ASSURANCE) "assurance" else "preneur en charge"
+    val affichage = remember(liste, e.rechercheTiers) { (liste?.fiches ?: emptyList()).filter { tiersCorrespond(it, e.rechercheTiers) }.sortedBy { it.nom.lowercase() } }
+    val libelleType = if (type == TYPE_ASSURANCE) "une assurance" else "un preneur en charge"
     Column(Modifier.fillMaxSize()) {
-        BarreHaut(titreAvecZone("Tiers", e.statut), { vm.retour() }) {
+        BarreHaut(titreAvecZone(if (type == TYPE_ASSURANCE) "Compagnies d'Assurance" else "Preneurs en Charge", e.statut), { vm.retour() }) {
             IconButton(onClick = { vm.chargerTiers(type) }, enabled = !e.enCours) { Icon(Icons.Filled.Refresh, "Actualiser", tint = Color.White) }
-            IconButton(onClick = { vm.ouvrirFicheTiers(null) }, enabled = !e.enCours && liste != null) { Icon(Icons.Filled.AddBusiness, "Ajouter : $libelleType", tint = Color.White) }
+            IconButton(onClick = { vm.ouvrirFicheTiers(null) }, enabled = !e.enCours && liste != null) { Icon(Icons.Filled.AddBusiness, "Ajouter $libelleType", tint = Color.White) }
         }
-        // Les deux listes : un onglet chacune, avec le nombre de fiches déjà lues
         TabRow(selectedTabIndex = if (type == TYPE_ASSURANCE) 0 else 1) {
             Tab(selected = type == TYPE_ASSURANCE, onClick = { vm.choisirTypeTiers(TYPE_ASSURANCE) }, text = { Text("Assurances${e.tiers[TYPE_ASSURANCE]?.let { " (${it.total})" } ?: ""}", fontWeight = FontWeight.SemiBold) })
             Tab(selected = type == TYPE_PRENEUR, onClick = { vm.choisirTypeTiers(TYPE_PRENEUR) }, text = { Text("Preneurs en charge${e.tiers[TYPE_PRENEUR]?.let { " (${it.total})" } ?: ""}", fontWeight = FontWeight.SemiBold) })
         }
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-            OutlinedTextField(e.rechercheTiers, { vm.changerRechercheTiers(it) }, label = { Text("Rechercher (code, nom, ville)") }, singleLine = true,
+            OutlinedTextField(e.rechercheTiers, { vm.changerRechercheTiers(it) }, label = { Text("Rechercher (code, nom)") }, singleLine = true,
                 leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth())
-            Row(verticalAlignment = Alignment.CenterVertically) { Switch(e.tiersActifsSeulement, { vm.filtrerTiersActifs(it) }); Spacer(Modifier.width(8.dp)); Text("Actifs seulement") }
         }
         if (liste == null) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Text(if (e.enCours) "Patientez…" else "Touchez Actualiser pour lire la liste.", color = Couleurs.Gris) }
         else LazyColumn(Modifier.weight(1f)) {
-            items(affichage, key = { it.id.ifBlank { it.nom } }) { t -> LigneTiers(t, type, liste.assurances, e.ficheTiers?.id == t.id && !e.ficheTiersNouveau) { vm.ouvrirFicheTiers(t) } }
+            items(affichage, key = { it.id.ifBlank { it.nom } }) { t ->
+                val choisie = e.ficheTiers?.id == t.id && !e.ficheTiersNouveau
+                if (type == TYPE_ASSURANCE) LigneAssurance(t, choisie) { vm.ouvrirFicheTiers(t) } else LignePreneur(t, choisie) { vm.ouvrirFicheTiers(t) }
+            }
             if (affichage.isEmpty()) item { Text("Aucune fiche ne correspond.", Modifier.padding(16.dp), color = Couleurs.Gris) }
         }
-        // Total toujours visible (règle 25) : nombre de fiches affichées (aucune somme : le PPC est un pourcentage et le plafond d'un preneur ne s'additionne pas)
+        // Total toujours visible (règle 25) : nombre de fiches affichées (le PPC est un pourcentage ; part fixe, plafond et frais d'un preneur ne s'additionnent pas entre preneurs)
         liste?.let {
             Row(Modifier.fillMaxWidth().background(Color(0xFFE0F2FE)).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${affichage.size} fiche(s) · ${affichage.count { f -> f.actif }} active(s)", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("${affichage.size} fiche(s)", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 if (it.tronque) Text("liste limitée", color = Couleurs.OrangeFonce, fontSize = 11.sp)
             }
         }
         PiedVersion()
     }
-    e.ficheTiers?.let { FicheTiers(it, e, vm) }
+    e.ficheTiers?.let { if (type == TYPE_ASSURANCE) FicheAssurance(it, e, vm) else FichePreneur(it, e, vm) }
 }
 
-/** Une ligne : code en bleu, nom en gras, état écrit (« Actif » vert avec coche / « Inactif » rouge avec croix : jamais la couleur seule), PPC. Sélectionnée = fond orange + texte bleu nuit (règle 3). */
+/** Ligne d'assurance : colonnes de « Liste des Compagnies d'Assurance » : Code, Intitulé, Téléphone, Pénalités Retards (écrit), % PR. Sélectionnée = fond orange + texte bleu nuit (règle 3). */
 @Composable
-fun LigneTiers(t: Tiers, type: String, assurances: List<Specialite>, selectionnee: Boolean, onClick: () -> Unit) {
-    val fond = if (selectionnee) Couleurs.Orange else Color.White
+fun LigneAssurance(t: Tiers, selectionnee: Boolean, onClick: () -> Unit) {
     val texte = if (selectionnee) Couleurs.BleuNuit else Color(0xFF0F172A)
-    Row(Modifier.fillMaxWidth().background(fond).border(BorderStroke(0.5.dp, Color(0xFFE2E8F0))).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().background(if (selectionnee) Couleurs.Orange else Color.White).border(BorderStroke(0.5.dp, Color(0xFFE2E8F0))).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(t.id.ifBlank { "—" }, color = if (selectionnee) Couleurs.BleuNuit else Couleurs.BleuCiel, fontWeight = FontWeight.Bold)
             Text(t.nom, color = texte, fontWeight = FontWeight.Bold)
-            val detail = if (type == TYPE_PRENEUR) listOf(assurances.firstOrNull { it.code == t.codeAssurance }?.libelle ?: t.codeAssurance, t.ville) else listOf(t.telephone, t.email)
-            Text(detail.filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "—" }, color = if (selectionnee) Couleurs.BleuNuit else Couleurs.Gris, fontSize = 12.sp)
+            Text(listOf(t.telephone, if (t.penalites) "Pénalités de retard : OUI" else "").filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "—" }, color = if (selectionnee) Couleurs.BleuNuit else Couleurs.Gris, fontSize = 12.sp)
         }
-        Column(horizontalAlignment = Alignment.End) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (t.actif) Icons.Filled.CheckCircle else Icons.Filled.Cancel, null, tint = if (selectionnee) Couleurs.BleuNuit else if (t.actif) Couleurs.Vert else Couleurs.Rouge, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(if (t.actif) "Actif" else "Inactif", color = if (selectionnee) Couleurs.BleuNuit else if (t.actif) Couleurs.Vert else Couleurs.Rouge, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Text("PPC ${t.ppc} %", color = texte, fontSize = 11.sp, textAlign = TextAlign.End)
-        }
+        Text("% PR ${formaterNombreSaisi(t.pctPenalite).replace('.', ',')}", color = texte, fontSize = 12.sp, textAlign = TextAlign.End)
     }
 }
 
-/** Fiche d'une assurance ou d'un preneur dans une fenêtre (règle 20). « Enregistrer » n'est actif que si la fiche a changé, avec la mention « modifié, non enregistré » (règle 15). Le code est saisi à la création, jamais modifiable ensuite. */
+/** Ligne de preneur : colonnes de « Liste des Preneurs en Charge/Souscripteurs » : Code, Nom, Phone, % PC, Traitem. Bon, Part Fixe Assuré, Plafond Cons., Lim. Bon(s), Type PPC. */
 @Composable
-fun FicheTiers(origine: Tiers, e: UiEtat, vm: AppViewModel) {
-    val type = e.typeTiers
+fun LignePreneur(t: Tiers, selectionnee: Boolean, onClick: () -> Unit) {
+    val texte = if (selectionnee) Couleurs.BleuNuit else Color(0xFF0F172A)
+    val gris = if (selectionnee) Couleurs.BleuNuit else Couleurs.Gris
+    Row(Modifier.fillMaxWidth().background(if (selectionnee) Couleurs.Orange else Color.White).border(BorderStroke(0.5.dp, Color(0xFFE2E8F0))).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(t.id.ifBlank { "—" }, color = if (selectionnee) Couleurs.BleuNuit else Couleurs.BleuCiel, fontWeight = FontWeight.Bold)
+            Text(t.nom, color = texte, fontWeight = FontWeight.Bold)
+            Text(t.telephone.ifBlank { "—" }, color = gris, fontSize = 12.sp)
+            Text("Traitem. Bon ${milliers(t.fraisBon)} · Part fixe ${milliers(t.partFixe)} · Plafond ${milliers(t.plafond)} · Lim. ${t.limiteBons}${if (t.typePpc.isNotBlank()) " · ${t.typePpc}" else ""}", color = gris, fontSize = 11.sp)
+        }
+        Text("% PC ${t.ppc}", color = texte, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End)
+    }
+}
+
+/** Champ grisé du code : « attribué à l'enregistrement » pour une nouvelle fiche, le code pour une fiche existante (jamais modifiable). */
+@Composable
+private fun ChampCode(etiquette: String, code: String, nouveau: Boolean) =
+    OutlinedTextField(if (nouveau) "(attribué à l'enregistrement)" else code, {}, readOnly = true, enabled = false, label = { Text(etiquette) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+/** Champ texte « libellé au-dessus » avec limite de longueur. */
+@Composable
+private fun Champ(etiquette: String, valeur: String, limite: Int, modifier: Modifier = Modifier.fillMaxWidth(), lignes: Int = 1, clavier: KeyboardType = KeyboardType.Text, onChange: (String) -> Unit) =
+    OutlinedTextField(valeur, { onChange(it.take(limite)) }, label = { Text(etiquette) }, singleLine = lignes == 1, minLines = lignes, keyboardOptions = KeyboardOptions(keyboardType = clavier), modifier = modifier)
+
+/** « FICHE ASSURANCE » : Code (grisé), Nom, Adresse, Téléphone, Fax, RCCM, IFU, EMail, % Prise en Charge, Pénalités de Retard de Paiements (NON / OUI), Date Effet, % Pénalité Retard. « Enregistrer » actif seulement si la fiche a changé (règle 15). */
+@Composable
+fun FicheAssurance(origine: Tiers, e: UiEtat, vm: AppViewModel) {
     val nouveau = e.ficheTiersNouveau
     var t by remember(origine.id, nouveau) { mutableStateOf(origine) }
     val modifie = nouveau || t != origine
-    val preneur = type == TYPE_PRENEUR
-    val choixAssurances = listOf(Specialite("", "(aucune)")) + (e.tiers[TYPE_ASSURANCE]?.fiches?.map { Specialite(it.id, it.nom.ifBlank { it.id }) } ?: e.tiers[TYPE_PRENEUR]?.assurances ?: emptyList())
+    val affilies = e.tiers[TYPE_ASSURANCE]?.souscripteurs?.filter { it.codeAssurance == t.id } ?: emptyList()
     AlertDialog(
         onDismissRequest = { if (!e.enCours) vm.fermerFicheTiers() },
-        title = { Text(if (nouveau) (if (preneur) "Nouveau preneur en charge" else "Nouvelle assurance") else (if (preneur) "Fiche preneur en charge" else "Fiche assurance"), fontWeight = FontWeight.Bold) },
+        title = { Text(if (nouveau) "Nouvelle assurance" else "FICHE ASSURANCE", fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                // Code : saisi à la création (le serveur suggère le suivant quand les codes existants sont numériques), puis figé
-                OutlinedTextField(t.id, { t = t.copy(id = it.trim().take(19)) }, readOnly = !nouveau, enabled = nouveau, label = { Text(if (preneur) "Code preneur *" else "Code assurance *") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    supportingText = { if (nouveau) Text("Obligatoire, 19 caractères au plus ; refusé s'il existe déjà.") })
-                Row(verticalAlignment = Alignment.CenterVertically) { Switch(t.actif, { t = t.copy(actif = it) }); Spacer(Modifier.width(6.dp)); Text("Actif", fontSize = 13.sp) }
-                OutlinedTextField(t.nom, { t = t.copy(nom = it.take(60)) }, label = { Text("Nom *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(t.adresse, { t = t.copy(adresse = it.take(260)) }, label = { Text("Adresse") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                ChampCode("Code", t.id, nouveau)
+                Champ("Nom *", t.nom, 60) { t = t.copy(nom = it) }
+                Champ("Adresse", t.adresse, 260, lignes = 3) { t = t.copy(adresse = it) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(t.telephone, { t = t.copy(telephone = it.take(15)) }, label = { Text("Téléphone") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.weight(1f))
-                    OutlinedTextField(t.fax, { t = t.copy(fax = it.take(10)) }, label = { Text("Fax") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.weight(1f))
+                    Champ("Téléphone", t.telephone, 15, Modifier.weight(1f), clavier = KeyboardType.Phone) { t = t.copy(telephone = it) }
+                    Champ("Fax", t.fax, 10, Modifier.weight(1f), clavier = KeyboardType.Phone) { t = t.copy(fax = it) }
                 }
-                OutlinedTextField(t.email, { t = t.copy(email = it.take(50)) }, label = { Text("E-mail") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(if (t.ppc == 0) "0" else t.ppc.toString(), { s -> t = t.copy(ppc = s.filter { c -> c.isDigit() }.take(3).toIntOrNull() ?: 0) }, label = { Text("PPC % (prise en charge)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                if (preneur) {
-                    // Assurance du preneur : liste FINIE (règle 10) : on voit le nom, on enregistre le code
-                    ListeChoix("Assurance", t.codeAssurance, choixAssurances, Modifier.fillMaxWidth()) { t = t.copy(codeAssurance = it.code) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(t.ville, { t = t.copy(ville = it.take(50)) }, label = { Text("Ville") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(t.bp, { t = t.copy(bp = it.take(60)) }, label = { Text("B.P.") }, singleLine = true, modifier = Modifier.weight(1f))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(t.ifu, { t = t.copy(ifu = it.take(15)) }, label = { Text("IFU") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(t.rccm, { t = t.copy(rccm = it.take(20)) }, label = { Text("RCCM") }, singleLine = true, modifier = Modifier.weight(1f))
-                    }
-                    OutlinedTextField(formaterNombreSaisi(t.plafond), { s -> t = t.copy(plafond = lireNombreSaisi(s) ?: t.plafond) }, label = { Text("Plafond de consultation") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Champ("RCCM", t.rccm, 50, Modifier.weight(1f)) { t = t.copy(rccm = it) }
+                    Champ("IFU", t.ifu, 50, Modifier.weight(1f)) { t = t.copy(ifu = it) }
+                }
+                Champ("E-mail", t.email, 50, clavier = KeyboardType.Email) { t = t.copy(email = it) }
+                OutlinedTextField(t.ppc.toString(), { s -> t = t.copy(ppc = s.filter { c -> c.isDigit() }.take(3).toIntOrNull() ?: 0) }, label = { Text("% Prise en Charge") }, singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Couleurs.Rouge, fontWeight = FontWeight.Bold), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                // Pénalités de retard de paiements : NON / OUI (interrupteur), date d'effet et % pénalité
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Pénalités de Retard de Paiements", color = Couleurs.Rouge, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text(if (t.penalites) "OUI" else "NON", fontWeight = FontWeight.SemiBold, fontSize = 13.sp); Spacer(Modifier.width(6.dp))
+                    Switch(t.penalites, { t = t.copy(penalites = it) })
+                }
+                if (t.penalites) Champ("Date Effet (AAAA-MM-JJ)", t.dateEffet, 10) { t = t.copy(dateEffet = it) }
+                OutlinedTextField(formaterNombreSaisi(t.pctPenalite), { s -> t = t.copy(pctPenalite = lireNombreSaisi(s) ?: t.pctPenalite) }, label = { Text("% Pénalité Retard") }, singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Couleurs.Rouge, fontWeight = FontWeight.Bold), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                // Liste des souscripteurs affiliés (lecture seule) : un preneur s'affilie depuis sa propre fiche (champ « ASSURANCE »)
+                if (!nouveau) {
+                    Text("Liste des Souscripteurs Affiliés (${affilies.size})", color = Couleurs.BleuCiel, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                    if (affilies.isEmpty()) Text("Aucun souscripteur affilié.", color = Couleurs.Gris, fontSize = 12.sp)
+                    affilies.forEach { s -> Text("${s.nom} · ${s.telephone.ifBlank { "—" }} · ${s.ppc} % · plafond ${milliers(s.plafond)}", fontSize = 12.sp) }
                 }
                 if (modifie) Text("● modifié, non enregistré", color = Couleurs.OrangeFonce, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
             }
         },
-        confirmButton = { BoutonAction(if (nouveau) "Ajouter" else "Enregistrer", Icons.Filled.Check, !e.enCours && modifie && t.nom.isNotBlank() && t.id.isNotBlank()) { vm.enregistrerTiers(t) } },
+        confirmButton = { BoutonAction(if (nouveau) "Ajouter" else "Enregistrer", Icons.Filled.Check, !e.enCours && modifie && t.nom.isNotBlank()) { vm.enregistrerTiers(t) } },
+        dismissButton = { BoutonAction("Fermer", Icons.Filled.Close, !e.enCours, plein = false) { vm.fermerFicheTiers() } },
+    )
+}
+
+/** Liste de suggestions modifiable : choix dans la liste OU saisie libre (formes juridiques : valeurs déjà utilisées, jamais bloquant). */
+@Composable
+private fun ChampSuggestions(etiquette: String, valeur: String, suggestions: List<String>, limite: Int, onChange: (String) -> Unit) {
+    var ouvert by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        OutlinedTextField(valeur, { onChange(it.take(limite)) }, label = { Text(etiquette) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            trailingIcon = { if (suggestions.isNotEmpty()) IconButton(onClick = { ouvert = true }) { Icon(Icons.Filled.ArrowDropDown, "Choisir dans la liste") } })
+        DropdownMenu(ouvert, { ouvert = false }) { suggestions.forEach { o -> DropdownMenuItem(text = { Text(o) }, onClick = { onChange(o); ouvert = false }) } }
+    }
+}
+
+/**
+ * « FICHE d'un Preneur en charge/Souscripteur » : Code de la Société (grisé), Nom/Dénomination, Type Prise en Charge (lu, non modifiable ici), bloc encadré Raison Sociale / Forme juridique / Adresse Géographique /
+ * Téléphone / RCCM / IFU / Régime Fiscal / Division Fiscale, puis Fax, EMail, Pourcentage Prise/Charge et ASSURANCE (liste des assurances).
+ */
+@Composable
+fun FichePreneur(origine: Tiers, e: UiEtat, vm: AppViewModel) {
+    val nouveau = e.ficheTiersNouveau
+    var t by remember(origine.id, nouveau) { mutableStateOf(origine) }
+    val modifie = nouveau || t != origine
+    val liste = e.tiers[TYPE_PRENEUR]
+    val choixAssurances = listOf(Specialite("", "(aucune)")) + (liste?.assurances ?: emptyList())
+    AlertDialog(
+        onDismissRequest = { if (!e.enCours) vm.fermerFicheTiers() },
+        title = { Text(if (nouveau) "Nouveau preneur en charge" else "FICHE d'un Preneur en charge/Souscripteur", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ChampCode("Code de la Société", t.id, nouveau)
+                Champ("Nom/Dénomination *", t.nom, 60) { t = t.copy(nom = it) }
+                // Type Prise en Charge et SANS/AVEC : réglés dans Biolog (liste de valeurs non connue) ; ici on n'affiche que la valeur enregistrée
+                if (!nouveau) Text("Type Prise en Charge : ${t.typePpc.ifBlank { "—" }}", color = Couleurs.Gris, fontSize = 12.sp)
+                // Bloc encadré (informations fiscales)
+                Column(Modifier.fillMaxWidth().border(BorderStroke(1.dp, Couleurs.BleuCiel)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Champ("Raison Sociale", t.raisonSociale, 260, lignes = 2) { t = t.copy(raisonSociale = it) }
+                    ChampSuggestions("Forme juridique", t.formeJuridique, liste?.formes ?: emptyList(), 50) { t = t.copy(formeJuridique = it) }
+                    Champ("Adresse Géographique", t.adresseGeo, 500, lignes = 3) { t = t.copy(adresseGeo = it) }
+                    Champ("Téléphone", t.telephone, 15, clavier = KeyboardType.Phone) { t = t.copy(telephone = it) }
+                    Champ("RCCM", t.rccm, 20) { t = t.copy(rccm = it) }
+                    Champ("IFU", t.ifu, 15) { t = t.copy(ifu = it) }
+                    Champ("Régime Fiscal", t.regime, 50) { t = t.copy(regime = it) }
+                    Champ("Division Fiscale", t.division, 100) { t = t.copy(division = it) }
+                }
+                Champ("Fax", t.fax, 10, clavier = KeyboardType.Phone) { t = t.copy(fax = it) }
+                Champ("E-mail", t.email, 50, clavier = KeyboardType.Email) { t = t.copy(email = it) }
+                OutlinedTextField(t.ppc.toString(), { s -> t = t.copy(ppc = s.filter { c -> c.isDigit() }.take(3).toIntOrNull() ?: 0) }, label = { Text("Pourcentage Prise/Charge") }, singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Couleurs.Rouge, fontWeight = FontWeight.Bold), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                // ASSURANCE : liste FINIE (règle 10) : on voit le nom, on enregistre le code
+                ListeChoix("ASSURANCE", t.codeAssurance, choixAssurances, Modifier.fillMaxWidth()) { t = t.copy(codeAssurance = it.code) }
+                if (modifie) Text("● modifié, non enregistré", color = Couleurs.OrangeFonce, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            }
+        },
+        confirmButton = { BoutonAction(if (nouveau) "Ajouter" else "Enregistrer", Icons.Filled.Check, !e.enCours && modifie && t.nom.isNotBlank()) { vm.enregistrerTiers(t) } },
         dismissButton = { BoutonAction("Fermer", Icons.Filled.Close, !e.enCours, plein = false) { vm.fermerFicheTiers() } },
     )
 }

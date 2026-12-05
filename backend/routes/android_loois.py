@@ -11,6 +11,7 @@
 #   POST /api/android/corrections/liste      Corrections de reçus : reçus du jour avec le nombre de lignes à corriger
 #   POST /api/android/medecins/liste|enregistrer|activite|supprimer   (superviseur de BIOLOG seulement) comptes des médecins (table MédecinT) : recherche, ajout (doublon refusé), modification, inactivation, suppression si inutilisé (lot 510)
 #   POST /api/android/tiers/liste|enregistrer   (superviseur de BIOLOG seulement) menu « Tiers » : tables Assurance et PreneurC (liste, recherche, création, modification, inactivation par EstActif) (lot 513)
+#   POST /api/android/registre/lire|corriger  (superviseur de BIOLOG) Registre des prestations : lignes des reçus d'une période par pages, correction du médecin associé (Realisé_par + IdentitéPrestataire) (lot 514)
 #   GET  /api/admin/android-journal          (administrateur) journal d'audit des actions des appareils
 # Les requêtes HFSQL sont exécutées par UNE machine du client (file « SQL à distance ») : la clé « SQL à distance » reste sur SAWALI. Lecture seule, SAUF /caisse/recu/modifier (lot 492) : « Réglé » et « Visée » seulement, superviseur seul.
 # Journal d'audit : qui (utilisateur, appareil), quoi (action, date ou référence), résultat, IP vue par le serveur — jamais de mot de passe ni de montant.
@@ -101,6 +102,28 @@ class DemandeActiviteMedecin(BaseModel):
 
 class DemandeIdMedecin(BaseModel):
     id: str = Field(min_length=1, max_length=20)
+
+
+class DemandeRegistre(BaseModel):
+    debut: str = Field(min_length=10, max_length=10)         # lot 514 : période « AAAA-MM-JJ » (31 jours au plus)
+    fin: str = Field(min_length=10, max_length=10)
+    decalage: int = Field(default=0, ge=0, le=20000)         # reçus déjà lus : le registre se lit PAR PAGES de 200 reçus
+    patient: str = Field(default="", max_length=60)
+    recu: str = Field(default="", max_length=20)
+    medecin: str = Field(default="", max_length=40)          # code du médecin, ou « __sans__ » = lignes sans prestataire
+    domaine: str = Field(default="", max_length=60)
+
+
+class LigneCorrectionRegistre(BaseModel):
+    reference: str = Field(min_length=1, max_length=40)
+    code_produit: str = Field(min_length=1, max_length=60)
+    code_prestataire: str = Field(default="", max_length=40)             # prestataire ACTUEL de la ligne (sert à la retrouver)
+    identite_prestataire: str = Field(default="", max_length=120)
+
+
+class DemandeCorrectionRegistre(BaseModel):
+    lignes: List[LigneCorrectionRegistre] = Field(min_length=1, max_length=60)
+    code_medecin: str = Field(default="", max_length=40)                 # nouveau prestataire (code MédecinT) ; vide = aucun prestataire
 
 
 class DemandeListeTiers(BaseModel):
@@ -729,6 +752,88 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         a_corriger = [r for r in enrichis if r["a_corriger"]]
         return {"date": jour.isoformat(), "nombre": len(enrichis), "nombre_a_corriger": len(a_corriger), "validite_clinique": clinique, "consultation_seule": bool(s["d"].get("consultation_seule")),
                 "tronque": tronque, "recus": sorted(enrichis, key=lambda r: (not r["a_corriger"], r["date_heure_iso"]), reverse=False)}
+
+    # ------------------------------------------------------------------------------------------------------------------ lot 514 : Registre des prestations
+    def _droit_registre(s: Dict[str, Any]) -> Dict[str, Any]:
+        """Le registre corrige les prestataires des reçus (donc les honoraires) : le SUPERVISEUR de Biolog ; le profil comptable viendra quand le propriétaire dira comment le reconnaître."""
+        if not s["d"].get("registre"):
+            raise HTTPException(status_code=403, detail="Le registre des prestations est réservé au superviseur de Biolog.")
+        return s["appareil"]
+
+    async def _lignes_registre(a: Dict[str, Any], references: List[str]) -> List[List[Any]]:
+        """Lignes d'achat d'un groupe de reçus ; réponse pleine (200 lignes) = groupe coupé en deux pour ne rien perdre."""
+        sql = al.sql_registre_lignes(references)
+        if not sql:
+            return []
+        lignes = (await _executer(a, sql)).get("lignes") or []
+        if len(lignes) >= 200 and len(references) > 1:
+            m = len(references) // 2
+            a1, a2 = await asyncio.gather(_lignes_registre(a, references[:m]), _lignes_registre(a, references[m:]))
+            return a1 + a2
+        return lignes
+
+    @api.post("/android/registre/lire", tags=["Loois mobile (Android)"])
+    async def registre_lire(corps: DemandeRegistre, s: Dict[str, Any] = Depends(_session)):
+        """Lot 514 — UNE page (200 reçus) du registre : lignes des reçus de la période avec prestataire, patient, parts ; patient et n° de reçu filtrés par HFSQL, médecin et domaine ensuite. `a_suite` = page pleine.
+        Première page : médecins (code, identité, actif) et domaines proposés dans les filtres."""
+        a = _droit_registre(s)
+        debut, fin = al.jour_valide(corps.debut), al.jour_valide(corps.fin)
+        if not debut or not fin or fin < debut:
+            raise HTTPException(status_code=422, detail="Période invalide : dates « AAAA-MM-JJ », fin après le début.")
+        if (fin - debut).days > 31:
+            raise HTTPException(status_code=422, detail="La période est limitée à 31 jours : réduisez-la.")
+        await _client_en_ligne(a)
+        etat = await _executer(a, al.sql_registre_recus(debut, fin, corps.decalage, corps.patient, corps.recu))
+        brutes = etat.get("lignes") or []
+        recus = al.lire_registre_recus(brutes)
+        refs = [r["reference"] for r in recus]
+        groupes = [refs[i:i + 30] for i in range(0, len(refs), 30)]
+        lignes_brutes = [l for g in await asyncio.gather(*[_lignes_registre(a, g) for g in groupes]) for l in g] if groupes else []
+        codes = sorted({str(l[1]).strip() for l in lignes_brutes if len(l) > 1 and l[1]})
+        produits: Dict[str, str] = {}
+        for vue in await asyncio.gather(*[_executer(a, al.sql_designations(codes[i:i + 100]) or "", tolerant=True) for i in range(0, len(codes), 100)]) if codes else []:
+            for l in vue.get("lignes") or []:
+                if l and l[0]:
+                    produits[str(l[0]).strip()] = str(l[1] or "").strip() if len(l) > 1 else ""
+        lignes = al.filtrer_registre(al.assembler_registre(recus, lignes_brutes, produits), corps.medecin.strip(), corps.domaine.strip())
+        reponse: Dict[str, Any] = {"lignes": lignes, "suivant": corps.decalage + len(brutes), "a_suite": len(brutes) >= al.PAGE_REGISTRE, "recus_lus": len(recus)}
+        if corps.decalage == 0:                                   # listes de filtre : une seule fois, avec la première page
+            medecins, _ = await _tous_les_medecins(a)
+            reponse["medecins"] = sorted(({"code": m["id"], "identite": al.identite_prestataire(m["nom"], m["prenoms"], m["titre"]), "actif": m["en_activite"]} for m in medecins if m["id"]),
+                                         key=lambda x: al.identite_normalisee(x["identite"], ""))
+            reponse["domaines"] = await _domaines(a)
+        await _journal(a, s["login"], "registre_lire", f"{debut}..{fin} p{corps.decalage}", "ok")
+        return reponse
+
+    @api.post("/android/registre/corriger", tags=["Loois mobile (Android)"])
+    async def registre_corriger(corps: DemandeCorrectionRegistre, s: Dict[str, Any] = Depends(_session)):
+        """Lot 514 — CORRIGE le prestataire de lignes de reçus : écrit Realisé_par (code) ET IdentitéPrestataire (« Nom Prénoms (Titre) », calculée ICI d'après MédecinT, jamais reprise du téléphone), relit chaque ligne pour confirmation, journalise."""
+        a = _droit_registre(s)
+        code = corps.code_medecin.strip()
+        identite = ""
+        await _client_en_ligne(a)
+        if code:
+            if not al.code_prestataire_valide(code):
+                raise HTTPException(status_code=422, detail="Code médecin invalide.")
+            m = al.lire_medecins((await _executer(a, al.sql_un_medecin(code))).get("lignes") or [])
+            if not m:
+                raise HTTPException(status_code=404, detail="Ce médecin n'existe pas dans la table MédecinT.")
+            identite = al.identite_prestataire(m[0]["nom"], m[0]["prenoms"], m[0]["titre"])
+        resultats: List[Dict[str, Any]] = []
+        for l in corps.lignes:
+            if not al.reference_valide(l.reference):
+                resultats.append({"reference": l.reference, "code_produit": l.code_produit, "ok": False, "message": "Référence invalide."})
+                continue
+            try:
+                await _executer(a, al.sql_corriger_prestataire(l.reference, l.code_produit, l.code_prestataire.strip(), l.identite_prestataire.strip(), code, identite))
+                relues = (await _executer(a, al.sql_relire_prestataire(l.reference, l.code_produit))).get("lignes") or []
+                ok = al.correction_confirmee(relues, code, identite)
+                resultats.append({"reference": l.reference, "code_produit": l.code_produit, "ok": ok, "message": "" if ok else "La base ne confirme pas la correction : actualisez."})
+            except HTTPException as e:
+                resultats.append({"reference": l.reference, "code_produit": l.code_produit, "ok": False, "message": str(e.detail)})
+        corrigees = sum(1 for r in resultats if r["ok"])
+        await _journal(a, s["login"], "registre_corriger", f"{code or 'aucun'} {corrigees}/{len(resultats)}", "ok" if corrigees == len(resultats) else "partiel")
+        return {"code_prestataire": code, "identite_prestataire": identite, "resultats": resultats, "corrigees": corrigees}
 
     # ------------------------------------------------------------------------------------------------------------------ Tableau de bord de suivi (lot 483)
     cache_tdb: Dict[str, Tuple[float, Any]] = {}

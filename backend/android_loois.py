@@ -730,6 +730,115 @@ def lire_agregat_jour(lignes: List[List[Any]]) -> Tuple[int, float]:
 
 
 # ------------------------------------------------------------------------------------------------------------------------ droits
+# ------------------------------------------------------------------------------------------------------------------------ lot 514 : Registre des prestations (Biolog)
+# Même règle que Loois Windows (`RegistrePrestationsLogique.cs`) : la COMPTABILITÉ passe en revue les lignes des reçus (R-…) d'une période et CORRIGE le médecin associé à une prestation
+# (la caisse met MA alors que MB a exercé), avant les états d'honoraires. Une requête par fichier (jamais de jointure SQL). Réponse du propriétaire (05/12/2026) :
+# `A_Acheté.Realisé_par` = CODE du prestataire (IDMédecin de MédecinT) et `A_Acheté.IdentitéPrestataire` = « Nom Prénoms (Titre) » : une correction écrit LES DEUX.
+PAGE_REGISTRE = 200                 # reçus lus par page (limite du client SQL à distance)
+SANS_PRESTATAIRE = "__sans__"       # filtre « lignes sans prestataire »
+_RE_CODE_MEDECIN = re.compile(r"^[^'\\;\x00-\x1f]{1,40}$")
+
+
+def code_prestataire_valide(code: Any) -> bool:
+    """Code d'un prestataire (IDMédecin) : 1 à 40 caractères imprimables, sans apostrophe ni point-virgule ; vide = aucun prestataire (permis par l'appelant)."""
+    return bool(_RE_CODE_MEDECIN.match(str(code or "")))
+
+
+def identite_prestataire(nom: Any, prenoms: Any, titre: Any) -> str:
+    """« Nom Prénoms (Titre) » tel qu'écrit dans A_Acheté.IdentitéPrestataire ; titre déjà entre parenthèses non doublé ; « BARRAALI (DR) » sans prénom."""
+    corps = " ".join(x for x in (str(nom or "").strip(), str(prenoms or "").strip()) if x)
+    t = str(titre or "").strip()
+    if t and not (t.startswith("(") and t.endswith(")")):
+        t = f"({t})"
+    return " ".join(x for x in (corps, t) if x)
+
+
+def _recherche_sql(texte: Any, longueur: int = 30) -> str:
+    """Texte de recherche sûr pour un LIKE : lettres, chiffres, espace, tiret, tiret bas, point."""
+    return echapper("".join(c for c in str(texte or "") if c.isalnum() or c in " -_.")[:longueur].strip())
+
+
+def sql_registre_recus(debut: date, fin: date, decalage: int = 0, patient: str = "", numero: str = "") -> str:
+    """UNE page (200) de reçus de caisse de la période (R-…, non supprimés), triés par référence ; patient (Libellé) et numéro de reçu filtrés par HFSQL.
+    Colonnes : Référence, [Date Vente], Libellé, Dossier, PArtAssuré, PArtAssureur."""
+    b1, b2 = debut.strftime("%Y%m%d"), (fin + timedelta(days=1)).strftime("%Y%m%d")
+    filtre = ""
+    p, n = _recherche_sql(patient), _recherche_sql(numero, 20)
+    if p:
+        filtre += f" AND Libellé LIKE '%{p}%'"
+    if n:
+        filtre += f" AND Référence LIKE '%{n}%'"
+    return (f"SELECT Référence, [Date Vente], Libellé, Dossier, PArtAssuré, PArtAssureur FROM VenteClinique WHERE {_FILTRE_RECUS} AND [Date Vente] >= '{b1}' AND [Date Vente] < '{b2}'{filtre} "
+            f"ORDER BY Référence LIMIT {PAGE_REGISTRE} OFFSET {max(0, int(decalage))}")
+
+
+def sql_registre_lignes(references: List[str]) -> Optional[str]:
+    """Lignes d'achat des reçus donnés. Colonnes : Référence, [Code Produit], [Qte Livrée], [Prix Public], Domaine, Realisé_par, IdentitéPrestataire."""
+    liste = ",".join(f"'{echapper(r)}'" for r in references[:MAX_REFERENCES_PAR_REQUETE])
+    return (f"SELECT Référence, [Code Produit], [Qte Livrée], [Prix Public], Domaine, Realisé_par, IdentitéPrestataire FROM A_Acheté WHERE Référence IN ({liste}) ORDER BY Référence, [Code Produit]"
+            if references else None)
+
+
+def lire_registre_recus(lignes: List[List[Any]]) -> List[Dict[str, Any]]:
+    sortie = []
+    for l in lignes:
+        d = date_vente(_cellule(l, 1))
+        sortie.append({"reference": _cellule(l, 0), "date": d.strftime("%Y-%m-%d") if d else "", "patient": _cellule(l, 2).upper(), "dossier": _cellule(l, 3),
+                       "part_assure": nombre(_cellule(l, 4)), "part_assureur": nombre(_cellule(l, 5))})
+    return [r for r in sortie if r["reference"]]
+
+
+def assembler_registre(recus: List[Dict[str, Any]], lignes: List[List[Any]], produits: Dict[str, str]) -> List[Dict[str, Any]]:
+    """Lignes du registre : chaque ligne d'achat reprend son reçu (date, patient, dossier, parts) et le libellé de son produit ; triées par référence puis produit."""
+    par_recu = {r["reference"]: r for r in recus}
+    sortie = []
+    for l in lignes:
+        r = par_recu.get(_cellule(l, 0))
+        if r is None:
+            continue
+        code = _cellule(l, 1)
+        qte, prix = nombre(_cellule(l, 2)), nombre(_cellule(l, 3))
+        code_p, identite = _cellule(l, 5), _cellule(l, 6)
+        sortie.append({"reference": r["reference"], "date": r["date"], "code_produit": code, "produit": produits.get(code) or code, "quantite": qte, "prix": prix, "montant": round(qte * prix, 2),
+                       "domaine": _cellule(l, 4), "code_prestataire": code_p, "identite_prestataire": identite, "prestataire": identite or code_p,
+                       "patient": r["patient"], "dossier": r["dossier"], "part_assure": r["part_assure"], "part_assureur": r["part_assureur"]})
+    return sorted(sortie, key=lambda x: (x["reference"], identite_normalisee(x["produit"], "")))
+
+
+def filtrer_registre(lignes: List[Dict[str, Any]], code_medecin: str = "", domaine: str = "") -> List[Dict[str, Any]]:
+    """Filtre médecin (code, ou SANS_PRESTATAIRE) et domaine ; les filtres patient et reçu sont déjà faits par HFSQL."""
+    sortie = []
+    for l in lignes:
+        if code_medecin == SANS_PRESTATAIRE:
+            if l["code_prestataire"] or l["identite_prestataire"]:
+                continue
+        elif code_medecin and l["code_prestataire"].lower() != code_medecin.lower():
+            continue
+        if domaine and l["domaine"].lower() != domaine.lower():
+            continue
+        sortie.append(l)
+    return sortie
+
+
+def _egal_sql(colonne: str, valeur: str) -> str:
+    return f"({colonne} = '' OR {colonne} IS NULL)" if not valeur else f"{colonne} = '{echapper(valeur)}'"
+
+
+def sql_corriger_prestataire(reference: str, code_produit: str, ancien_code: str, ancienne_identite: str, nouveau_code: str, nouvelle_identite: str) -> str:
+    """Corrige UNE ligne : écrit le code ET l'identité ; la ligne est retrouvée par reçu + produit + ANCIEN prestataire (A_Acheté n'a pas de numéro de ligne)."""
+    return (f"UPDATE A_Acheté SET Realisé_par = '{echapper(nouveau_code)}', IdentitéPrestataire = '{echapper(nouvelle_identite)}' "
+            f"WHERE Référence = '{echapper(reference)}' AND [Code Produit] = '{echapper(code_produit)}' AND {_egal_sql('Realisé_par', ancien_code)} AND {_egal_sql('IdentitéPrestataire', ancienne_identite)}")
+
+
+def sql_relire_prestataire(reference: str, code_produit: str) -> str:
+    return f"SELECT Realisé_par, IdentitéPrestataire FROM A_Acheté WHERE Référence = '{echapper(reference)}' AND [Code Produit] = '{echapper(code_produit)}'"
+
+
+def correction_confirmee(lignes: List[List[Any]], nouveau_code: str, nouvelle_identite: str) -> bool:
+    """La relecture montre-t-elle le nouveau prestataire sur au moins une ligne du produit ?"""
+    return any(_cellule(l, 0) == nouveau_code and _cellule(l, 1) == nouvelle_identite for l in lignes)
+
+
 def droits(espace: Dict[str, Any], login: str, groupe: str, autoriser_correction: bool, peut_supprimer: bool, profil: str = "agent") -> Dict[str, Any]:
     """Droits de l'utilisateur (règles de Loois) : administrateur = login attendu pour l'espace ; laboratoire = groupe LABO (consultation seule, tous les reçus)."""
     admin = (login or "").strip().upper() == espace["admin"]
@@ -739,6 +848,8 @@ def droits(espace: Dict[str, Any], login: str, groupe: str, autoriser_correction
             "medecins": bool(espace.get("caisse")) and admin and not labo,
             # Lot 513 : menu « Tiers » (tables Assurance et PreneurC) = même règle que les médecins : le SUPERVISEUR de Biolog seulement
             "tiers": bool(espace.get("caisse")) and admin and not labo,
+            # Lot 514 : Registre des prestations (correction des prestataires des lignes de reçus) = le SUPERVISEUR de Biolog ; le profil « comptable » viendra quand le propriétaire dira comment le reconnaître
+            "registre": bool(espace.get("caisse")) and admin and not labo,
             "corrections": bool(espace.get("caisse")) and (admin or labo or autoriser_correction), "consultation_seule": labo, "supprimer_recu": peut_supprimer and not labo,
             # Lot 483 : tableau de bord de suivi = l'administrateur, ou le téléphone d'un responsable d'établissement (profil « client » choisi par l'administrateur de SAWALI) ; jamais le laboratoire
             # Lot 502 : le téléphone du super-administrateur n'a aucune restriction liée à l'appareil (tableau de bord compris)

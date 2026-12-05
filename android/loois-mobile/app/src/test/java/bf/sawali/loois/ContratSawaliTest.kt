@@ -178,4 +178,26 @@ class ContratSawaliTest {
         assertTrue(tiersCorrespond(air, "burkina")); assertFalse(tiersCorrespond(air, "sonar")); assertEquals("1 600", milliers(1600.0))
         val j = tiersVersJson(TYPE_PRENEUR, Tiers(nom = "X", ppc = 60), true); assertTrue(j.getBoolean("nouveau")); assertEquals("", j.getString("id")); assertEquals(60, j.getInt("ppc"))
     }
+
+    // ------------------------------------------------------------------------------------------------ lot M16 : Registre des prestations (SAWALI lot 514)
+    @Test fun registre() {
+        val p = lirePageRegistre(charger("registre_lire"))
+        assertEquals(2, p.lignes.size); assertFalse(p.aSuite); assertEquals(2, p.suivant); assertEquals(2, p.recusLus)
+        val l0 = p.lignes[0]; val l1 = p.lignes[1]
+        assertEquals("R-202683991", l0.reference); assertEquals("CONSULTATION GENERALE (-)", l0.produit); assertEquals("DIALLO KARFA", l0.patient); assertEquals("", l0.prestataire); assertEquals(8000.0, l0.montant, 0.001)
+        assertEquals("M7", l1.codePrestataire); assertEquals("BARRAALI (DR)", l1.identitePrestataire); assertEquals("BARRAALI (DR)", l1.prestataire)
+        assertEquals(listOf("M7", "M9"), p.medecins.map { it.code }); assertEquals("TRAORE Ali (DR)", p.medecins[1].identite); assertEquals(setOf("NEURO", "CONSULT"), p.domaines.map { it.code }.toSet())
+        assertTrue(l0.cle != l1.cle)
+        val c = charger("registre_corriger")
+        assertEquals(1, c.getInt("corrigees")); assertEquals("M9", c.getString("code_prestataire")); assertEquals("TRAORE Ali (DR)", c.getString("identite_prestataire")); assertTrue(c.getJSONArray("resultats").getJSONObject(0).getBoolean("ok"))
+    }
+
+    @Test fun registrePeriodeEtDroit() {
+        assertNull(erreurPeriodeRegistre("2026-10-03", "2026-10-03")); assertNotNull(erreurPeriodeRegistre("03/10/2026", "2026-10-03")); assertNotNull(erreurPeriodeRegistre("2026-10-05", "2026-10-03"))
+        assertNotNull(erreurPeriodeRegistre("2026-10-01", "2026-12-31")); assertNull(erreurPeriodeRegistre("2026-10-01", "2026-11-01"))
+        val j = java.time.LocalDate.of(2026, 12, 5)
+        assertEquals("2026-12-04" to "2026-12-04", periodeRegistre("Hier", j)); assertEquals("2026-11-29" to "2026-12-05", periodeRegistre("7 derniers jours", j))
+        assertEquals("2026-12-01" to "2026-12-05", periodeRegistre("Mois en cours", j)); assertEquals("2026-12-05" to "2026-12-05", periodeRegistre("Aujourd'hui", j))
+        assertTrue(lireDroits(JSONObject().put("registre", true)).registre); assertFalse(lireDroits(JSONObject()).registre)
+    }
 }

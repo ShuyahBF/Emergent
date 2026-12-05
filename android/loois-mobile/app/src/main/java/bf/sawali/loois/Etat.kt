@@ -95,7 +95,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Pour les tests de l'interface : impose un état (jamais utilisé par l'application). */
     internal fun forcerEtat(e: UiEtat) { _etat.value = e }
     fun messageAffiche() = maj { it.copy(message = null) }
-    private fun dire(m: String) = maj { it.copy(message = m) }
+    fun dire(m: String) = maj { it.copy(message = m) }
 
     // ------------------------------------------------------------------------------------------------------------ réseau : Internet ou serveur local
     /** Adresses des passerelles locales à essayer : celle saisie à la main (Paramètres), puis celles reçues de SAWALI ; sans doublon. */

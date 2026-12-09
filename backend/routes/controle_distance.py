@@ -640,10 +640,21 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         }
         await db.controle_distance_sessions.insert_one(dict(session))
         session.pop("_id", None)
+        # Lot 515 : une demande vient d'être créée → plus aucun poste ne doit répondre « rien » de mémoire
+        _sans_demande["generation"] += 1
+        _sans_demande["postes"].clear()
         return {"session_id": session["id"], "numero": session["numero"], "statut": "demandee",
                 "delai_reponse_s": DELAI_REPONSE_S, "client_nom": session["client_nom"]}
 
     # --- 2. Le poste vérifie s'il a une demande en attente --------------------------------------------------------
+    # Lot 515 — chaque poste interroge toutes les 5 s (plus de 200 000 appels en une demi-journée, le premier poste de charge
+    # du serveur) et la réponse est presque toujours « aucune demande ». Ce « rien » est gardé en mémoire par poste et par clé
+    # (60 s au plus) et effacé dès qu'une demande est créée (fonction demander, la SEULE qui crée une demande, dans ce même
+    # processus : le serveur tourne en une seule instance). Le numéro de génération évite le cas limite d'une interrogation
+    # commencée juste avant la création d'une demande : son « rien » n'est alors pas gardé.
+    _sans_demande: Dict[str, Any] = {"generation": 0, "postes": {}}
+    SANS_DEMANDE_TTL_S = 60
+
     @router.get("/controle-distance/poste/demande")
     async def demande_en_attente(request: Request, poste_id: Optional[str] = None,
                                  identite: Dict[str, Any] = Depends(_poste_de_la_requete)):
@@ -676,13 +687,21 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                               "signal_controle_distance": iso(maintenant())},
                      "$setOnInsert": {"id": poste_id, "premier_contact": iso(maintenant())}},
                     upsert=True)
+        cle_cache = (poste_id, identite.get("code"))
+        vu = _sans_demande["postes"].get(cle_cache)
+        if vu is not None and time.monotonic() - vu < SANS_DEMANDE_TTL_S:
+            return {"demande": None}                      # lot 515 : aucune demande créée depuis la dernière vérification
+        generation = _sans_demande["generation"]
         s = await db.controle_distance_sessions.find_one(
             {"poste_id": poste_id, "statut": "demandee", "cle_client_code": identite.get("code")}, {"_id": 0},
             sort=[("cree_le", -1)])
-        if not s:
-            return {"demande": None}
-        s = await _expirer(s)
-        if s.get("statut") != "demandee":
+        if s:
+            s = await _expirer(s)
+        if not s or s.get("statut") != "demandee":
+            if generation == _sans_demande["generation"]:
+                if len(_sans_demande["postes"]) > 5000:       # garde-fou mémoire
+                    _sans_demande["postes"].clear()
+                _sans_demande["postes"][cle_cache] = time.monotonic()
             return {"demande": None}
         return {"demande": {"session_id": s["id"], "technicien": s.get("technicien_nom"), "mode": s.get("mode"),
                             "motif": s.get("motif"), "expire_le": s.get("expire_le"),

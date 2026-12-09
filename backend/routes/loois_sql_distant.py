@@ -482,10 +482,27 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
     async def _lire() -> Dict[str, Any]:
         return await db.loois_reglages.find_one({"id": ID_DOC}, {"_id": 0}) or {"id": ID_DOC, "requetes": []}
 
+    # Lot 515 : relu au plus toutes les 5 s, comme les favorites (lot 449) : chaque machine interroge la file jusqu'à une fois
+    # par seconde et relisait ce document à CHAQUE fois. Le cache est effacé dès que la liste est modifiée (_interdites_definir),
+    # donc une interdiction s'applique toujours immédiatement.
+    cache_interdites: Dict[str, Any] = {"instant": 0.0, "donnees": {}}
+
     async def _interdites_doc() -> Dict[str, List[str]]:
-        """Machines interdites de TOUS les clients : {code client : [noms]}."""
+        """Machines interdites de TOUS les clients : {code client : [noms]} (cache de 5 s)."""
+        if time.monotonic() - cache_interdites["instant"] < 5:
+            return cache_interdites["donnees"]
         doc = await db.loois_reglages.find_one({"id": ID_INTERDITES}, {"_id": 0}) or {}
-        return {c: normaliser_machines(m) for c, m in (doc.get("clients") or {}).items()}
+        cache_interdites["donnees"] = {c: normaliser_machines(m) for c, m in (doc.get("clients") or {}).items()}
+        cache_interdites["instant"] = time.monotonic()
+        return cache_interdites["donnees"]
+
+    async def _lire_file_sans_resultats() -> Dict[str, Any]:
+        """Lot 515 — la file des requêtes SANS leurs résultats (lignes, colonnes, schéma) : la machine qui réclame une requête
+        n'a besoin que de l'état, des dates, du client et du texte SQL. Le document complet (jusqu'à MAX_REQUETES résultats)
+        était relu à chaque interrogation ; il est toujours lu à jour, mais beaucoup plus léger."""
+        return (await db.loois_reglages.find_one(
+            {"id": ID_DOC}, {"_id": 0, "requetes.lignes": 0, "requetes.colonnes": 0, "requetes.schema": 0})
+            or {"id": ID_DOC, "requetes": []})
 
     cache_favorites: Dict[str, Any] = {"instant": 0.0, "donnees": {}}      # lot 449 : relu au plus toutes les 5 s (les machines interrogent chaque seconde)
 
@@ -520,6 +537,7 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
             raise HTTPException(status_code=422, detail="Liste « machines » attendue.")
         propre = normaliser_machines(machines)
         await db.loois_reglages.update_one({"id": ID_INTERDITES}, {"$set": {f"clients.{client}": propre, "modifie_le": _maintenant().isoformat(), "modifie_par": auteur}}, upsert=True)
+        cache_interdites["instant"] = 0.0                                  # lot 515 : relecture immédiate
         logger.info("[loois-sql] machines interdites du client %s : %d machine(s)", client, len(propre))
         return {"client": client, "machines": propre}
 
@@ -917,7 +935,7 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
         scrutations[poste["base"]][poste["machine"]] = time.monotonic()      # lot 448.2 : cette machine répond en ce moment (jamais écrit en base)
         if precedent is None or time.monotonic() - precedent > 120:           # lot 508 : reprise de l'interrogation après un silence (ou premier appel depuis le démarrage de SAWALI) : tracé une fois
             await _tracer(poste["base"], "", "ecoute", poste["machine"], "interroge la file des requêtes" + (" (première fois depuis le démarrage de SAWALI)" if precedent is None else " (reprise après un silence)"), _ip(request))
-        doc = await _lire()
+        doc = await _lire_file_sans_resultats()          # lot 515 : sans les résultats (inutiles ici)
         await _vieillir_tout(doc)
         for r in doc.get("requetes", []):
             if r.get("etat") != "attente" or r.get("client") != poste["base"]:

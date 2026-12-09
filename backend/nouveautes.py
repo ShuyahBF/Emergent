@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "515", "date": "2026-12-09",
+        "titre": "⚡ Serveur allégé : interrogations des postes Loois",
+        "description": "Le contrôle à distance et les requêtes SQL à distance, interrogés sans arrêt par les postes Loois (près des trois quarts du temps serveur mesuré), sollicitent beaucoup moins la base : réponses plus rapides pour tous.",
+        "rubrique": "⏱️ Performance du serveur — mémoire et appels lents",
+    },
+    {
         "lot": "514.5", "date": "2026-12-05",
         "titre": "📒 Loois mobile 1.19.0 : correction répercutée dans le rapprochement des honoraires",
         "description": "Chaque ligne corrigée au registre met aussi à jour ComptaMédecinsRapprochementPrestations et écrit Dateheure_modification (date et heure de la correction) dans A_Acheté.",

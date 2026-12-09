@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "519", "date": "2026-12-09",
+        "titre": "📵 Envoi vers le numéro de Liluvine : refus clair en français",
+        "description": "Une plateforme (ex. auRor) qui demande un envoi WhatsApp vers un numéro de SAWALI lui-même reçoit tout de suite un refus clair (« choisis un autre destinataire ») au lieu d'une erreur de Meta en anglais. Les autres refus de destinataire sont expliqués en français, et un modèle média dont l'en-tête ne correspond pas (PDF attendu, image envoyée) n'est plus réessayé à chaque envoi.",
+        "rubrique": "Transmission WA Universelle Liluvine (webhook entrant)",
+    },
+    {
         "lot": "518.1", "date": "2026-12-09",
         "titre": "📬 Rapport de sauvegarde dans votre boîte personnelle",
         "description": "Le compte rendu de la sauvegarde quotidienne (réussite ou échec, taille, durée) est envoyé à l'adresse indiquée dans la variable Render SAUVEGARDE_RAPPORT_EMAIL, avant celle des réglages.",

@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "516"
-LOT_LIBELLE = "Fichiers absents mémorisés (fin des attentes jusqu'à 13 s sur /api/files) et état des postes Loois plus rapide (index + lectures en parallèle)."
+LOT = "517"
+LOT_LIBELLE = "Registre des erreurs rouvert au serveur WebDev du propriétaire (Kalanda) : renvois identiques reconnus sans nouvelle fiche, au plus 30 nouvelles fiches par minute."

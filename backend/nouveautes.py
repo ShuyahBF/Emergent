@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "517", "date": "2026-12-09",
+        "titre": "🧾 Registre des erreurs : rapports d'Aizenta, Biolog, eKol à nouveau reçus",
+        "description": "Le serveur WebDev qui relaie les erreurs de vos logiciels (bloqué par la liste noire d'adresses IP) peut de nouveau envoyer au Registre, et à lui seul ; un rapport renvoyé en boucle n'est enregistré qu'une fois, et au plus 30 nouvelles fiches par minute sont acceptées.",
+        "rubrique": "🎯 Registre des Erreurs — Mapping sévérités logiciel",
+    },
+    {
         "lot": "516", "date": "2026-12-09",
         "titre": "⚡ Fichiers introuvables : réponse immédiate",
         "description": "Une image ou une vidéo qui n'existe plus dans le stockage ne fait plus attendre jusqu'à 13 s (l'absence est mémorisée 24 h, même après un redéploiement) ; l'icône des postes Loois interroge aussi le serveur plus vite.",

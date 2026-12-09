@@ -346,6 +346,11 @@ async def ip_blacklist_middleware(request, call_next):
                 ip_obj = ipaddress.ip_address(client_ip)
                 for net in _BLACKLIST_CACHE["nets"]:
                     if ip_obj in net:
+                        # Lot 517 — le serveur WebDev du propriétaire (relais des erreurs d'Aizenta, Biolog, eKol…) peut
+                        # envoyer au Registre des erreurs malgré la liste noire ; le reste de l'API lui reste fermé.
+                        from routes.error_registry import exemptee_liste_noire
+                        if exemptee_liste_noire(path, client_ip):
+                            break
                         # Lot 25 — Le super-admin SAWALI n'est jamais bloqué (vérifié
                         # seulement quand l'IP est bloquée, donc sans coût pour les autres).
                         if await _request_is_super_admin(request):

@@ -153,3 +153,16 @@ def test_liberer_memoire_appele_pendant_l_export():
     corps = source[debut:source.index("def _nom_export(")]
     assert corps.count("liberer_memoire()") >= 2           # avant l'export et après chaque collection
     assert "batch_size=LOT_CURSEUR" in corps
+
+
+# ---------------------------------------------------------------------------
+# 6. Lot 518.1 — destinataire du rapport : SAUVEGARDE_RAPPORT_EMAIL d'abord
+# ---------------------------------------------------------------------------
+def test_destinataire_variable_prioritaire(base, monkeypatch):
+    run(base.settings.insert_one({"_id": "global", "auto_snapshot_email_to": "reglage@exemple.test"}))
+    monkeypatch.delenv("SAUVEGARDE_RAPPORT_EMAIL", raising=False)
+    assert run(sc._destinataire()) == "reglage@exemple.test"           # comportement inchangé sans variable
+    monkeypatch.setenv("SAUVEGARDE_RAPPORT_EMAIL", " proprietaire@exemple.test ")
+    assert run(sc._destinataire()) == "proprietaire@exemple.test"      # la variable passe en premier
+    monkeypatch.setenv("SAUVEGARDE_RAPPORT_EMAIL", "pas-une-adresse")
+    assert run(sc._destinataire()) == "reglage@exemple.test"           # valeur invalide ignorée

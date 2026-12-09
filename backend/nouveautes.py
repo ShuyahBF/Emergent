@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "516", "date": "2026-12-09",
+        "titre": "⚡ Fichiers introuvables : réponse immédiate",
+        "description": "Une image ou une vidéo qui n'existe plus dans le stockage ne fait plus attendre jusqu'à 13 s (l'absence est mémorisée 24 h, même après un redéploiement) ; l'icône des postes Loois interroge aussi le serveur plus vite.",
+        "rubrique": "⏱️ Performance du serveur — mémoire et appels lents",
+    },
+    {
         "lot": "515", "date": "2026-12-09",
         "titre": "⚡ Serveur allégé : interrogations des postes Loois",
         "description": "Le contrôle à distance et les requêtes SQL à distance, interrogés sans arrêt par les postes Loois (près des trois quarts du temps serveur mesuré), sollicitent beaucoup moins la base : réponses plus rapides pour tous.",

@@ -1524,16 +1524,10 @@ async def serve_file(request: Request, file_id: str):
     # Iter35q — When the local file is missing (ephemeral container after a redeploy),
     # try to rehydrate from Emergent Object Storage. The DB stays the source of truth.
     if not path.exists():
-        rehydrated = False
-        storage_path = meta.get("storage_path") or f"files/{meta['stored_name']}"
-        try:
-            from storage import arehydrate_from_storage  # lot 26 : dans un thread
-            rehydrated = await arehydrate_from_storage(local_path=path, remote_path=storage_path)
-            if rehydrated:
-                logger.info("[serve_file] rehydrated %s from storage", file_id)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("[serve_file] rehydrate failed for %s: %s", file_id, exc)
-        if not rehydrated:
+        # Lot 516 — rapatriement depuis le stockage ; un fichier déjà constaté ABSENT de R2 il y a moins de 24 h
+        # (marque en base, survit aux redéploiements) répond 404 immédiatement au lieu d'attendre jusqu'à 13 s.
+        from fichiers_absents import rapatrier_fichier
+        if not await rapatrier_fichier(db, meta, path):
             raise HTTPException(status_code=404, detail="Fichier introuvable")
     # Try to identify the downloader via Authorization header (silent, optional)
     user_id = None

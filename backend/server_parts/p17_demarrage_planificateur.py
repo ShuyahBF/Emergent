@@ -49,6 +49,11 @@ async def on_startup():
     # Lot 330 : chat interne (support Loois, plateformes, messages non lus) — tous les filtres commencent par client_id ; sans index, chaque
     # requête relisait toute la collection (rapport Query Shape d'Atlas : ~36 000 requêtes en 3 jours). Idempotent, moins de 1 Mo.
     await db.internal_chat_messages.create_index([("client_id", 1), ("created_at", -1)])
+    # Lot 516 : l'icône des postes Loois interroge GET /support-loois/etat (≈ 18 000 fois par jour). Ses deux lectures du chat
+    # filtrent client_id + recipient_id : sans cet index, chaque appel relisait tous les messages de l'espace support.
+    await db.internal_chat_messages.create_index([("client_id", 1), ("recipient_id", 1), ("created_at", -1)])
+    # Lot 516 : sondages en attente d'un poste (même route) — filtre contact_id + canal, tri created_at
+    await db.wa_survey_invites.create_index([("contact_id", 1), ("canal", 1), ("created_at", 1)])
     await db.api_traces.create_index("status")
     # Visit tracking — hot path, queried by date + page
     await db.visits.create_index("datetime")

@@ -23,6 +23,7 @@
 #     (message du support non lu, poste hors ligne) — la zone de notification de Loois l'interroge régulièrement.
 from __future__ import annotations
 
+import asyncio
 import re
 import secrets
 import unicodedata
@@ -311,14 +312,18 @@ def installer(*, router, db, manager, equipe: Callable, poste_de_la_requete: Cal
     async def etat(request: Request):
         ident = await poste_de_la_requete(request)
         pid = ident["pid"]
-        non_lus = await db.internal_chat_messages.count_documents(
-            {"client_id": espace_id, "recipient_id": pid, "sender_id": {"$ne": pid}, "read_by": {"$ne": pid}})
         en_ligne = manager.is_online(pid)
-        attente = await en_attente(db, pid)
-        # Lot 195 : lien de requête déposé par Liluvine, pas encore ouvert → Loois propose de l'ouvrir dans le navigateur
-        carte = await db.internal_chat_messages.find_one(
-            {"client_id": espace_id, "recipient_id": pid, "lien_requete.ouvert": False}, {"_id": 0, "id": 1, "lien_requete": 1},
-            sort=[("created_at", -1)])
+        # Lot 516 : les trois lectures sont indépendantes → lancées EN MÊME TEMPS (asyncio.gather) au lieu de l'une après
+        # l'autre ; le temps de réponse devient celui de la plus lente au lieu de leur somme.
+        non_lus, attente, carte = await asyncio.gather(
+            db.internal_chat_messages.count_documents(
+                {"client_id": espace_id, "recipient_id": pid, "sender_id": {"$ne": pid}, "read_by": {"$ne": pid}}),
+            en_attente(db, pid),
+            # Lot 195 : lien de requête déposé par Liluvine, pas encore ouvert → Loois propose de l'ouvrir dans le navigateur
+            db.internal_chat_messages.find_one(
+                {"client_id": espace_id, "recipient_id": pid, "lien_requete.ouvert": False},
+                {"_id": 0, "id": 1, "lien_requete": 1}, sort=[("created_at", -1)]),
+        )
         return {"poste_id": pid, "en_ligne": en_ligne, "non_lus": non_lus, "sondages_en_attente": len(attente),
                 "lien_a_ouvrir": ({"id": carte["id"], **carte["lien_requete"]} if carte else None),
                 # Fenêtre fermée et message du support non lu → l'icône de Loois ouvre la conversation

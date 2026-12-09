@@ -390,20 +390,33 @@ def save_upload_and_cache(*, upload_dir, filename: str, data: bytes,
 def rehydrate_from_storage(*, local_path, remote_path: str) -> bool:
     """Récupère `remote_path` (R2, ou Emergent en repli) et l'écrit dans `local_path`.
     À défaut, cherche le fichier du disque copié par la migration. True si réussi ; ne lève jamais."""
+    return rehydrater_statut(local_path=local_path, remote_path=remote_path) == "ok"
+
+
+def rehydrater_statut(*, local_path, remote_path: str) -> str:
+    """Lot 516 — même travail que rehydrate_from_storage, mais dit POURQUOI il a échoué :
+       "ok"       : fichier rapatrié (ou déjà sur le disque) ;
+       "absent"   : R2 a répondu « n'existe pas » pour TOUTES les clés essayées, sans aucune erreur
+                    → l'appelant peut mémoriser durablement l'absence (en base) ;
+       "memoire"  : absence déjà constatée il y a moins de 10 min (cache en mémoire), rien n'a été interrogé ;
+       "erreur"   : R2 non configuré ou en erreur (réseau, droits…) → NE PAS mémoriser durablement.
+    Le stockage Emergent historique reste essayé en repli, mais son échec ne compte pas : R2 fait foi."""
     local_path = Path(local_path)
     last_miss = _missing.get(remote_path)
     if last_miss and time.time() - last_miss < _MISSING_TTL:
-        return False
+        return "memoire"
     if _deja_sur_disque(local_path):                           # lot 273 : une autre requête vient de le rapatrier
-        return True
+        return "ok"
     cfg = config_r2()
+    r2_sur = bool(cfg)                                         # devient False dès qu'une lecture R2 lève une erreur
     if cfg:
         try:
             for cle in cles_r2_lecture(remote_path, cfg):      # lot 273 : R2 en flux, par morceaux, vers le disque
                 if _r2_telecharger_vers(cfg, cle, local_path):
                     _missing.pop(remote_path, None)
-                    return True
+                    return "ok"
         except Exception as exc:  # noqa: BLE001
+            r2_sur = False
             logger.warning("[storage] réhydratation de %s impossible : %s", remote_path, exc)
     if _emergent_cle():                                        # repli de migration (stockage Emergent historique), inchangé
         try:
@@ -412,17 +425,17 @@ def rehydrate_from_storage(*, local_path, remote_path: str) -> bool:
                 local_path.parent.mkdir(parents=True, exist_ok=True)
                 _write_local_bytes(local_path, data)
                 _missing.pop(remote_path, None)
-                return True
+                return "ok"
         except Exception:  # noqa: BLE001
             pass
     try:
         if _restaurer_local_depuis_r2(local_path):
             _missing.pop(remote_path, None)
-            return True
+            return "ok"
     except Exception:  # noqa: BLE001
-        pass
+        r2_sur = False
     _noter_absent(remote_path)
-    return False
+    return "absent" if r2_sur else "erreur"
 
 
 async def aupload_bytes(path: str, data: bytes, content_type: str = "application/octet-stream") -> str:
@@ -449,6 +462,12 @@ def _limite_rehydratations() -> "asyncio.Semaphore":
 async def arehydrate_from_storage(**kwargs) -> bool:
     async with _limite_rehydratations():
         return await asyncio.to_thread(lambda: rehydrate_from_storage(**kwargs))
+
+
+async def arehydrater_statut(**kwargs) -> str:
+    """Lot 516 — version asynchrone de rehydrater_statut (même limite de téléchargements simultanés)."""
+    async with _limite_rehydratations():
+        return await asyncio.to_thread(lambda: rehydrater_statut(**kwargs))
 
 
 async def arestaurer_fichier_local(local_path) -> bool:

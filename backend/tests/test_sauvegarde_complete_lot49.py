@@ -378,7 +378,7 @@ class FauxR2:
         self.objets = {}
         self.supprimees = []
 
-    def upload_file(self, chemin, bucket, cle, ExtraArgs=None):  # noqa: N803
+    def upload_file(self, chemin, bucket, cle, ExtraArgs=None, Config=None):  # noqa: N803
         self.objets[cle] = Path(chemin).read_bytes()
 
     def head_object(self, Bucket, Key):  # noqa: N803

@@ -124,7 +124,15 @@ COLLECTIONS_TECHNIQUES = frozenset({
 SUFFIXES_JOURNAUX = ("_log", "_logs", "_traces", "_audit", "_journal")
 COMPTES_TOLERES_IMPORT = 1  # « Base vide uniquement » : l'administrateur initial qui lance l'import
 
-LOT_LECTURE = 500  # documents lus puis écrits dans l'archive par lot
+LOT_LECTURE = 500  # documents lus puis écrits dans l'archive par lot (au plus)
+# Lot 518 — la sauvegarde de 03:00 faisait tuer le serveur (512 Mo) presque chaque nuit : un lot de
+# 500 documents, quelle que soit leur taille, existait en mémoire en 3 à 4 copies. Désormais un lot part
+# dès 1 Mo de texte, et le curseur MongoDB ne ramène que 100 documents à la fois.
+LOT_OCTETS = 1024 * 1024
+LOT_CURSEUR = 100
+# Envoi vers R2 : 2 morceaux de 8 Mo en parallèle (boto3 en met 10 par défaut, soit ~80 Mo de mémoire)
+R2_ENVOIS_PARALLELES = 2
+R2_TAILLE_MORCEAU = 8 * 1024 * 1024
 LOT_INSERTION = 1000  # documents insérés par lot à l'import
 DUREE_FICHIER = 3600  # un export est effacé au plus tard 1 h après sa création
 DUREE_LIEN = 600  # un lien de téléchargement vaut 10 minutes, une seule fois
@@ -367,6 +375,23 @@ def _serialiser(docs: List[dict]) -> bytes:
     return "".join(json_util.dumps(d, json_options=CANONIQUE, ensure_ascii=False) + "\n" for d in docs).encode("utf-8")
 
 
+def _ligne(doc: dict) -> bytes:
+    """Lot 518 — une ligne JSONL (même format que _serialiser, document par document)."""
+    return (json_util.dumps(doc, json_options=CANONIQUE, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def lot_plein(nombre: int, octets: int) -> bool:
+    """Lot 518 — un lot part dès LOT_LECTURE documents OU LOT_OCTETS octets (gros documents)."""
+    return nombre >= LOT_LECTURE or octets >= LOT_OCTETS
+
+
+def config_transfert_r2():
+    """Lot 518 — réglage d'envoi boto3 économe en mémoire (2 morceaux de 8 Mo en parallèle)."""
+    from boto3.s3.transfer import TransferConfig
+    return TransferConfig(multipart_threshold=R2_TAILLE_MORCEAU, multipart_chunksize=R2_TAILLE_MORCEAU,
+                          max_concurrency=R2_ENVOIS_PARALLELES, use_threads=True)
+
+
 async def exporter(chemin: Path, phrase: str, signature: Optional[bytes], tache_id: Optional[str] = None) -> Dict[str, Any]:
     """Écrit l'export complet chiffré dans `chemin`. Renvoie le manifeste."""
     noms = await _collections()
@@ -398,26 +423,33 @@ async def exporter(chemin: Path, phrase: str, signature: Optional[bytes], tache_
         archive = zipfile.ZipFile(ecrivain, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6)
         return sortie, ecrivain, archive
 
+    liberer_memoire()   # lot 518 : partir de la mémoire la plus basse possible
     sortie, ecrivain, archive = await asyncio.to_thread(ouvrir)
     faits, documents, dernier = 0, 0, 0.0
     try:
         for nom in noms:
             entree = await asyncio.to_thread(archive.open, f"collections/{nom}.jsonl", "w", force_zip64=True)
-            n, lot = 0, []
-            async for doc in db[nom].find({}, batch_size=LOT_LECTURE):
-                lot.append(doc)
-                if len(lot) >= LOT_LECTURE:
-                    await asyncio.to_thread(entree.write, await asyncio.to_thread(_serialiser, lot))
-                    n += len(lot)
-                    lot = []
+            # Lot 518 : chaque document est transformé en ligne dès sa lecture (le document lu est aussitôt
+            # libéré) ; le lot de lignes part dès 500 documents OU 1 Mo. Jamais plus de ~1 Mo en attente.
+            n, lignes, octets = 0, [], 0
+            async for doc in db[nom].find({}, batch_size=LOT_CURSEUR):
+                ligne = _ligne(doc)
+                del doc
+                lignes.append(ligne)
+                octets += len(ligne)
+                n += 1                                  # documents comptés un par un
+                if lot_plein(len(lignes), octets):
+                    bloc = b"".join(lignes)
+                    lignes, octets = [], 0
+                    await asyncio.to_thread(entree.write, bloc)
+                    del bloc                            # le bloc écrit est libéré tout de suite
                     if time.monotonic() - dernier > 2:
                         dernier = time.monotonic()
                         await _maj(tache_id, progression={"collection": nom, "collections_faites": faits,
                                                           "collections_total": len(noms),
                                                           "documents": documents + n, "documents_total": documents_total})
-            if lot:
-                await asyncio.to_thread(entree.write, await asyncio.to_thread(_serialiser, lot))
-                n += len(lot)
+            if lignes:
+                await asyncio.to_thread(entree.write, b"".join(lignes))
             await asyncio.to_thread(entree.close)
             index = await _lister_index(db[nom])
             await asyncio.to_thread(archive.writestr, f"index/{nom}.json",
@@ -425,6 +457,7 @@ async def exporter(chemin: Path, phrase: str, signature: Optional[bytes], tache_
             manifeste["collections"][nom] = {"documents": n, "index": len(index)}
             faits += 1
             documents += n
+            liberer_memoire()   # lot 518 : rend au système la mémoire de la collection terminée
         manifeste["total_documents"] = documents
         await asyncio.to_thread(archive.writestr, "manifeste.json",
                                 json.dumps(manifeste, ensure_ascii=False, indent=1))
@@ -848,8 +881,9 @@ async def sauvegarde_automatique(declencheur: str = "cron:quotidienne-03h") -> D
         taille = chemin.stat().st_size
         await _maj(tache_id, f"Envoi vers R2 : {cfg['bucket']}/{cle} ({_taille_lisible(taille)})", etape="Envoi vers R2")
         client = _FABRIQUE_R2["client"](cfg)
+        # Lot 518 : envoi en 2 morceaux de 8 Mo à la fois (au lieu de 10), pour ne pas refaire un pic de mémoire
         await asyncio.to_thread(client.upload_file, str(chemin), cfg["bucket"], cle,
-                                ExtraArgs={"ContentType": "application/octet-stream"})
+                                ExtraArgs={"ContentType": "application/octet-stream"}, Config=config_transfert_r2())
         tete = await asyncio.to_thread(client.head_object, Bucket=cfg["bucket"], Key=cle)
         if int(tete.get("ContentLength", -1)) != taille:
             raise sf.ErreurSauvegarde("La taille du fichier dans R2 ne correspond pas : envoi incomplet")
@@ -863,6 +897,9 @@ async def sauvegarde_automatique(declencheur: str = "cron:quotidienne-03h") -> D
             "derniere_reussite": {"le": _iso(), "cle": cle, "taille": taille, "duree_s": duree,
                                   "documents": manifeste["total_documents"], "declencheur": declencheur},
             "derniere_tentative": {"le": _iso(debut), "statut": "TERMINE", "declencheur": declencheur}}}, upsert=True)
+        # Lot 518 : trace lisible dans les journaux Render (vérification du matin sans ouvrir la base)
+        logger.info("[sauvegarde-complete] sauvegarde automatique RÉUSSIE : %s documents, %s, %.0f s, %s",
+                    manifeste["total_documents"], _taille_lisible(taille), duree, cle)
         details["email_envoye"] = await _rapport_email(True, details)
         await _maj(tache_id, "Sauvegarde automatique terminée" + ("" if details["email_envoye"] else
                                                                    " (rapport e-mail non envoyé)"),

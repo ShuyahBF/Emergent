@@ -133,6 +133,52 @@ async def fenetre_ouverte(db, destinataire: str, maintenant: datetime, numero_id
         return False
 
 
+# Lot 519 (propriétaire, 09/12/2026) — un partage auRor envoyé VERS le numéro WhatsApp de Liluvine lui-même : Meta refuse
+# (« (#100) Invalid parameter ») car un numéro WhatsApp Business ne peut pas s'écrire à lui-même. On le dit clairement, en français.
+MESSAGE_PROPRE_NUMERO = ("Impossible d'envoyer au numéro WhatsApp de Liluvine lui-même ({ligne}) : "
+                         "un numéro WhatsApp ne peut pas s'écrire à lui-même. Choisis un autre destinataire.")
+# Modèles média dont l'en-tête ne correspond pas au type envoyé (ex. modèle à en-tête DOCUMENT et image PNG) : appris au premier
+# refus de Meta (erreur 132012) et gardés en mémoire jusqu'au prochain redémarrage, pour ne plus essayer inutilement.
+_MODELES_MEDIA_INCOMPATIBLES: set = set()
+
+
+def ligne_de_la_plateforme(destinataire: str, reglages: dict) -> Optional[str]:
+    """Lot 519 — si le destinataire est l'un des numéros WhatsApp de la plateforme (ligne principale ou ligne ajoutée),
+    rend le libellé de cette ligne ; sinon None. Comparaison sur les 8 derniers chiffres, comme le reste de SAWALI.
+    Une ligne dont le numéro affiché n'est pas renseigné dans les Paramètres ne peut pas être reconnue."""
+    from routes.numeros_wa import lignes_configurees
+    chiffres = re.sub(r"\D", "", destinataire or "")
+    if len(chiffres) < 8:
+        return None
+    for ligne in lignes_configurees(reglages or {}):
+        tel = re.sub(r"\D", "", ligne.get("telephone") or "")
+        if len(tel) >= 8 and tel[-8:] == chiffres[-8:]:
+            return f"{ligne.get('libelle') or 'ligne WhatsApp'} · +{tel}"
+    return None
+
+
+def erreur_en_francais(result: dict, destinataire: str) -> str:
+    """Lot 519 — motif d'échec lisible pour la plateforme qui a demandé l'envoi (il remonte dans son historique)."""
+    brut = str((result or {}).get("error") or "inconnu")
+    if (result or {}).get("error_code") == 100 or brut.startswith("(#100)"):
+        return (f"WhatsApp refuse le destinataire {destinataire} : vérifie qu'il a bien WhatsApp et que ce n'est pas "
+                f"le numéro d'envoi de Liluvine lui-même. (Meta : {brut[:120]})")
+    return brut
+
+
+def modele_media_compatible(modele: str, type_media: str) -> bool:
+    """Lot 519 — faux si Meta a déjà refusé ce modèle pour ce type de média (en-tête différent)."""
+    return (modele, type_media) not in _MODELES_MEDIA_INCOMPATIBLES
+
+
+def noter_modele_incompatible(modele: str, type_media: str, result: dict) -> None:
+    """Lot 519 — erreur Meta 132012 « Format mismatch » sur l'en-tête : ce modèle n'accepte pas ce type de média."""
+    detail = str((result or {}).get("error_details") or (result or {}).get("error") or "")
+    if (result or {}).get("error_code") == 132012 or "Format mismatch" in detail:
+        _MODELES_MEDIA_INCOMPATIBLES.add((modele, type_media))
+        logger.info("[liluvine_send_webhook] modèle média %s écarté pour le type %s (en-tête différent)", modele, type_media)
+
+
 def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_template=None, wa_send_media=None):
 
     @api.post("/webhook/liluvine-send", tags=["Liluvine — Webhook"])
@@ -208,6 +254,12 @@ def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_templa
         else:
             raise HTTPException(status_code=422, detail="Champ « to » obligatoire")
 
+        # 4 bis) Lot 519 : le destinataire est un numéro de la plateforme elle-même → refus immédiat et clair (Meta refuserait)
+        reglages_complets = await db.settings.find_one({"_id": "global"}) or {}
+        ligne_meme = ligne_de_la_plateforme(destinataire, reglages_complets)
+        if ligne_meme:
+            raise HTTPException(status_code=422, detail=MESSAGE_PROPRE_NUMERO.format(ligne=ligne_meme))
+
         # 5) Message et mode d'envoi (modèle à 3 variables s'il est paramétré, sinon texte libre)
         message = (payload.message or "").strip()
         if not message:
@@ -224,7 +276,7 @@ def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_templa
         ligne_dediee = str((emetteur or {}).get("ligne") or "").strip()
         if ligne_dediee:
             from routes.numeros_wa import ligne_par_cle
-            reglages_lignes = await db.settings.find_one({"_id": "global"}) or {}
+            reglages_lignes = reglages_complets              # lot 519 : déjà lus plus haut
             numero_ligne = ((ligne_par_cle(reglages_lignes, ligne_dediee) or {}).get("phone_number_id") or None)
         # Lot 251 : MODÈLE DES LIGNES DÉDIÉES (ex. ALBARKA) à UNE seule variable (le message) : sans en-tête ni date, il remplace
         # le modèle à 3 variables pour cette ligne quand la fenêtre de 24 h est fermée.
@@ -293,7 +345,8 @@ def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_templa
                         media_mode = "direct"
                 # b) modèle média (en-tête document/image/vidéo + 3 variables), valable hors fenêtre
                 modele_media = (reglages.get("liluvine_transmission_modele_media") or "").strip()
-                if media_mode is None and modele_media and wa_send_template and type_media in ("document", "image", "video"):
+                if (media_mode is None and modele_media and wa_send_template and type_media in ("document", "image", "video")
+                        and modele_media_compatible(modele_media, type_media)):        # lot 519 : en-tête déjà refusé → sauté
                     objet = {"link": lien, **({"filename": nom_fichier} if type_media == "document" else {})}
                     composants = [
                         {"type": "header", "parameters": [{"type": type_media, type_media: objet}]},
@@ -303,6 +356,8 @@ def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_templa
                     result = await wa_send_template(destinataire, modele_media, langue, composants)
                     if result.get("ok"):
                         media_mode = "modele"
+                    else:
+                        noter_modele_incompatible(modele_media, type_media, result)      # lot 519 : retenu pour les envois suivants
                 # c) sinon : message avec lien de téléchargement temporaire (7 jours)
                 if media_mode is None:
                     media_mode = "lien"
@@ -357,7 +412,7 @@ def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_templa
         if not result.get("ok"):
             logger.warning("[liluvine_send_webhook] échec envoi WA (émetteur %s) vers %s: %s",
                            code or "liluvine", destinataire, result.get("error"))
-            raise HTTPException(status_code=502, detail=f"Échec envoi WhatsApp : {result.get('error') or 'inconnu'}")
+            raise HTTPException(status_code=502, detail=f"Échec envoi WhatsApp : {erreur_en_francais(result, destinataire)}")
         return {"ok": True, "id": id_externe, "to": destinataire, "source": source, "mode": mode,
                 "media_mode": media_mode, "message_id": result.get("message_id"), "doublon": False}
 
@@ -365,4 +420,4 @@ def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_templa
 
 
 __all__ = ["attach_liluvine_send_webhook_routes", "LiluvineSendPayload", "normaliser_numero", "composants_otp", "texte_variable",
-           "date_heure_affichee"]
+           "date_heure_affichee", "ligne_de_la_plateforme", "erreur_en_francais", "modele_media_compatible"]

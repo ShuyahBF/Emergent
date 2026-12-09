@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "518"
-LOT_LIBELLE = "Sauvegarde complète de 03:00 sans pic de mémoire (lots de 1 Mo, envoi R2 en 2 morceaux, mémoire rendue) : le serveur n'est plus arrêté chaque nuit."
+LOT = "518.1"
+LOT_LIBELLE = "Rapport de la sauvegarde quotidienne envoyé à l'adresse de la variable SAUVEGARDE_RAPPORT_EMAIL (boîte personnelle du propriétaire)."

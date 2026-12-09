@@ -825,6 +825,11 @@ async def _rendre_verrou(nom: str) -> None:
 
 
 async def _destinataire() -> str:
+    """Adresse du rapport de sauvegarde. Lot 518.1 : la variable Render SAUVEGARDE_RAPPORT_EMAIL passe en premier
+    (le propriétaire reçoit le rapport sur sa boîte personnelle), puis les réglages, puis l'adresse par défaut."""
+    variable = (os.environ.get("SAUVEGARDE_RAPPORT_EMAIL") or "").strip()
+    if variable and "@" in variable:
+        return variable
     s = await db.settings.find_one({"_id": "global"}, {"_id": 0, "auto_snapshot_email_to": 1, "health_email_to": 1}) or {}
     for adresse in (s.get("auto_snapshot_email_to"), s.get("health_email_to"), _ENVOIS["email_defaut"]):
         if adresse and "@" in str(adresse):

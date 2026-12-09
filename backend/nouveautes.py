@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "518.1", "date": "2026-12-09",
+        "titre": "📬 Rapport de sauvegarde dans votre boîte personnelle",
+        "description": "Le compte rendu de la sauvegarde quotidienne (réussite ou échec, taille, durée) est envoyé à l'adresse indiquée dans la variable Render SAUVEGARDE_RAPPORT_EMAIL, avant celle des réglages.",
+        "rubrique": "Sauvegarde / transfert des données",
+    },
+    {
         "lot": "518", "date": "2026-12-09",
         "titre": "💾 Sauvegarde de 3 h du matin : le serveur n'est plus arrêté",
         "description": "La sauvegarde complète quotidienne lit et envoie les données par petits morceaux (1 Mo au lieu de 500 fiches d'un coup) : elle ne fait plus dépasser la mémoire du serveur, qui était arrêté presque chaque nuit à 03:00 et la sauvegarde avec lui.",

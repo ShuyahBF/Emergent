@@ -131,6 +131,7 @@ class FauxR2:
 
 
 def test_sauvegarde_automatique_envoie_avec_config_et_journalise(base, monkeypatch, caplog):
+    monkeypatch.setenv("SAUVEGARDE_PROCESSUS_SEPARE", "0")     # lot 521 : ce test vérifie l'export DANS le serveur (variable de repli)
     monkeypatch.setenv("SAUVEGARDE_AUTO_PHRASE", PHRASE)
     for nom, val in (("ACCOUNT_ID", "compte"), ("ACCESS_KEY_ID", "cle"), ("SECRET_ACCESS_KEY", "secret")):
         monkeypatch.setenv(f"R2_SAUVEGARDES_{nom}", val)

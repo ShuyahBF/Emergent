@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "521", "date": "2026-12-10",
+        "titre": "🧠 Sauvegarde de 03:00 dans un processus séparé : la mémoire du serveur est rendue",
+        "description": "La sauvegarde complète de la nuit tourne désormais à part du serveur et rend toute sa mémoire en se terminant (avant, environ 120 Mo restaient occupés jusqu'au redémarrage suivant). Le serveur note aussi chaque appel ou tâche planifiée qui fait monter sa mémoire de 5 Mo ou plus (journal « [memoire] »), pour trouver ce qui le fait grossir dans la journée. Variable de repli : SAUVEGARDE_PROCESSUS_SEPARE=0.",
+        "rubrique": "Sauvegarde / transfert des données",
+    },
+    {
         "lot": "520", "date": "2026-12-10",
         "titre": "✂️ Messages longs des plateformes : découpés par SAWALI",
         "description": "Une plateforme (ex. auRor) peut envoyer un message jusqu'à 4 096 caractères. Si le destinataire a écrit à Liluvine depuis moins de 24 h, il part d'un bloc en texte libre ; sinon SAWALI le découpe en plusieurs messages modèles de 900 caractères au plus, marqués (1/3), (2/3)…, coupés entre deux paragraphes.",

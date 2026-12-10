@@ -438,6 +438,7 @@ def test_sauvegarde_auto_desactivee_sans_phrase(base, monkeypatch):
 def test_sauvegarde_auto_r2_retention_rapport_et_restauration(base, monkeypatch, tmp_path):
     run(_remplir(base))
     sc.db = base
+    monkeypatch.setenv("SAUVEGARDE_PROCESSUS_SEPARE", "0")   # lot 521 : base simulée, invisible d'un autre processus → export dans le serveur
     monkeypatch.setenv("SAUVEGARDE_AUTO_PHRASE", PHRASE)
     # Repli : identifiants R2_STOCKS_*, bucket dédié aux sauvegardes
     monkeypatch.setenv("R2_STOCKS_ACCOUNT_ID", "compte")

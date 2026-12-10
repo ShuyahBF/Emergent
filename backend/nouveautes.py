@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "520", "date": "2026-12-10",
+        "titre": "✂️ Messages longs des plateformes : découpés par SAWALI",
+        "description": "Une plateforme (ex. auRor) peut envoyer un message jusqu'à 4 096 caractères. Si le destinataire a écrit à Liluvine depuis moins de 24 h, il part d'un bloc en texte libre ; sinon SAWALI le découpe en plusieurs messages modèles de 900 caractères au plus, marqués (1/3), (2/3)…, coupés entre deux paragraphes.",
+        "rubrique": "Transmission WA Universelle Liluvine (webhook entrant)",
+    },
+    {
         "lot": "519", "date": "2026-12-09",
         "titre": "📵 Envoi vers le numéro de Liluvine : refus clair en français",
         "description": "Une plateforme (ex. auRor) qui demande un envoi WhatsApp vers un numéro de SAWALI lui-même reçoit tout de suite un refus clair (« choisis un autre destinataire ») au lieu d'une erreur de Meta en anglais. Les autres refus de destinataire sont expliqués en français, et un modèle média dont l'en-tête ne correspond pas (PDF attendu, image envoyée) n'est plus réessayé à chaque envoi.",

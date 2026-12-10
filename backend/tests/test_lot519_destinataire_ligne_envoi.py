@@ -129,3 +129,34 @@ def test_modele_media_incompatible_ecarte_ensuite():
     assert r.status_code == 200, r.text
     assert [e[2] for e in envois if e[0] == "modele"] == ["transmission_plateformes"]
     webhook._MODELES_MEDIA_INCOMPATIBLES.clear()
+
+
+# --- Lot 520 : message long découpé par SAWALI selon le mode (modèle : 900 caractères ; texte libre : 4 096) ---
+def test_decouper_message_entre_paragraphes():
+    sms = [f"{i}) OrangeMoney · 04/12/2026\n« Votre paiement de {i} 000 FCFA " + "a" * 150 + " »" for i in range(1, 8)]
+    texte = "🧾 Preuve de paiement n° SMP-2026-000006\n\n" + "\n\n".join(sms)
+    morceaux = webhook.decouper_message(texte, 900)
+    assert len(morceaux) >= 2 and all(len(m) <= 900 for m in morceaux)
+    assert morceaux[0].startswith("(1/") and morceaux[-1].startswith(f"({len(morceaux)}/")
+    tout = " ".join(morceaux)
+    assert all(f"{i}) OrangeMoney" in tout for i in range(1, 8))                # rien n'est perdu
+    assert not any(m.split(") ", 1)[1].startswith("«") for m in morceaux)       # coupe entre deux SMS, pas au milieu
+    assert webhook.decouper_message("court", 900) == ["court"]                    # message court : inchangé
+    assert all(len(m) <= 900 for m in webhook.decouper_message("x" * 2500, 900))  # aucun séparateur : coupe nette
+
+
+def test_message_long_en_plusieurs_modeles_dans_l_ordre():
+    client, db, envois, cle = _app()
+    texte = "\n\n".join(f"{i}) SMS " + "b" * 300 for i in range(1, 7))           # ≈ 1 900 caractères
+    r = _envoyer(client, cle, {"id": "long1", "to": "+22670001736", "message": texte})
+    assert r.status_code == 200, r.text
+    parties = [e[3][0]["parameters"][2]["text"] for e in envois if e[0] == "modele"]
+    assert len(parties) == 3 and parties[0].startswith("(1/3)") and parties[2].startswith("(3/3)")
+    assert r.json()["message_id"] == "wamid.1"                                     # le 1er envoi sert au suivi de réception
+
+
+def test_message_long_un_echec_arrete_la_suite():
+    refus = {"ok": False, "error": "(#131049) healthy ecosystem engagement", "error_code": 131049}
+    client, db, envois, cle = _app(reponse_modele={"transmission_plateformes": refus})
+    r = _envoyer(client, cle, {"id": "long2", "to": "+22670001736", "message": "c" * 2000})
+    assert r.status_code == 502 and len([e for e in envois if e[0] == "modele"]) == 1

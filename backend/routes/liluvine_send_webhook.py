@@ -91,6 +91,32 @@ def texte_variable(texte: str) -> str:
     return re.sub(r" {2,}", " ", texte.replace("\t", " "))      # tabulations interdites, espaces multiples réduits
 
 
+def decouper_message(texte: str, limite: int) -> list:
+    """Lot 520 — découpe un message trop long pour UNE variable de modèle WhatsApp (900 caractères) en morceaux de
+    `limite` caractères au plus, en coupant de préférence entre deux paragraphes (ligne vide), sinon à une fin de ligne,
+    sinon à un espace ; un morceau n'est jamais vide. Les morceaux portent « (k/n) » quand il y en a plusieurs."""
+    texte = str(texte or "").strip()
+    if len(texte) <= limite:
+        return [texte]
+    place = limite - 8                                   # réserve pour « (k/n) » ajouté ensuite
+    morceaux, reste = [], texte
+    while len(reste) > place:
+        coupe = -1
+        for sep in ("\n\n", "\n", " "):
+            coupe = reste.rfind(sep, 0, place)
+            if coupe > place // 3:                       # pas de morceau ridiculement court
+                break
+            coupe = -1
+        if coupe <= 0:
+            coupe = place                                # aucun séparateur : coupe nette
+        morceaux.append(reste[:coupe].strip())
+        reste = reste[coupe:].strip()
+    if reste:
+        morceaux.append(reste)
+    n = len(morceaux)
+    return [f"({k}/{n}) {m}" for k, m in enumerate(morceaux, 1)]
+
+
 def composants_otp(code: str) -> list:
     """Lot 104 — paramètres d'un modèle WhatsApp d'AUTHENTIFICATION : le code dans le corps
     et dans le bouton « Copier le code » (index 0), comme l'exige Meta."""
@@ -295,7 +321,8 @@ def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_templa
         modele_otp = (reglages.get("liluvine_modele_otp") or "").strip()
         if code_otp and modele_otp and wa_send_template and not payload.media:
             mode = "otp"
-        limite = LONGUEUR_MAX_MODELE if mode == "modele" else LONGUEUR_MAX_TEXTE
+        # Lot 520 : en mode modèle, un message long n'est plus refusé : il part en plusieurs modèles de 900 caractères au plus
+        limite = LONGUEUR_MAX_TEXTE
         if len(message) > limite:
             raise HTTPException(status_code=422, detail=f"Message trop long ({limite} caractères au plus)")
 
@@ -373,13 +400,22 @@ def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_templa
                 langue_otp = (reglages.get("liluvine_modele_otp_langue") or "fr").strip() or "fr"
                 result = await wa_send_template(destinataire, modele_otp, langue_otp, composants_otp(code_otp))
             elif mode == "modele":
-                composants = [{"type": "body", "parameters": (
-                    [{"type": "text", "text": texte_variable(message)}] if modele_une_variable else [   # lot 251 : ligne dédiée
-                        {"type": "text", "text": quand},
-                        {"type": "text", "text": texte_variable(source)},          # lot 104.2 : sans retour à la ligne
-                        {"type": "text", "text": texte_variable(message)},
-                    ])}]
-                result = await wa_send_template(destinataire, modele, langue, composants)
+                # Lot 520 : message plus long que la variable du modèle → plusieurs envois « (1/3) », « (2/3) »… dans l'ordre.
+                # Le premier identifiant WhatsApp est gardé (suivi de réception) ; un échec arrête la suite.
+                premier_id = None
+                for morceau in decouper_message(message, LONGUEUR_MAX_MODELE):
+                    composants = [{"type": "body", "parameters": (
+                        [{"type": "text", "text": texte_variable(morceau)}] if modele_une_variable else [   # lot 251 : ligne dédiée
+                            {"type": "text", "text": quand},
+                            {"type": "text", "text": texte_variable(source)},          # lot 104.2 : sans retour à la ligne
+                            {"type": "text", "text": texte_variable(morceau)},
+                        ])}]
+                    result = await wa_send_template(destinataire, modele, langue, composants)
+                    if not result.get("ok"):
+                        break
+                    premier_id = premier_id or result.get("message_id")
+                if result.get("ok") and premier_id:
+                    result = {**result, "message_id": premier_id}
             else:
                 # Lot 248 : sur la ligne dédiée d'une plateforme, le message part tel quel (le fil de discussion suffit, pas d'en-tête)
                 texte_a_envoyer = (f"📨 {source} — {quand}\n\n{message}{_aide_reponse(source, transmises, bool(ligne_emetteur))}"
@@ -420,4 +456,4 @@ def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_templa
 
 
 __all__ = ["attach_liluvine_send_webhook_routes", "LiluvineSendPayload", "normaliser_numero", "composants_otp", "texte_variable",
-           "date_heure_affichee", "ligne_de_la_plateforme", "erreur_en_francais", "modele_media_compatible"]
+           "date_heure_affichee", "decouper_message", "ligne_de_la_plateforme", "erreur_en_francais", "modele_media_compatible"]

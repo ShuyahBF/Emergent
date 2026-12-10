@@ -836,6 +836,12 @@ async def _start_scheduler():
         from apscheduler.triggers.cron import CronTrigger
         if _scheduler is None:
             _scheduler = AsyncIOScheduler(timezone="Africa/Abidjan")
+            # Lot 521 : hausse de mémoire de chaque tâche planifiée notée (journal « [memoire] »), pour trouver ce qui fait grossir le serveur
+            try:
+                import performance_serveur as _perf_memoire
+                _perf_memoire.installer_suivi_taches(_scheduler)
+            except Exception:  # noqa: BLE001
+                logger.debug("[scheduler] suivi mémoire des tâches non installé", exc_info=True)
             _safe_add_job(
                 _send_weekly_digest,
                 CronTrigger(day_of_week="fri", hour=5, minute=0, timezone="Africa/Abidjan"),

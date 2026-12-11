@@ -89,6 +89,31 @@ def embeddings_autorises() -> bool:
     return limite >= minimum_mo * 1024 * 1024
 
 
+# Lot 523 — MÉMOIRE : « import qdrant_client » charge AUSSI fastembed et son moteur onnxruntime (s'ils sont installés), même quand
+# on ne s'en sert pas. Constat du 10/12/2026 à 08:16 (journaux « [memoire] » et « [boucle-bloquee] ») : le premier passage de la
+# mémoire des conversations WhatsApp (Qdrant Cloud Inference : les vecteurs sont calculés CHEZ Qdrant) a fait grossir le serveur
+# de 42 Mo et l'a figé 3,3 s ; la hausse a été attribuée à tort aux tâches voisines lancées à la même minute (agenda de Liluvine).
+# Mesuré : import de qdrant_client +63 Mo avec fastembed, +31 Mo sans. Sur un serveur où le modèle local est de toute façon
+# interdit (embeddings_autorises() faux : moins de 1 Go), fastembed est déclaré « absent » : qdrant_client fonctionne sans lui.
+# Variable de repli : QDRANT_FASTEMBED=1 (laisse fastembed se charger comme avant).
+def bloquer_fastembed_si_inutile(modules: Optional[dict] = None) -> bool:
+    """Déclare fastembed absent (sys.modules["fastembed"] = None) si le modèle local ne peut pas servir. Renvoie True si bloqué."""
+    import sys
+    modules = sys.modules if modules is None else modules
+    if (os.environ.get("QDRANT_FASTEMBED") or "").strip() in ("1", "oui", "true"):
+        return False      # repli demandé par le propriétaire
+    if "fastembed" in modules or "qdrant_client" in modules:
+        return False      # déjà chargé : trop tard, on ne touche à rien
+    if embeddings_autorises():
+        return False      # serveur assez grand : le modèle local peut servir
+    modules["fastembed"] = None   # « import fastembed » lèvera ImportError ; qdrant_client le traite comme « non installé »
+    logger.info("[qdrant_rag] fastembed non chargé (modèle local inutilisable sur ce serveur) : environ 30 Mo de mémoire épargnés")
+    return True
+
+
+bloquer_fastembed_si_inutile()
+
+
 def _get_embedder():
     global _EMBED_MODEL
     if _EMBED_MODEL is None:

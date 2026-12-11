@@ -469,6 +469,12 @@ def attach_liluvine_reactions_routes(
     # -----------------------------------------------------------------
     # STATS
     # -----------------------------------------------------------------
+    @api.post("/admin/liluvine/reactions-prospects/rattrapage", tags=["Admin — Liluvine Reactions"])
+    async def rattrapage_prospects(user: dict = Depends(get_current_admin)):
+        """Lot 526 — marque « Prospect » tous les contacts déjà détectés par un modèle de réponse aux publicités."""
+        from routes.marquage_prospect_pub import rattraper_prospects_modeles
+        return await rattraper_prospects_modeles(db)
+
     @api.get("/admin/liluvine/reactions-stats", tags=["Admin — Liluvine Reactions"])
     async def get_stats(user: dict = Depends(get_current_admin)):
         templates = await _list_templates()
@@ -619,8 +625,9 @@ def attach_liluvine_reactions_routes(
             from routes import marquage_prospect_pub as _mpp
             s_pub = await db.settings.find_one({"_id": "global"}, {"_id": 0, "liluvine_wa_prospect_pub_marquage": 1}) or {}
             if _mpp.actif(s_pub):
-                if (contact or {}).get("id"):
-                    await _mpp.marquer_contact(db, contact["id"])
+                fiche = contact if (contact or {}).get("id") else await _mpp.fiche_par_numero(db, phone_digits)   # lot 526
+                if (fiche or {}).get("id"):
+                    await _mpp.marquer_contact(db, fiche["id"])
                 else:
                     await _mpp.marquer_numero_inconnu(db, phone_digits)
         except Exception as exc:  # noqa: BLE001 — le marquage ne bloque jamais la réponse

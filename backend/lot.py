@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "530"
-LOT_LIBELLE = "Page Meta : réponse aux messages Messenger, campagnes / ensembles / publicités Ads (création et suivi), solde et incidents de paiement des comptes en FCFA, un seul bouton Actualiser."
+LOT = "531"
+LOT_LIBELLE = "Meta : sens des messages et coches distribué / lu sur Messenger, filtre des campagnes par statut, nom des comptes Ads seul en bleu nuit gras, refus de modification expliqué ; taux du dollar en FCFA synchronisé chaque jour."

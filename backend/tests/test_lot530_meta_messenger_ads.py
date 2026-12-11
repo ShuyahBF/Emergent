@@ -140,5 +140,5 @@ def test_interface_un_seul_actualiser_et_comptes_en_gras():
     src = open(os.path.join(DOSSIER, "frontend/src/pages/portal/MetaIntegration.jsx"), encoding="utf-8").read()
     assert src.count(">Actualiser<") + src.count("/> Actualiser") == 1
     assert "function FilMessenger" in src and "/me/meta/messenger/send" in src
-    assert 'font-bold text-blue-950" data-testid="meta-ads-account-select"' in src
+    assert 'data-testid="meta-ads-account-select"' in src and "font-bold text-blue-950" in src   # lot 531 : liste personnalisée
     assert "function CampagnesAds" in src and "function EnsemblesAds" in src and "function PublicitesAds" in src

@@ -84,6 +84,15 @@ export default function ServicesRenouvelerSection() {
       setVue(data); setEdition(false); toast.success("Services enregistrés");
     } catch (e) { toast.error(e?.response?.data?.detail || "Enregistrement impossible"); } finally { setOccupe(false); }
   };
+  // Lot 531 — taux de change mis à jour tout de suite sur le cours du marché (l'euro reste fixe)
+  const synchroniserTaux = async () => {
+    try {
+      const { data } = await apiClient.post("/admin/services-renouveler/taux/synchroniser", {}, { timeout: 90000 });
+      setVue(data);
+      setTaux(Object.fromEntries(Object.entries(data?.taux || {}).map(([d, v]) => [d, String(v)])));
+      toast.success("Taux synchronisés sur le cours du marché");
+    } catch (e) { toast.error(e?.response?.data?.detail || "Synchronisation impossible"); }
+  };
   // « Renouvelé » : l'échéance avance d'une période
   const renouveler = async (idService) => {
     const racine = String(idService).split(":")[0];
@@ -215,7 +224,12 @@ export default function ServicesRenouvelerSection() {
             <button type="button" onClick={() => setClusters([...clusters, { nom: "", plateformes_texte: "" }])} className="rounded-md bg-white px-3 py-1 font-semibold ring-1 ring-slate-300 hover:bg-slate-100"><Ico15Plus className="inline-block h-4 w-4 shrink-0 mr-1" aria-hidden="true" />Ajouter un cluster</button>
           </div>
           <div className="space-y-1 text-xs">
-            <p className="font-semibold">Taux de change vers le FCFA <span className="font-normal text-slate-500">(nombre de FCFA pour 1 unité ; l'euro est à parité fixe 655,957, le dollar varie : mettez à jour le taux à votre guise)</span></p>
+            <p className="font-semibold">Taux de change vers le FCFA <span className="font-normal text-slate-500">(nombre de FCFA pour 1 unité ; l'euro est à parité fixe 655,957 ; les autres devises sont synchronisées chaque jour à 06:05 sur le cours moyen du marché, comme xe.com)</span></p>
+            {/* Lot 531 — date de la dernière synchronisation + synchronisation immédiate */}
+            <p className="flex flex-wrap items-center gap-2 text-slate-500" data-testid="services-taux-maj">
+              {vue.taux_maj?.le ? `Dernière synchronisation : ${new Date(vue.taux_maj.le).toLocaleString("fr-FR")} (${vue.taux_maj.source}).` : "Pas encore synchronisé."}
+              <button type="button" onClick={synchroniserTaux} className="rounded-md bg-white px-2 py-0.5 font-semibold text-blue-700 ring-1 ring-blue-600 hover:bg-blue-50">Synchroniser maintenant</button>
+            </p>
             <div className="flex flex-wrap items-center gap-3">
               {Object.keys(taux).sort().map((d) => (
                 <label key={d} className="flex items-center gap-1">1 {d} =

@@ -979,6 +979,35 @@ async def _start_scheduler():
                 )
             except Exception:  # noqa: BLE001
                 logger.debug("[prospect_pub] rattrapage de démarrage non programmé", exc_info=True)
+            # Lot 531 — taux de change vers le FCFA (dollar…) synchronisés sur le cours du marché : chaque jour
+            # à 06:05 (heure de Ouagadougou) et 2 minutes après le démarrage. L'euro reste à parité fixe.
+            async def _scheduled_taux_fcfa():
+                try:
+                    from routes.services_renouveler import synchroniser_taux
+                    await synchroniser_taux(db)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("[taux] synchronisation en échec : %s", exc)
+            _safe_add_job(
+                _scheduled_taux_fcfa,
+                CronTrigger(hour=6, minute=5, timezone="Africa/Abidjan"),
+                id="taux_fcfa_quotidien",
+                replace_existing=True,
+                max_instances=1,
+                coalesce=True,
+                misfire_grace_time=6 * 3600,
+            )
+            try:
+                from datetime import datetime as _dt531, timedelta as _td531, timezone as _tz531
+                _safe_add_job(
+                    _scheduled_taux_fcfa,
+                    "date",
+                    run_date=_dt531.now(_tz531.utc) + _td531(minutes=2),
+                    id="taux_fcfa_demarrage",
+                    replace_existing=True,
+                    misfire_grace_time=600,
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug("[taux] synchronisation de démarrage non programmée", exc_info=True)
             # Lot 352 — alertes des plateformes : contrôle toutes les 10 minutes (échecs d'envoi WhatsApp bloquants : paiement Meta, jeton…)
             async def _scheduled_alertes_plateformes():
                 try:

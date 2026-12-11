@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "531", "date": "2026-12-11",
+        "titre": "✓✓ Messenger : messages envoyés / reçus, distribués et lus ; campagnes filtrées par statut",
+        "description": "Page Meta : chaque conversation Messenger indique si le dernier message est reçu (↙) ou envoyé par la Page (↗ « Vous : »), le nombre de non-lus, et des coches comme sur WhatsApp (✓ envoyé, ✓✓ distribué, ✓✓ bleu lu). Onglet Ads : campagnes filtrées par statut (Actives, En pause, Terminées, Problèmes, Archivées, Toutes) ; seul le nom des comptes est en bleu nuit et gras ; un refus de Facebook de modifier une campagne est expliqué. Les taux de change vers le FCFA (dollar…) se synchronisent chaque jour sur le cours du marché (l'euro reste à 655,957).",
+        "rubrique": "Intégration Meta (Facebook / Messenger / Ads)",
+    },
+    {
         "lot": "530", "date": "2026-12-11",
         "titre": "📣 Meta : répondre sur Messenger, créer et suivre ses publicités, solde en FCFA",
         "description": "Page Meta : un clic sur une conversation Messenger ouvre le fil et permet de répondre au nom de la Page (dans les 24 h suivant le dernier message du client, règle de Facebook). Onglet Ads : solde en cours, dépenses, plafond et incidents de paiement du compte choisi, avec l'équivalent en FCFA ; création et suivi des campagnes, ensembles de publicités (budget, pays, âges, dates) et publicités (texte, lien, image, bouton), toutes créées en pause puis activables. Noms des comptes en bleu nuit et en gras ; un seul bouton « Actualiser ».",

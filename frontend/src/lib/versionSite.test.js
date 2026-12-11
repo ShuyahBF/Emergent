@@ -24,3 +24,35 @@ describe("versionSite", () => {
     expect(nouvelleVersionDisponible("a", "")).toBe(false);
   });
 });
+
+// Lot 524 — avis « serveur mis à jour » (superviseur / administrateur)
+import { estResponsable, lotServeurNouveau, lireLotVu, ecrireLotVu, CLE_LOT_VU } from "./versionSite";
+
+describe("versionSite — lots du serveur (lot 524)", () => {
+  test("estResponsable : admin, superviseur, rôles suivis ; jamais un client ni un visiteur", () => {
+    expect(estResponsable({ role: "admin" })).toBe(true);
+    expect(estResponsable({ role: "superviseur" })).toBe(true);
+    expect(estResponsable({ role: "client", tracked_role: "Administrateur" })).toBe(true);
+    expect(estResponsable({ role: "client", tracked_role: "Superviseur" })).toBe(true);
+    expect(estResponsable({ role: "client", tracked_role: "Moderation" })).toBe(false);
+    expect(estResponsable({ role: "client" })).toBe(false);
+    expect(estResponsable(null)).toBe(false);
+  });
+  test("lotServeurNouveau : seulement si les deux lots sont connus et différents", () => {
+    expect(lotServeurNouveau("523", "524")).toBe(true);
+    expect(lotServeurNouveau("524", "524")).toBe(false);
+    expect(lotServeurNouveau("", "524")).toBe(false);
+    expect(lotServeurNouveau("523", "")).toBe(false);
+  });
+  test("lot vu : lecture / écriture sûres, même sans stockage", () => {
+    const memo = {};
+    const stockage = { getItem: (k) => memo[k] ?? null, setItem: (k, v) => { memo[k] = v; } };
+    expect(lireLotVu(stockage)).toBe("");
+    ecrireLotVu("524", stockage);
+    expect(memo[CLE_LOT_VU]).toBe("524");
+    expect(lireLotVu(stockage)).toBe("524");
+    const casse = { getItem: () => { throw new Error("bloqué"); }, setItem: () => { throw new Error("bloqué"); } };
+    expect(lireLotVu(casse)).toBe("");
+    expect(() => ecrireLotVu("1", casse)).not.toThrow();
+  });
+});

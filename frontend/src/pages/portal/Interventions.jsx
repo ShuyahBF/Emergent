@@ -633,8 +633,8 @@ const CreateInterventionModal = ({ user, clients, contacts, onContactCreated, on
         <VoiceNoteRecorder
           value={form.voice_note_url}
           transcript={form.voice_note_transcript}
-          onChange={(url) => setForm({ ...form, voice_note_url: url })}
-          onTranscriptChange={(t) => setForm({ ...form, voice_note_transcript: t })}
+          onChange={(url) => setForm((f) => ({ ...f, voice_note_url: url }))}
+          onTranscriptChange={(t) => setForm((f) => ({ ...f, voice_note_transcript: t }))}
         />
 
         <div className="flex justify-end gap-2 pt-2">
@@ -713,6 +713,7 @@ function VoiceNoteRecorder({ value, transcript, onChange, onTranscriptChange }) 
           const r = await apiClient.post("/me/upload", fd, { headers: { "Content-Type": "multipart/form-data" } });
           if (r.data?.public_url || r.data?.url) {
             onChange(r.data.public_url || r.data.url);
+            onTranscriptChange?.("");   // lot 524 : une note réenregistrée remplace aussi l'ancienne transcription
             toast.success("Note vocale enregistrée");
             // Fire-and-forget transcription
             transcribe(blob);
@@ -751,7 +752,7 @@ function VoiceNoteRecorder({ value, transcript, onChange, onTranscriptChange }) 
         </label>
         {!recording && !uploading && (
           <button type="button" onClick={start} className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 text-white text-xs px-3 py-1.5 hover:bg-amber-700" data-testid="intervention-voice-start">
-            <Mic className="h-3 w-3" /> Démarrer
+            <Mic className="h-3 w-3" /> {value ? "Réenregistrer" : "Démarrer"}
           </button>
         )}
         {recording && (
@@ -767,7 +768,7 @@ function VoiceNoteRecorder({ value, transcript, onChange, onTranscriptChange }) 
         <div className="flex items-center gap-2">
           <audio controls src={value} className="flex-1 h-8" data-testid="intervention-voice-preview" />
           <button type="button" onClick={() => { onChange(""); onTranscriptChange?.(""); lastBlobRef.current = null; }} className="text-xs text-rose-600 hover:underline inline-flex items-center gap-1" data-testid="intervention-voice-remove">
-            <MicOff className="h-3 w-3" /> Supprimer
+            <MicOff className="h-3 w-3" /> Supprimer La Note
           </button>
         </div>
       )}
@@ -1026,6 +1027,9 @@ const EditInterventionModal = ({ intervention, clients, contacts, onContactCreat
     reporter_contact_id: intervention.reporter_contact_id || null,
     notifier_contact: intervention.notifier_contact !== false,          // lot 453
     notifier_responsable: intervention.notifier_responsable !== false,
+    // Lot 524 — la note vocale se gère aussi après la création : ajouter, supprimer ou réenregistrer
+    voice_note_url: intervention.voice_note_url || "",
+    voice_note_transcript: intervention.voice_note_transcript || "",
   });
   const [saving, setSaving] = useState(false);
 
@@ -1052,7 +1056,11 @@ const EditInterventionModal = ({ intervention, clients, contacts, onContactCreat
         // Lot 286 : plage Début → Fin ("" = effacée, car la mise à jour ignore les valeurs nulles)
         date_heure_debut: form.date_heure_debut || "",
         date_heure_fin: form.date_heure_fin || "",
+        // Lot 524 — note vocale : "" = supprimée (le serveur retire alors la note et sa transcription)
+        voice_note_url: form.voice_note_url || "",
+        voice_note_transcript: form.voice_note_url ? (form.voice_note_transcript || "") : "",
       };
+      toast.info("Enregistrement en cours…");
       await apiClient.put(`/admin/interventions/${intervention.id}`, payload);
       toast.success("Intervention mise à jour");
       onSaved();
@@ -1143,6 +1151,15 @@ const EditInterventionModal = ({ intervention, clients, contacts, onContactCreat
                          debut={form.date_heure_debut} fin={form.date_heure_fin}
                          onPlage={(d, f2) => setForm((f) => (f.date_heure_debut === d && f.date_heure_fin === f2 ? f : { ...f, date_heure_debut: d, date_heure_fin: f2 }))} />
         </div>
+
+        {/* Lot 524 — note vocale modifiable : « Démarrer » (ajouter ou réenregistrer : la nouvelle remplace l'ancienne), « Supprimer ». */}
+        {/* Effective au clic sur « Enregistrer ». */}
+        <VoiceNoteRecorder
+          value={form.voice_note_url}
+          transcript={form.voice_note_transcript}
+          onChange={(url) => setForm((f) => ({ ...f, voice_note_url: url }))}
+          onTranscriptChange={(t) => setForm((f) => ({ ...f, voice_note_transcript: t }))}
+        />
 
         <div className="flex justify-end gap-2 pt-2">
           <button onClick={onClose} className="text-sm rounded-lg bg-slate-100 hover:bg-slate-200 px-4 py-2">

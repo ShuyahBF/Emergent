@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "523"
-LOT_LIBELLE = "Mémoire des conversations WhatsApp : la bibliothèque Qdrant ne charge plus le moteur de modèle local inutile (environ 30 Mo de mémoire en moins)."
+LOT = "524"
+LOT_LIBELLE = "Notes vocales modifiables après la création d'une intervention ; avis « serveur mis à jour » au superviseur et à l'administrateur ; blocs entourés d'un filet bien marqué."

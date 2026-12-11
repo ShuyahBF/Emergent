@@ -867,7 +867,10 @@ async def admin_update_intervention(
         )
     update = {k: v for k, v in payload.model_dump().items() if v is not None}
     update["updated_at"] = _now()
-    await db.interventions.update_one({"id": int_id}, {"$set": update})
+    # Lot 524 — une note vocale supprimée depuis « Modifier » (valeur vide) est RETIRÉE, avec sa transcription
+    from interventions_maj import operation_mise_a_jour as _op_maj_intervention
+    operation = _op_maj_intervention(update)
+    await db.interventions.update_one({"id": int_id}, operation)
     doc = await db.interventions.find_one({"id": int_id}, {"_id": 0})
     webhook_result = None
     if doc:

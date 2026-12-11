@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "535", "date": "2026-12-11",
+        "titre": "🏷️ Meta Ads : badge « Publication boostée » toujours affiché",
+        "description": "Onglet Ads de la page Meta : le badge violet « Publication boostée » apparaît désormais sur toutes les campagnes nées d'un « Booster la publication », même quand Facebook écrit leur nom avec une espace insécable (« Publication : « … » »).",
+        "rubrique": "Intégration Meta (Facebook / Messenger / Ads)",
+    },
+    {
         "lot": "534", "date": "2026-12-11",
         "titre": "🩺 Meta Ads : pourquoi la pause est refusée",
         "description": "Quand Facebook refuse de mettre en pause ou d'activer une campagne, SAWALI dit la cause : publication boostée depuis la Page (badge « Publication boostée »), compte Facebook connecté en lecture seule, ou compte publicitaire en incident. Un compte prépayé sans fonds est signalé (« Erreur de paiement » chez Facebook) avec un lien « Ajouter des fonds » ; le lien « Rôles et accès » ouvre directement la fiche du compte dans les Paramètres de l'entreprise.",

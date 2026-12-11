@@ -42,3 +42,10 @@ def test_routes_et_interface():
     page = _lire("frontend/src/pages/portal/MetaIntegration.jsx")
     assert "latest/settings/ad_accounts?business_id=" in page and "billing_hub/payment_settings" in page
     assert 'data-testid="meta-ads-fonds"' in page and 'data-testid="meta-ads-lecture-seule"' in page and "Publication boostée" in page
+
+
+def test_lot535_espace_insecable():
+    assert m.est_publication_boostee({"name": "Publication : « Loois * Un environnement »"})
+    assert m.est_publication_boostee({"name": "Publication : « vidéo »"})
+    page = _lire("frontend/src/pages/portal/MetaIntegration.jsx")
+    assert "const nomNormalise" in page and "nomNormalise(c.name).startsWith(p)" in page

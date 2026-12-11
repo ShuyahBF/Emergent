@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "529", "date": "2026-12-11",
+        "titre": "💬 Meta : commentaires des posts Facebook et réponses",
+        "description": "Dans la page Meta, onglet Pages, chaque post a un bouton « commentaire(s) » : les commentaires s'affichent (auteur, date, J'aime) et on peut y répondre au nom de la Page. Quand Facebook refuse une lecture, son message est affiché à la place de « Aucun post. » ; une connexion expirée invite à cliquer sur « Déconnecter » puis à se reconnecter.",
+        "rubrique": "Intégration Meta (Facebook / Messenger / Ads)",
+    },
+    {
         "lot": "528", "date": "2026-12-11",
         "titre": "📘 Meta (Facebook / Messenger / Ads) dans la barre latérale du superviseur",
         "description": "Les modules Meta activés pour un client n'avaient aucun lien dans la barre latérale de l'espace administration : un superviseur ne les trouvait pas. Le lien « Meta (Facebook/Messenger/Ads) » y figure désormais (sous Templates WhatsApp), et l'administrateur et le superviseur ont les trois modules Meta, comme pour les autres fonctions SMART Communications.",

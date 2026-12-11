@@ -166,21 +166,112 @@ function TabBtn({ icon: Icon, label, active, onClick, testId }) {
 }
 
 // -------- Pages tab ----------
+/*
+ * Lot 529 — Commentaires d'un post Facebook : liste (auteur, date, texte, mentions J'aime)
+ * et réponse à un commentaire au nom de la Page.
+ */
+function CommentairesPost({ pageId, postId }) {
+  const [commentaires, setCommentaires] = useState([]);
+  const [chargement, setChargement] = useState(true);
+  const [erreur, setErreur] = useState("");
+  const [reponses, setReponses] = useState({});      // texte de réponse saisi, par commentaire
+  const [envoi, setEnvoi] = useState(null);          // commentaire dont la réponse part
+
+  // Lecture des commentaires du post (route serveur existante)
+  const charger = useCallback(async () => {
+    setChargement(true);
+    setErreur("");
+    try {
+      const r = await apiClient.get(`/me/meta/pages/${pageId}/posts/${postId}/comments?limit=50`);
+      setCommentaires(r.data?.data || []);
+    } catch (err) {
+      setErreur(err?.response?.data?.detail || "Commentaires illisibles");
+    } finally { setChargement(false); }
+  }, [pageId, postId]);
+  useEffect(() => { charger(); }, [charger]);
+
+  // Réponse publiée sous le commentaire, au nom de la Page
+  const repondre = async (idCommentaire) => {
+    const texte = (reponses[idCommentaire] || "").trim();
+    if (!texte) return toast.warning("Saisissez une réponse");
+    setEnvoi(idCommentaire);
+    try {
+      await apiClient.post(`/me/meta/pages/${pageId}/comments/${idCommentaire}/reply`, { message: texte });
+      toast.success("Réponse publiée");
+      setReponses((r) => ({ ...r, [idCommentaire]: "" }));
+      charger();
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || "Réponse non publiée");
+    } finally { setEnvoi(null); }
+  };
+
+  if (chargement) return <Loader2 className="mt-2 h-4 w-4 animate-spin text-blue-500" />;
+  if (erreur) {
+    return (
+      <div className="mt-2 flex items-start gap-2 p-2 rounded-lg border border-red-600 bg-red-50 text-xs text-red-800">
+        <AlertTriangle className="h-4 w-4 shrink-0" /><span>{erreur}</span>
+      </div>
+    );
+  }
+  if (!commentaires.length) return <p className="mt-2 text-xs text-slate-400 italic">Aucun commentaire.</p>;
+  return (
+    <div className="mt-2 space-y-2 border-t border-slate-200 pt-2" data-testid={`meta-commentaires-${postId}`}>
+      {commentaires.map((c) => (
+        <div key={c.id} className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs">
+          <div className="flex items-center gap-2 text-slate-500">
+            <strong className="text-slate-700">{c.from?.name || "Utilisateur Facebook"}</strong>
+            {c.created_time && <span>{new Date(c.created_time).toLocaleString("fr-FR")}</span>}
+            {c.like_count > 0 && <span>👍 {c.like_count}</span>}
+            {c.comment_count > 0 && <span>↩ {c.comment_count} réponse(s)</span>}
+          </div>
+          <p className="mt-1 whitespace-pre-wrap text-slate-800">{c.message || <em className="text-slate-400">(sans texte)</em>}</p>
+          <div className="mt-2 flex gap-2">
+            <input
+              type="text"
+              value={reponses[c.id] || ""}
+              onChange={(e) => setReponses((r) => ({ ...r, [c.id]: e.target.value }))}
+              onKeyDown={(e) => { if (e.key === "Enter") repondre(c.id); }}
+              placeholder="Répondre au nom de la Page…"
+              className="flex-1 px-2 py-1 border border-slate-300 rounded-lg text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => repondre(c.id)}
+              disabled={envoi === c.id}
+              className="inline-flex items-center gap-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-2 py-1 rounded-lg"
+            >
+              <Send className="h-3 w-3" /> Répondre
+            </button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function PagesTab({ status, reload }) {
   const [selPage, setSelPage] = useState(status.pages?.[0]?.page_id || "");
   const [posts, setPosts] = useState([]);
   const [busy, setBusy] = useState(false);
+  // Lot 529 — message de Facebook quand la liste des posts ne peut pas être lue (ex. connexion expirée)
+  const [erreurPosts, setErreurPosts] = useState("");
+  // Lot 529 — post dont les commentaires sont ouverts
+  const [postOuvert, setPostOuvert] = useState(null);
   const [composer, setComposer] = useState({ message: "", link: "", published: true });
   const [photo, setPhoto] = useState({ image_url: "", caption: "", published: true });
 
   const loadPosts = useCallback(async () => {
     if (!selPage) return;
     setBusy(true);
+    setErreurPosts("");
     try {
       const r = await apiClient.get(`/me/meta/pages/${selPage}/posts?limit=10`);
       setPosts(r.data?.data || []);
     } catch (err) {
-      toast.error(err?.response?.data?.detail || "Erreur chargement posts");
+      const msg = err?.response?.data?.detail || "Erreur chargement posts";
+      setPosts([]);
+      setErreurPosts(msg);          // affiché dans la page à la place de « Aucun post. »
+      toast.error(msg);
     } finally { setBusy(false); }
   }, [selPage]);
   useEffect(() => { loadPosts(); }, [loadPosts]);
@@ -280,7 +371,12 @@ function PagesTab({ status, reload }) {
           <span>Derniers posts</span>
           <button onClick={loadPosts} className="text-xs text-blue-600 hover:underline"><Ico15RefreshCw className="inline-block h-4 w-4 shrink-0 mr-1" aria-hidden="true" />Actualiser</button>
         </h3>
-        {busy ? <Loader2 className="h-5 w-5 animate-spin text-blue-500" /> : posts.length === 0 ? (
+        {busy ? <Loader2 className="h-5 w-5 animate-spin text-blue-500" /> : erreurPosts ? (
+          <div className="flex items-start gap-2 p-3 rounded-lg border border-red-600 bg-red-50 text-xs text-red-800" data-testid="meta-posts-erreur">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{erreurPosts}</span>
+          </div>
+        ) : posts.length === 0 ? (
           <p className="text-xs text-slate-400 italic">Aucun post.</p>
         ) : (
           <div className="space-y-2">
@@ -293,9 +389,18 @@ function PagesTab({ status, reload }) {
                 <p className="whitespace-pre-wrap">{p.message || <em className="text-slate-400">(sans texte)</em>}</p>
                 <div className="mt-2 flex items-center gap-3 text-xs text-slate-500">
                   {p.reactions?.summary && <span>👍 {p.reactions.summary.total_count}</span>}
-                  {p.comments?.summary && <span>💬 {p.comments.summary.total_count}</span>}
+                  {/* Lot 529 — le nombre de commentaires ouvre la liste (lecture + réponse) */}
+                  <button
+                    type="button"
+                    onClick={() => setPostOuvert(postOuvert === p.id ? null : p.id)}
+                    className="text-blue-600 hover:underline"
+                    data-testid={`meta-post-commentaires-${p.id}`}
+                  >
+                    💬 {p.comments?.summary?.total_count ?? 0} commentaire(s) {postOuvert === p.id ? "▲" : "▼"}
+                  </button>
                   {p.permalink_url && <a href={p.permalink_url} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">Voir sur Facebook</a>}
                 </div>
+                {postOuvert === p.id && <CommentairesPost pageId={selPage} postId={p.id} />}
               </div>
             ))}
           </div>

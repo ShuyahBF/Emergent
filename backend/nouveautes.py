@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "532", "date": "2026-12-11",
+        "titre": "🔔 Meta : 3 bulles dans la barre latérale, sélection groupée des campagnes",
+        "description": "Le lien Meta de la barre latérale affiche trois bulles : nouveaux commentaires sur les Pages (bleu), conversations Messenger avec des messages reçus à lire (violet), problèmes Ads (rouge : paiement en souffrance ou campagne avec problèmes). Ouvrir une conversation la marque « vue » chez Facebook. Onglet Ads : cases à cocher, « Tout cocher / décocher », pause ou activation de la sélection ; chaque campagne, ensemble et publicité a son lien « Ouvrir sur Facebook », et un refus de Facebook propose les liens vers le Gestionnaire de publicités et les rôles du compte.",
+        "rubrique": "Intégration Meta (Facebook / Messenger / Ads)",
+    },
+    {
         "lot": "531", "date": "2026-12-11",
         "titre": "✓✓ Messenger : messages envoyés / reçus, distribués et lus ; campagnes filtrées par statut",
         "description": "Page Meta : chaque conversation Messenger indique si le dernier message est reçu (↙) ou envoyé par la Page (↗ « Vous : »), le nombre de non-lus, et des coches comme sur WhatsApp (✓ envoyé, ✓✓ distribué, ✓✓ bleu lu). Onglet Ads : campagnes filtrées par statut (Actives, En pause, Terminées, Problèmes, Archivées, Toutes) ; seul le nom des comptes est en bleu nuit et gras ; un refus de Facebook de modifier une campagne est expliqué. Les taux de change vers le FCFA (dollar…) se synchronisent chaque jour sur le cours du marché (l'euro reste à 655,957).",

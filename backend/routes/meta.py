@@ -34,6 +34,7 @@ Tenant integration documents live in `db.meta_integrations` keyed by `tenant_id`
 References: integration_playbook_expert_v2 (cached in CHANGELOG iter38g).
 """
 from __future__ import annotations
+import asyncio
 import hashlib
 import hmac
 import json
@@ -49,7 +50,16 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse, JSONResponse
 from pydantic import BaseModel, Field
 
+from meta_compteurs import (  # lot 532 : bulles Pages / Messenger / Ads de la barre latérale
+    _date_meta, comptes_en_incident, compter_conversations_non_lues, compter_nouveaux_commentaires,
+    resume_compteurs,
+)
+
 logger = logging.getLogger("sawali.meta")
+
+# Lot 532 — compteurs des bulles gardés en mémoire par client : {tenant_id: (horodatage, résultat)}
+_COMPTEURS_CACHE: Dict[str, tuple] = {}
+DUREE_CACHE_COMPTEURS = 120          # secondes
 
 router = APIRouter()
 
@@ -121,6 +131,23 @@ class CampaignCreatePayload(BaseModel):
 
 class CampaignStatusPayload(BaseModel):
     status: str = Field(..., pattern="^(ACTIVE|PAUSED|ARCHIVED|DELETED)$")
+
+
+class StatutGroupePayload(BaseModel):
+    """Lot 532 — Activer / mettre en pause plusieurs campagnes (ou ensembles, publicités) cochées d'un coup."""
+    ids: List[str] = Field(..., min_length=1, max_length=100)
+    status: str = Field(..., pattern="^(ACTIVE|PAUSED)$")
+
+
+class MessengerVuPayload(BaseModel):
+    """Lot 532 — Conversation ouverte dans SAWALI : on la marque « vue » chez Facebook."""
+    page_id: str
+    psid: str
+
+
+class MetaVuPayload(BaseModel):
+    """Lot 532 — Onglet de la page Meta ouvert : sa bulle de la barre latérale repart de zéro."""
+    module: str = Field(..., pattern="^(pages)$")
 
 
 # Lot 530 — création d'un ensemble de publicités (budget quotidien, public, dates)
@@ -788,6 +815,114 @@ def setup_meta_routes(
         _require_feature(feats, "meta_ads")
         token = await _get_user_token(tid)
         return await _graph_post(object_id, {"access_token": token}, data={"status": payload.status})
+
+    @api.post("/me/meta/ads/objets/statut-groupe", tags=["Portail Client — Meta"])
+    async def ads_statut_groupe(payload: StatutGroupePayload, user: dict = Depends(get_current_user)):
+        """Lot 532 — Même chose que /objets/{id}/status pour une sélection : chaque objet est traité à part,
+        les refus de Facebook (ex. campagne boostée) sont renvoyés un par un sans bloquer les autres."""
+        tid = await _tenant_id(user)
+        feats = await _tenant_features(tid, user)
+        _require_feature(feats, "meta_ads")
+        token = await _get_user_token(tid)
+        reussis: List[str] = []
+        erreurs: List[Dict[str, str]] = []
+        for object_id in payload.ids:
+            try:
+                await _graph_post(object_id, {"access_token": token}, data={"status": payload.status})
+                reussis.append(object_id)
+            except HTTPException as exc:                 # refus de Facebook : on note et on continue
+                erreurs.append({"id": object_id, "detail": str(exc.detail)})
+        _COMPTEURS_CACHE.pop(tid, None)                  # la bulle Ads sera recalculée
+        return {"reussis": reussis, "erreurs": erreurs}
+
+    # =========================================================================
+    # Lot 532 — Bulles de la barre latérale (Pages, Messenger, Ads)
+    # =========================================================================
+
+    async def _graph_silencieux(path: str, params: Dict[str, Any]) -> Dict[str, Any]:
+        """Appel Graph pour un compteur : une erreur (déjà journalisée) donne une réponse vide, jamais une 502."""
+        try:
+            return await _graph_get(path, params)
+        except HTTPException:
+            return {}
+
+    async def _calculer_compteurs(tid: str, feats: Dict[str, bool]) -> Dict[str, int]:
+        doc = await _get_integration(tid)
+        if not doc:                                      # Facebook non connecté : aucune bulle
+            return resume_compteurs()
+        pages = [p for p in doc.get("pages") or [] if p.get("page_access_token")]
+        vus = doc.get("vus") or {}
+        # Onglet Pages jamais ouvert : on compte les 7 derniers jours (pas tout l'historique)
+        depuis_pages = _date_meta(vus.get("pages")) or (datetime.now(timezone.utc) - timedelta(days=7))
+
+        async def nb_pages() -> int:
+            if not feats.get("meta_pages"):
+                return 0
+            reps = await asyncio.gather(*[_graph_silencieux(f"{p['page_id']}/feed", {
+                "access_token": p["page_access_token"], "limit": 10,
+                "fields": "comments.limit(50){created_time,from}"}) for p in pages])
+            return sum(compter_nouveaux_commentaires(r, p["page_id"], depuis_pages) for r, p in zip(reps, pages))
+
+        async def nb_messenger() -> int:
+            if not feats.get("meta_messenger"):
+                return 0
+            reps = await asyncio.gather(*[_graph_silencieux(f"{p['page_id']}/conversations", {
+                "access_token": p["page_access_token"], "limit": 50, "fields": "unread_count"}) for p in pages])
+            return sum(compter_conversations_non_lues(r) for r in reps)
+
+        async def nb_ads() -> int:
+            jeton = (doc.get("meta_user") or {}).get("long_lived_user_access_token")
+            if not feats.get("meta_ads") or not jeton:
+                return 0
+            comptes = (await _graph_silencieux("me/adaccounts", {
+                "access_token": jeton, "limit": 100, "fields": "id,account_status"})).get("data") or []
+            actifs = [c for c in comptes if int(c.get("account_status") or 0) == 1]
+            reps = await asyncio.gather(*[_graph_silencieux(f"{c['id']}/campaigns", {
+                "access_token": jeton, "limit": 50, "fields": "id",
+                "effective_status": json.dumps(["WITH_ISSUES"])}) for c in actifs])
+            return comptes_en_incident(comptes) + sum(len(r.get("data") or []) for r in reps)
+
+        p, m, a = await asyncio.gather(nb_pages(), nb_messenger(), nb_ads())
+        return resume_compteurs(pages=p, messenger=m, ads=a)
+
+    @api.get("/me/meta/compteurs", tags=["Portail Client — Meta"])
+    async def meta_compteurs(user: dict = Depends(get_current_user)):
+        """Lot 532 — Les trois bulles du lien Meta de la barre latérale. Résultat gardé 2 minutes par client
+        (la barre se rafraîchit toutes les 90 s : Facebook n'est pas interrogé à chaque fois)."""
+        tid = await _tenant_id(user)
+        feats = await _tenant_features(tid, user)
+        en_cache = _COMPTEURS_CACHE.get(tid)
+        if en_cache and time.time() - en_cache[0] < DUREE_CACHE_COMPTEURS:
+            return en_cache[1]
+        resultat = await _calculer_compteurs(tid, feats)
+        _COMPTEURS_CACHE[tid] = (time.time(), resultat)
+        return resultat
+
+    @api.post("/me/meta/compteurs/vu", tags=["Portail Client — Meta"])
+    async def meta_compteurs_vu(payload: MetaVuPayload, user: dict = Depends(get_current_user)):
+        """Lot 532 — L'onglet Pages a été ouvert : les commentaires déjà présents ne sont plus « nouveaux »."""
+        tid = await _tenant_id(user)
+        await db.meta_integrations.update_one(
+            {"tenant_id": tid}, {"$set": {f"vus.{payload.module}": datetime.now(timezone.utc).isoformat()}})
+        _COMPTEURS_CACHE.pop(tid, None)
+        return {"ok": True}
+
+    @api.post("/me/meta/messenger/vu", tags=["Portail Client — Meta"])
+    async def messenger_vu(payload: MessengerVuPayload, user: dict = Depends(get_current_user)):
+        """Lot 532 — Conversation ouverte : « vu » envoyé à Facebook (sender_action mark_seen), ce qui remet à
+        zéro ses messages reçus non lus. Un refus de Facebook n'est pas bloquant (simple affichage)."""
+        tid = await _tenant_id(user)
+        feats = await _tenant_features(tid, user)
+        _require_feature(feats, "meta_messenger")
+        token = await _get_page_token(tid, payload.page_id)
+        try:
+            await _graph_post(f"{payload.page_id}/messages", {"access_token": token},
+                              json_body={"recipient": {"id": payload.psid}, "sender_action": "mark_seen"})
+            ok = True
+        except HTTPException:
+            ok = False
+        _COMPTEURS_CACHE.pop(tid, None)
+        return {"ok": ok}
 
     # =========================================================================
     # Webhook (public, verified via HMAC)

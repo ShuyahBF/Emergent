@@ -143,6 +143,9 @@ export default function MetaIntegration() {
         )}
       </div>
 
+      {/* Lot 532 — onglet Pages ouvert : sa bulle de la barre latérale repart de zéro */}
+      <MarqueurVu actif={status.connected && tab === "pages" && !!f.meta_pages} />
+
       {/* Tab content */}
       {!status.connected ? (
         <div className="rounded-xl bg-blue-50 border border-blue-200 p-8 text-center">
@@ -440,6 +443,18 @@ function MessengerTab({ status, actualisation }) {
   useEffect(() => { load(); }, [load, actualisation]);
   useEffect(() => { setOuverte(null); }, [selPage]);
 
+  // Lot 532 — ouvrir une conversation : si des messages reçus n'étaient pas lus, « vu » est envoyé à Facebook
+  // (la personne voit « Vu » dans Messenger) et le compteur « à lire » disparaît, ici et dans la barre latérale.
+  const ouvrir = (c, participant) => {
+    setOuverte({ id: c.id, participant, pageId: selPage, accuses: c.accuses || {} });
+    if (c.unread_count > 0 && participant?.id) {
+      setConvos((liste) => liste.map((x) => (x.id === c.id ? { ...x, unread_count: 0 } : x)));
+      apiClient.post("/me/meta/messenger/vu", { page_id: selPage, psid: participant.id })
+        .then(() => window.dispatchEvent(new Event("sawali:meta-vu")))
+        .catch(() => {});                       // simple affichage : un refus n'empêche pas de lire
+    }
+  };
+
   if (!status.pages?.length) {
     return <div className="p-6 text-sm text-slate-500 text-center bg-slate-50 rounded-lg">Aucune Page connectée — pas d'inbox Messenger disponible.</div>;
   }
@@ -470,7 +485,7 @@ function MessengerTab({ status, actualisation }) {
               return (
                 <button
                   key={c.id} type="button"
-                  onClick={() => setOuverte({ id: c.id, participant, pageId: selPage, accuses: c.accuses || {} })}
+                  onClick={() => ouvrir(c, participant)}
                   className={`w-full text-left bg-white border rounded-lg p-3 ${active ? "border-blue-600 ring-1 ring-blue-600" : "border-slate-200 hover:border-blue-400"}`}
                   data-testid={`meta-convo-${c.id}`}
                 >
@@ -490,7 +505,12 @@ function MessengerTab({ status, actualisation }) {
                   )}
                   <p className="text-[10px] text-slate-400 mt-1 flex items-center gap-2">
                     {c.message_count || 0} message(s)
-                    {c.unread_count > 0 && <span className="rounded-full bg-emerald-600 text-white px-1.5 font-semibold">{c.unread_count} non lu(s)</span>}
+                    {/* Lot 532 — messages REÇUS que la Page n'a pas encore lus (pas l'état d'un message envoyé) */}
+                    {c.unread_count > 0 && (
+                      <span className="rounded-full bg-emerald-600 text-white px-1.5 font-semibold" title="Messages reçus pas encore lus par la Page" data-testid={`meta-convo-a-lire-${c.id}`}>
+                        ↙ {c.unread_count} reçu{c.unread_count > 1 ? "s" : ""} à lire
+                      </span>
+                    )}
                   </p>
                 </button>
               );
@@ -599,6 +619,59 @@ function Coches({ date, accuses, clair = false }) {
   const titre = lu ? `Lu (vu avant le ${heure(accuses.lu_jusqu)})` : livre ? `Distribué (avant le ${heure(accuses.livre_jusqu)})` : "Envoyé";
   const couleur = lu ? (clair ? "text-emerald-300" : "text-sky-500") : (clair ? "text-blue-100" : "text-slate-400");
   return <span className={`shrink-0 font-bold ${couleur}`} title={titre} data-testid="meta-coches">{livre ? "✓✓" : "✓"}</span>;
+}
+
+/* Lot 532 — Signale au serveur que l'onglet Pages est ouvert (bulle « nouveaux commentaires » remise à zéro) */
+function MarqueurVu({ actif }) {
+  useEffect(() => {
+    if (!actif) return;
+    apiClient.post("/me/meta/compteurs/vu", { module: "pages" })
+      .then(() => window.dispatchEvent(new Event("sawali:meta-vu")))   // la barre latérale se met à jour
+      .catch(() => {});
+  }, [actif]);
+  return null;
+}
+
+/* Lot 532 — Liens vers le Gestionnaire de publicités de Facebook (Meta Ads Manager).
+   niveau : "campaigns", "adsets" ou "ads" ; l'objet est présélectionné dans la liste ouverte. */
+const PARAM_SELECTION = { campaigns: "selected_campaign_ids", adsets: "selected_adset_ids", ads: "selected_ad_ids" };
+function lienGestionnaireAds(compte, niveau, id) {
+  const act = String(compte || "").replace(/^act_/, "");
+  const sel = id ? `&${PARAM_SELECTION[niveau]}=${id}` : "";
+  return `https://adsmanager.facebook.com/adsmanager/manage/${niveau}?act=${act}${sel}`;
+}
+// Rôles et accès du compte publicitaire (Paramètres de l'entreprise de Meta)
+const lienRolesCompte = (compte) => `https://business.facebook.com/settings/ad-accounts/${String(compte || "").replace(/^act_/, "")}`;
+
+/* Lot 532 — Lien « Ouvrir sur Facebook » d'une campagne, d'un ensemble ou d'une publicité */
+function LienFacebook({ compte, niveau, id }) {
+  return (
+    <a href={lienGestionnaireAds(compte, niveau, id)} target="_blank" rel="noopener noreferrer"
+      className="text-[11px] text-blue-700 hover:underline whitespace-nowrap" title="Ouvrir dans le Gestionnaire de publicités de Facebook">
+      Ouvrir sur Facebook ↗
+    </a>
+  );
+}
+
+/* Lot 532 — Refus de Facebook lors d'un changement de statut, avec les liens pour régler le problème */
+function ErreurStatut({ texte, compte, niveau, id, onFermer }) {
+  return (
+    <div className="mt-2 flex items-start gap-2 p-3 rounded-lg border border-red-600 bg-red-50 text-xs text-red-800" data-testid="meta-erreur-statut">
+      <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+      <div className="space-y-1">
+        <p>{texte}</p>
+        <p className="flex flex-wrap gap-3 font-semibold">
+          <a href={lienGestionnaireAds(compte, niveau, id)} target="_blank" rel="noopener noreferrer" className="text-blue-800 underline">
+            Ouvrir dans le Gestionnaire de publicités ↗
+          </a>
+          <a href={lienRolesCompte(compte)} target="_blank" rel="noopener noreferrer" className="text-blue-800 underline">
+            Rôles et accès du compte publicitaire ↗
+          </a>
+        </p>
+      </div>
+      <button type="button" onClick={onFermer} className="ml-auto text-red-700 hover:text-red-900" title="Fermer">✕</button>
+    </div>
+  );
 }
 
 /* Bloc d'erreur rouge commun (message de Facebook traduit par le serveur) */
@@ -803,7 +876,7 @@ function StatsLigne({ ins, devise, enFcfa }) {
 }
 
 /* Bouton Activer / Mettre en pause commun aux campagnes, ensembles et publicités */
-function BoutonStatut({ objet, onChange }) {
+function BoutonStatut({ objet, onChange, onErreur }) {
   const [envoi, setEnvoi] = useState(false);
   const actif = objet.status === "ACTIVE";
   const basculer = async () => {
@@ -813,8 +886,13 @@ function BoutonStatut({ objet, onChange }) {
     try {
       await apiClient.post(`/me/meta/ads/objets/${objet.id}/status`, { status: cible });
       toast.success(cible === "ACTIVE" ? "Activé" : "Mis en pause");
+      onErreur?.(objet.id, "");                 // efface une ancienne erreur de cette ligne
       onChange?.();
-    } catch (err) { toast.error(err?.response?.data?.detail || "Statut non modifié"); }
+    } catch (err) {
+      const detail = err?.response?.data?.detail || "Statut non modifié";
+      // Lot 532 — erreur affichée sous la ligne, avec les liens vers Facebook pour corriger
+      if (onErreur) onErreur(objet.id, detail); else toast.error(detail);
+    }
     finally { setEnvoi(false); }
   };
   return (
@@ -851,6 +929,11 @@ function CampagnesAds({ compte, devise, datePreset, pages, enFcfa, actualisation
   const [erreur, setErreur] = useState("");
   const [ouverte, setOuverte] = useState(null);
   const [form, setForm] = useState(null);           // formulaire « Nouvelle campagne » (null = fermé)
+  // Lot 532 — campagnes cochées, envoi groupé en cours, et refus de Facebook par campagne ({id: message})
+  const [coches, setCoches] = useState([]);
+  const [envoiGroupe, setEnvoiGroupe] = useState(false);
+  const [erreursStatut, setErreursStatut] = useState({});
+  const noterErreur = (id, detail) => setErreursStatut((e) => ({ ...e, [id]: detail }));
 
   const charger = useCallback(async () => {
     if (!compte) return;
@@ -865,6 +948,34 @@ function CampagnesAds({ compte, devise, datePreset, pages, enFcfa, actualisation
     } finally { setChargement(false); }
   }, [compte, datePreset]);
   useEffect(() => { charger(); }, [charger, actualisation]);
+  // Changement de compte ou de filtre : la sélection repart de zéro
+  useEffect(() => { setCoches([]); }, [compte, filtre]);
+
+  // Lot 532 — campagnes visibles avec le filtre choisi (les cases « Tout cocher » ne portent que sur elles)
+  const visibles = campagnes.filter((c) => filtre === "toutes" || familleCampagne(c) === filtre);
+  const toutCoche = visibles.length > 0 && visibles.every((c) => coches.includes(c.id));
+  const basculerTout = () => setCoches(toutCoche ? [] : visibles.map((c) => c.id));
+  const basculerUne = (id) => setCoches((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+
+  // Lot 532 — mettre en pause ou activer toutes les campagnes cochées ; chaque refus s'affiche sous sa campagne
+  const statutGroupe = async (status) => {
+    if (!coches.length) return;
+    if (status === "ACTIVE" && !window.confirm(`Activer ${coches.length} campagne(s) ? La diffusion (et la dépense) commencera.`)) return;
+    setEnvoiGroupe(true);
+    try {
+      const r = await apiClient.post("/me/meta/ads/objets/statut-groupe", { ids: coches, status });
+      const { reussis = [], erreurs = [] } = r.data || {};
+      const nouvelles = { ...erreursStatut };
+      reussis.forEach((id) => { delete nouvelles[id]; });
+      erreurs.forEach((e) => { nouvelles[e.id] = e.detail; });
+      setErreursStatut(nouvelles);
+      if (reussis.length) toast.success(`${reussis.length} campagne(s) ${status === "ACTIVE" ? "activée(s)" : "mise(s) en pause"}`);
+      if (erreurs.length) toast.error(`${erreurs.length} campagne(s) refusée(s) par Facebook : voir le détail sous chacune`);
+      setCoches(erreurs.map((e) => e.id));       // seules les refusées restent cochées
+      charger();
+    } catch (err) { toast.error(err?.response?.data?.detail || "Statuts non modifiés"); }
+    finally { setEnvoiGroupe(false); }
+  };
 
   const creer = async () => {
     if (!form.name.trim()) return toast.warning("Nom de la campagne requis");
@@ -912,19 +1023,43 @@ function CampagnesAds({ compte, devise, datePreset, pages, enFcfa, actualisation
       )}
       {chargement ? <Loader2 className="h-5 w-5 animate-spin text-blue-500" /> : erreur ? <BlocErreur texte={erreur} /> : campagnes.length === 0 ? (
         <p className="text-xs text-slate-400 italic">Aucune campagne sur ce compte.</p>
-      ) : campagnes.filter((c) => filtre === "toutes" || familleCampagne(c) === filtre).length === 0 ? (
+      ) : visibles.length === 0 ? (
         <p className="text-xs text-slate-400 italic">Aucune campagne dans cette catégorie.</p>
-      ) : campagnes.filter((c) => filtre === "toutes" || familleCampagne(c) === filtre).map((c) => (
-        <div key={c.id} className="bg-white border border-slate-300 rounded-lg p-3 text-sm">
+      ) : (
+        /* Lot 532 — barre de sélection : Tout cocher / décocher, puis pause ou activation groupée */
+        <div className="flex flex-wrap items-center gap-3 bg-slate-50 border border-slate-400 rounded-lg px-3 py-2 text-sm" data-testid="meta-ads-selection">
+          <label className="inline-flex items-center gap-2 cursor-pointer font-medium">
+            <input type="checkbox" checked={toutCoche} onChange={basculerTout} className="h-4 w-4" data-testid="meta-ads-tout-cocher" />
+            {toutCoche ? "Tout décocher" : "Tout cocher"}
+          </label>
+          <span className="text-xs text-slate-500">{coches.length} sélectionnée(s)</span>
+          <button type="button" onClick={() => statutGroupe("PAUSED")} disabled={!coches.length || envoiGroupe}
+            className="ml-auto text-xs px-2 py-1 rounded border border-amber-600 text-amber-800 hover:bg-amber-50 font-medium disabled:opacity-40" data-testid="meta-ads-pause-groupe">
+            Mettre en pause la sélection
+          </button>
+          <button type="button" onClick={() => statutGroupe("ACTIVE")} disabled={!coches.length || envoiGroupe}
+            className="text-xs px-2 py-1 rounded border border-emerald-600 text-emerald-800 hover:bg-emerald-50 font-medium disabled:opacity-40" data-testid="meta-ads-activer-groupe">
+            Activer la sélection
+          </button>
+          {envoiGroupe && <Loader2 className="h-4 w-4 animate-spin text-blue-500" />}
+        </div>
+      )}
+      {!chargement && !erreur && visibles.map((c) => (
+        <div key={c.id} className={`bg-white border rounded-lg p-3 text-sm ${coches.includes(c.id) ? "border-blue-600" : "border-slate-300"}`}>
           <div className="flex flex-wrap items-center gap-2">
+            <input type="checkbox" checked={coches.includes(c.id)} onChange={() => basculerUne(c.id)} className="h-4 w-4" title="Sélectionner" data-testid={`meta-ads-coche-${c.id}`} />
             <button type="button" onClick={() => setOuverte(ouverte === c.id ? null : c.id)} className="font-semibold text-blue-950 hover:underline text-left">
               {ouverte === c.id ? "▲" : "▼"} {c.name}
             </button>
             <Pastille statut={c.effective_status || c.status} />
             <span className="text-xs text-slate-500">{OBJECTIFS.find((o) => o.v === c.objective)?.l || c.objective}</span>
-            <span className="ml-auto"><BoutonStatut objet={c} onChange={charger} /></span>
+            <span className="ml-auto inline-flex items-center gap-3">
+              <LienFacebook compte={compte} niveau="campaigns" id={c.id} />
+              <BoutonStatut objet={c} onChange={charger} onErreur={noterErreur} />
+            </span>
           </div>
           <p className="mt-1 text-xs text-slate-600"><StatsLigne ins={c.insights} devise={devise} enFcfa={enFcfa} /></p>
+          {erreursStatut[c.id] && <ErreurStatut texte={erreursStatut[c.id]} compte={compte} niveau="campaigns" id={c.id} onFermer={() => noterErreur(c.id, "")} />}
           {ouverte === c.id && <EnsemblesAds compte={compte} campagne={c} devise={devise} datePreset={datePreset} pages={pages} enFcfa={enFcfa} />}
         </div>
       ))}
@@ -939,6 +1074,8 @@ function EnsemblesAds({ compte, campagne, devise, datePreset, pages, enFcfa }) {
   const [erreur, setErreur] = useState("");
   const [ouvert, setOuvert] = useState(null);
   const [form, setForm] = useState(null);
+  const [erreursStatut, setErreursStatut] = useState({});        // lot 532 : refus de Facebook par ensemble
+  const noterErreur = (id, detail) => setErreursStatut((e) => ({ ...e, [id]: detail }));
 
   const charger = useCallback(async () => {
     setChargement(true);
@@ -1002,9 +1139,13 @@ function EnsemblesAds({ compte, campagne, devise, datePreset, pages, enFcfa }) {
             </button>
             <Pastille statut={e.effective_status || e.status} />
             {e.daily_budget && <span className="text-slate-500">Budget/jour : {fmtNombre(depuisMeta(e.daily_budget, devise))} {devise} {fmtFcfa(enFcfa(depuisMeta(e.daily_budget, devise)))}</span>}
-            <span className="ml-auto"><BoutonStatut objet={e} onChange={charger} /></span>
+            <span className="ml-auto inline-flex items-center gap-3">
+              <LienFacebook compte={compte} niveau="adsets" id={e.id} />
+              <BoutonStatut objet={e} onChange={charger} onErreur={noterErreur} />
+            </span>
           </div>
           <p className="mt-1 text-slate-600"><StatsLigne ins={e.insights} devise={devise} enFcfa={enFcfa} /></p>
+          {erreursStatut[e.id] && <ErreurStatut texte={erreursStatut[e.id]} compte={compte} niveau="adsets" id={e.id} onFermer={() => noterErreur(e.id, "")} />}
           {ouvert === e.id && <PublicitesAds compte={compte} ensemble={e} devise={devise} datePreset={datePreset} pages={pages} enFcfa={enFcfa} />}
         </div>
       ))}
@@ -1019,6 +1160,8 @@ function PublicitesAds({ compte, ensemble, devise, datePreset, pages, enFcfa }) 
   const [erreur, setErreur] = useState("");
   const [form, setForm] = useState(null);
   const [envoi, setEnvoi] = useState(false);
+  const [erreursStatut, setErreursStatut] = useState({});        // lot 532 : refus de Facebook par publicité
+  const noterErreur = (id, detail) => setErreursStatut((e) => ({ ...e, [id]: detail }));
 
   const charger = useCallback(async () => {
     setChargement(true);
@@ -1083,9 +1226,13 @@ function PublicitesAds({ compte, ensemble, devise, datePreset, pages, enFcfa }) 
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold text-slate-800">{a.name}</span>
             <Pastille statut={a.effective_status || a.status} />
-            <span className="ml-auto"><BoutonStatut objet={a} onChange={charger} /></span>
+            <span className="ml-auto inline-flex items-center gap-3">
+              <LienFacebook compte={compte} niveau="ads" id={a.id} />
+              <BoutonStatut objet={a} onChange={charger} onErreur={noterErreur} />
+            </span>
           </div>
           <p className="mt-1 text-slate-600"><StatsLigne ins={a.insights} devise={devise} enFcfa={enFcfa} /></p>
+          {erreursStatut[a.id] && <ErreurStatut texte={erreursStatut[a.id]} compte={compte} niveau="ads" id={a.id} onFermer={() => noterErreur(a.id, "")} />}
         </div>
       ))}
     </div>

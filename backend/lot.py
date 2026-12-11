@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "525"
-LOT_LIBELLE = "Règle des blocs : les bordures et anneaux de couleur claire des blocs sont assombris (nuance 600 de la même couleur)."
+LOT = "526"
+LOT_LIBELLE = "Tous les contacts détectés par les modèles de réponse aux publicités de Liluvine sont placés en « Prospect » dans le carnet de contacts (rattrapage de l'historique)."

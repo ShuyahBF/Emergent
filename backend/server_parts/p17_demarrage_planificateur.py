@@ -950,6 +950,35 @@ async def _start_scheduler():
                 coalesce=True,
                 misfire_grace_time=120,
             )
+            # Lot 526 — contacts détectés par les modèles de réponse aux publicités : tous marqués « Prospect » (rattrapage
+            # idempotent) 3 minutes après le démarrage, puis chaque nuit à 04:20 (contacts importés entre-temps).
+            async def _scheduled_prospects_modeles():
+                try:
+                    from routes.marquage_prospect_pub import rattraper_prospects_modeles
+                    await rattraper_prospects_modeles(db)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("[prospect_pub] rattrapage en échec : %s", exc)
+            _safe_add_job(
+                _scheduled_prospects_modeles,
+                CronTrigger(hour=4, minute=20, timezone="Africa/Abidjan"),
+                id="prospects_modeles_nuit",
+                replace_existing=True,
+                max_instances=1,
+                coalesce=True,
+                misfire_grace_time=3600,
+            )
+            try:
+                from datetime import datetime as _dt526, timedelta as _td526, timezone as _tz526
+                _safe_add_job(
+                    _scheduled_prospects_modeles,
+                    "date",
+                    run_date=_dt526.now(_tz526.utc) + _td526(minutes=3),
+                    id="prospects_modeles_demarrage",
+                    replace_existing=True,
+                    misfire_grace_time=600,
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug("[prospect_pub] rattrapage de démarrage non programmé", exc_info=True)
             # Lot 352 — alertes des plateformes : contrôle toutes les 10 minutes (échecs d'envoi WhatsApp bloquants : paiement Meta, jeton…)
             async def _scheduled_alertes_plateformes():
                 try:

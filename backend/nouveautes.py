@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "526", "date": "2026-12-11",
+        "titre": "🏷️ Réponses aux publicités : tous les contacts détectés passent en « Prospect »",
+        "description": "Chaque contact dont le message a été détecté par un modèle de réponse aux publicités est placé en « Prospect » dans le carnet de contacts, y compris l'historique d'avant le marquage automatique. La fiche est aussi retrouvée par son numéro. Rattrapage automatique après chaque démarrage et chaque nuit (04:20), et bouton « Marquer Prospects » près des statistiques. Les utilisateurs du système ne sont jamais marqués.",
+        "rubrique": "Liluvine Reactions & Ad Auto-Replies (fuzzy commands, templates FB)",
+    },
+    {
         "lot": "525", "date": "2026-12-11",
         "titre": "🖼️ Bordures de couleur des blocs plus marquées",
         "description": "Les blocs à bordure ou anneau de couleur claire (ambre, émeraude, bleu, rose…) sont désormais encadrés par la nuance foncée de la même couleur : chaque bloc se détache nettement du fond. Le choix « aucun » de « Cadre des cartes » désactive aussi ce filet.",

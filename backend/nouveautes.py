@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "528", "date": "2026-12-11",
+        "titre": "📘 Meta (Facebook / Messenger / Ads) dans la barre latérale du superviseur",
+        "description": "Les modules Meta activés pour un client n'avaient aucun lien dans la barre latérale de l'espace administration : un superviseur ne les trouvait pas. Le lien « Meta (Facebook/Messenger/Ads) » y figure désormais (sous Templates WhatsApp), et l'administrateur et le superviseur ont les trois modules Meta, comme pour les autres fonctions SMART Communications.",
+        "rubrique": "Intégration Meta (Facebook / Messenger / Ads)",
+    },
+    {
         "lot": "527", "date": "2026-12-11",
         "titre": "🪶 Appels à Claude plus légers : environ 40 Mo de mémoire en moins",
         "description": "Le premier appel à Claude après chaque redémarrage chargeait la bibliothèque « anthropic » (+33,5 Mo pendant un résumé de presse le 10/12, +30,8 Mo pendant le contrôle de santé IA le 11/12). Les résumés de presse n'étaient pas en cause : ils payaient seulement ce premier chargement. Claude est désormais appelé en HTTP direct, avec le même contenu, 2 nouvelles tentatives sur erreur passagère et la réception en flux pour les très longues réponses.",

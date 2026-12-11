@@ -137,10 +137,15 @@ def setup_meta_routes(
         # Fallback: client_id or self
         return user.get("client_id") or user.get("id")
 
-    async def _tenant_features(tid: str) -> Dict[str, bool]:
+    async def _tenant_features(tid: str, user: Optional[dict] = None) -> Dict[str, bool]:
+        """Modules Meta du client (tenant). Lot 528 : un administrateur ou un superviseur a les trois modules,
+        comme dans /me/features (« Admin & superviseur always have everything enabled ») ; sans cela le lien
+        de la barre latérale menait à une page « désactivée » pour eux."""
         u = await db.users.find_one({"id": tid}, {"_id": 0, "features": 1})
-        feats = (u or {}).get("features") or {}
-        return _normalize_features(feats)
+        feats = _normalize_features((u or {}).get("features") or {})
+        if (user or {}).get("role") in ("admin", "superviseur"):
+            feats = dict(feats, meta_pages=True, meta_messenger=True, meta_ads=True)
+        return feats
 
     def _require_feature(feats: Dict[str, bool], key: str):
         if not feats.get(key):
@@ -247,7 +252,7 @@ def setup_meta_routes(
     @api.get("/me/meta/oauth/url", tags=["Portail Client — Meta"])
     async def meta_oauth_url(request: Request, user: dict = Depends(get_current_user)):
         tid = await _tenant_id(user)
-        feats = await _tenant_features(tid)
+        feats = await _tenant_features(tid, user)
         if not any(feats.get(k) for k in ("meta_pages", "meta_messenger", "meta_ads")):
             raise HTTPException(status_code=403, detail="Aucune feature Meta activée pour ce tenant.")
         ms = await _get_meta_settings()
@@ -379,7 +384,7 @@ def setup_meta_routes(
     @api.get("/me/meta/status", tags=["Portail Client — Meta"])
     async def meta_status(user: dict = Depends(get_current_user)):
         tid = await _tenant_id(user)
-        feats = await _tenant_features(tid)
+        feats = await _tenant_features(tid, user)
         doc = await _get_integration(tid)
         connected = bool(doc and (doc.get("meta_user") or {}).get("long_lived_user_access_token"))
         return {
@@ -409,7 +414,7 @@ def setup_meta_routes(
     @api.get("/me/meta/pages", tags=["Portail Client — Meta"])
     async def list_pages(user: dict = Depends(get_current_user)):
         tid = await _tenant_id(user)
-        feats = await _tenant_features(tid)
+        feats = await _tenant_features(tid, user)
         _require_feature(feats, "meta_pages")
         doc = await _get_integration(tid)
         return {"pages": (doc or {}).get("pages") or []}
@@ -417,7 +422,7 @@ def setup_meta_routes(
     @api.get("/me/meta/pages/{page_id}/posts", tags=["Portail Client — Meta"])
     async def page_posts(page_id: str, limit: int = 10, user: dict = Depends(get_current_user)):
         tid = await _tenant_id(user)
-        feats = await _tenant_features(tid)
+        feats = await _tenant_features(tid, user)
         _require_feature(feats, "meta_pages")
         token = await _get_page_token(tid, page_id)
         return await _graph_get(f"{page_id}/feed", {
@@ -428,7 +433,7 @@ def setup_meta_routes(
     @api.post("/me/meta/pages/{page_id}/posts", tags=["Portail Client — Meta"])
     async def create_post(page_id: str, payload: CreatePostPayload, user: dict = Depends(get_current_user)):
         tid = await _tenant_id(user)
-        feats = await _tenant_features(tid)
+        feats = await _tenant_features(tid, user)
         _require_feature(feats, "meta_pages")
         token = await _get_page_token(tid, page_id)
         data = {"message": payload.message, "published": "true" if payload.published else "false"}
@@ -439,7 +444,7 @@ def setup_meta_routes(
     @api.post("/me/meta/pages/{page_id}/photos", tags=["Portail Client — Meta"])
     async def upload_photo(page_id: str, payload: UploadPhotoPayload, user: dict = Depends(get_current_user)):
         tid = await _tenant_id(user)
-        feats = await _tenant_features(tid)
+        feats = await _tenant_features(tid, user)
         _require_feature(feats, "meta_pages")
         token = await _get_page_token(tid, page_id)
         data = {"url": payload.image_url, "published": "true" if payload.published else "false"}
@@ -450,7 +455,7 @@ def setup_meta_routes(
     @api.get("/me/meta/pages/{page_id}/posts/{post_id}/comments", tags=["Portail Client — Meta"])
     async def post_comments(page_id: str, post_id: str, limit: int = 25, user: dict = Depends(get_current_user)):
         tid = await _tenant_id(user)
-        feats = await _tenant_features(tid)
+        feats = await _tenant_features(tid, user)
         _require_feature(feats, "meta_pages")
         token = await _get_page_token(tid, page_id)
         return await _graph_get(f"{post_id}/comments", {
@@ -461,7 +466,7 @@ def setup_meta_routes(
     @api.post("/me/meta/pages/{page_id}/comments/{comment_id}/reply", tags=["Portail Client — Meta"])
     async def reply_comment(page_id: str, comment_id: str, payload: CommentReplyPayload, user: dict = Depends(get_current_user)):
         tid = await _tenant_id(user)
-        feats = await _tenant_features(tid)
+        feats = await _tenant_features(tid, user)
         _require_feature(feats, "meta_pages")
         token = await _get_page_token(tid, page_id)
         return await _graph_post(f"{comment_id}/comments", {"access_token": token}, data={"message": payload.message})
@@ -473,7 +478,7 @@ def setup_meta_routes(
     @api.get("/me/meta/messenger/conversations", tags=["Portail Client — Meta"])
     async def messenger_conversations(page_id: str, limit: int = 20, user: dict = Depends(get_current_user)):
         tid = await _tenant_id(user)
-        feats = await _tenant_features(tid)
+        feats = await _tenant_features(tid, user)
         _require_feature(feats, "meta_messenger")
         token = await _get_page_token(tid, page_id)
         return await _graph_get(f"{page_id}/conversations", {
@@ -484,7 +489,7 @@ def setup_meta_routes(
     @api.post("/me/meta/messenger/send", tags=["Portail Client — Meta"])
     async def messenger_send(payload: MessengerSendPayload, user: dict = Depends(get_current_user)):
         tid = await _tenant_id(user)
-        feats = await _tenant_features(tid)
+        feats = await _tenant_features(tid, user)
         _require_feature(feats, "meta_messenger")
         token = await _get_page_token(tid, payload.page_id)
         body: Dict[str, Any] = {
@@ -503,7 +508,7 @@ def setup_meta_routes(
     @api.get("/me/meta/ads/accounts", tags=["Portail Client — Meta"])
     async def ads_accounts(user: dict = Depends(get_current_user)):
         tid = await _tenant_id(user)
-        feats = await _tenant_features(tid)
+        feats = await _tenant_features(tid, user)
         _require_feature(feats, "meta_ads")
         doc = await _get_integration(tid)
         return {"accounts": (doc or {}).get("ads_accounts") or []}
@@ -511,7 +516,7 @@ def setup_meta_routes(
     @api.get("/me/meta/ads/accounts/{ad_account_id}/insights", tags=["Portail Client — Meta"])
     async def ads_insights(ad_account_id: str, date_preset: str = "last_7d", user: dict = Depends(get_current_user)):
         tid = await _tenant_id(user)
-        feats = await _tenant_features(tid)
+        feats = await _tenant_features(tid, user)
         _require_feature(feats, "meta_ads")
         token = await _get_user_token(tid)
         return await _graph_get(f"{ad_account_id}/insights", {
@@ -522,7 +527,7 @@ def setup_meta_routes(
     @api.post("/me/meta/ads/campaigns", tags=["Portail Client — Meta"])
     async def ads_create_campaign(payload: CampaignCreatePayload, user: dict = Depends(get_current_user)):
         tid = await _tenant_id(user)
-        feats = await _tenant_features(tid)
+        feats = await _tenant_features(tid, user)
         _require_feature(feats, "meta_ads")
         token = await _get_user_token(tid)
         return await _graph_post(payload.ad_account_id + "/campaigns", {"access_token": token}, data={
@@ -533,7 +538,7 @@ def setup_meta_routes(
     @api.post("/me/meta/ads/campaigns/{campaign_id}/status", tags=["Portail Client — Meta"])
     async def ads_set_status(campaign_id: str, payload: CampaignStatusPayload, user: dict = Depends(get_current_user)):
         tid = await _tenant_id(user)
-        feats = await _tenant_features(tid)
+        feats = await _tenant_features(tid, user)
         _require_feature(feats, "meta_ads")
         token = await _get_user_token(tid)
         return await _graph_post(campaign_id, {"access_token": token}, data={"status": payload.status})

@@ -643,6 +643,31 @@ function lienGestionnaireAds(compte, niveau, id) {
 // Rôles et accès du compte publicitaire (Paramètres de l'entreprise de Meta)
 const lienRolesCompte = (compte) => `https://business.facebook.com/settings/ad-accounts/${String(compte || "").replace(/^act_/, "")}`;
 
+/* Lot 533 — texte sans majuscules ni accents, pour comparer « Campagne Été » et « campagne ete » */
+const sansAccents = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/* Lot 533 — la campagne correspond-elle à la recherche ? (numéro, même partiel, ou texte du nom) */
+function correspondRecherche(c, recherche) {
+  const q = sansAccents(recherche).trim();
+  if (!q) return true;
+  const chiffres = q.replace(/\s/g, "");
+  if (/^\d+$/.test(chiffres) && String(c.id || "").includes(chiffres)) return true;
+  return sansAccents(c.name).includes(q);
+}
+
+/* Lot 533 — numéro Facebook de l'objet (campagne, ensemble, publicité), copiable d'un clic */
+function NumeroObjet({ id }) {
+  const copier = () => {
+    navigator.clipboard?.writeText(String(id)).then(() => toast.success("Numéro copié")).catch(() => {});
+  };
+  return (
+    <button type="button" onClick={copier} title="Copier le numéro" data-testid={`meta-numero-${id}`}
+      className="text-[11px] font-mono text-slate-700 bg-slate-100 border border-slate-400 rounded px-1.5 py-0.5 hover:bg-slate-200">
+      N° {id}
+    </button>
+  );
+}
+
 /* Lot 532 — Lien « Ouvrir sur Facebook » d'une campagne, d'un ensemble ou d'une publicité */
 function LienFacebook({ compte, niveau, id }) {
   return (
@@ -934,6 +959,8 @@ function CampagnesAds({ compte, devise, datePreset, pages, enFcfa, actualisation
   const [envoiGroupe, setEnvoiGroupe] = useState(false);
   const [erreursStatut, setErreursStatut] = useState({});
   const noterErreur = (id, detail) => setErreursStatut((e) => ({ ...e, [id]: detail }));
+  // Lot 533 — recherche par numéro de campagne ou par texte du nom
+  const [recherche, setRecherche] = useState("");
 
   const charger = useCallback(async () => {
     if (!compte) return;
@@ -949,10 +976,12 @@ function CampagnesAds({ compte, devise, datePreset, pages, enFcfa, actualisation
   }, [compte, datePreset]);
   useEffect(() => { charger(); }, [charger, actualisation]);
   // Changement de compte ou de filtre : la sélection repart de zéro
-  useEffect(() => { setCoches([]); }, [compte, filtre]);
+  useEffect(() => { setCoches([]); }, [compte, filtre, recherche]);
 
+  // Lot 533 — campagnes qui correspondent à la recherche (numéro ou nom, sans tenir compte des majuscules ni accents)
+  const trouvees = campagnes.filter((c) => correspondRecherche(c, recherche));
   // Lot 532 — campagnes visibles avec le filtre choisi (les cases « Tout cocher » ne portent que sur elles)
-  const visibles = campagnes.filter((c) => filtre === "toutes" || familleCampagne(c) === filtre);
+  const visibles = trouvees.filter((c) => filtre === "toutes" || familleCampagne(c) === filtre);
   const toutCoche = visibles.length > 0 && visibles.every((c) => coches.includes(c.id));
   const basculerTout = () => setCoches(toutCoche ? [] : visibles.map((c) => c.id));
   const basculerUne = (id) => setCoches((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
@@ -1005,11 +1034,23 @@ function CampagnesAds({ compte, devise, datePreset, pages, enFcfa, actualisation
           <p className="sm:col-span-3 text-[11px] text-slate-500">La campagne est créée en pause. Le budget se règle dans ses ensembles de publicités.</p>
         </div>
       )}
+      {/* Lot 533 — recherche par numéro de campagne ou texte du nom */}
+      {!chargement && !erreur && campagnes.length > 0 && (
+        <div className="flex items-center gap-2">
+          <input
+            type="search" value={recherche} onChange={(e) => setRecherche(e.target.value)}
+            placeholder="Rechercher une campagne : numéro ou texte du nom…"
+            className="w-full sm:max-w-md px-3 py-1.5 border border-slate-400 rounded-lg text-sm"
+            data-testid="meta-ads-recherche"
+          />
+          {recherche && <span className="text-xs text-slate-500 whitespace-nowrap">{trouvees.length} / {campagnes.length} campagne(s)</span>}
+        </div>
+      )}
       {/* Lot 531 — onglets de filtre par statut, avec le nombre de campagnes de chaque famille */}
       {!chargement && !erreur && campagnes.length > 0 && (
         <div className="flex flex-wrap gap-1 border-b border-slate-300" data-testid="meta-ads-filtres">
           {FILTRES_CAMPAGNES.map(([cle, libelle]) => {
-            const n = cle === "toutes" ? campagnes.length : campagnes.filter((c) => familleCampagne(c) === cle).length;
+            const n = cle === "toutes" ? trouvees.length : trouvees.filter((c) => familleCampagne(c) === cle).length;
             const actif = filtre === cle;
             return (
               <button key={cle} type="button" onClick={() => setFiltre(cle)}
@@ -1024,7 +1065,7 @@ function CampagnesAds({ compte, devise, datePreset, pages, enFcfa, actualisation
       {chargement ? <Loader2 className="h-5 w-5 animate-spin text-blue-500" /> : erreur ? <BlocErreur texte={erreur} /> : campagnes.length === 0 ? (
         <p className="text-xs text-slate-400 italic">Aucune campagne sur ce compte.</p>
       ) : visibles.length === 0 ? (
-        <p className="text-xs text-slate-400 italic">Aucune campagne dans cette catégorie.</p>
+        <p className="text-xs text-slate-400 italic">{recherche ? `Aucune campagne ne correspond à « ${recherche} » dans cette catégorie.` : "Aucune campagne dans cette catégorie."}</p>
       ) : (
         /* Lot 532 — barre de sélection : Tout cocher / décocher, puis pause ou activation groupée */
         <div className="flex flex-wrap items-center gap-3 bg-slate-50 border border-slate-400 rounded-lg px-3 py-2 text-sm" data-testid="meta-ads-selection">
@@ -1053,6 +1094,7 @@ function CampagnesAds({ compte, devise, datePreset, pages, enFcfa, actualisation
             </button>
             <Pastille statut={c.effective_status || c.status} />
             <span className="text-xs text-slate-500">{OBJECTIFS.find((o) => o.v === c.objective)?.l || c.objective}</span>
+            <NumeroObjet id={c.id} />
             <span className="ml-auto inline-flex items-center gap-3">
               <LienFacebook compte={compte} niveau="campaigns" id={c.id} />
               <BoutonStatut objet={c} onChange={charger} onErreur={noterErreur} />
@@ -1140,6 +1182,7 @@ function EnsemblesAds({ compte, campagne, devise, datePreset, pages, enFcfa }) {
             <Pastille statut={e.effective_status || e.status} />
             {e.daily_budget && <span className="text-slate-500">Budget/jour : {fmtNombre(depuisMeta(e.daily_budget, devise))} {devise} {fmtFcfa(enFcfa(depuisMeta(e.daily_budget, devise)))}</span>}
             <span className="ml-auto inline-flex items-center gap-3">
+              <NumeroObjet id={e.id} />
               <LienFacebook compte={compte} niveau="adsets" id={e.id} />
               <BoutonStatut objet={e} onChange={charger} onErreur={noterErreur} />
             </span>
@@ -1227,6 +1270,7 @@ function PublicitesAds({ compte, ensemble, devise, datePreset, pages, enFcfa }) 
             <span className="font-semibold text-slate-800">{a.name}</span>
             <Pastille statut={a.effective_status || a.status} />
             <span className="ml-auto inline-flex items-center gap-3">
+              <NumeroObjet id={a.id} />
               <LienFacebook compte={compte} niveau="ads" id={a.id} />
               <BoutonStatut objet={a} onChange={charger} onErreur={noterErreur} />
             </span>

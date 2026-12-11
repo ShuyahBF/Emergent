@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "529"
-LOT_LIBELLE = "Page Meta : commentaires des posts Facebook lisibles avec réponse au nom de la Page, et erreurs de Facebook expliquées (connexion expirée → se reconnecter)."
+LOT = "530"
+LOT_LIBELLE = "Page Meta : réponse aux messages Messenger, campagnes / ensembles / publicités Ads (création et suivi), solde et incidents de paiement des comptes en FCFA, un seul bouton Actualiser."

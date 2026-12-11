@@ -13,10 +13,11 @@ import {
 import { toast } from "sonner";
 import { LocalMediaImporter } from "@/components/LocalMediaImporter";
 
-import { RefreshCw as Ico15RefreshCw } from "lucide-react";
 export default function MetaIntegration() {
   const [params, setParams] = useSearchParams();
   const [status, setStatus] = useState(null);
+  // Lot 530 — compteur incrémenté par « Actualiser » : chaque onglet recharge ses données quand il change
+  const [actualisation, setActualisation] = useState(0);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("pages");
 
@@ -113,7 +114,8 @@ export default function MetaIntegration() {
           </div>
         </div>
         <div className="flex gap-2">
-          <button onClick={load} className="inline-flex items-center gap-1 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-sm" data-testid="meta-refresh-btn">
+          {/* Lot 530 — bouton Actualiser UNIQUE : état de la connexion + contenu de l'onglet ouvert */}
+          <button onClick={() => { load(); setActualisation((n) => n + 1); }} className="inline-flex items-center gap-1 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-sm" data-testid="meta-refresh-btn">
             <RefreshCw className="h-4 w-4" /> Actualiser
           </button>
           {status.connected ? (
@@ -148,9 +150,9 @@ export default function MetaIntegration() {
         </div>
       ) : (
         <>
-          {tab === "pages" && f.meta_pages && <PagesTab status={status} reload={load} />}
-          {tab === "messenger" && f.meta_messenger && <MessengerTab status={status} />}
-          {tab === "ads" && f.meta_ads && <AdsTab status={status} />}
+          {tab === "pages" && f.meta_pages && <PagesTab status={status} reload={load} actualisation={actualisation} />}
+          {tab === "messenger" && f.meta_messenger && <MessengerTab status={status} actualisation={actualisation} />}
+          {tab === "ads" && f.meta_ads && <AdsTab status={status} actualisation={actualisation} />}
         </>
       )}
     </div>
@@ -249,7 +251,7 @@ function CommentairesPost({ pageId, postId }) {
   );
 }
 
-function PagesTab({ status, reload }) {
+function PagesTab({ status, reload, actualisation }) {
   const [selPage, setSelPage] = useState(status.pages?.[0]?.page_id || "");
   const [posts, setPosts] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -274,7 +276,7 @@ function PagesTab({ status, reload }) {
       toast.error(msg);
     } finally { setBusy(false); }
   }, [selPage]);
-  useEffect(() => { loadPosts(); }, [loadPosts]);
+  useEffect(() => { loadPosts(); }, [loadPosts, actualisation]);
 
   const publish = async () => {
     if (!composer.message.trim()) return toast.warning("Saisissez un message");
@@ -369,7 +371,6 @@ function PagesTab({ status, reload }) {
       <div>
         <h3 className="text-sm font-semibold mb-2 flex items-center justify-between">
           <span>Derniers posts</span>
-          <button onClick={loadPosts} className="text-xs text-blue-600 hover:underline"><Ico15RefreshCw className="inline-block h-4 w-4 shrink-0 mr-1" aria-hidden="true" />Actualiser</button>
         </h3>
         {busy ? <Loader2 className="h-5 w-5 animate-spin text-blue-500" /> : erreurPosts ? (
           <div className="flex items-start gap-2 p-3 rounded-lg border border-red-600 bg-red-50 text-xs text-red-800" data-testid="meta-posts-erreur">
@@ -411,21 +412,33 @@ function PagesTab({ status, reload }) {
 }
 
 // -------- Messenger tab ----------
-function MessengerTab({ status }) {
+/*
+ * Lot 530 — Messenger : liste des conversations de la Page choisie ; un clic ouvre le fil
+ * (messages du plus ancien au plus récent) avec une zone de réponse au nom de la Page.
+ * Règle Facebook : une réponse standard n'est possible que dans les 24 h qui suivent le
+ * dernier message de la personne (le serveur affiche alors un message clair).
+ */
+function MessengerTab({ status, actualisation }) {
   const [selPage, setSelPage] = useState(status.pages?.[0]?.page_id || "");
   const [convos, setConvos] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [erreur, setErreur] = useState("");
+  const [ouverte, setOuverte] = useState(null);      // conversation dont le fil est affiché
 
   const load = useCallback(async () => {
     if (!selPage) return;
     setBusy(true);
+    setErreur("");
     try {
       const r = await apiClient.get(`/me/meta/messenger/conversations?page_id=${selPage}&limit=20`);
       setConvos(r.data?.data || []);
-    } catch (err) { toast.error(err?.response?.data?.detail || "Erreur conversations"); }
-    finally { setBusy(false); }
+    } catch (err) {
+      setConvos([]);
+      setErreur(err?.response?.data?.detail || "Erreur conversations");
+    } finally { setBusy(false); }
   }, [selPage]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, actualisation]);
+  useEffect(() => { setOuverte(null); }, [selPage]);
 
   if (!status.pages?.length) {
     return <div className="p-6 text-sm text-slate-500 text-center bg-slate-50 rounded-lg">Aucune Page connectée — pas d'inbox Messenger disponible.</div>;
@@ -435,66 +448,197 @@ function MessengerTab({ status }) {
     <div className="space-y-4" data-testid="meta-messenger-tab">
       <div className="flex items-center gap-2">
         <label className="text-sm text-slate-600">Page :</label>
-        <select value={selPage} onChange={(e) => setSelPage(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm">
+        <select value={selPage} onChange={(e) => setSelPage(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm font-semibold text-blue-950">
           {status.pages.map((p) => <option key={p.page_id} value={p.page_id}>{p.name}</option>)}
         </select>
-        <button onClick={load} className="ml-auto text-xs text-blue-600 hover:underline"><Ico15RefreshCw className="inline-block h-4 w-4 shrink-0 mr-1" aria-hidden="true" />Actualiser</button>
       </div>
-      {busy ? <Loader2 className="h-5 w-5 animate-spin text-blue-500" /> : convos.length === 0 ? (
+      {busy ? <Loader2 className="h-5 w-5 animate-spin text-blue-500" /> : erreur ? (
+        <BlocErreur texte={erreur} />
+      ) : convos.length === 0 ? (
         <p className="text-sm text-slate-400 italic">Aucune conversation récente.</p>
       ) : (
-        <div className="space-y-2">
-          {convos.map((c) => {
-            const lastMsg = c.messages?.data?.[0];
-            const participant = c.participants?.data?.[0];
+        <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-4">
+          {/* Liste des conversations */}
+          <div className="space-y-2">
+            {convos.map((c) => {
+              const lastMsg = c.messages?.data?.[0];
+              // L'interlocuteur est le participant qui n'est pas la Page elle-même
+              const participant = (c.participants?.data || []).find((p) => p.id !== selPage) || c.participants?.data?.[0];
+              const active = ouverte?.id === c.id;
+              return (
+                <button
+                  key={c.id} type="button"
+                  onClick={() => setOuverte({ id: c.id, participant })}
+                  className={`w-full text-left bg-white border rounded-lg p-3 ${active ? "border-blue-600 ring-1 ring-blue-600" : "border-slate-200 hover:border-blue-400"}`}
+                  data-testid={`meta-convo-${c.id}`}
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-slate-800">{participant?.name || "Inconnu"}</span>
+                    <span className="text-slate-500">{c.updated_time ? new Date(c.updated_time).toLocaleString("fr-FR") : ""}</span>
+                  </div>
+                  {lastMsg && <p className="mt-1 text-sm text-slate-600 truncate">{lastMsg.message || <em>(média)</em>}</p>}
+                  <p className="text-[10px] text-slate-400 mt-1">{c.message_count || 0} message(s)</p>
+                </button>
+              );
+            })}
+          </div>
+          {/* Fil de la conversation choisie */}
+          {ouverte ? (
+            <FilMessenger key={ouverte.id} pageId={selPage} conversation={ouverte} actualisation={actualisation} onEnvoye={load} />
+          ) : (
+            <div className="rounded-lg border border-dashed border-slate-400 p-6 text-sm text-slate-500 text-center">
+              Choisissez une conversation pour lire les messages et répondre.
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* Lot 530 — Fil d'une conversation Messenger + réponse au nom de la Page */
+function FilMessenger({ pageId, conversation, actualisation, onEnvoye }) {
+  const [messages, setMessages] = useState([]);
+  const [chargement, setChargement] = useState(true);
+  const [erreur, setErreur] = useState("");
+  const [texte, setTexte] = useState("");
+  const [envoi, setEnvoi] = useState(false);
+
+  const charger = useCallback(async () => {
+    setChargement(true);
+    setErreur("");
+    try {
+      const r = await apiClient.get(`/me/meta/messenger/conversations/${conversation.id}/messages?page_id=${pageId}&limit=30`);
+      // Meta renvoie les plus récents d'abord : on les remet dans l'ordre de lecture
+      setMessages([...(r.data?.data || [])].reverse());
+    } catch (err) {
+      setErreur(err?.response?.data?.detail || "Messages illisibles");
+    } finally { setChargement(false); }
+  }, [conversation.id, pageId]);
+  useEffect(() => { charger(); }, [charger, actualisation]);
+
+  const envoyer = async () => {
+    const t = texte.trim();
+    if (!t) return toast.warning("Saisissez un message");
+    if (!conversation.participant?.id) return toast.error("Destinataire introuvable");
+    setEnvoi(true);
+    try {
+      await apiClient.post("/me/meta/messenger/send", { page_id: pageId, recipient_id: conversation.participant.id, text: t });
+      toast.success("Message envoyé");
+      setTexte("");
+      charger();
+      onEnvoye?.();
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || "Message non envoyé");
+    } finally { setEnvoi(false); }
+  };
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-lg p-3 flex flex-col gap-3" data-testid="meta-fil-messenger">
+      <p className="text-sm font-semibold text-slate-800">{conversation.participant?.name || "Conversation"}</p>
+      {chargement ? <Loader2 className="h-5 w-5 animate-spin text-blue-500" /> : erreur ? <BlocErreur texte={erreur} /> : (
+        <div className="max-h-96 overflow-y-auto space-y-2 pr-1">
+          {messages.map((m) => {
+            const dePage = m.from?.id === pageId;      // message envoyé par la Page → aligné à droite
             return (
-              <div key={c.id} className="bg-white border border-slate-200 rounded-lg p-3" data-testid={`meta-convo-${c.id}`}>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-slate-800">{participant?.name || "Inconnu"}</span>
-                  <span className="text-slate-500">{c.updated_time ? new Date(c.updated_time).toLocaleString("fr-FR") : ""}</span>
+              <div key={m.id} className={`flex ${dePage ? "justify-end" : "justify-start"}`}>
+                <div className={`max-w-[80%] rounded-lg px-3 py-2 text-sm border ${dePage ? "bg-blue-600 text-white border-blue-700" : "bg-slate-50 text-slate-800 border-slate-300"}`}>
+                  <p className="whitespace-pre-wrap">{m.message || <em className="opacity-70">(pièce jointe)</em>}</p>
+                  <p className={`mt-1 text-[10px] ${dePage ? "text-blue-100" : "text-slate-400"}`}>
+                    {m.from?.name} · {m.created_time ? new Date(m.created_time).toLocaleString("fr-FR") : ""}
+                  </p>
                 </div>
-                {lastMsg && <p className="mt-1 text-sm text-slate-600 truncate">{lastMsg.message || <em>(média)</em>}</p>}
-                <p className="text-[10px] text-slate-400 mt-1">{c.message_count || 0} message(s)</p>
               </div>
             );
           })}
+          {!messages.length && <p className="text-xs text-slate-400 italic">Aucun message.</p>}
         </div>
       )}
-      <p className="text-xs text-slate-400 italic">
-        💬 L'envoi de messages depuis cette inbox sera activé dans la prochaine itération. Pour l'instant, utilisez Meta Business Suite pour répondre.
-      </p>
+      <div className="flex gap-2">
+        <textarea
+          value={texte} onChange={(e) => setTexte(e.target.value)} rows={2}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); envoyer(); } }}
+          placeholder="Répondre au nom de la Page… (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)"
+          className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm"
+          data-testid="meta-messenger-reponse"
+        />
+        <button type="button" onClick={envoyer} disabled={envoi} className="self-end inline-flex items-center gap-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-3 py-2 rounded-lg text-sm" data-testid="meta-messenger-envoyer">
+          <Send className="h-4 w-4" /> Envoyer
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* Bloc d'erreur rouge commun (message de Facebook traduit par le serveur) */
+function BlocErreur({ texte }) {
+  return (
+    <div className="flex items-start gap-2 p-3 rounded-lg border border-red-600 bg-red-50 text-xs text-red-800">
+      <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" /><span>{texte}</span>
     </div>
   );
 }
 
 // -------- Ads tab ----------
-function AdsTab({ status }) {
+// Lot 530 — formats d'affichage des montants (devise du compte + équivalent FCFA)
+const fmtNombre = (n, dec = 2) => (n === null || n === undefined || n === "" ? "-" : Number(n).toLocaleString("fr-FR", { maximumFractionDigits: dec }));
+const fmtFcfa = (n) => (n === null || n === undefined ? "" : `≈ ${Number(n).toLocaleString("fr-FR")} FCFA`);
+// Montant Meta en plus petite unité (centimes) -> unités de la devise (FCFA et devises sans décimales : offset 1)
+const SANS_DECIMALES = ["XOF", "XAF", "JPY", "KRW", "CLP", "COP", "CRC", "HUF", "ISK", "IDR", "PYG", "TWD", "VND"];
+const depuisMeta = (v, devise) => (v === undefined || v === null || v === "" ? null : Number(v) / (SANS_DECIMALES.includes((devise || "").toUpperCase()) ? 1 : 100));
+const OBJECTIFS = [
+  { v: "OUTCOME_TRAFFIC", l: "Trafic (visites du site / lien)" },
+  { v: "OUTCOME_AWARENESS", l: "Notoriété (portée)" },
+  { v: "OUTCOME_ENGAGEMENT", l: "Interactions (J'aime, commentaires)" },
+];
+const BOUTONS_ACTION = [
+  ["LEARN_MORE", "En savoir plus"], ["SHOP_NOW", "Acheter"], ["CONTACT_US", "Nous contacter"],
+  ["SIGN_UP", "S'inscrire"], ["BOOK_TRAVEL", "Réserver"], ["CALL_NOW", "Appeler"], ["MESSAGE_PAGE", "Envoyer un message"],
+];
+const COULEUR_STATUT = { ACTIVE: "bg-emerald-100 text-emerald-800 border-emerald-600", PAUSED: "bg-amber-100 text-amber-800 border-amber-600" };
+
+function AdsTab({ status, actualisation }) {
   const [selAcc, setSelAcc] = useState(status.ads_accounts?.[0]?.id || "");
   const [insights, setInsights] = useState(null);
+  const [resume, setResume] = useState(null);
+  const [erreurResume, setErreurResume] = useState("");
   const [busy, setBusy] = useState(false);
   const [datePreset, setDatePreset] = useState("last_7d");
+  const compte = status.ads_accounts.find((a) => a.id === selAcc) || {};
+  const devise = resume?.devise || compte.currency || "";
 
   const load = useCallback(async () => {
     if (!selAcc) return;
     setBusy(true);
-    try {
-      const r = await apiClient.get(`/me/meta/ads/accounts/${selAcc}/insights?date_preset=${datePreset}`);
-      setInsights(r.data?.data?.[0] || {});
-    } catch (err) { toast.error(err?.response?.data?.detail || "Erreur insights"); setInsights({}); }
-    finally { setBusy(false); }
+    setErreurResume("");
+    // Solde, dépenses, incidents de paiement (lot 530) et statistiques de la période, en parallèle
+    const [rRes, rIns] = await Promise.allSettled([
+      apiClient.get(`/me/meta/ads/accounts/${selAcc}/resume`),
+      apiClient.get(`/me/meta/ads/accounts/${selAcc}/insights?date_preset=${datePreset}`),
+    ]);
+    if (rRes.status === "fulfilled") setResume(rRes.value.data);
+    else { setResume(null); setErreurResume(rRes.reason?.response?.data?.detail || "Compte illisible"); }
+    setInsights(rIns.status === "fulfilled" ? (rIns.value.data?.data?.[0] || {}) : {});
+    setBusy(false);
   }, [selAcc, datePreset]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, actualisation]);
 
   if (!status.ads_accounts?.length) {
     return <div className="p-6 text-sm text-slate-500 text-center bg-slate-50 rounded-lg">Aucun compte publicitaire trouvé.</div>;
   }
 
+  const taux = resume?.taux_fcfa;
+  const enFcfa = (v) => (v === null || v === undefined || !taux ? null : Math.round(v * taux));
+
   return (
     <div className="space-y-4" data-testid="meta-ads-tab">
       <div className="flex flex-wrap items-center gap-2">
         <label className="text-sm text-slate-600">Compte Ads :</label>
-        <select value={selAcc} onChange={(e) => setSelAcc(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm" data-testid="meta-ads-account-select">
-          {status.ads_accounts.map((a) => <option key={a.id} value={a.id}>{a.name || a.id} ({a.currency})</option>)}
+        {/* Lot 530 — noms des comptes en bleu nuit et en gras */}
+        <select value={selAcc} onChange={(e) => setSelAcc(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm font-bold text-blue-950" data-testid="meta-ads-account-select">
+          {status.ads_accounts.map((a) => (
+            <option key={a.id} value={a.id} style={{ color: "#172554", fontWeight: 700 }}>{a.name || a.id} ({a.currency})</option>
+          ))}
         </select>
         <select value={datePreset} onChange={(e) => setDatePreset(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm">
           <option value="today">Aujourd'hui</option>
@@ -504,30 +648,348 @@ function AdsTab({ status }) {
           <option value="this_month">Ce mois</option>
         </select>
       </div>
-      {busy ? <Loader2 className="h-5 w-5 animate-spin text-blue-500" /> : insights ? (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <Stat label="Impressions" value={insights.impressions} />
-          <Stat label="Clics" value={insights.clicks} />
-          <Stat label="Dépenses" value={insights.spend ? `${insights.spend} ${status.ads_accounts.find((a) => a.id === selAcc)?.currency || ""}` : "-"} />
-          <Stat label="Portée" value={insights.reach} />
-          <Stat label="CTR" value={insights.ctr ? `${parseFloat(insights.ctr).toFixed(2)}%` : "-"} />
-          <Stat label="CPC" value={insights.cpc ? `${parseFloat(insights.cpc).toFixed(2)}` : "-"} />
-        </div>
-      ) : null}
-      <p className="text-xs text-slate-400 italic">
-        📊 Création de campagnes et ad sets disponibles via API. UI de création complète à venir dans Iter38i.
-      </p>
+
+      {busy ? <Loader2 className="h-5 w-5 animate-spin text-blue-500" /> : (
+        <>
+          {/* Lot 530 — Solde du compte et incidents de paiement */}
+          {erreurResume ? <BlocErreur texte={erreurResume} /> : resume && (
+            <div className={`rounded-lg border p-4 ${resume.statut?.incident ? "border-red-600 bg-red-50" : "border-emerald-600 bg-emerald-50"}`} data-testid="meta-ads-resume">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold text-blue-950">{resume.nom}</p>
+                <span className={`text-xs font-semibold px-2 py-0.5 rounded border ${resume.statut?.incident ? "bg-red-100 text-red-800 border-red-600" : "bg-emerald-100 text-emerald-800 border-emerald-600"}`}>
+                  {resume.statut?.libelle}
+                </span>
+              </div>
+              {resume.statut?.incident && (
+                <p className="mt-2 flex items-start gap-2 text-sm text-red-800" data-testid="meta-ads-incident">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>
+                    {resume.statut.paiement ? "Incident de paiement : " : "Attention : "}
+                    {resume.statut.libelle}{resume.statut.raison ? ` — ${resume.statut.raison}` : ""}.
+                    {resume.statut.paiement && " Régularisez le moyen de paiement dans Meta Business Suite → Facturation."}
+                  </span>
+                </p>
+              )}
+              <div className="mt-3 grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <MontantCompte libelle="Solde en cours (dû, non facturé)" m={resume.solde} devise={resume.devise} />
+                <MontantCompte libelle="Dépensé depuis l'ouverture" m={resume.depense_totale} devise={resume.devise} />
+                <MontantCompte libelle="Plafond de dépenses" m={resume.plafond} devise={resume.devise} vide="Aucun plafond" />
+                <MontantCompte libelle="Reste avant le plafond" m={resume.reste_plafond} devise={resume.devise} vide="-" />
+              </div>
+              <p className="mt-2 text-[11px] text-slate-500">
+                {resume.prepaye ? "Compte prépayé. " : ""}
+                {resume.moyen_paiement ? `Moyen de paiement : ${resume.moyen_paiement}. ` : ""}
+                {resume.taux_fcfa && resume.devise !== "XOF" ? `Conversion : 1 ${resume.devise} = ${fmtNombre(resume.taux_fcfa, 3)} FCFA (taux réglé dans Paramètres → Services à renouveler).` : ""}
+                {!resume.taux_fcfa ? `Pas de taux de conversion pour ${resume.devise} : à ajouter dans Paramètres → Services à renouveler.` : ""}
+              </p>
+            </div>
+          )}
+
+          {insights && (
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <Stat label="Impressions" value={insights.impressions} />
+              <Stat label="Clics" value={insights.clicks} />
+              <Stat label="Dépenses" value={insights.spend ? `${fmtNombre(insights.spend)} ${devise}` : "-"} sous={fmtFcfa(enFcfa(insights.spend))} />
+              <Stat label="Portée" value={insights.reach} />
+              <Stat label="CTR" value={insights.ctr ? `${parseFloat(insights.ctr).toFixed(2)}%` : "-"} />
+              <Stat label="CPC" value={insights.cpc ? `${parseFloat(insights.cpc).toFixed(2)} ${devise}` : "-"} sous={fmtFcfa(enFcfa(insights.cpc))} />
+            </div>
+          )}
+
+          <CampagnesAds compte={selAcc} devise={devise} datePreset={datePreset} pages={status.pages || []} enFcfa={enFcfa} actualisation={actualisation} />
+        </>
+      )}
     </div>
   );
 }
 
-function Stat({ label, value }) {
+function MontantCompte({ libelle, m, devise, vide = "-" }) {
+  return (
+    <div className="bg-white border border-slate-300 rounded-lg p-3">
+      <p className="text-[11px] text-slate-500 uppercase tracking-wider">{libelle}</p>
+      <p className="text-lg font-bold text-slate-800 tabular-nums">{m && m.valeur !== null && m.valeur !== undefined ? `${fmtNombre(m.valeur)} ${devise}` : vide}</p>
+      {m?.fcfa !== null && m?.fcfa !== undefined && <p className="text-xs text-slate-600 tabular-nums">{fmtFcfa(m.fcfa)}</p>}
+    </div>
+  );
+}
+
+/* Statistiques d'un objet (campagne, ensemble, pub) sur la période choisie */
+function StatsLigne({ ins, devise, enFcfa }) {
+  const i = ins?.data?.[0];
+  if (!i) return <span className="text-slate-400">Aucune diffusion sur la période</span>;
+  return (
+    <span className="tabular-nums">
+      {fmtNombre(i.spend)} {devise} {enFcfa(Number(i.spend)) !== null && <span className="text-slate-500">({fmtFcfa(enFcfa(Number(i.spend)))})</span>}
+      {" · "}{fmtNombre(i.impressions, 0)} impr. · {fmtNombre(i.clicks, 0)} clics · portée {fmtNombre(i.reach, 0)}
+    </span>
+  );
+}
+
+/* Bouton Activer / Mettre en pause commun aux campagnes, ensembles et publicités */
+function BoutonStatut({ objet, onChange }) {
+  const [envoi, setEnvoi] = useState(false);
+  const actif = objet.status === "ACTIVE";
+  const basculer = async () => {
+    const cible = actif ? "PAUSED" : "ACTIVE";
+    if (cible === "ACTIVE" && !window.confirm(`Activer « ${objet.name} » ? La diffusion (et la dépense) commencera.`)) return;
+    setEnvoi(true);
+    try {
+      await apiClient.post(`/me/meta/ads/objets/${objet.id}/status`, { status: cible });
+      toast.success(cible === "ACTIVE" ? "Activé" : "Mis en pause");
+      onChange?.();
+    } catch (err) { toast.error(err?.response?.data?.detail || "Statut non modifié"); }
+    finally { setEnvoi(false); }
+  };
+  return (
+    <button type="button" onClick={basculer} disabled={envoi} className={`text-xs px-2 py-0.5 rounded border font-medium disabled:opacity-50 ${actif ? "border-amber-600 text-amber-800 hover:bg-amber-50" : "border-emerald-600 text-emerald-800 hover:bg-emerald-50"}`}>
+      {actif ? "Mettre en pause" : "Activer"}
+    </button>
+  );
+}
+
+function Pastille({ statut }) {
+  return <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${COULEUR_STATUT[statut] || "bg-slate-100 text-slate-700 border-slate-500"}`}>{statut || "?"}</span>;
+}
+
+/* Lot 530 — Campagnes du compte : liste + création ; chaque campagne s'ouvre sur ses ensembles de publicités */
+function CampagnesAds({ compte, devise, datePreset, pages, enFcfa, actualisation }) {
+  const [campagnes, setCampagnes] = useState([]);
+  const [chargement, setChargement] = useState(false);
+  const [erreur, setErreur] = useState("");
+  const [ouverte, setOuverte] = useState(null);
+  const [form, setForm] = useState(null);           // formulaire « Nouvelle campagne » (null = fermé)
+
+  const charger = useCallback(async () => {
+    if (!compte) return;
+    setChargement(true);
+    setErreur("");
+    try {
+      const r = await apiClient.get(`/me/meta/ads/accounts/${compte}/campaigns?date_preset=${datePreset}`);
+      setCampagnes(r.data?.data || []);
+    } catch (err) {
+      setCampagnes([]);
+      setErreur(err?.response?.data?.detail || "Campagnes illisibles");
+    } finally { setChargement(false); }
+  }, [compte, datePreset]);
+  useEffect(() => { charger(); }, [charger, actualisation]);
+
+  const creer = async () => {
+    if (!form.name.trim()) return toast.warning("Nom de la campagne requis");
+    try {
+      await apiClient.post("/me/meta/ads/campaigns", { ad_account_id: compte, name: form.name.trim(), objective: form.objective, status: "PAUSED" });
+      toast.success("Campagne créée (en pause) : ajoutez-lui un ensemble de publicités");
+      setForm(null);
+      charger();
+    } catch (err) { toast.error(err?.response?.data?.detail || "Campagne non créée"); }
+  };
+
+  return (
+    <div className="space-y-3" data-testid="meta-ads-campagnes">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold">Campagnes</h3>
+        <button type="button" onClick={() => setForm(form ? null : { name: "", objective: "OUTCOME_TRAFFIC" })} className="inline-flex items-center gap-1 text-sm bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg" data-testid="meta-ads-nouvelle-campagne">
+          <Plus className="h-4 w-4" /> Nouvelle campagne
+        </button>
+      </div>
+      {form && (
+        <div className="bg-white border border-blue-600 rounded-lg p-3 grid sm:grid-cols-[1fr_1fr_auto] gap-2">
+          <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Nom de la campagne" className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm" />
+          <select value={form.objective} onChange={(e) => setForm({ ...form, objective: e.target.value })} className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm">
+            {OBJECTIFS.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
+          </select>
+          <button type="button" onClick={creer} className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg text-sm">Créer</button>
+          <p className="sm:col-span-3 text-[11px] text-slate-500">La campagne est créée en pause. Le budget se règle dans ses ensembles de publicités.</p>
+        </div>
+      )}
+      {chargement ? <Loader2 className="h-5 w-5 animate-spin text-blue-500" /> : erreur ? <BlocErreur texte={erreur} /> : campagnes.length === 0 ? (
+        <p className="text-xs text-slate-400 italic">Aucune campagne sur ce compte.</p>
+      ) : campagnes.map((c) => (
+        <div key={c.id} className="bg-white border border-slate-300 rounded-lg p-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setOuverte(ouverte === c.id ? null : c.id)} className="font-semibold text-blue-950 hover:underline text-left">
+              {ouverte === c.id ? "▲" : "▼"} {c.name}
+            </button>
+            <Pastille statut={c.effective_status || c.status} />
+            <span className="text-xs text-slate-500">{OBJECTIFS.find((o) => o.v === c.objective)?.l || c.objective}</span>
+            <span className="ml-auto"><BoutonStatut objet={c} onChange={charger} /></span>
+          </div>
+          <p className="mt-1 text-xs text-slate-600"><StatsLigne ins={c.insights} devise={devise} enFcfa={enFcfa} /></p>
+          {ouverte === c.id && <EnsemblesAds compte={compte} campagne={c} devise={devise} datePreset={datePreset} pages={pages} enFcfa={enFcfa} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* Lot 530 — Ensembles de publicités d'une campagne : liste + création (budget quotidien, pays, âges, dates) */
+function EnsemblesAds({ compte, campagne, devise, datePreset, pages, enFcfa }) {
+  const [ensembles, setEnsembles] = useState([]);
+  const [chargement, setChargement] = useState(true);
+  const [erreur, setErreur] = useState("");
+  const [ouvert, setOuvert] = useState(null);
+  const [form, setForm] = useState(null);
+
+  const charger = useCallback(async () => {
+    setChargement(true);
+    setErreur("");
+    try {
+      const r = await apiClient.get(`/me/meta/ads/campaigns/${campagne.id}/adsets?date_preset=${datePreset}`);
+      setEnsembles(r.data?.data || []);
+    } catch (err) { setErreur(err?.response?.data?.detail || "Ensembles illisibles"); }
+    finally { setChargement(false); }
+  }, [campagne.id, datePreset]);
+  useEffect(() => { charger(); }, [charger]);
+
+  const creer = async () => {
+    const budget = parseFloat(String(form.daily_budget).replace(",", "."));
+    if (!form.name.trim() || !(budget > 0)) return toast.warning("Nom et budget quotidien requis");
+    try {
+      await apiClient.post("/me/meta/ads/adsets", {
+        ad_account_id: compte, campaign_id: campagne.id, objective: campagne.objective, name: form.name.trim(),
+        daily_budget: budget, currency: devise,
+        countries: form.countries.split(/[ ,;]+/).filter(Boolean),
+        age_min: Number(form.age_min) || 18, age_max: Number(form.age_max) || 65,
+        start_time: form.start_time ? new Date(form.start_time).toISOString() : null,
+        end_time: form.end_time ? new Date(form.end_time).toISOString() : null,
+        status: "PAUSED",
+      });
+      toast.success("Ensemble créé (en pause) : ajoutez-lui une publicité");
+      setForm(null);
+      charger();
+    } catch (err) { toast.error(err?.response?.data?.detail || "Ensemble non créé"); }
+  };
+
+  return (
+    <div className="mt-3 ml-3 pl-3 border-l-2 border-blue-600 space-y-2">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-semibold text-slate-700">Ensembles de publicités</p>
+        <button type="button" onClick={() => setForm(form ? null : { name: "", daily_budget: "", countries: "BF", age_min: 18, age_max: 65, start_time: "", end_time: "" })} className="text-xs text-blue-700 hover:underline">
+          <Plus className="inline h-3 w-3" /> Nouvel ensemble
+        </button>
+      </div>
+      {form && (
+        <div className="bg-slate-50 border border-blue-600 rounded-lg p-3 grid sm:grid-cols-2 gap-2 text-xs">
+          <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Nom de l'ensemble" className="px-2 py-1 border border-slate-300 rounded-lg" />
+          <input value={form.daily_budget} onChange={(e) => setForm({ ...form, daily_budget: e.target.value })} placeholder={`Budget quotidien (${devise})`} inputMode="decimal" className="px-2 py-1 border border-slate-300 rounded-lg" />
+          <input value={form.countries} onChange={(e) => setForm({ ...form, countries: e.target.value })} placeholder="Pays (codes : BF, CI, ML…)" className="px-2 py-1 border border-slate-300 rounded-lg" />
+          <div className="flex items-center gap-1">
+            Âge <input type="number" min={13} max={65} value={form.age_min} onChange={(e) => setForm({ ...form, age_min: e.target.value })} className="w-16 px-2 py-1 border border-slate-300 rounded-lg" />
+            à <input type="number" min={13} max={65} value={form.age_max} onChange={(e) => setForm({ ...form, age_max: e.target.value })} className="w-16 px-2 py-1 border border-slate-300 rounded-lg" /> ans
+          </div>
+          <label className="flex items-center gap-1">Début <input type="datetime-local" value={form.start_time} onChange={(e) => setForm({ ...form, start_time: e.target.value })} className="flex-1 px-2 py-1 border border-slate-300 rounded-lg" /></label>
+          <label className="flex items-center gap-1">Fin <input type="datetime-local" value={form.end_time} onChange={(e) => setForm({ ...form, end_time: e.target.value })} className="flex-1 px-2 py-1 border border-slate-300 rounded-lg" /></label>
+          <button type="button" onClick={creer} className="sm:col-span-2 bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg">Créer l'ensemble (en pause)</button>
+        </div>
+      )}
+      {chargement ? <Loader2 className="h-4 w-4 animate-spin text-blue-500" /> : erreur ? <BlocErreur texte={erreur} /> : ensembles.length === 0 ? (
+        <p className="text-xs text-slate-400 italic">Aucun ensemble de publicités.</p>
+      ) : ensembles.map((e) => (
+        <div key={e.id} className="bg-white border border-slate-300 rounded-lg p-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setOuvert(ouvert === e.id ? null : e.id)} className="font-semibold text-blue-950 hover:underline">
+              {ouvert === e.id ? "▲" : "▼"} {e.name}
+            </button>
+            <Pastille statut={e.effective_status || e.status} />
+            {e.daily_budget && <span className="text-slate-500">Budget/jour : {fmtNombre(depuisMeta(e.daily_budget, devise))} {devise} {fmtFcfa(enFcfa(depuisMeta(e.daily_budget, devise)))}</span>}
+            <span className="ml-auto"><BoutonStatut objet={e} onChange={charger} /></span>
+          </div>
+          <p className="mt-1 text-slate-600"><StatsLigne ins={e.insights} devise={devise} enFcfa={enFcfa} /></p>
+          {ouvert === e.id && <PublicitesAds compte={compte} ensemble={e} devise={devise} datePreset={datePreset} pages={pages} enFcfa={enFcfa} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* Lot 530 — Publicités d'un ensemble : liste + création (Page, texte, lien, image, bouton d'action) */
+function PublicitesAds({ compte, ensemble, devise, datePreset, pages, enFcfa }) {
+  const [pubs, setPubs] = useState([]);
+  const [chargement, setChargement] = useState(true);
+  const [erreur, setErreur] = useState("");
+  const [form, setForm] = useState(null);
+  const [envoi, setEnvoi] = useState(false);
+
+  const charger = useCallback(async () => {
+    setChargement(true);
+    setErreur("");
+    try {
+      const r = await apiClient.get(`/me/meta/ads/adsets/${ensemble.id}/ads?date_preset=${datePreset}`);
+      setPubs(r.data?.data || []);
+    } catch (err) { setErreur(err?.response?.data?.detail || "Publicités illisibles"); }
+    finally { setChargement(false); }
+  }, [ensemble.id, datePreset]);
+  useEffect(() => { charger(); }, [charger]);
+
+  const creer = async () => {
+    if (!form.name.trim() || !form.message.trim() || !form.link.trim()) return toast.warning("Nom, texte et lien requis");
+    setEnvoi(true);
+    try {
+      await apiClient.post("/me/meta/ads/ads", {
+        ad_account_id: compte, adset_id: ensemble.id, page_id: form.page_id, name: form.name.trim(),
+        message: form.message.trim(), link: form.link.trim(), image_url: form.image_url.trim() || null,
+        call_to_action: form.call_to_action, status: "PAUSED",
+      });
+      toast.success("Publicité créée (en pause) : activez-la quand elle est prête");
+      setForm(null);
+      charger();
+    } catch (err) { toast.error(err?.response?.data?.detail || "Publicité non créée"); }
+    finally { setEnvoi(false); }
+  };
+
+  return (
+    <div className="mt-2 ml-3 pl-3 border-l-2 border-emerald-600 space-y-2">
+      <div className="flex items-center justify-between">
+        <p className="font-semibold text-slate-700">Publicités</p>
+        <button type="button" onClick={() => setForm(form ? null : { name: "", page_id: pages[0]?.page_id || "", message: "", link: "", image_url: "", call_to_action: "LEARN_MORE" })} className="text-blue-700 hover:underline">
+          <Plus className="inline h-3 w-3" /> Nouvelle publicité
+        </button>
+      </div>
+      {form && (
+        <div className="bg-slate-50 border border-emerald-600 rounded-lg p-3 grid gap-2">
+          <div className="grid sm:grid-cols-2 gap-2">
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Nom de la publicité" className="px-2 py-1 border border-slate-300 rounded-lg" />
+            <select value={form.page_id} onChange={(e) => setForm({ ...form, page_id: e.target.value })} className="px-2 py-1 border border-slate-300 rounded-lg font-semibold text-blue-950">
+              {pages.map((p) => <option key={p.page_id} value={p.page_id}>{p.name}</option>)}
+            </select>
+          </div>
+          <textarea value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} rows={3} placeholder="Texte de la publicité" className="px-2 py-1 border border-slate-300 rounded-lg" />
+          <div className="grid sm:grid-cols-2 gap-2">
+            <input value={form.link} onChange={(e) => setForm({ ...form, link: e.target.value })} placeholder="Lien de destination (https://…)" className="px-2 py-1 border border-slate-300 rounded-lg" />
+            <select value={form.call_to_action} onChange={(e) => setForm({ ...form, call_to_action: e.target.value })} className="px-2 py-1 border border-slate-300 rounded-lg">
+              {BOUTONS_ACTION.map(([v, l]) => <option key={v} value={v}>Bouton : {l}</option>)}
+            </select>
+          </div>
+          <LocalMediaImporter accept="image" maxSizeMb={20} label="Importer une image locale" testIdPrefix="meta-ad-image-import"
+            onImported={(m) => setForm((f) => ({ ...f, image_url: m.public_url }))} />
+          <input value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} placeholder="… ou URL publique de l'image (https://…)" className="px-2 py-1 border border-slate-300 rounded-lg" />
+          <button type="button" onClick={creer} disabled={envoi} className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-3 py-1.5 rounded-lg">Créer la publicité (en pause)</button>
+        </div>
+      )}
+      {chargement ? <Loader2 className="h-4 w-4 animate-spin text-blue-500" /> : erreur ? <BlocErreur texte={erreur} /> : pubs.length === 0 ? (
+        <p className="text-slate-400 italic">Aucune publicité.</p>
+      ) : pubs.map((a) => (
+        <div key={a.id} className="bg-white border border-slate-300 rounded-lg p-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-slate-800">{a.name}</span>
+            <Pastille statut={a.effective_status || a.status} />
+            <span className="ml-auto"><BoutonStatut objet={a} onChange={charger} /></span>
+          </div>
+          <p className="mt-1 text-slate-600"><StatsLigne ins={a.insights} devise={devise} enFcfa={enFcfa} /></p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Stat({ label, value, sous }) {
   return (
     <div className="bg-white border border-slate-200 rounded-lg p-4">
       <p className="text-xs text-slate-500 uppercase tracking-wider">{label}</p>
       <p className="text-2xl font-display font-bold text-slate-800 mt-1 flex items-center gap-1">
         <BarChart3 className="h-5 w-5 text-blue-600" /> {value ?? "-"}
       </p>
+      {/* Lot 530 — équivalent en FCFA sous les montants */}
+      {sous && <p className="text-xs text-slate-600 mt-0.5 tabular-nums">{sous}</p>}
     </div>
   );
 }

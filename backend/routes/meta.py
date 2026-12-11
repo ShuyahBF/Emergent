@@ -102,6 +102,35 @@ class CampaignStatusPayload(BaseModel):
     status: str = Field(..., pattern="^(ACTIVE|PAUSED|ARCHIVED|DELETED)$")
 
 
+# Lot 530 — création d'un ensemble de publicités (budget quotidien, public, dates)
+class AdSetCreatePayload(BaseModel):
+    ad_account_id: str
+    campaign_id: str
+    name: str = Field(..., min_length=1, max_length=200)
+    objective: str = "OUTCOME_TRAFFIC"                         # objectif de la campagne parente
+    daily_budget: float = Field(..., gt=0)                     # en unités de la devise du compte (ex. 5.50 USD)
+    currency: str = "USD"
+    countries: List[str] = Field(default_factory=lambda: ["BF"])
+    age_min: int = Field(18, ge=13, le=65)
+    age_max: int = Field(65, ge=13, le=65)
+    start_time: Optional[str] = None                           # ISO 8601 ; vide = tout de suite
+    end_time: Optional[str] = None
+    status: str = Field("PAUSED", pattern="^(ACTIVE|PAUSED)$")
+
+
+# Lot 530 — création d'une publicité (visuel + texte + lien) dans un ensemble de publicités
+class AdCreatePayload(BaseModel):
+    ad_account_id: str
+    adset_id: str
+    page_id: str
+    name: str = Field(..., min_length=1, max_length=200)
+    message: str = Field(..., min_length=1, max_length=2000)
+    link: str = Field(..., min_length=8, max_length=1000)
+    image_url: Optional[str] = None
+    call_to_action: str = Field("LEARN_MORE", pattern="^[A-Z_]{2,40}$")
+    status: str = Field("PAUSED", pattern="^(ACTIVE|PAUSED)$")
+
+
 def setup_meta_routes(
     *,
     db,
@@ -204,7 +233,11 @@ def setup_meta_routes(
         code, message = err.get("code"), str(err.get("message") or r.text[:300])
         logger.warning("[meta] Graph %s -> %s code=%s sous-code=%s : %s", path.split("?")[0], r.status_code,
                        code, err.get("error_subcode"), message[:300])
-        if code == 190:
+        if err.get("error_subcode") == 2018278:
+            # Messenger : réponse standard permise seulement dans les 24 h suivant le dernier message du client
+            detail = ("Facebook n'autorise la réponse Messenger que dans les 24 h qui suivent le dernier message "
+                      "de la personne. Répondez depuis Meta Business Suite ou attendez son prochain message.")
+        elif code == 190:
             detail = ("Connexion Facebook expirée ou révoquée : cliquez sur « Déconnecter » puis reconnectez-vous. "
                       f"(Meta : {message[:200]})")
         elif code == 10 or (isinstance(code, int) and 200 <= code < 300):
@@ -507,6 +540,19 @@ def setup_meta_routes(
             "fields": "id,updated_time,message_count,participants,messages.limit(5){id,from,to,message,created_time}",
         })
 
+    @api.get("/me/meta/messenger/conversations/{conversation_id}/messages", tags=["Portail Client — Meta"])
+    async def messenger_messages(conversation_id: str, page_id: str, limit: int = 30,
+                                 user: dict = Depends(get_current_user)):
+        """Lot 530 — Messages d'une conversation Messenger (les plus récents d'abord), pour y répondre."""
+        tid = await _tenant_id(user)
+        feats = await _tenant_features(tid, user)
+        _require_feature(feats, "meta_messenger")
+        token = await _get_page_token(tid, page_id)
+        return await _graph_get(f"{conversation_id}/messages", {
+            "access_token": token, "limit": max(1, min(limit, 100)),
+            "fields": "id,message,from,to,created_time,attachments{mime_type,name,image_data{url}}",
+        })
+
     @api.post("/me/meta/messenger/send", tags=["Portail Client — Meta"])
     async def messenger_send(payload: MessengerSendPayload, user: dict = Depends(get_current_user)):
         tid = await _tenant_id(user)
@@ -554,6 +600,8 @@ def setup_meta_routes(
         return await _graph_post(payload.ad_account_id + "/campaigns", {"access_token": token}, data={
             "name": payload.name, "objective": payload.objective, "status": payload.status,
             "special_ad_categories": json.dumps(payload.special_ad_categories),
+            # Lot 530 — budget défini au niveau de chaque ensemble de publicités (exigé par l'API récente)
+            "is_adset_budget_sharing_enabled": "false",
         })
 
     @api.post("/me/meta/ads/campaigns/{campaign_id}/status", tags=["Portail Client — Meta"])
@@ -563,6 +611,131 @@ def setup_meta_routes(
         _require_feature(feats, "meta_ads")
         token = await _get_user_token(tid)
         return await _graph_post(campaign_id, {"access_token": token}, data={"status": payload.status})
+
+    # -------------------------------------------------------------------------
+    # Lot 530 — Compte publicitaire : solde, dépenses, incidents de paiement (montants aussi en FCFA)
+    # -------------------------------------------------------------------------
+    async def _taux_fcfa() -> Dict[str, float]:
+        """Taux de conversion en FCFA de la rubrique « Services à renouveler » (EUR fixe, USD saisi)."""
+        from routes.services_renouveler import DOC_ID, normaliser_taux
+        doc = await db.settings.find_one({"_id": DOC_ID}, {"_id": 0, "taux": 1}) or {}
+        return normaliser_taux(doc.get("taux"))
+
+    @api.get("/me/meta/ads/accounts/{ad_account_id}/resume", tags=["Portail Client — Meta"])
+    async def ads_resume_compte(ad_account_id: str, user: dict = Depends(get_current_user)):
+        from meta_ads_outils import resume_compte
+        tid = await _tenant_id(user)
+        feats = await _tenant_features(tid, user)
+        _require_feature(feats, "meta_ads")
+        token = await _get_user_token(tid)
+        brut = await _graph_get(ad_account_id, {
+            "access_token": token,
+            "fields": "id,name,currency,account_status,disable_reason,balance,amount_spent,spend_cap,is_prepay_account",
+        })
+        # Moyen de paiement : champ soumis à une permission plus large ; son absence n'est pas bloquante
+        try:
+            fin = await _graph_get(ad_account_id, {"access_token": token, "fields": "funding_source_details"})
+            brut["funding_source_details"] = fin.get("funding_source_details")
+        except HTTPException:
+            pass
+        return resume_compte(brut, await _taux_fcfa())
+
+    _CHAMPS_STATS = "spend,impressions,clicks,reach,ctr,cpc"
+
+    @api.get("/me/meta/ads/accounts/{ad_account_id}/campaigns", tags=["Portail Client — Meta"])
+    async def ads_campagnes(ad_account_id: str, date_preset: str = "last_30d", user: dict = Depends(get_current_user)):
+        """Lot 530 — Campagnes du compte avec leurs statistiques sur la période."""
+        tid = await _tenant_id(user)
+        feats = await _tenant_features(tid, user)
+        _require_feature(feats, "meta_ads")
+        token = await _get_user_token(tid)
+        return await _graph_get(f"{ad_account_id}/campaigns", {
+            "access_token": token, "limit": 50,
+            "fields": f"id,name,objective,status,effective_status,daily_budget,lifetime_budget,created_time,"
+                      f"insights.date_preset({date_preset}){{{_CHAMPS_STATS}}}",
+        })
+
+    @api.get("/me/meta/ads/campaigns/{campaign_id}/adsets", tags=["Portail Client — Meta"])
+    async def ads_ensembles(campaign_id: str, date_preset: str = "last_30d", user: dict = Depends(get_current_user)):
+        """Lot 530 — Ensembles de publicités d'une campagne, avec statistiques."""
+        tid = await _tenant_id(user)
+        feats = await _tenant_features(tid, user)
+        _require_feature(feats, "meta_ads")
+        token = await _get_user_token(tid)
+        return await _graph_get(f"{campaign_id}/adsets", {
+            "access_token": token, "limit": 50,
+            "fields": f"id,name,status,effective_status,daily_budget,optimization_goal,start_time,end_time,"
+                      f"insights.date_preset({date_preset}){{{_CHAMPS_STATS}}}",
+        })
+
+    @api.get("/me/meta/ads/adsets/{adset_id}/ads", tags=["Portail Client — Meta"])
+    async def ads_publicites(adset_id: str, date_preset: str = "last_30d", user: dict = Depends(get_current_user)):
+        """Lot 530 — Publicités d'un ensemble, avec statistiques."""
+        tid = await _tenant_id(user)
+        feats = await _tenant_features(tid, user)
+        _require_feature(feats, "meta_ads")
+        token = await _get_user_token(tid)
+        return await _graph_get(f"{adset_id}/ads", {
+            "access_token": token, "limit": 50,
+            "fields": f"id,name,status,effective_status,created_time,"
+                      f"insights.date_preset({date_preset}){{{_CHAMPS_STATS}}}",
+        })
+
+    @api.post("/me/meta/ads/adsets", tags=["Portail Client — Meta"])
+    async def ads_creer_ensemble(payload: AdSetCreatePayload, user: dict = Depends(get_current_user)):
+        """Lot 530 — Ensemble de publicités : budget quotidien, pays, âges, dates (créé en pause par défaut)."""
+        from meta_ads_outils import OPTIMISATION_PAR_OBJECTIF, en_unites_meta
+        tid = await _tenant_id(user)
+        feats = await _tenant_features(tid, user)
+        _require_feature(feats, "meta_ads")
+        token = await _get_user_token(tid)
+        if payload.age_min > payload.age_max:
+            raise HTTPException(status_code=400, detail="L'âge minimum dépasse l'âge maximum.")
+        pays = [c.strip().upper() for c in payload.countries if c and c.strip()][:25] or ["BF"]
+        ciblage = {"geo_locations": {"countries": pays}, "age_min": payload.age_min, "age_max": payload.age_max,
+                   "targeting_automation": {"advantage_audience": 0}}
+        donnees: Dict[str, Any] = {
+            "name": payload.name, "campaign_id": payload.campaign_id, "status": payload.status,
+            "daily_budget": str(en_unites_meta(payload.daily_budget, payload.currency)),
+            "billing_event": "IMPRESSIONS", "bid_strategy": "LOWEST_COST_WITHOUT_CAP",
+            "optimization_goal": OPTIMISATION_PAR_OBJECTIF.get(payload.objective, "LINK_CLICKS"),
+            "targeting": json.dumps(ciblage),
+        }
+        if payload.start_time:
+            donnees["start_time"] = payload.start_time
+        if payload.end_time:
+            donnees["end_time"] = payload.end_time
+        return await _graph_post(f"{payload.ad_account_id}/adsets", {"access_token": token}, data=donnees)
+
+    @api.post("/me/meta/ads/ads", tags=["Portail Client — Meta"])
+    async def ads_creer_publicite(payload: AdCreatePayload, user: dict = Depends(get_current_user)):
+        """Lot 530 — Publicité : création du visuel (texte, lien, image, bouton) puis de la pub (en pause par défaut)."""
+        tid = await _tenant_id(user)
+        feats = await _tenant_features(tid, user)
+        _require_feature(feats, "meta_ads")
+        token = await _get_user_token(tid)
+        lien: Dict[str, Any] = {"message": payload.message, "link": payload.link,
+                                "call_to_action": {"type": payload.call_to_action, "value": {"link": payload.link}}}
+        if payload.image_url:
+            lien["picture"] = payload.image_url
+        visuel = await _graph_post(f"{payload.ad_account_id}/adcreatives", {"access_token": token}, data={
+            "name": f"{payload.name} — visuel",
+            "object_story_spec": json.dumps({"page_id": payload.page_id, "link_data": lien}),
+        })
+        pub = await _graph_post(f"{payload.ad_account_id}/ads", {"access_token": token}, data={
+            "name": payload.name, "adset_id": payload.adset_id, "status": payload.status,
+            "creative": json.dumps({"creative_id": visuel.get("id")}),
+        })
+        return {"id": pub.get("id"), "creative_id": visuel.get("id")}
+
+    @api.post("/me/meta/ads/objets/{object_id}/status", tags=["Portail Client — Meta"])
+    async def ads_statut_objet(object_id: str, payload: CampaignStatusPayload, user: dict = Depends(get_current_user)):
+        """Lot 530 — Activer / mettre en pause une campagne, un ensemble ou une publicité."""
+        tid = await _tenant_id(user)
+        feats = await _tenant_features(tid, user)
+        _require_feature(feats, "meta_ads")
+        token = await _get_user_token(tid)
+        return await _graph_post(object_id, {"access_token": token}, data={"status": payload.status})
 
     # =========================================================================
     # Webhook (public, verified via HMAC)

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "530", "date": "2026-12-11",
+        "titre": "📣 Meta : répondre sur Messenger, créer et suivre ses publicités, solde en FCFA",
+        "description": "Page Meta : un clic sur une conversation Messenger ouvre le fil et permet de répondre au nom de la Page (dans les 24 h suivant le dernier message du client, règle de Facebook). Onglet Ads : solde en cours, dépenses, plafond et incidents de paiement du compte choisi, avec l'équivalent en FCFA ; création et suivi des campagnes, ensembles de publicités (budget, pays, âges, dates) et publicités (texte, lien, image, bouton), toutes créées en pause puis activables. Noms des comptes en bleu nuit et en gras ; un seul bouton « Actualiser ».",
+        "rubrique": "Intégration Meta (Facebook / Messenger / Ads)",
+    },
+    {
         "lot": "529", "date": "2026-12-11",
         "titre": "💬 Meta : commentaires des posts Facebook et réponses",
         "description": "Dans la page Meta, onglet Pages, chaque post a un bouton « commentaire(s) » : les commentaires s'affichent (auteur, date, J'aime) et on peut y répondre au nom de la Page. Quand Facebook refuse une lecture, son message est affiché à la place de « Aucun post. » ; une connexion expirée invite à cliquer sur « Déconnecter » puis à se reconnecter.",

@@ -165,6 +165,9 @@ const adminLinks = [
   { to: "/admin/messaging", label: "Messagerie WhatsApp", icon: MessageCircle },
   { to: "/admin/whatsapp-carrousel", label: "Carrousel WhatsApp", icon: GalleryHorizontalEnd },   // lot 40
   { to: "/admin/whatsapp-templates", label: "Templates WhatsApp", icon: FileEdit },
+  // Lot 528 — Intégration Meta (Pages Facebook, Messenger, Ads) : absente de la barre de l'espace
+  // administration, donc introuvable pour un superviseur. Même page que dans le portail client.
+  { to: "/portal/meta", label: "Meta (Facebook/Messenger/Ads)", icon: MessageCircle, adminOrSup: true },
   // Lot 70 — appels sortants planifiés de Liluvine (relances, prospection, anniversaires…)
   { to: "/admin/liluvine-agenda", label: "Agenda d'appels", icon: PhoneCall, groupe: "liluvine", partage: "agenda" },
   // Lot 79.6 — messages WhatsApp retenus par la barrière anti-rafale (tous correspondants)

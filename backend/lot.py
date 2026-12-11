@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "527"
-LOT_LIBELLE = "Appels à Claude sans le SDK anthropic (appel HTTP direct) : environ 40 Mo de mémoire en moins au premier appel IA (résumés de presse, Liluvine, contrôle de santé)."
+LOT = "528"
+LOT_LIBELLE = "Lien « Meta (Facebook/Messenger/Ads) » ajouté à la barre latérale de l'administrateur et du superviseur ; modules Meta toujours ouverts pour eux."

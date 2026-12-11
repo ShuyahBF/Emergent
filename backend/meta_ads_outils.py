@@ -11,6 +11,7 @@ Aucune fonction ne fait d'appel réseau : tout est testable sans Meta.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, Optional
 
 from routes.services_renouveler import en_fcfa
@@ -150,7 +151,9 @@ def est_publication_boostee(objet: Dict[str, Any]) -> bool:
     """Campagne née d'un « Booster la publication » : champ boosted_object_id ou nom « Publication : « … » »."""
     if objet.get("boosted_object_id"):
         return True
-    return str(objet.get("name") or "").strip().lower().startswith(PREFIXES_BOOST)
+    # Lot 535 — espaces insécables (« Publication\u00a0: ») ramenées à une espace simple avant la comparaison
+    nom = re.sub(r"[\u00a0\u202f\s]+", " ", str(objet.get("name") or "")).strip().lower()
+    return nom.startswith(PREFIXES_BOOST)
 
 
 def acces_lecture_seule(compte: Dict[str, Any]) -> bool:

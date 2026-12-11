@@ -653,7 +653,9 @@ const lienFacturation = (compte) => `https://business.facebook.com/billing_hub/p
 
 /* Lot 534 — campagne créée par « Booster la publication » (même règle que le serveur : meta_ads_outils.py) */
 const PREFIXES_BOOST = ["publication :", "publication:", "post:", "post :", "boosted", "booster"];
-const estBoostee = (c) => !!c.boosted_object_id || PREFIXES_BOOST.some((p) => String(c.name || "").trim().toLowerCase().startsWith(p));
+// Lot 535 — Facebook écrit « Publication : » avec une espace INSÉCABLE : toutes les espaces sont ramenées à une espace simple
+const nomNormalise = (nom) => String(nom || "").replace(/[\u00a0\u202f\s]+/g, " ").trim().toLowerCase();
+const estBoostee = (c) => !!c.boosted_object_id || PREFIXES_BOOST.some((p) => nomNormalise(c.name).startsWith(p));
 
 /* Lot 533 — texte sans majuscules ni accents, pour comparer « Campagne Été » et « campagne ete » */
 const sansAccents = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();

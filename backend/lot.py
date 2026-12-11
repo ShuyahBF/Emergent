@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "534"
-LOT_LIBELLE = "Meta Ads : refus de pause expliqué (publication boostée, accès en lecture seule, compte en incident), compte prépayé sans fonds signalé avec lien « Ajouter des fonds », lien direct vers les rôles du compte dans les Paramètres de l'entreprise."
+LOT = "535"
+LOT_LIBELLE = "Meta Ads : badge « Publication boostée » affiché aussi quand Facebook écrit le nom avec une espace insécable."

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "525", "date": "2026-12-11",
+        "titre": "🖼️ Bordures de couleur des blocs plus marquées",
+        "description": "Les blocs à bordure ou anneau de couleur claire (ambre, émeraude, bleu, rose…) sont désormais encadrés par la nuance foncée de la même couleur : chaque bloc se détache nettement du fond. Le choix « aucun » de « Cadre des cartes » désactive aussi ce filet.",
+        "rubrique": "🖼️ Cadre des cartes",
+    },
+    {
         "lot": "524", "date": "2026-12-11",
         "titre": "🎙️ Notes vocales des interventions modifiables + avis des mises à jour du serveur",
         "description": "Dans « Modifier » une intervention, la note vocale peut maintenant être ajoutée, réenregistrée ou supprimée (avec sa transcription). Le superviseur et l'administrateur connectés sont prévenus quand seul le serveur a été mis à jour (« Le serveur SAWALI a été mis à jour… Rien à recharger »). Les blocs sans filet (fenêtres, panneaux blancs, bordures grises claires) sont désormais entourés du filet réglé dans « Cadre des cartes ».",

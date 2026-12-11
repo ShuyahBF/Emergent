@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "521"
-LOT_LIBELLE = "Sauvegarde de 03:00 dans un processus séparé (la mémoire est rendue à la fin) et relevé des appels et tâches qui font monter la mémoire du serveur."
+LOT = "522"
+LOT_LIBELLE = "Description de l'API (openapi.json) préparée avant le démarrage du serveur et servie depuis un fichier : environ 40 Mo de mémoire en moins."

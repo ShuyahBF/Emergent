@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "533", "date": "2026-12-11",
+        "titre": "🔎 Meta Ads : numéro des campagnes et recherche",
+        "description": "Onglet Ads de la page Meta : chaque campagne, ensemble et publicité affiche son numéro Facebook (copiable d'un clic). Un champ de recherche trouve une campagne par son numéro (même partiel) ou par un texte de son nom, sans tenir compte des majuscules ni des accents ; les compteurs des filtres suivent la recherche. Toutes les campagnes du compte sont chargées (jusqu'à 500).",
+        "rubrique": "Intégration Meta (Facebook / Messenger / Ads)",
+    },
+    {
         "lot": "532", "date": "2026-12-11",
         "titre": "🔔 Meta : 3 bulles dans la barre latérale, sélection groupée des campagnes",
         "description": "Le lien Meta de la barre latérale affiche trois bulles : nouveaux commentaires sur les Pages (bleu), conversations Messenger avec des messages reçus à lire (violet), problèmes Ads (rouge : paiement en souffrance ou campagne avec problèmes). Ouvrir une conversation la marque « vue » chez Facebook. Onglet Ads : cases à cocher, « Tout cocher / décocher », pause ou activation de la sélection ; chaque campagne, ensemble et publicité a son lien « Ouvrir sur Facebook », et un refus de Facebook propose les liens vers le Gestionnaire de publicités et les rôles du compte.",

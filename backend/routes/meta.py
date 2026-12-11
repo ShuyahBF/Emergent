@@ -60,6 +60,7 @@ logger = logging.getLogger("sawali.meta")
 # Lot 532 — compteurs des bulles gardés en mémoire par client : {tenant_id: (horodatage, résultat)}
 _COMPTEURS_CACHE: Dict[str, tuple] = {}
 DUREE_CACHE_COMPTEURS = 120          # secondes
+MAX_CAMPAGNES = 500                  # lot 533 : plafond de campagnes chargées par compte publicitaire
 
 router = APIRouter()
 
@@ -728,11 +729,22 @@ def setup_meta_routes(
         feats = await _tenant_features(tid, user)
         _require_feature(feats, "meta_ads")
         token = await _get_user_token(tid)
-        return await _graph_get(f"{ad_account_id}/campaigns", {
-            "access_token": token, "limit": 50,
+        params = {
+            "access_token": token, "limit": 100,
             "fields": f"id,name,objective,status,effective_status,daily_budget,lifetime_budget,created_time,stop_time,"
                       f"insights.date_preset({date_preset}){{{_CHAMPS_STATS}}}",
-        })
+        }
+        # Lot 533 — toutes les campagnes (pages de 100 suivies jusqu'à MAX_CAMPAGNES), pour que la recherche
+        # par numéro ou par nom porte sur l'ensemble du compte et pas seulement sur les 50 premières.
+        campagnes: List[Dict[str, Any]] = []
+        while True:
+            rep = await _graph_get(f"{ad_account_id}/campaigns", params)
+            campagnes.extend(rep.get("data") or [])
+            suivant = ((rep.get("paging") or {}).get("cursors") or {}).get("after")
+            if not suivant or not (rep.get("paging") or {}).get("next") or len(campagnes) >= MAX_CAMPAGNES:
+                break
+            params = {**params, "after": suivant}
+        return {"data": campagnes[:MAX_CAMPAGNES], "tronque": len(campagnes) >= MAX_CAMPAGNES}
 
     @api.get("/me/meta/ads/campaigns/{campaign_id}/adsets", tags=["Portail Client — Meta"])
     async def ads_ensembles(campaign_id: str, date_preset: str = "last_30d", user: dict = Depends(get_current_user)):

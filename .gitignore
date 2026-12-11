@@ -574,3 +574,7 @@ frontend/node_modules/.cache/default-development/126.pack
 frontend/node_modules/.cache/default-development/132.pack
 frontend/node_modules/.cache/default-development/137.pack
 frontend/node_modules/.cache/default-development/142.pack
+
+# Lot 522 : description de l'API générée au démarrage du serveur (jamais versionnée)
+backend/openapi_genere.json
+backend/openapi_genere.tmp

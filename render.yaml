@@ -37,7 +37,9 @@ services:
     # backend/ relance une compilation ; les tests et la documentation (.md) n'en déclenchent plus.
     # Plus d'index privé Emergent : uniquement des paquets publics (PyPI).
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    # Lot 522 : la description de l'API (openapi.json) est écrite par un petit processus AVANT le serveur (mémoire rendue en s'arrêtant) ;
+    # « ; » : le serveur démarre même si cette étape échoue (repli : calcul à la demande).
+    startCommand: python openapi_fichier.py; exec uvicorn server:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
     envVars:
       # --- Exécution -----------------------------------------------------------

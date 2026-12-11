@@ -237,12 +237,15 @@ app = FastAPI(
         "Tous les endpoints sont préfixés par /api. "
         "Documentation interactive : /api/docs (Swagger) et /api/redoc."
     ),
-    # Iter43-fix15 (2026-03) — Swagger/Redoc/OpenAPI doivent être sous /api/*
-    # pour passer par l'ingress Kubernetes (sinon 404 en production).
-    docs_url="/api/docs",
-    redoc_url="/api/redoc",
-    openapi_url="/api/openapi.json",
+    # Iter43-fix15 (2026-03) — Swagger/Redoc/OpenAPI sous /api/*.
+    # Lot 522 (11/12/2026) : FastAPI ne calcule plus la description lui-même (+43 Mo retenus au premier appel) ;
+    # les trois adresses sont ajoutées juste en dessous par openapi_fichier.installer et servent le fichier préparé au démarrage.
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
+import openapi_fichier as _openapi_fichier  # noqa: E402
+_openapi_fichier.installer(app)   # /api/openapi.json (fichier), /api/docs (Swagger), /api/redoc
 api = APIRouter(prefix="/api")
 
 app.add_middleware(

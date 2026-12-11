@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "522", "date": "2026-12-11",
+        "titre": "📘 Documentation de l'API préparée avant le démarrage : moins de mémoire",
+        "description": "La description de l'API (openapi.json, Swagger /api/docs, ReDoc /api/redoc) est calculée par un petit processus avant le démarrage du serveur, puis servie depuis un fichier. Avant, son premier affichage faisait grossir le serveur de 43 Mo, dont plus de 20 Mo jamais rendus. Repli automatique : si le fichier manque, le serveur la calcule comme avant.",
+        "rubrique": "⏱️ Performance du serveur — mémoire et appels lents",
+    },
+    {
         "lot": "521", "date": "2026-12-10",
         "titre": "🧠 Sauvegarde de 03:00 dans un processus séparé : la mémoire du serveur est rendue",
         "description": "La sauvegarde complète de la nuit tourne désormais à part du serveur et rend toute sa mémoire en se terminant (avant, environ 120 Mo restaient occupés jusqu'au redémarrage suivant). Le serveur note aussi chaque appel ou tâche planifiée qui fait monter sa mémoire de 5 Mo ou plus (journal « [memoire] »), pour trouver ce qui le fait grossir dans la journée. Variable de repli : SAUVEGARDE_PROCESSUS_SEPARE=0.",

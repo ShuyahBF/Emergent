@@ -640,8 +640,20 @@ function lienGestionnaireAds(compte, niveau, id) {
   const sel = id ? `&${PARAM_SELECTION[niveau]}=${id}` : "";
   return `https://adsmanager.facebook.com/adsmanager/manage/${niveau}?act=${act}${sel}`;
 }
-// Rôles et accès du compte publicitaire (Paramètres de l'entreprise de Meta)
-const lienRolesCompte = (compte) => `https://business.facebook.com/settings/ad-accounts/${String(compte || "").replace(/^act_/, "")}`;
+// Rôles et accès du compte publicitaire (Paramètres de l'entreprise de Meta).
+// Lot 534 : avec l'identifiant de l'entreprise, le lien ouvre DIRECTEMENT la fiche du compte (sans choisir l'entreprise).
+function lienRolesCompte(compte, businessId) {
+  const act = String(compte || "").replace(/^act_/, "");
+  return businessId
+    ? `https://business.facebook.com/latest/settings/ad_accounts?business_id=${businessId}&selected_asset_id=${act}`
+    : `https://business.facebook.com/settings/ad-accounts/${act}`;
+}
+// Lot 534 — moyens de paiement / ajout de fonds du compte publicitaire
+const lienFacturation = (compte) => `https://business.facebook.com/billing_hub/payment_settings/?asset_id=${String(compte || "").replace(/^act_/, "")}`;
+
+/* Lot 534 — campagne créée par « Booster la publication » (même règle que le serveur : meta_ads_outils.py) */
+const PREFIXES_BOOST = ["publication :", "publication:", "post:", "post :", "boosted", "booster"];
+const estBoostee = (c) => !!c.boosted_object_id || PREFIXES_BOOST.some((p) => String(c.name || "").trim().toLowerCase().startsWith(p));
 
 /* Lot 533 — texte sans majuscules ni accents, pour comparer « Campagne Été » et « campagne ete » */
 const sansAccents = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -679,7 +691,7 @@ function LienFacebook({ compte, niveau, id }) {
 }
 
 /* Lot 532 — Refus de Facebook lors d'un changement de statut, avec les liens pour régler le problème */
-function ErreurStatut({ texte, compte, niveau, id, onFermer }) {
+function ErreurStatut({ texte, compte, businessId, niveau, id, onFermer }) {
   return (
     <div className="mt-2 flex items-start gap-2 p-3 rounded-lg border border-red-600 bg-red-50 text-xs text-red-800" data-testid="meta-erreur-statut">
       <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
@@ -689,7 +701,7 @@ function ErreurStatut({ texte, compte, niveau, id, onFermer }) {
           <a href={lienGestionnaireAds(compte, niveau, id)} target="_blank" rel="noopener noreferrer" className="text-blue-800 underline">
             Ouvrir dans le Gestionnaire de publicités ↗
           </a>
-          <a href={lienRolesCompte(compte)} target="_blank" rel="noopener noreferrer" className="text-blue-800 underline">
+          <a href={lienRolesCompte(compte, businessId)} target="_blank" rel="noopener noreferrer" className="text-blue-800 underline">
             Rôles et accès du compte publicitaire ↗
           </a>
         </p>
@@ -795,6 +807,27 @@ function AdsTab({ status, actualisation }) {
                   </span>
                 </p>
               )}
+              {/* Lot 534 — compte prépayé sans fonds : Facebook affiche « Erreur de paiement » sur les campagnes */}
+              {resume.fonds_epuises && (
+                <p className="mt-2 flex items-start gap-2 text-sm text-red-800" data-testid="meta-ads-fonds">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>
+                    Compte prépayé sans fonds (solde disponible à 0) : les campagnes ne diffusent pas et Facebook les marque « Erreur de paiement ».{" "}
+                    <a href={lienFacturation(selAcc)} target="_blank" rel="noopener noreferrer" className="font-semibold underline text-blue-800">Ajouter des fonds ↗</a>
+                  </span>
+                </p>
+              )}
+              {/* Lot 534 — le compte Facebook connecté ne peut que consulter ce compte publicitaire */}
+              {resume.lecture_seule && (
+                <p className="mt-2 flex items-start gap-2 text-sm text-amber-900" data-testid="meta-ads-lecture-seule">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>
+                    Accès en lecture seule : le compte Facebook connecté à SAWALI peut consulter ce compte publicitaire mais pas modifier ses campagnes.
+                    Donnez-lui l'accès « Gérer les campagnes » (« Affecter des personnes »), puis Déconnecter / reconnecter Facebook.{" "}
+                    <a href={lienRolesCompte(selAcc, resume.business_id)} target="_blank" rel="noopener noreferrer" className="font-semibold underline text-blue-800">Rôles et accès du compte ↗</a>
+                  </span>
+                </p>
+              )}
               <div className="mt-3 grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <MontantCompte libelle="Solde en cours (dû, non facturé)" m={resume.solde} devise={resume.devise} />
                 <MontantCompte libelle="Dépensé depuis l'ouverture" m={resume.depense_totale} devise={resume.devise} />
@@ -821,7 +854,7 @@ function AdsTab({ status, actualisation }) {
             </div>
           )}
 
-          <CampagnesAds compte={selAcc} devise={devise} datePreset={datePreset} pages={status.pages || []} enFcfa={enFcfa} actualisation={actualisation} />
+          <CampagnesAds compte={selAcc} businessId={resume?.business_id} devise={devise} datePreset={datePreset} pages={status.pages || []} enFcfa={enFcfa} actualisation={actualisation} />
         </>
       )}
     </div>
@@ -947,7 +980,7 @@ const FILTRES_CAMPAGNES = [
   ["problemes", "Problèmes"], ["archivees", "Archivées"], ["toutes", "Toutes"],
 ];
 
-function CampagnesAds({ compte, devise, datePreset, pages, enFcfa, actualisation }) {
+function CampagnesAds({ compte, businessId, devise, datePreset, pages, enFcfa, actualisation }) {
   const [campagnes, setCampagnes] = useState([]);
   const [filtre, setFiltre] = useState("toutes");
   const [chargement, setChargement] = useState(false);
@@ -1095,13 +1128,20 @@ function CampagnesAds({ compte, devise, datePreset, pages, enFcfa, actualisation
             <Pastille statut={c.effective_status || c.status} />
             <span className="text-xs text-slate-500">{OBJECTIFS.find((o) => o.v === c.objective)?.l || c.objective}</span>
             <NumeroObjet id={c.id} />
+            {/* Lot 534 — campagne née d'un « Booster la publication » : modifiable seulement sur Facebook */}
+            {estBoostee(c) && (
+              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded border border-violet-600 bg-violet-50 text-violet-800"
+                title="Publication boostée depuis la Page : Facebook n'autorise sa pause ou sa relance que depuis Facebook" data-testid={`meta-boost-${c.id}`}>
+                Publication boostée
+              </span>
+            )}
             <span className="ml-auto inline-flex items-center gap-3">
               <LienFacebook compte={compte} niveau="campaigns" id={c.id} />
               <BoutonStatut objet={c} onChange={charger} onErreur={noterErreur} />
             </span>
           </div>
           <p className="mt-1 text-xs text-slate-600"><StatsLigne ins={c.insights} devise={devise} enFcfa={enFcfa} /></p>
-          {erreursStatut[c.id] && <ErreurStatut texte={erreursStatut[c.id]} compte={compte} niveau="campaigns" id={c.id} onFermer={() => noterErreur(c.id, "")} />}
+          {erreursStatut[c.id] && <ErreurStatut texte={erreursStatut[c.id]} compte={compte} businessId={businessId} niveau="campaigns" id={c.id} onFermer={() => noterErreur(c.id, "")} />}
           {ouverte === c.id && <EnsemblesAds compte={compte} campagne={c} devise={devise} datePreset={datePreset} pages={pages} enFcfa={enFcfa} />}
         </div>
       ))}

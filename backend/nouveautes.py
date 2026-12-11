@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "534", "date": "2026-12-11",
+        "titre": "🩺 Meta Ads : pourquoi la pause est refusée",
+        "description": "Quand Facebook refuse de mettre en pause ou d'activer une campagne, SAWALI dit la cause : publication boostée depuis la Page (badge « Publication boostée »), compte Facebook connecté en lecture seule, ou compte publicitaire en incident. Un compte prépayé sans fonds est signalé (« Erreur de paiement » chez Facebook) avec un lien « Ajouter des fonds » ; le lien « Rôles et accès » ouvre directement la fiche du compte dans les Paramètres de l'entreprise.",
+        "rubrique": "Intégration Meta (Facebook / Messenger / Ads)",
+    },
+    {
         "lot": "533", "date": "2026-12-11",
         "titre": "🔎 Meta Ads : numéro des campagnes et recherche",
         "description": "Onglet Ads de la page Meta : chaque campagne, ensemble et publicité affiche son numéro Facebook (copiable d'un clic). Un champ de recherche trouve une campagne par son numéro (même partiel) ou par un texte de son nom, sans tenir compte des majuscules ni des accents ; les compteurs des filtres suivent la recherche. Toutes les campagnes du compte sont chargées (jusqu'à 500).",

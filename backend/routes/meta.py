@@ -192,13 +192,34 @@ def setup_meta_routes(
             scopes += ["ads_read", "ads_management"]
         return sorted(set(scopes))
 
+    def _erreur_graph(path: str, r: Any) -> HTTPException:
+        """Lot 529 — Erreur de l'API Graph : journalisée (sans jeton) et traduite en un message clair.
+
+        Code 190 = jeton expiré ou révoqué (mot de passe changé, accès retiré…) : il faut se reconnecter.
+        Codes 10 / 200-299 = permission manquante (souvent : App Review Meta pas encore validée)."""
+        try:
+            err = (r.json() or {}).get("error") or {}
+        except Exception:  # noqa: BLE001 — corps non JSON
+            err = {}
+        code, message = err.get("code"), str(err.get("message") or r.text[:300])
+        logger.warning("[meta] Graph %s -> %s code=%s sous-code=%s : %s", path.split("?")[0], r.status_code,
+                       code, err.get("error_subcode"), message[:300])
+        if code == 190:
+            detail = ("Connexion Facebook expirée ou révoquée : cliquez sur « Déconnecter » puis reconnectez-vous. "
+                      f"(Meta : {message[:200]})")
+        elif code == 10 or (isinstance(code, int) and 200 <= code < 300):
+            detail = f"Permission Facebook manquante pour cette action (Meta : {message[:200]})"
+        else:
+            detail = f"Meta Graph error {r.status_code}: {message[:300]}"
+        return HTTPException(status_code=502, detail=detail)
+
     async def _graph_get(path: str, params: Dict[str, Any]) -> Dict[str, Any]:
         ms = await _get_meta_settings()
         url = f"{GRAPH_BASE}/{ms['meta_graph_version']}/{path.lstrip('/')}"
         async with httpx.AsyncClient(timeout=30.0) as c:
             r = await c.get(url, params=params)
         if r.status_code >= 400:
-            raise HTTPException(status_code=502, detail=f"Meta Graph error {r.status_code}: {r.text[:300]}")
+            raise _erreur_graph(path, r)   # lot 529 : message clair + journal
         return r.json()
 
     async def _graph_post(path: str, params: Dict[str, Any], data: Dict[str, Any] = None, json_body: Dict[str, Any] = None) -> Dict[str, Any]:
@@ -212,7 +233,7 @@ def setup_meta_routes(
                 kwargs["data"] = data
             r = await c.post(url, **kwargs)
         if r.status_code >= 400:
-            raise HTTPException(status_code=502, detail=f"Meta Graph error {r.status_code}: {r.text[:300]}")
+            raise _erreur_graph(path, r)   # lot 529 : message clair + journal
         return r.json()
 
     # =========================================================================

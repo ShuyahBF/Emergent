@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "524", "date": "2026-12-11",
+        "titre": "🎙️ Notes vocales des interventions modifiables + avis des mises à jour du serveur",
+        "description": "Dans « Modifier » une intervention, la note vocale peut maintenant être ajoutée, réenregistrée ou supprimée (avec sa transcription). Le superviseur et l'administrateur connectés sont prévenus quand seul le serveur a été mis à jour (« Le serveur SAWALI a été mis à jour… Rien à recharger »). Les blocs sans filet (fenêtres, panneaux blancs, bordures grises claires) sont désormais entourés du filet réglé dans « Cadre des cartes ».",
+        "rubrique": "🖼️ Cadre des cartes",
+    },
+    {
         "lot": "523", "date": "2026-12-11",
         "titre": "🧠 Mémoire WhatsApp (Qdrant) plus légère : environ 30 Mo de moins",
         "description": "Le premier passage de la mémoire des conversations WhatsApp chargeait aussi un moteur de modèle local (fastembed/onnxruntime) inutile ici, puisque les vecteurs sont calculés chez Qdrant : +42 Mo et 3 s de gel le 10/12. Ce moteur n'est plus chargé sur un serveur de moins de 1 Go. Les tâches de l'agenda de Liluvine, accusées à tort par le journal, ne sont pas en cause. Variable de repli : QDRANT_FASTEMBED=1.",

@@ -272,6 +272,24 @@ table tbody tr:has(> td:first-child input[type="checkbox"]:checked) > td :is(spa
   border-color: var(--carte-filet) !important;
 }
 
+/* Lot 524 — extension de la règle (demande du 11/12/2026 : « rendre toujours les blocs bien visibles en les entourant chacun d'un mince
+   filet bien marqué par rapport au fond de la page ou de la fenêtre ») : les blocs qui échappaient au filet le reçoivent aussi.
+   1) bordure / anneau gris d'une autre palette (gray, zinc, neutral, stone) ou bordure sans couleur (classe « border » seule) ;
+   2) blocs « bg-card » de tous les arrondis ;
+   3) blocs arrondis à fond blanc SANS bordure ni anneau (fenêtres, panneaux) : filet tracé en « outline », sans décaler la mise en page.
+   Les bordures de COULEUR (ambre, émeraude, bleu…) restent telles quelles : elles sont volontaires. */
+:root:not([data-carte-filet="aucun"]) :is(div, section, article, aside, details, figure, form, fieldset):is([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"], [class*="rounded-3xl"]):is([class*="border-gray-"], [class*="border-zinc-"], [class*="border-neutral-"], [class*="border-stone-"], [class*="border-border"]),
+:root:not([data-carte-filet="aucun"]) :is(div, section, article, aside, details, figure, form, fieldset):is([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"], [class*="rounded-3xl"])[class~="border"]:not([class*="border-"]),
+:root:not([data-carte-filet="aucun"]) :is(div, section, article, aside, details, figure):is([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"], [class*="rounded-3xl"])[class*="bg-card"] {
+  border-color: var(--carte-filet) !important;
+}
+:root:not([data-carte-filet="aucun"]) :is(div, section, article, aside, details, figure, form, fieldset):is([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"], [class*="rounded-3xl"]):is([class*="ring-gray-"], [class*="ring-zinc-"], [class*="ring-neutral-"], [class*="ring-stone-"]) {
+  --tw-ring-color: var(--carte-filet) !important;
+}
+:root:not([data-carte-filet="aucun"]) :is(div, section, article, aside, details, form):is([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"], [class*="rounded-3xl"]):is([class~="bg-white"], [class*="bg-card"]):not([class*="border"]):not([class*="ring-"]) {
+  outline: 1px solid var(--carte-filet);
+}
+
 
 /* ===================================================================
    Règle permanente « boutons côte à côte » (15/10/2026) — « Tous les boutons se ressemblent » :

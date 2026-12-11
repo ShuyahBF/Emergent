@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "527", "date": "2026-12-11",
+        "titre": "🪶 Appels à Claude plus légers : environ 40 Mo de mémoire en moins",
+        "description": "Le premier appel à Claude après chaque redémarrage chargeait la bibliothèque « anthropic » (+33,5 Mo pendant un résumé de presse le 10/12, +30,8 Mo pendant le contrôle de santé IA le 11/12). Les résumés de presse n'étaient pas en cause : ils payaient seulement ce premier chargement. Claude est désormais appelé en HTTP direct, avec le même contenu, 2 nouvelles tentatives sur erreur passagère et la réception en flux pour les très longues réponses.",
+        "rubrique": "⏱️ Performance du serveur — mémoire et appels lents",
+    },
+    {
         "lot": "526", "date": "2026-12-11",
         "titre": "🏷️ Réponses aux publicités : tous les contacts détectés passent en « Prospect »",
         "description": "Chaque contact dont le message a été détecté par un modèle de réponse aux publicités est placé en « Prospect » dans le carnet de contacts, y compris l'historique d'avant le marquage automatique. La fiche est aussi retrouvée par son numéro. Rattrapage automatique après chaque démarrage et chaque nuit (04:20), et bouton « Marquer Prospects » près des statistiques. Les utilisateurs du système ne sont jamais marqués.",

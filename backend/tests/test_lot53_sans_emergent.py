@@ -3,7 +3,7 @@ OpenAI (images, vidéos, dictée), paiement Stripe officiel, fichiers dans Cloud
 convention de clés de l'outil « Migration vers Render », et parcours OCR complet d'une liste
 de pointage.
 
-Aucun réseau, aucune clé réelle : le SDK anthropic est le VRAI SDK, branché sur un transport
+Aucun réseau, aucune clé réelle : le client HTTP direct de Claude (lot 527) est branché sur un transport
 HTTP simulé (on vérifie la requête exacte envoyée à l'API Messages) ; R2 est un bucket en
 mémoire qui répond comme boto3 ; MongoDB est simulé (mongomock-motor).
 
@@ -34,8 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("MONGO_URL", "mongodb://localhost:27017")
 os.environ.setdefault("DB_NAME", "sawali_test_lot53")
 
-httpx2 = pytest.importorskip("httpx2")
-anthropic = pytest.importorskip("anthropic")
+import httpx as httpx2   # lot 527 : Claude est appelé en HTTP direct avec httpx (plus de SDK anthropic)
 
 import ia_client  # noqa: E402
 import paiement_stripe  # noqa: E402
@@ -98,13 +97,13 @@ class FausseApiAnthropic:
 
 @pytest.fixture()
 def api_anthropic(monkeypatch):
-    """Branche le vrai AsyncAnthropic sur un transport simulé ; clé de test."""
+    """Branche le client HTTP direct (lot 527) sur un transport simulé ; clé de test, sans nouvelle tentative."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-lot53")
+    monkeypatch.setattr(ia_client, "REESSAIS_ANTHROPIC", 0)
     api = FausseApiAnthropic()
 
     def client(cle):
-        return anthropic.AsyncAnthropic(api_key=cle, max_retries=0,
-                                        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(api)))
+        return httpx2.AsyncClient(transport=httpx2.MockTransport(api))
 
     monkeypatch.setattr(ia_client, "_nouveau_client_anthropic", client)
     return api
@@ -218,8 +217,7 @@ def test_grand_max_tokens_en_flux(api_anthropic):
         return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=texte.encode())
 
     def client(cle):
-        return anthropic.AsyncAnthropic(api_key=cle, max_retries=0,
-                                        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(repondre_flux)))
+        return httpx2.AsyncClient(transport=httpx2.MockTransport(repondre_flux))
 
     ia_client._nouveau_client_anthropic, ancien = client, ia_client._nouveau_client_anthropic
     try:

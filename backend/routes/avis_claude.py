@@ -242,9 +242,9 @@ async def executer_outil(depot: str, nom: str, entree: Dict[str, Any]) -> str:
 
 async def appeler_analyse(systeme: str, texte: str, modele: str, depot: str) -> str:
     """Conversation avec Claude + outils GitHub jusqu'à sa réponse finale (remplacée dans les tests)."""
-    from anthropic import AsyncAnthropic
-    from ia_client import cle_ia
-    client = AsyncAnthropic(api_key=cle_ia("anthropic"))
+    # Lot 527 : appel HTTP direct de l'API Messages (le SDK `anthropic` coûtait ~41 Mo de mémoire)
+    from ia_client import cle_ia, requete_anthropic
+    cle = cle_ia("anthropic")
     messages: List[Dict[str, Any]] = [{"role": "user", "content": texte}]
     outils = OUTILS_GITHUB if depot else []
     for tour in range(TOURS_MAX):
@@ -252,28 +252,29 @@ async def appeler_analyse(systeme: str, texte: str, modele: str, depot: str) -> 
         params: Dict[str, Any] = {"model": modele, "max_tokens": 4000, "system": systeme, "messages": messages}
         if outils and tour < TOURS_MAX - 1:
             params["tools"] = outils
-        rep = await client.messages.create(**params)
+        rep = await requete_anthropic(cle, params)   # réponse JSON : dict content / usage / stop_reason
         try:   # lot 98 : journal de consommation de l'IA (cet appel ne passe pas par LlmChat)
             from ia_client import noter_usage
-            u = getattr(rep, "usage", None)
-            noter_usage("avis-claude-analyse", "anthropic", modele, getattr(u, "input_tokens", 0), getattr(u, "output_tokens", 0))
+            u = rep.get("usage") or {}
+            noter_usage("avis-claude-analyse", "anthropic", modele, u.get("input_tokens", 0), u.get("output_tokens", 0))
         except Exception:  # noqa: BLE001
             pass
-        appels = [b for b in rep.content if getattr(b, "type", "") == "tool_use"]
+        blocs = rep.get("content") or []
+        appels = [b for b in blocs if b.get("type") == "tool_use"]
         if not appels:
-            return "".join(getattr(b, "text", "") for b in rep.content if getattr(b, "type", "") == "text")
+            return "".join(b.get("text") or "" for b in blocs if b.get("type") == "text")
         # Réponse de Claude renvoyée telle quelle (texte + appels d'outils), reconstruite champ par champ
         contenu: List[Dict[str, Any]] = []
-        for b in rep.content:
-            if getattr(b, "type", "") == "text":
-                contenu.append({"type": "text", "text": b.text})
-            elif getattr(b, "type", "") == "tool_use":
-                contenu.append({"type": "tool_use", "id": b.id, "name": b.name, "input": b.input or {}})
+        for b in blocs:
+            if b.get("type") == "text":
+                contenu.append({"type": "text", "text": b.get("text") or ""})
+            elif b.get("type") == "tool_use":
+                contenu.append({"type": "tool_use", "id": b["id"], "name": b["name"], "input": b.get("input") or {}})
         messages.append({"role": "assistant", "content": contenu})
         resultats = []
         for appel in appels:
-            sortie = await executer_outil(depot, appel.name, appel.input or {})
-            resultats.append({"type": "tool_result", "tool_use_id": appel.id, "content": sortie})
+            sortie = await executer_outil(depot, appel["name"], appel.get("input") or {})
+            resultats.append({"type": "tool_result", "tool_use_id": appel["id"], "content": sortie})
         messages.append({"role": "user", "content": resultats})
     return ""
 

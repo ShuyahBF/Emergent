@@ -1008,6 +1008,20 @@ async def _start_scheduler():
                 )
             except Exception:  # noqa: BLE001
                 logger.debug("[taux] synchronisation de démarrage non programmée", exc_info=True)
+            # Lot 536 — anciens noms de plateformes (« Paiement Mobile » → auRor) corrigés une fois au démarrage
+            async def _renommer_plateformes():
+                try:
+                    from routes.liluvine_emetteurs import renommer_anciens_noms
+                    n = await renommer_anciens_noms(db)
+                    if n:
+                        logger.info("[emetteurs] %s plateforme(s) renommée(s) (Paiement Mobile → auRor)", n)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("[emetteurs] renommage impossible : %s", exc)
+            try:
+                _safe_add_job(_renommer_plateformes, "date", run_date=_dt531.now(_tz531.utc) + _td531(minutes=1),
+                              id="renommer_plateformes_demarrage", replace_existing=True, misfire_grace_time=600)
+            except Exception:  # noqa: BLE001
+                logger.debug("[emetteurs] renommage non programmé", exc_info=True)
             # Lot 352 — alertes des plateformes : contrôle toutes les 10 minutes (échecs d'envoi WhatsApp bloquants : paiement Meta, jeton…)
             async def _scheduled_alertes_plateformes():
                 try:

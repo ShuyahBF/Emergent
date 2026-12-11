@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "523", "date": "2026-12-11",
+        "titre": "🧠 Mémoire WhatsApp (Qdrant) plus légère : environ 30 Mo de moins",
+        "description": "Le premier passage de la mémoire des conversations WhatsApp chargeait aussi un moteur de modèle local (fastembed/onnxruntime) inutile ici, puisque les vecteurs sont calculés chez Qdrant : +42 Mo et 3 s de gel le 10/12. Ce moteur n'est plus chargé sur un serveur de moins de 1 Go. Les tâches de l'agenda de Liluvine, accusées à tort par le journal, ne sont pas en cause. Variable de repli : QDRANT_FASTEMBED=1.",
+        "rubrique": "⏱️ Performance du serveur — mémoire et appels lents",
+    },
+    {
         "lot": "522", "date": "2026-12-11",
         "titre": "📘 Documentation de l'API préparée avant le démarrage : moins de mémoire",
         "description": "La description de l'API (openapi.json, Swagger /api/docs, ReDoc /api/redoc) est calculée par un petit processus avant le démarrage du serveur, puis servie depuis un fichier. Avant, son premier affichage faisait grossir le serveur de 43 Mo, dont plus de 20 Mo jamais rendus. Repli automatique : si le fichier manque, le serveur la calcule comme avant.",

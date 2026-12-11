@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "536", "date": "2026-12-11",
+        "titre": "✏️ Alertes WhatsApp : « auRor » au lieu de « Paiement Mobile », nom des plateformes modifiable",
+        "description": "Les alertes WhatsApp de visite et de connexion (« 👀 Visite sur … ») affichent désormais auRor au lieu de l'ancien nom « Paiement Mobile ». Dans la liste des émetteurs (plateformes), le nom de chaque plateforme se modifie directement ; il est enregistré à la sortie du champ.",
+        "rubrique": "Transmission WA Universelle Liluvine (webhook entrant)",
+    },
+    {
         "lot": "535", "date": "2026-12-11",
         "titre": "🏷️ Meta Ads : badge « Publication boostée » toujours affiché",
         "description": "Onglet Ads de la page Meta : le badge violet « Publication boostée » apparaît désormais sur toutes les campagnes nées d'un « Booster la publication », même quand Facebook écrit leur nom avec une espace insécable (« Publication : « … » »).",

@@ -383,7 +383,13 @@ export default function LiluvineEmetteursSection() {
               <tr key={e.code} onClick={() => setSelection(e.code)} aria-selected={selection === e.code ? "true" : "false"}
                   className="border-t border-slate-100">
                 <td className="py-1 pr-2 font-mono">{e.code}</td>
-                <td className="pr-2">{e.nom}</td>
+                <td className="pr-2">
+                  {/* Lot 536 — nom affiché dans les alertes WhatsApp (« 👀 Visite sur … ») : modifiable, enregistré à la sortie du champ */}
+                  <input defaultValue={e.nom || ""} key={`nom-${e.code}-${e.nom || ""}`} onClick={(ev) => ev.stopPropagation()}
+                         onBlur={(ev) => ev.target.value.trim() && ev.target.value.trim() !== (e.nom || "") && modifier(e.code, { nom: ev.target.value.trim() })}
+                         maxLength={60} title="Nom de la plateforme dans les alertes WhatsApp" data-testid={`emetteur-nom-${e.code}`}
+                         className="w-40 rounded border border-slate-300 px-1 py-0.5 font-semibold" />
+                </td>
                 <td className="pr-2">
                   <button type="button" onClick={(ev) => { ev.stopPropagation(); modifier(e.code, { actif: !e.actif }); }}
                           className={`rounded px-2 py-0.5 font-semibold ${e.actif ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}>

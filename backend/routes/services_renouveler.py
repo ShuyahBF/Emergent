@@ -66,6 +66,55 @@ def normaliser_taux(brut: Any) -> Dict[str, float]:
     return sortie
 
 
+# Lot 531 — taux synchronisés chaque jour sur le cours moyen du marché (le même que xe.com affiche).
+# xe.com n'offre pas d'accès libre pour un programme : la source est open.er-api.com (gratuite, cours moyen
+# du marché mis à jour quotidiennement). L'euro reste à la parité FIXE 655,957 (jamais écrasé).
+URL_TAUX_MARCHE = "https://open.er-api.com/v6/latest/USD"
+DEVISES_FIXES = {"EUR"}
+
+
+def taux_depuis_marche(cours: Dict[str, Any], devises: List[str]) -> Dict[str, float]:
+    """Cours du marché (base USD : 1 USD = cours[X] X) -> FCFA pour 1 unité de chaque devise. Fonction pure.
+
+    Exemple : cours = {"XOF": 560, "GBP": 0.75} -> USD = 560 ; GBP = 560 / 0,75 = 746,67."""
+    xof = _nombre((cours or {}).get("XOF"))
+    if xof <= 0:
+        return {}
+    sortie: Dict[str, float] = {}
+    for d in devises:
+        d = (d or "").upper()
+        if not d or d in DEVISES_FIXES or d in DEVISES_FCFA:
+            continue
+        base = 1.0 if d == "USD" else _nombre(cours.get(d))
+        if base > 0:
+            sortie[d] = round(xof / base, 4)
+    return sortie
+
+
+async def synchroniser_taux(db, client: Any = None) -> Dict[str, Any]:
+    """Met à jour les taux (sauf l'euro) avec le cours du jour ; renvoie {taux, le, source} ou {erreur}."""
+    etat = await charger(db)
+    try:
+        if client is None:
+            async with httpx.AsyncClient(timeout=20.0) as c:
+                r = await c.get(URL_TAUX_MARCHE)
+        else:
+            r = await client.get(URL_TAUX_MARCHE)
+        donnees = r.json() if r.status_code == 200 else {}
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("[taux] synchronisation impossible : %s", exc)
+        return {"erreur": f"Cours du marché injoignable : {type(exc).__name__}"}
+    nouveaux = taux_depuis_marche(donnees.get("rates") or {}, list(etat["taux"].keys()))
+    if not nouveaux:
+        return {"erreur": "Cours du marché illisible"}
+    taux = dict(etat["taux"], **nouveaux)
+    info = {"le": _maintenant().isoformat(), "source": "open.er-api.com (cours moyen du marché, comme xe.com)",
+            "date_cours": donnees.get("time_last_update_utc")}
+    await db.settings.update_one({"_id": DOC_ID}, {"$set": {"taux": taux, "taux_maj": info}}, upsert=True)
+    logger.info("[taux] synchronisés : %s", nouveaux)
+    return {"taux": taux, **info}
+
+
 def en_fcfa(montant: float, devise: str, taux: Dict[str, float]) -> Optional[float]:
     """Montant converti en FCFA (arrondi à l'unité) ; None si la devise n'a pas de taux. Fonction pure."""
     d = (devise or "").upper()
@@ -514,7 +563,8 @@ def setup_services_renouveler_routes(*, db, api, get_current_admin) -> None:
         lignes.sort(key=lambda l: (l["jours"] is None, l["jours"] if l["jours"] is not None else 0, l["nom"].lower()))
         # Toutes les plateformes connues (lignes et clusters) : propose les cases de la liste et du tableau « par plateforme »
         plateformes = sorted({p for s in etat["services"] for p in s["plateformes"]} | {p for ps in etat["clusters"].values() for p in ps})
-        return {"lignes": lignes, "totaux": totaux(lignes, etat["taux"]), "taux": etat["taux"], "services": etat["services"], "clusters": etat["clusters"],
+        maj = (await db.settings.find_one({"_id": DOC_ID}, {"_id": 0, "taux_maj": 1}) or {}).get("taux_maj")   # lot 531
+        return {"lignes": lignes, "totaux": totaux(lignes, etat["taux"]), "taux": etat["taux"], "taux_maj": maj, "services": etat["services"], "clusters": etat["clusters"],
                 "plateformes": plateformes, "lectures": {k: {"le": v.get("le"), "erreur": v.get("erreur"), "avertissement": v.get("avertissement")} for k, v in lectures.items()},
                 "periodicites": list(PERIODICITES), "le": _maintenant().isoformat()}
 
@@ -533,6 +583,14 @@ def setup_services_renouveler_routes(*, db, api, get_current_admin) -> None:
         """Remplace la liste des services et la répartition des clusters Atlas par plateforme."""
         services = normaliser_services([s.model_dump() for s in data.services])
         await db.settings.update_one({"_id": DOC_ID}, {"$set": {"services": services, "clusters": normaliser_clusters(data.clusters), "taux": normaliser_taux(data.taux)}}, upsert=True)
+        return await _vue()
+
+    @api.post("/admin/services-renouveler/taux/synchroniser", tags=["Admin — Services à renouveler"])
+    async def synchroniser(_: dict = Depends(get_current_admin)):
+        """Lot 531 — Taux de change mis à jour tout de suite sur le cours du marché (sinon : chaque jour à 06:05)."""
+        res = await synchroniser_taux(db)
+        if res.get("erreur"):
+            raise HTTPException(status_code=502, detail=res["erreur"])
         return await _vue()
 
     @api.post("/admin/services-renouveler/{service_id}/renouveler", tags=["Admin — Services à renouveler"])

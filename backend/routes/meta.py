@@ -55,6 +55,27 @@ router = APIRouter()
 
 DEFAULT_GRAPH_VERSION = "v20.0"
 GRAPH_BASE = "https://graph.facebook.com"
+# Lot 531 — évènements reçus pour chaque Page : messages, boutons, publications, et les accusés Messenger
+# de distribution / lecture (comme les coches de WhatsApp).
+CHAMPS_ABONNEMENT_PAGE = "messages,messaging_postbacks,feed,message_deliveries,message_reads"
+
+
+def accuses_depuis_evenement(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Lot 531 — Évènement Messenger « delivery » / « read » -> {psid, champ, filigrane} ; None sinon. Fonction pure.
+
+    Le filigrane (watermark, en millisecondes) signifie : tous les messages envoyés par la Page AVANT cet instant
+    ont été distribués (delivery) ou lus (read) par la personne (sender = la personne, recipient = la Page)."""
+    psid = (event.get("sender") or {}).get("id")
+    for cle, champ in (("read", "lu_jusqu"), ("delivery", "livre_jusqu")):
+        bloc = event.get(cle)
+        if isinstance(bloc, dict) and psid:
+            try:
+                filigrane = int(bloc.get("watermark") or 0)
+            except (TypeError, ValueError):
+                filigrane = 0
+            if filigrane > 0:
+                return {"psid": psid, "champ": champ, "filigrane": filigrane}
+    return None
 
 
 # ---- Pydantic payload models (must be module-level so FastAPI introspection works) ----
@@ -237,6 +258,12 @@ def setup_meta_routes(
             # Messenger : réponse standard permise seulement dans les 24 h suivant le dernier message du client
             detail = ("Facebook n'autorise la réponse Messenger que dans les 24 h qui suivent le dernier message "
                       "de la personne. Répondez depuis Meta Business Suite ou attendez son prochain message.")
+        elif err.get("error_subcode") == 4841021:
+            # Lot 531 — modification refusée par Facebook pour CET objet publicitaire
+            detail = ("Facebook refuse de modifier cette campagne depuis SAWALI. Causes habituelles : campagne créée par "
+                      "« Booster la publication » (Page ou Instagram) ou par une autre application, ou rôle insuffisant "
+                      "sur ce compte publicitaire (il faut être Annonceur ou Administrateur). Modifiez-la dans "
+                      "Meta Ads Manager. (Meta : " + message[:150] + ")")
         elif code == 190:
             detail = ("Connexion Facebook expirée ou révoquée : cliquez sur « Déconnecter » puis reconnectez-vous. "
                       f"(Meta : {message[:200]})")
@@ -405,7 +432,7 @@ def setup_meta_routes(
                         f"{GRAPH_BASE}/{ms['meta_graph_version']}/{page['page_id']}/subscribed_apps",
                         params={
                             "access_token": page["page_access_token"],
-                            "subscribed_fields": "messages,messaging_postbacks,feed",
+                            "subscribed_fields": CHAMPS_ABONNEMENT_PAGE,   # lot 531 : + distribution / lecture
                         },
                     )
                     if sub.status_code < 400:
@@ -535,10 +562,35 @@ def setup_meta_routes(
         feats = await _tenant_features(tid, user)
         _require_feature(feats, "meta_messenger")
         token = await _get_page_token(tid, page_id)
-        return await _graph_get(f"{page_id}/conversations", {
+        await _reabonner_pages_si_besoin(tid)
+        rep = await _graph_get(f"{page_id}/conversations", {
             "access_token": token, "limit": limit,
-            "fields": "id,updated_time,message_count,participants,messages.limit(5){id,from,to,message,created_time}",
+            "fields": "id,updated_time,message_count,unread_count,participants,"
+                      "messages.limit(5){id,from,to,message,created_time}",
         })
+        # Lot 531 — accusés de distribution / lecture connus pour chaque interlocuteur (reçus par le webhook)
+        for conv in rep.get("data") or []:
+            autre = next((p for p in (conv.get("participants") or {}).get("data") or [] if p.get("id") != page_id), None)
+            acc = await db.meta_messenger_accuses.find_one(
+                {"tenant_id": tid, "page_id": page_id, "psid": (autre or {}).get("id")},
+                {"_id": 0, "livre_jusqu": 1, "lu_jusqu": 1}) if autre else None
+            conv["accuses"] = acc or {}
+        return rep
+
+    async def _reabonner_pages_si_besoin(tid: str) -> None:
+        """Lot 531 — Les Pages connectées avant ce lot ne recevaient pas les accusés : nouvel abonnement, une fois."""
+        doc = await _get_integration(tid)
+        if not doc or doc.get("abonnement_pages") == CHAMPS_ABONNEMENT_PAGE:
+            return
+        for page in doc.get("pages") or []:
+            if not page.get("page_access_token"):
+                continue
+            try:
+                await _graph_post(f"{page['page_id']}/subscribed_apps",
+                                  {"access_token": page["page_access_token"], "subscribed_fields": CHAMPS_ABONNEMENT_PAGE})
+            except HTTPException:
+                pass                                   # erreur déjà journalisée ; les autres Pages continuent
+        await db.meta_integrations.update_one({"tenant_id": tid}, {"$set": {"abonnement_pages": CHAMPS_ABONNEMENT_PAGE}})
 
     @api.get("/me/meta/messenger/conversations/{conversation_id}/messages", tags=["Portail Client — Meta"])
     async def messenger_messages(conversation_id: str, page_id: str, limit: int = 30,
@@ -651,7 +703,7 @@ def setup_meta_routes(
         token = await _get_user_token(tid)
         return await _graph_get(f"{ad_account_id}/campaigns", {
             "access_token": token, "limit": 50,
-            "fields": f"id,name,objective,status,effective_status,daily_budget,lifetime_budget,created_time,"
+            "fields": f"id,name,objective,status,effective_status,daily_budget,lifetime_budget,created_time,stop_time,"
                       f"insights.date_preset({date_preset}){{{_CHAMPS_STATS}}}",
         })
 
@@ -806,6 +858,14 @@ def setup_meta_routes(
                 continue
             tid = tenant["tenant_id"]
             for event in entry.get("messaging", []) or []:
+                accuse = accuses_depuis_evenement(event)   # lot 531 : distribution / lecture
+                if accuse:
+                    await db.meta_messenger_accuses.update_one(
+                        {"tenant_id": tid, "page_id": page_id, "psid": accuse["psid"]},
+                        {"$max": {accuse["champ"]: accuse["filigrane"]},
+                         "$setOnInsert": {"tenant_id": tid, "page_id": page_id, "psid": accuse["psid"]}},
+                        upsert=True)
+                    continue
                 sender = (event.get("sender") or {}).get("id")
                 recipient = (event.get("recipient") or {}).get("id")
                 msg = event.get("message") or {}

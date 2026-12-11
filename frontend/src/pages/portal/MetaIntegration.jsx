@@ -465,10 +465,12 @@ function MessengerTab({ status, actualisation }) {
               // L'interlocuteur est le participant qui n'est pas la Page elle-même
               const participant = (c.participants?.data || []).find((p) => p.id !== selPage) || c.participants?.data?.[0];
               const active = ouverte?.id === c.id;
+              // Lot 531 — dernier message envoyé PAR la Page (sortant) ou reçu (entrant)
+              const sortant = lastMsg?.from?.id === selPage;
               return (
                 <button
                   key={c.id} type="button"
-                  onClick={() => setOuverte({ id: c.id, participant })}
+                  onClick={() => setOuverte({ id: c.id, participant, pageId: selPage, accuses: c.accuses || {} })}
                   className={`w-full text-left bg-white border rounded-lg p-3 ${active ? "border-blue-600 ring-1 ring-blue-600" : "border-slate-200 hover:border-blue-400"}`}
                   data-testid={`meta-convo-${c.id}`}
                 >
@@ -476,15 +478,27 @@ function MessengerTab({ status, actualisation }) {
                     <span className="font-medium text-slate-800">{participant?.name || "Inconnu"}</span>
                     <span className="text-slate-500">{c.updated_time ? new Date(c.updated_time).toLocaleString("fr-FR") : ""}</span>
                   </div>
-                  {lastMsg && <p className="mt-1 text-sm text-slate-600 truncate">{lastMsg.message || <em>(média)</em>}</p>}
-                  <p className="text-[10px] text-slate-400 mt-1">{c.message_count || 0} message(s)</p>
+                  {lastMsg && (
+                    <p className="mt-1 flex items-center gap-1 text-sm text-slate-600" data-testid={`meta-convo-sens-${c.id}`}>
+                      <span className={`shrink-0 text-xs font-bold ${sortant ? "text-blue-700" : "text-emerald-700"}`} title={sortant ? "Message envoyé par la Page" : "Message reçu"}>
+                        {sortant ? "↗" : "↙"}
+                      </span>
+                      {sortant && <span className="shrink-0 text-xs font-semibold text-blue-700">Vous :</span>}
+                      <span className="truncate">{lastMsg.message || <em>(média)</em>}</span>
+                      {sortant && <Coches date={lastMsg.created_time} accuses={c.accuses} />}
+                    </p>
+                  )}
+                  <p className="text-[10px] text-slate-400 mt-1 flex items-center gap-2">
+                    {c.message_count || 0} message(s)
+                    {c.unread_count > 0 && <span className="rounded-full bg-emerald-600 text-white px-1.5 font-semibold">{c.unread_count} non lu(s)</span>}
+                  </p>
                 </button>
               );
             })}
           </div>
           {/* Fil de la conversation choisie */}
           {ouverte ? (
-            <FilMessenger key={ouverte.id} pageId={selPage} conversation={ouverte} actualisation={actualisation} onEnvoye={load} />
+            <FilMessenger key={ouverte.id} pageId={ouverte.pageId} conversation={ouverte} actualisation={actualisation} onEnvoye={load} />
           ) : (
             <div className="rounded-lg border border-dashed border-slate-400 p-6 text-sm text-slate-500 text-center">
               Choisissez une conversation pour lire les messages et répondre.
@@ -544,8 +558,9 @@ function FilMessenger({ pageId, conversation, actualisation, onEnvoye }) {
               <div key={m.id} className={`flex ${dePage ? "justify-end" : "justify-start"}`}>
                 <div className={`max-w-[80%] rounded-lg px-3 py-2 text-sm border ${dePage ? "bg-blue-600 text-white border-blue-700" : "bg-slate-50 text-slate-800 border-slate-300"}`}>
                   <p className="whitespace-pre-wrap">{m.message || <em className="opacity-70">(pièce jointe)</em>}</p>
-                  <p className={`mt-1 text-[10px] ${dePage ? "text-blue-100" : "text-slate-400"}`}>
+                  <p className={`mt-1 flex items-center gap-1 text-[10px] ${dePage ? "text-blue-100" : "text-slate-400"}`}>
                     {m.from?.name} · {m.created_time ? new Date(m.created_time).toLocaleString("fr-FR") : ""}
+                    {dePage && <Coches date={m.created_time} accuses={conversation.accuses} clair />}
                   </p>
                 </div>
               </div>
@@ -568,6 +583,22 @@ function FilMessenger({ pageId, conversation, actualisation, onEnvoye }) {
       </div>
     </div>
   );
+}
+
+/*
+ * Lot 531 — Coches d'un message envoyé par la Page, comme sur WhatsApp :
+ *   ✓ envoyé ; ✓✓ distribué ; ✓✓ en bleu (ou vert sur fond bleu) lu.
+ * Messenger ne donne pas l'heure exacte par message : il envoie un « filigrane » (tous les messages
+ * antérieurs à cet instant sont distribués / lus) ; l'heure du filigrane est indiquée au survol.
+ */
+function Coches({ date, accuses, clair = false }) {
+  const t = date ? new Date(date).getTime() : 0;
+  const lu = accuses?.lu_jusqu && t && t <= accuses.lu_jusqu;
+  const livre = lu || (accuses?.livre_jusqu && t && t <= accuses.livre_jusqu);
+  const heure = (ms) => new Date(ms).toLocaleString("fr-FR");
+  const titre = lu ? `Lu (vu avant le ${heure(accuses.lu_jusqu)})` : livre ? `Distribué (avant le ${heure(accuses.livre_jusqu)})` : "Envoyé";
+  const couleur = lu ? (clair ? "text-emerald-300" : "text-sky-500") : (clair ? "text-blue-100" : "text-slate-400");
+  return <span className={`shrink-0 font-bold ${couleur}`} title={titre} data-testid="meta-coches">{livre ? "✓✓" : "✓"}</span>;
 }
 
 /* Bloc d'erreur rouge commun (message de Facebook traduit par le serveur) */
@@ -634,12 +665,8 @@ function AdsTab({ status, actualisation }) {
     <div className="space-y-4" data-testid="meta-ads-tab">
       <div className="flex flex-wrap items-center gap-2">
         <label className="text-sm text-slate-600">Compte Ads :</label>
-        {/* Lot 530 — noms des comptes en bleu nuit et en gras */}
-        <select value={selAcc} onChange={(e) => setSelAcc(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm font-bold text-blue-950" data-testid="meta-ads-account-select">
-          {status.ads_accounts.map((a) => (
-            <option key={a.id} value={a.id} style={{ color: "#172554", fontWeight: 700 }}>{a.name || a.id} ({a.currency})</option>
-          ))}
-        </select>
+        {/* Lot 531 — liste personnalisée : seul le NOM du compte est en bleu nuit et gras (devise, « Read-Only » en noir) */}
+        <ListeComptesAds comptes={status.ads_accounts} valeur={selAcc} onChange={setSelAcc} />
         <select value={datePreset} onChange={(e) => setDatePreset(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm">
           <option value="today">Aujourd'hui</option>
           <option value="yesterday">Hier</option>
@@ -703,6 +730,56 @@ function AdsTab({ status, actualisation }) {
   );
 }
 
+/* Lot 531 — Nom affiché d'un compte : « Sawali (Read-Only) » -> nom « Sawali » + mention « Read-Only » */
+function decouperNomCompte(nom) {
+  const m = /^(.*?)\s*\((Read-Only)\)\s*$/i.exec(nom || "");
+  return m ? { nom: m[1], mention: m[2] } : { nom: nom || "", mention: "" };
+}
+
+function LibelleCompte({ compte }) {
+  const { nom, mention } = decouperNomCompte(compte.name || compte.id);
+  return (
+    <span className="text-sm text-black">
+      <strong className="font-bold text-blue-950">{nom}</strong>
+      {mention && <span> ({mention})</span>}
+      <span> ({compte.currency})</span>
+    </span>
+  );
+}
+
+/* Lot 531 — Liste déroulante des comptes Ads (un <select> ne permet pas deux styles dans une même ligne) */
+function ListeComptesAds({ comptes, valeur, onChange }) {
+  const [ouverte, setOuverte] = useState(false);
+  const choisi = comptes.find((c) => c.id === valeur) || comptes[0];
+  useEffect(() => {
+    if (!ouverte) return undefined;
+    const fermer = (e) => { if (!e.target.closest?.("[data-liste-comptes]")) setOuverte(false); };
+    const echap = (e) => { if (e.key === "Escape") setOuverte(false); };
+    document.addEventListener("mousedown", fermer);
+    document.addEventListener("keydown", echap);
+    return () => { document.removeEventListener("mousedown", fermer); document.removeEventListener("keydown", echap); };
+  }, [ouverte]);
+  return (
+    <div className="relative" data-liste-comptes data-testid="meta-ads-account-select">
+      <button type="button" onClick={() => setOuverte(!ouverte)} className="min-w-[18rem] flex items-center justify-between gap-2 px-3 py-1.5 bg-white border border-slate-400 rounded-lg" aria-haspopup="listbox" aria-expanded={ouverte}>
+        {choisi && <LibelleCompte compte={choisi} />}
+        <span className="text-xs text-slate-600">▼</span>
+      </button>
+      {ouverte && (
+        <ul role="listbox" className="absolute z-30 mt-1 max-h-80 w-max min-w-full overflow-y-auto bg-white border border-slate-500 rounded-lg shadow-lg py-1">
+          {comptes.map((c) => (
+            <li key={c.id} role="option" aria-selected={c.id === valeur}>
+              <button type="button" onClick={() => { onChange(c.id); setOuverte(false); }} className={`w-full text-left px-3 py-1.5 hover:bg-blue-50 ${c.id === valeur ? "bg-blue-100" : ""}`}>
+                <LibelleCompte compte={c} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function MontantCompte({ libelle, m, devise, vide = "-" }) {
   return (
     <div className="bg-white border border-slate-300 rounded-lg p-3">
@@ -752,8 +829,24 @@ function Pastille({ statut }) {
 }
 
 /* Lot 530 — Campagnes du compte : liste + création ; chaque campagne s'ouvre sur ses ensembles de publicités */
+// Lot 531 — familles de statut des campagnes (comme les onglets de ShuyahStore)
+function familleCampagne(c) {
+  const st = c.effective_status || c.status;
+  if (st === "ARCHIVED" || st === "DELETED") return "archivees";
+  if (st === "WITH_ISSUES" || st === "DISAPPROVED") return "problemes";
+  if (c.stop_time && new Date(c.stop_time).getTime() < Date.now()) return "terminees";
+  if (st === "ACTIVE" || st === "IN_PROCESS") return "actives";
+  if (st === "PAUSED" || st === "CAMPAIGN_PAUSED") return "pause";
+  return "autres";
+}
+const FILTRES_CAMPAGNES = [
+  ["actives", "Actives"], ["pause", "En pause"], ["terminees", "Terminées"],
+  ["problemes", "Problèmes"], ["archivees", "Archivées"], ["toutes", "Toutes"],
+];
+
 function CampagnesAds({ compte, devise, datePreset, pages, enFcfa, actualisation }) {
   const [campagnes, setCampagnes] = useState([]);
+  const [filtre, setFiltre] = useState("toutes");
   const [chargement, setChargement] = useState(false);
   const [erreur, setErreur] = useState("");
   const [ouverte, setOuverte] = useState(null);
@@ -801,9 +894,27 @@ function CampagnesAds({ compte, devise, datePreset, pages, enFcfa, actualisation
           <p className="sm:col-span-3 text-[11px] text-slate-500">La campagne est créée en pause. Le budget se règle dans ses ensembles de publicités.</p>
         </div>
       )}
+      {/* Lot 531 — onglets de filtre par statut, avec le nombre de campagnes de chaque famille */}
+      {!chargement && !erreur && campagnes.length > 0 && (
+        <div className="flex flex-wrap gap-1 border-b border-slate-300" data-testid="meta-ads-filtres">
+          {FILTRES_CAMPAGNES.map(([cle, libelle]) => {
+            const n = cle === "toutes" ? campagnes.length : campagnes.filter((c) => familleCampagne(c) === cle).length;
+            const actif = filtre === cle;
+            return (
+              <button key={cle} type="button" onClick={() => setFiltre(cle)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm border-b-2 -mb-px ${actif ? "border-orange-600 font-semibold text-slate-900" : "border-transparent text-slate-600 hover:text-slate-900"}`}>
+                {libelle}
+                <span className={`text-[11px] rounded-full px-1.5 ${actif ? "bg-orange-600 text-white" : "bg-slate-200 text-slate-700"}`}>{n}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       {chargement ? <Loader2 className="h-5 w-5 animate-spin text-blue-500" /> : erreur ? <BlocErreur texte={erreur} /> : campagnes.length === 0 ? (
         <p className="text-xs text-slate-400 italic">Aucune campagne sur ce compte.</p>
-      ) : campagnes.map((c) => (
+      ) : campagnes.filter((c) => filtre === "toutes" || familleCampagne(c) === filtre).length === 0 ? (
+        <p className="text-xs text-slate-400 italic">Aucune campagne dans cette catégorie.</p>
+      ) : campagnes.filter((c) => filtre === "toutes" || familleCampagne(c) === filtre).map((c) => (
         <div key={c.id} className="bg-white border border-slate-300 rounded-lg p-3 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => setOuverte(ouverte === c.id ? null : c.id)} className="font-semibold text-blue-950 hover:underline text-left">

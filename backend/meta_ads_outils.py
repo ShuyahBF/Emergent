@@ -112,7 +112,20 @@ def resume_compte(brut: Dict[str, Any], taux: Dict[str, float]) -> Dict[str, Any
         "moyen_paiement": financement.get("display_string") or None,
         "statut": statut_compte(brut.get("account_status"), brut.get("disable_reason")),
         "taux_fcfa": taux.get(devise) if devise not in ("XOF", "XAF") else 1,
+        # Lot 534 — droits du compte Facebook connecté et entreprise propriétaire (lien direct vers ses paramètres)
+        "lecture_seule": acces_lecture_seule(brut),
+        "business_id": (brut.get("business") or {}).get("id"),
+        "business_nom": (brut.get("business") or {}).get("name"),
+        # Compte prépayé dont le solde disponible est à zéro : les campagnes sont en « Erreur de paiement »
+        "fonds_epuises": bool(brut.get("is_prepay_account")) and fonds_a_zero(financement.get("display_string")),
     }
+
+
+def fonds_a_zero(texte: Any) -> bool:
+    """« Solde disponible (0,00 € (EUR)) » -> True : un compte prépayé sans fonds ne diffuse plus."""
+    import re
+    m = re.search(r"\(\s*0+(?:[.,]0+)?\s", str(texte or ""))
+    return bool(m)
 
 
 # Objectif de campagne -> but d'optimisation par défaut de l'ensemble de publicités
@@ -121,3 +134,45 @@ OPTIMISATION_PAR_OBJECTIF = {
     "OUTCOME_TRAFFIC": "LINK_CLICKS",
     "OUTCOME_ENGAGEMENT": "POST_ENGAGEMENT",
 }
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Lot 534 — Pourquoi Facebook refuse-t-il de modifier une campagne ? Diagnostic à partir de l'objet et du compte.
+# ---------------------------------------------------------------------------------------------------------------
+
+# Débuts de nom que Facebook donne aux campagnes créées par « Booster la publication » depuis une Page
+PREFIXES_BOOST = ("publication :", "publication:", "post:", "post :", "boosted", "booster")
+# Tâches (user_tasks) qui permettent de modifier les campagnes d'un compte publicitaire
+TACHES_MODIFICATION = {"MANAGE", "ADVERTISE"}
+
+
+def est_publication_boostee(objet: Dict[str, Any]) -> bool:
+    """Campagne née d'un « Booster la publication » : champ boosted_object_id ou nom « Publication : « … » »."""
+    if objet.get("boosted_object_id"):
+        return True
+    return str(objet.get("name") or "").strip().lower().startswith(PREFIXES_BOOST)
+
+
+def acces_lecture_seule(compte: Dict[str, Any]) -> bool:
+    """Le compte Facebook connecté ne peut que CONSULTER ce compte publicitaire (rôle Analyste / « Read-Only »)."""
+    taches = compte.get("user_tasks")
+    if isinstance(taches, list) and taches:
+        return not (TACHES_MODIFICATION & {str(t).upper() for t in taches})
+    return "(read-only)" in str(compte.get("name") or "").lower()
+
+
+def diagnostic_modification(objet: Dict[str, Any], compte: Dict[str, Any]) -> list:
+    """Causes probables d'un refus de modification, en français, de la plus fréquente à la moins fréquente."""
+    causes = []
+    if est_publication_boostee(objet):
+        causes.append("C'est une publication BOOSTÉE depuis la Page (« Booster la publication ») : Facebook ne permet de la "
+                      "mettre en pause ou de la relancer que depuis la publication elle-même ou le Gestionnaire de publicités, "
+                      "pas depuis une autre application.")
+    if acces_lecture_seule(compte):
+        causes.append("Le compte Facebook connecté à SAWALI n'a qu'un accès en LECTURE sur ce compte publicitaire. "
+                      "Dans Paramètres de l'entreprise → Comptes publicitaires → ce compte → « Affecter des personnes », "
+                      "donnez-lui l'accès « Gérer les campagnes », puis Déconnecter / reconnecter Facebook dans SAWALI.")
+    statut = statut_compte(compte.get("account_status"), compte.get("disable_reason")) if compte.get("account_status") else None
+    if statut and statut.get("incident"):
+        causes.append(f"Le compte publicitaire est en incident : {statut.get('libelle')}.")
+    return causes

@@ -718,6 +718,13 @@ def setup_meta_routes(
             brut["funding_source_details"] = fin.get("funding_source_details")
         except HTTPException:
             pass
+        # Lot 534 — droits du compte connecté (user_tasks) et entreprise propriétaire ; absents = non bloquant
+        try:
+            droits = await _graph_get(ad_account_id, {"access_token": token, "fields": "user_tasks,business{id,name}"})
+            brut["user_tasks"] = droits.get("user_tasks")
+            brut["business"] = droits.get("business")
+        except HTTPException:
+            pass
         return resume_compte(brut, await _taux_fcfa())
 
     _CHAMPS_STATS = "spend,impressions,clicks,reach,ctr,cpc"
@@ -826,7 +833,31 @@ def setup_meta_routes(
         feats = await _tenant_features(tid, user)
         _require_feature(feats, "meta_ads")
         token = await _get_user_token(tid)
-        return await _graph_post(object_id, {"access_token": token}, data={"status": payload.status})
+        try:
+            return await _graph_post(object_id, {"access_token": token}, data={"status": payload.status})
+        except HTTPException as exc:
+            raise HTTPException(status_code=exc.status_code, detail=await _expliquer_refus(object_id, token, exc.detail))
+
+    async def _expliquer_refus(object_id: str, token: str, detail: Any) -> str:
+        """Lot 534 — Refus de Facebook : on lit l'objet (boost ?) et le compte (droits, incident) pour dire la VRAIE cause."""
+        from meta_ads_outils import diagnostic_modification
+        objet: Dict[str, Any] = {}
+        compte: Dict[str, Any] = {}
+        try:
+            objet = await _graph_get(object_id, {"access_token": token, "fields": "name,account_id"})
+            try:                                     # champ propre aux campagnes : absent pour un ensemble ou une pub
+                objet.update(await _graph_get(object_id, {"access_token": token, "fields": "boosted_object_id"}))
+            except HTTPException:
+                pass
+            if objet.get("account_id"):
+                compte = await _graph_get(f"act_{objet['account_id']}", {
+                    "access_token": token, "fields": "name,account_status,disable_reason,user_tasks"})
+        except HTTPException:
+            pass                                     # diagnostic impossible : on garde le message de Facebook seul
+        causes = diagnostic_modification(objet, compte)
+        if not causes:
+            return str(detail)
+        return str(detail) + " — Diagnostic SAWALI : " + " ".join(causes)
 
     @api.post("/me/meta/ads/objets/statut-groupe", tags=["Portail Client — Meta"])
     async def ads_statut_groupe(payload: StatutGroupePayload, user: dict = Depends(get_current_user)):
@@ -842,8 +873,8 @@ def setup_meta_routes(
             try:
                 await _graph_post(object_id, {"access_token": token}, data={"status": payload.status})
                 reussis.append(object_id)
-            except HTTPException as exc:                 # refus de Facebook : on note et on continue
-                erreurs.append({"id": object_id, "detail": str(exc.detail)})
+            except HTTPException as exc:                 # refus de Facebook : on note (avec diagnostic) et on continue
+                erreurs.append({"id": object_id, "detail": await _expliquer_refus(object_id, token, exc.detail)})
         _COMPTEURS_CACHE.pop(tid, None)                  # la bulle Ads sera recalculée
         return {"reussis": reussis, "erreurs": erreurs}
 

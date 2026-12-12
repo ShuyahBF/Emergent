@@ -1440,8 +1440,18 @@ async def autoreply_to_inbound(
         deja_classe = None
     # Lot 540 — les consignes doivent être la TOUTE DERNIÈRE chose lue par l'IA : le bloc de classement ci-dessus vient d'être ajouté APRÈS elles
     # (journal du 12/12/2026 : consigne active et injectée, mais l'IA répondait avec l'accueil habituel). On les replace donc ici, sans doublon.
+    _deja_envoyee = False
     if _bloc_consignes:
         sys_text = _consignes_en_dernier(sys_text, _bloc_consignes)
+        # Lot 544 — le contact répond APRÈS avoir reçu le texte de la consigne : son message est « le message laissé », pas une première prise de contact
+        try:
+            from consignes_liluvine import consigne_deja_envoyee as _deja, formulations_actives as _formul, ETAT_DEJA_ENVOYE as _ETAT
+            _deja_envoyee = await _deja(db, session_id, await _formul(db, scope_uid))
+            if _deja_envoyee:
+                sys_text = sys_text + _ETAT
+            logger.info("[wa_autoreply] consigne déjà envoyée à ce contact : %s", "OUI" if _deja_envoyee else "NON")
+        except Exception:  # noqa: BLE001
+            logger.warning("[wa_autoreply] état de la consigne indéterminé", exc_info=True)
         # Rappel aussi dans le message de l'IA lui-même (jamais montré ni enregistré) : un modèle suit mieux ce qui est dans le dernier message reçu.
         text_modele = (text_modele + "\n\n[Rappel interne, à ne jamais citer : applique à la lettre les CONSIGNES DU MOMENT du système pour cette réponse, avec le nombre de messages demandé : plusieurs messages distincts = séparés par une ligne ===MESSAGE===.]")
     try:
@@ -1577,7 +1587,7 @@ async def autoreply_to_inbound(
     if _bloc_consignes:
         signature = ""
         # Lot 543 — l'IA ne place pas toujours le séparateur : si la formulation d'origine du responsable demande plusieurs messages, le CODE coupe la réponse
-        if len(messages_a_envoyer) == 1:
+        if len(messages_a_envoyer) == 1 and not _deja_envoyee:
             from consignes_liluvine import decouper_selon_formulation as _decouper_formulation, formulations_actives as _formulations_actives
             messages_a_envoyer = _decouper_formulation(messages_a_envoyer[0], await _formulations_actives(db, scope_uid))
             logger.info("[wa_autoreply] consigne : %d message(s) à envoyer", len(messages_a_envoyer))

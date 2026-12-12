@@ -385,7 +385,7 @@ def setup_consignes_liluvine_routes(*, db, api, get_current_user) -> None:
     async def messages_laisses(consigne_id: str = "", user: dict = Depends(get_current_user)):
         """Administrateur et superviseur (élément « Consignes » partagé) : messages laissés, d'une consigne (`consigne_id`) ou de toutes."""
         await _autoriser(user)
-        liste = await ml.lister(db, consigne_id=consigne_id)
+        liste = await ml.annoter_clients(db, await ml.lister(db, consigne_id=consigne_id))     # lot 558 : client lié du contact
         return {"messages": liste, "reglages": await ml.lire_reglages(db), "a_traiter": sum(1 for m in liste if m.get("statut") != "traite"), "peut_regler": est_admin(user)}
 
     @api.put("/admin/liluvine-messages-laisses/reglages", tags=["Liluvine — consignes"])

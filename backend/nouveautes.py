@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "558", "date": "2026-12-12",
+        "titre": "🔎 Recherche dans le menu, client lié des messages laissés, clé OpenAI par variable",
+        "description": "Champ de recherche au-dessus du menu latéral ; nom du client lié sous le numéro WhatsApp des messages laissés ; Whisper lit aussi OPENAI_API_KEY.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "557", "date": "2026-12-12",
         "titre": "🎤 Dicter en orange, messages de Concentration enregistrés, rédigés par IA",
         "description": "Bouton Dicter orange (texte blanc) ; message de Concentration enregistrable, rechargeable et rédigeable par IA ; moteur de dictée par défaut réglé ici.",

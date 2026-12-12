@@ -151,3 +151,34 @@ async def recent(db, session_id: str, minutes: int = DELAI_SANS_NOUVELLE_REPONSE
     qui écrit plusieurs messages à la suite : ils sont tous enregistrés, un seul remerciement est envoyé."""
     depuis = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%S")
     return bool(await db[COLLECTION].find_one({"session_id": str(session_id), "cree_le": {"$gte": depuis}}, {"_id": 1}))
+
+
+async def annoter_clients(db, messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Lot 558 — ajoute à chaque message le NOM du client lié au contact (`client_lie`), quand le numéro retrouve une fiche de contact rattachée à un client.
+    Règle 7 : lectures en BLOC (contacts des comptes concernés, puis comptes clients), jamais une lecture par message. Rien n'est inventé : sans fiche ou sans
+    rattachement, `client_lie` reste vide. Le rapprochement se fait sur les 8 derniers chiffres du numéro."""
+    def suffixe(valeur: Any) -> str:
+        c = re.sub(r"\D", "", str(valeur or ""))
+        return c[-8:] if len(c) >= 8 else ""
+
+    tenants = sorted({str(m.get("tenant") or "") for m in messages if m.get("telephone")} - {""})
+    voulus = {suffixe(m.get("telephone")) for m in messages} - {""}
+    if not messages or not voulus:
+        return messages
+    # contacts des comptes concernés (fiches du carnet), triés par numéro
+    filtre: Dict[str, Any] = {"client_id": {"$in": tenants}} if tenants else {}
+    contacts = await db.directory_contacts.find(filtre, {"_id": 0, "client_id": 1, "linked_client_id": 1, "whatsapp": 1, "phone": 1, "company": 1}).to_list(5000) if tenants else []
+    par_tel: Dict[str, Dict[str, Any]] = {}
+    for c in contacts:
+        for cle in (suffixe(c.get("whatsapp")), suffixe(c.get("phone"))):
+            if cle in voulus and (cle not in par_tel or (c.get("linked_client_id") and not par_tel[cle].get("linked_client_id"))):
+                par_tel[cle] = c
+    ids = {c.get("linked_client_id") for c in par_tel.values() if c.get("linked_client_id")}
+    comptes: Dict[str, str] = {}
+    if ids:
+        async for u in db.users.find({"id": {"$in": list(ids)}}, {"_id": 0, "id": 1, "company": 1, "full_name": 1, "email": 1}):
+            comptes[u["id"]] = (u.get("company") or u.get("full_name") or u.get("email") or "").strip()
+    for m in messages:
+        c = par_tel.get(suffixe(m.get("telephone")))
+        m["client_lie"] = (comptes.get(c.get("linked_client_id")) or str(c.get("company") or "").strip()) if c else ""
+    return messages

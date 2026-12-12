@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "557"
-LOT_LIBELLE = "Consignes à Liluvine : bouton Dicter orange, messages de Concentration enregistrables / rechargeables / rédigés par IA, moteur de dictée par défaut dans les Paramètres."
+LOT = "558"
+LOT_LIBELLE = "Recherche dans le menu de la barre latérale ; client lié affiché sous le numéro des messages laissés ; clé OpenAI de Whisper lue aussi dans OPENAI_API_KEY."

@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, MessageCircle, Monitor, Pause, Pencil, Play, RefreshCw, Save, Sparkles, StopCircle, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
+import { ListeClients, useClientsTenants } from "@/components/ListeClientsMulti";
 import MessagesLaissesConsigne from "./MessagesLaissesConsigne";
 import CartesConsignes from "./CartesConsignes";
 import BoutonDictee from "./BoutonDictee";   // lot 554 : dictée vocale   // lot 551 : cartes fixes en tête
@@ -44,6 +45,7 @@ export default function LiluvineConsignes() {
   const [donnees, setDonnees] = useState(null);          // null = chargement
   const [texte, setTexte] = useState("");
   const [apercu, setApercu] = useState(null);              // lot 456 : aperçu d'un envoi en masse (qui, combien, quel texte), en attente de confirmation
+  const clients = useClientsTenants(true);                // lot 560 : clients proposés pour limiter une consigne
   const [proposition, setProposition] = useState(null);  // ce que SAWALI a compris, en attente de validation
   const [enCours, setEnCours] = useState(false);
   const [tri, setTri] = useState({ cle: "debut", sens: -1 });
@@ -187,7 +189,7 @@ export default function LiluvineConsignes() {
                 <td className="px-2 py-2"><span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${so.classe}`} data-testid="consigne-source"><so.Icone className="w-3 h-3" /> {so.texte}</span></td>
                 <td className="px-2 py-2 max-w-[16rem] truncate whitespace-nowrap text-xs italic text-slate-600" data-testid="consigne-phrase" title={c.texte || ""}>{c.texte ? `« ${c.texte} »` : "—"}</td>
                 <td className="px-2 py-2 max-w-md">{c.resume || c.instruction}</td>
-                <td className="px-2 py-2 text-xs">{donnees.natures?.[c.nature] || c.nature}</td>
+                <td className="px-2 py-2 text-xs">{donnees.natures?.[c.nature] || c.nature}<div className="text-[10px] text-slate-500">{(c.tenants || []).length ? `${c.tenants.length} client(s)` : "tous les clients"}</div></td>
                 <td className="px-2 py-2 whitespace-nowrap">{joliDate(c.debut)}</td>
                 <td className="px-2 py-2 whitespace-nowrap">{joliDate(c.fin)}</td>
                 <td className="px-2 py-2">{c.creee_par || "—"}</td>
@@ -278,6 +280,14 @@ export default function LiluvineConsignes() {
               <div className="grid grid-cols-2 gap-2" data-testid="consigne-creneau">
                 <label className="text-sm font-semibold">Créneau bloqué : de<input type="time" value={proposition.creneau_debut || ""} onChange={(e) => setProposition({ ...proposition, creneau_debut: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm font-normal" /></label>
                 <label className="text-sm font-semibold">à<input type="time" value={proposition.creneau_fin || ""} onChange={(e) => setProposition({ ...proposition, creneau_fin: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm font-normal" /></label>
+              </div>
+            )}
+            {donnees.est_admin && (
+              <div className="rounded-lg border border-slate-200 p-2" data-testid="consigne-clients">
+                <p className="text-sm font-semibold">S'applique à</p>
+                <ListeClients clients={clients} largeur="w-full" libelleTous="Tous les clients (SAWALI)" ligne={{ tenants: proposition.tenants || [], tenants_noms: [] }}
+                  onChange={(codes) => setProposition({ ...proposition, tenants: codes })} />
+                <p className="mt-1 text-xs text-slate-600">{(proposition.tenants || []).length === 0 ? "Aucun client coché : la consigne vaut pour tous les clients." : `La consigne ne vaut que pour ${(proposition.tenants || []).length} client(s) coché(s).`}</p>
               </div>
             )}
             {proposition.nature === "rappel" && (

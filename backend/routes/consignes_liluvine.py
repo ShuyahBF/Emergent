@@ -42,6 +42,8 @@ class ValidationConsigne(BaseModel):
     rappel_jours_avant: int = Field(default=0, ge=0, le=30)
     rappel_chaque_jour: bool = False
     rappel_heure: str = Field(default="", max_length=5)
+    # lot 560 : clients (tenants) auxquels la consigne s'applique ; vide = tous les clients (administrateur seul : le serveur ignore ce champ pour un superviseur)
+    tenants: List[str] = Field(default_factory=list, max_length=cl.MAX_TENANTS)
 
 
 class ModificationConsigne(BaseModel):
@@ -99,7 +101,8 @@ class ConcentrationDemande(BaseModel):
     texte_reponse: str = ""
     heures: Optional[float] = None
     fin: str = ""
-    portee: str = "compte"                 # « compte » (le compte de la personne) ou « general » (tout SAWALI)
+    portee: str = "compte"                 # « compte » (le compte de la personne), « general » (tout SAWALI) ou « clients » (sélection, administrateur seul)
+    tenants: List[str] = Field(default_factory=list, max_length=cl.MAX_TENANTS)     # lot 560 : clients choisis quand portee = « clients »
 
 
 class MessageConcentration(BaseModel):
@@ -130,6 +133,18 @@ def setup_consignes_liluvine_routes(*, db, api, get_current_user) -> None:
             raise HTTPException(status_code=403, detail="Réservé à l'administrateur et au superviseur")
         await verifier_element(db, user, "consignes")
 
+    async def _clients_valides(user: dict, demandes: List[str]) -> List[str]:
+        """Lot 560 : clients (tenants) choisis pour une consigne. Administrateur seul (un superviseur garde le comportement d'avant : aucun client choisi) ;
+        chaque code doit être celui d'un compte « admin » ou « superviseur » existant (jamais un code inventé) ; liste sans doublon."""
+        ids = cl.tenants_de({"tenants": demandes})
+        if not ids or not est_admin(user):
+            return []
+        trouves = {str(u.get("id")) async for u in db["users"].find({"id": {"$in": ids}, "role": {"$in": ["admin", "superviseur"]}}, {"_id": 0, "id": 1})}
+        inconnus = [i for i in ids if i not in trouves]
+        if inconnus:
+            raise ValueError("Un des clients choisis n'existe plus : rouvrez la liste et recommencez.")
+        return ids
+
     def _par(user: dict) -> str:
         return user.get("full_name") or user.get("email") or ""
 
@@ -140,7 +155,7 @@ def setup_consignes_liluvine_routes(*, db, api, get_current_user) -> None:
         for c in consignes:
             c["active_maintenant"] = cl.est_active(c)
         consignes.sort(key=lambda c: c.get("creee_le") or "", reverse=True)
-        return {"consignes": consignes[:100], "natures": cl.NATURES, "appliquees": list(cl.NATURES_APPLIQUEES), "maximum": cl.MAX_CONSIGNES}
+        return {"consignes": consignes[:100], "natures": cl.NATURES, "appliquees": list(cl.NATURES_APPLIQUEES), "maximum": cl.MAX_CONSIGNES, "est_admin": est_admin(user)}
 
     @api.post("/admin/liluvine-consignes/interpreter", tags=["Liluvine — consignes"])
     async def interpreter(payload: PhraseConsigne, user: dict = Depends(get_current_user)):
@@ -156,7 +171,8 @@ def setup_consignes_liluvine_routes(*, db, api, get_current_user) -> None:
         """La personne a lu la proposition (et pu changer les dates) et la valide : la consigne devient active."""
         await _autoriser(user)
         try:
-            fiche = await cl.creer(db, payload.model_dump(), payload.texte, _par(user))
+            tenants = await _clients_valides(user, payload.tenants)
+            fiche = await cl.creer(db, payload.model_dump(), payload.texte, _par(user), tenants=tenants)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
         return {"ok": True, "consigne": fiche}
@@ -331,7 +347,7 @@ def setup_consignes_liluvine_routes(*, db, api, get_current_user) -> None:
         """État du mode Concentration : la consigne de concentration active qui concerne cette personne (la sienne ou une générale), et le texte par défaut."""
         await _autoriser(user)
         c = cl.concentration_active(await cl.charger(db), _tenant_de(user))
-        return {"active": c, "texte_defaut": cl.TEXTE_CONCENTRATION_DEFAUT, "heures_max": cl.HEURES_CONCENTRATION_MAX,
+        return {"active": c, "texte_defaut": cl.TEXTE_CONCENTRATION_DEFAUT, "heures_max": cl.HEURES_CONCENTRATION_MAX, "est_admin": est_admin(user),
                 "messages": await cmsg.lister(db, _tenant_de(user))}                       # lot 557 : messages enregistrés de ce compte
 
     @api.post("/admin/liluvine-concentration/messages", tags=["Liluvine — consignes"])
@@ -380,8 +396,16 @@ def setup_consignes_liluvine_routes(*, db, api, get_current_user) -> None:
             raise HTTPException(status_code=409, detail="Une concentration est déjà active : arrêtez-la d'abord.")
         try:
             prop = cl.proposition_concentration(payload.texte_reponse, payload.heures, payload.fin)
-            tenant = "" if payload.portee == "general" else _tenant_de(user)
-            fiche = await cl.creer(db, prop, f'Concentration — tu réponds : "{payload.texte_reponse.strip()}"', _par(user), tenant=tenant,
+            if payload.portee == "clients":                       # lot 560 : sélection de clients (administrateur seul)
+                if not est_admin(user):
+                    raise HTTPException(status_code=403, detail="Choisir des clients est réservé à l'administrateur")
+                tenants = await _clients_valides(user, payload.tenants)
+                if not tenants:
+                    raise ValueError("Cochez au moins un client, ou choisissez « Général (tous les clients) ».")
+                tenant = ""
+            else:
+                tenants, tenant = [], "" if payload.portee == "general" else _tenant_de(user)
+            fiche = await cl.creer(db, prop, f'Concentration — tu réponds : "{payload.texte_reponse.strip()}"', _par(user), tenant=tenant, tenants=tenants,
                                    extra={"concentration": True, "texte_reponse": payload.texte_reponse.strip()[:600]})
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))

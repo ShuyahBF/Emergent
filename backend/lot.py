@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "559"
-LOT_LIBELLE = "Consigne « rappel » : Liluvine envoie un rappel WhatsApp à la date voulue (un jour précis, N jours avant ou chaque jour jusqu'à l'événement)."
+LOT = "560"
+LOT_LIBELLE = "Consignes et mode Concentration : portée sur tous les clients ou une sélection de clients (tenants), liste à cases partagée."

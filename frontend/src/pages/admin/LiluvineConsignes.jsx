@@ -11,7 +11,8 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Check, MessageCircle, Monitor, Pause, 
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import MessagesLaissesConsigne from "./MessagesLaissesConsigne";
-import CartesConsignes from "./CartesConsignes";   // lot 551 : cartes fixes en tête
+import CartesConsignes from "./CartesConsignes";
+import BoutonDictee from "./BoutonDictee";   // lot 554 : dictée vocale   // lot 551 : cartes fixes en tête
 
 const EXEMPLES = [
   "Ce matin, pour tout appel au sujet de RDV, informe que je ne suis pas disponible.",
@@ -162,7 +163,8 @@ export default function LiluvineConsignes() {
         <label className="text-sm font-semibold text-slate-800" htmlFor="consigne-texte">Votre consigne</label>
         <textarea id="consigne-texte" value={texte} onChange={(e) => setTexte(e.target.value)} rows={3} maxLength={1500}
           placeholder="Ex. : Ce matin, pour tout appel au sujet de RDV, informe que je ne suis pas disponible." className="w-full rounded-lg border border-slate-300 p-2 text-sm" data-testid="consigne-texte" />
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap items-center gap-1">
+          <BoutonDictee valeur={texte} onChange={setTexte} testid="consigne-dictee" />
           {EXEMPLES.map((e) => <button key={e} type="button" onClick={() => setTexte(e)} className="rounded-full border border-slate-300 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-50">{e.length > 62 ? `${e.slice(0, 60)}…` : e}</button>)}
         </div>
         <button type="button" onClick={comprendre} disabled={enCours || texte.trim().length < 3} data-testid="consigne-comprendre"
@@ -235,7 +237,8 @@ export default function LiluvineConsignes() {
             <p className="text-xs text-slate-600"><b>Source :</b> {edition.source.texte}{edition.texte && <> · phrase d'origine : <i>« {edition.texte} »</i></>}</p>
             {edition.mode === "relance" && <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900" role="alert">La date de fin est dépassée : choisissez une nouvelle fin pour relancer la consigne.</p>}
             {edition.mode !== "relance" && (
-              <label className="block text-sm font-semibold">Ce que Liluvine fera
+              <label className="block text-sm font-semibold"><span className="flex items-center justify-between gap-2">Ce que Liluvine fera
+                <BoutonDictee valeur={edition.instruction} onChange={(v) => setEdition((e) => ({ ...e, instruction: v }))} testid="edition-dictee" /></span>
                 <textarea value={edition.instruction} onChange={(e) => setEdition({ ...edition, instruction: e.target.value })} rows={3} maxLength={1500} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm font-normal" data-testid="edition-instruction" />
               </label>)}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

@@ -8,6 +8,7 @@
 #   - intervalle de dates des non traités = du plus ancien au plus récent (heure du Burkina = UTC).
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
@@ -29,32 +30,33 @@ def consigne_terminee(c: Dict[str, Any]) -> bool:
 
 
 async def statistiques(db) -> Dict[str, Any]:
-    """Chiffres des cartes. Quatre comptages et deux lectures d'un seul document (règle 7 : aucune boucle de lectures). Ne lève jamais d'exception."""
+    """Chiffres des cartes. Lot 555 : tous les comptages et lectures (indépendants) partent EN PARALLÈLE (`asyncio.gather`) au lieu de s'enchaîner. Ne lève jamais d'exception."""
     sortie: Dict[str, Any] = {"total": 0, "traitees": 0, "actives": 0, "suspendues": 0,
                               "messages_traites": 0, "a_traiter": 0, "depuis": "", "jusqu_a": "", "recus_jour": 0}
-    try:
-        consignes = await cl.charger(db)
+    col = db[ml.COLLECTION]
+    non_traite = {"statut": {"$ne": "traite"}}
+    debut_jour = datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00")
+    resultats = await asyncio.gather(
+        cl.charger(db),
+        col.count_documents({"statut": "traite"}),
+        col.count_documents(non_traite),
+        col.count_documents({"cree_le": {"$gte": debut_jour}}),
+        col.find(non_traite, {"_id": 0, "cree_le": 1}).sort("cree_le", 1).limit(1).to_list(1),
+        col.find(non_traite, {"_id": 0, "cree_le": 1}).sort("cree_le", -1).limit(1).to_list(1),
+        return_exceptions=True,                         # une lecture qui échoue laisse sa valeur à zéro, sans casser les autres
+    )
+    consignes, traites, a_traiter, recus, ancien, recent = [None if isinstance(r, BaseException) else r for r in resultats]
+    if consignes is not None:
         sortie["total"] = len(consignes)
         sortie["actives"] = sum(1 for c in consignes if cl.est_active(c))
         sortie["suspendues"] = sum(1 for c in consignes if c.get("statut") == "suspendue")
         sortie["traitees"] = sum(1 for c in consignes if consigne_terminee(c))
-    except Exception:  # noqa: BLE001
-        pass
-    try:
-        col = db[ml.COLLECTION]
-        sortie["messages_traites"] = await col.count_documents({"statut": "traite"})
-        sortie["a_traiter"] = await col.count_documents({"statut": {"$ne": "traite"}})
-        # Lot 552 — messages REÇUS dans la journée (depuis 00:00 UTC = heure du Burkina), traités ou non
-        debut_jour = datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00")
-        sortie["recus_jour"] = await col.count_documents({"cree_le": {"$gte": debut_jour}})
-        if sortie["a_traiter"]:
-            filtre = {"statut": {"$ne": "traite"}}
-            ancien = await col.find(filtre, {"_id": 0, "cree_le": 1}).sort("cree_le", 1).limit(1).to_list(1)
-            recent = await col.find(filtre, {"_id": 0, "cree_le": 1}).sort("cree_le", -1).limit(1).to_list(1)
-            sortie["depuis"] = str((ancien or [{}])[0].get("cree_le") or "")
-            sortie["jusqu_a"] = str((recent or [{}])[0].get("cree_le") or "")
-    except Exception:  # noqa: BLE001
-        pass
+    sortie["messages_traites"] = traites or 0
+    sortie["a_traiter"] = a_traiter or 0
+    sortie["recus_jour"] = recus or 0
+    if sortie["a_traiter"]:
+        sortie["depuis"] = str((ancien or [{}])[0].get("cree_le") or "")
+        sortie["jusqu_a"] = str((recent or [{}])[0].get("cree_le") or "")
     return sortie
 
 

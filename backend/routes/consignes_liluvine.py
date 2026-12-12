@@ -86,6 +86,14 @@ class MarqueTraite(BaseModel):
     traite: bool = True
 
 
+class ConcentrationDemande(BaseModel):
+    """Lot 555 : bouton « Concentration » de la barre latérale."""
+    texte_reponse: str = ""
+    heures: Optional[float] = None
+    fin: str = ""
+    portee: str = "compte"                 # « compte » (le compte de la personne) ou « general » (tout SAWALI)
+
+
 class ListeAcces(BaseModel):
     acces: List[Any] = Field(default_factory=list)
 
@@ -290,6 +298,32 @@ def setup_consignes_liluvine_routes(*, db, api, get_current_user) -> None:
         await _autoriser(user)
         import consignes_stats as cs
         return await cs.statistiques(db)
+
+    # ---- Lot 555 : mode « Concentration » (bouton de la barre latérale, administrateur et superviseur autorisé) ----------------
+    def _tenant_de(user: dict) -> str:
+        return str(user.get("client_id") or user.get("id") or "")
+
+    @api.get("/admin/liluvine-concentration", tags=["Liluvine — consignes"])
+    async def concentration_etat(user: dict = Depends(get_current_user)):
+        """État du mode Concentration : la consigne de concentration active qui concerne cette personne (la sienne ou une générale), et le texte par défaut."""
+        await _autoriser(user)
+        c = cl.concentration_active(await cl.charger(db), _tenant_de(user))
+        return {"active": c, "texte_defaut": cl.TEXTE_CONCENTRATION_DEFAUT, "heures_max": cl.HEURES_CONCENTRATION_MAX}
+
+    @api.post("/admin/liluvine-concentration", tags=["Liluvine — consignes"])
+    async def concentration_activer(payload: ConcentrationDemande, user: dict = Depends(get_current_user)):
+        """Active la concentration TOUT DE SUITE (consigne de réponse), jusqu'à une date de fin ou pour N heures, pour le compte de la personne ou en général."""
+        await _autoriser(user)
+        if cl.concentration_active(await cl.charger(db), _tenant_de(user)):
+            raise HTTPException(status_code=409, detail="Une concentration est déjà active : arrêtez-la d'abord.")
+        try:
+            prop = cl.proposition_concentration(payload.texte_reponse, payload.heures, payload.fin)
+            tenant = "" if payload.portee == "general" else _tenant_de(user)
+            fiche = await cl.creer(db, prop, f'Concentration — tu réponds : "{payload.texte_reponse.strip()}"', _par(user), tenant=tenant,
+                                   extra={"concentration": True, "texte_reponse": payload.texte_reponse.strip()[:600]})
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        return {"ok": True, "consigne": fiche}
 
     # ---- Lot 546 : messages laissés par les contacts pendant une consigne -------------------------------------------------
     @api.get("/admin/liluvine-messages-laisses", tags=["Liluvine — consignes"])

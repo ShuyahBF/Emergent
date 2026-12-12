@@ -232,6 +232,10 @@ ETAT_DEJA_ENVOYE = ("\n\n[ÉTAT DE CETTE CONVERSATION — le texte de la consign
                     "Un seul message, court, sans séparateur ===MESSAGE===.]")
 
 
+# Lot 549 — au-delà de ce délai sans échange, le contact qui écrit est une NOUVELLE conversation : il reçoit de nouveau le texte de la consigne.
+DELAI_NOUVELLE_CONVERSATION_H = 2
+
+
 async def consigne_deja_envoyee(db, session_id: str, formulations: List[str], depuis: str = "") -> bool:
     """Lot 544 — le TEXTE de la consigne (première phrase citée dans la formulation d'origine) a-t-il déjà été envoyé dans CETTE conversation ?
     Constat du 12/12/2026 : après le message du contact, l'IA répétait le texte de la consigne en boucle, ne sachant pas que ce message était « le message laissé ».
@@ -244,8 +248,12 @@ async def consigne_deja_envoyee(db, session_id: str, formulations: List[str], de
                 continue
             motif = _motif_debut(citations[0])
             filtre = {"session_id": session_id, "role": "assistant"}
-            if depuis:                                                  # lot 547.1 : seulement depuis le début de la consigne (pas les réponses d'avant)
-                filtre["created_at"] = {"$gte": depuis}
+            # lot 547.1 : seulement depuis le début de la consigne (pas les réponses d'avant)
+            # lot 549 : ET seulement dans la dernière FENÊTRE (nouvelle conversation = le texte de la consigne est envoyé de nouveau ; constat du 12/12/2026 :
+            # un numéro déjà servi une fois ne recevait plus jamais le 1er message)
+            limite = (datetime.utcnow() - timedelta(hours=DELAI_NOUVELLE_CONVERSATION_H)).strftime("%Y-%m-%dT%H:%M")
+            debut_fenetre = max(depuis, limite) if depuis else limite
+            filtre["created_at"] = {"$gte": debut_fenetre}
             anciens = await db.liluvine_pro_messages.find(filtre, {"_id": 0, "content": 1}) \
                 .sort("created_at", -1).limit(20).to_list(20)
             if any(motif.search(str(a.get("content") or "")) for a in anciens):

@@ -1271,7 +1271,25 @@ async def autoreply_to_inbound(
     # un inconnu qui écrivait « mes contacts » ou « paiements » recevait dans
     # le contexte de l'IA les 10 derniers contacts/paiements du compte SAWALI.
     # Seule la base de connaissance (plus bas) reste injectée.
-    if is_prospect:
+    # Lot 549 — chemin RAPIDE du « message laissé » : si le texte de la consigne a déjà été envoyé à ce contact, la réponse n'est qu'un remerciement
+    # (prompt dédié, sans historique). On évite donc tout le chargement du contexte (données du compte, base de connaissances, mémoire Qdrant) qui coûtait
+    # environ 4,5 s (mesure du 12/12/2026) pour rien. Ne lève jamais d'exception : au moindre doute, chemin normal.
+    _deja_precoce = False
+    try:
+        from consignes_liluvine import (pour_prompt as _pp_pre, consigne_deja_envoyee as _deja_pre, formulations_actives as _formul_pre,
+                                        consigne_en_cours as _cons_pre, lire_date as _ld_pre)
+        if await _pp_pre(db, scope_uid):
+            _c_pre = await _cons_pre(db, scope_uid)
+            try:
+                _depuis_pre = (_ld_pre(_c_pre.get("debut")).strftime("%Y-%m-%dT%H:%M") if _c_pre.get("debut") else "")
+            except ValueError:
+                _depuis_pre = ""
+            _deja_precoce = await _deja_pre(db, f"wa:{scope_uid}:{phone_digits}", await _formul_pre(db, scope_uid), _depuis_pre)
+    except Exception:  # noqa: BLE001
+        _deja_precoce = False
+    if _deja_precoce:
+        logger.info("[wa_autoreply] consigne déjà envoyée : chemin rapide (contexte lourd non chargé)")
+    if is_prospect or _deja_precoce:
         ctx, biz_ctx = "", ""
     else:
         # Lot 189 — sur la ligne de la plateforme, seuls les membres de l'équipe reçoivent les données du compte (contacts,
@@ -1305,6 +1323,8 @@ async def autoreply_to_inbound(
     text_modele = traduire_choix_numerique(text, historique)
     # Iter38r-fix9c — Also inject the Knowledge Base for WhatsApp auto-reply
     try:
+        if _deja_precoce:
+            raise RuntimeError("chemin rapide")    # lot 549 : pas de base de connaissances pour un simple remerciement
         from routes.liluvine_kb import build_kb_context
         # Lot 23 — un prospect ne reçoit que les entrées « tous » et « prospects » de la base.
         kb = await build_kb_context(db, max_chars=4000, query=requete_recherche(text_modele, historique),
@@ -1313,6 +1333,8 @@ async def autoreply_to_inbound(
         kb = ""
     # Lot 344 — mémoire des conversations (Qdrant) : extraits pertinents des anciens échanges de CE numéro (jamais d'un autre client)
     try:
+        if _deja_precoce:
+            raise RuntimeError("chemin rapide")    # lot 549 : pas de mémoire Qdrant pour un simple remerciement
         from routes.wa_memoire_qdrant import contexte_pour_ia
         memoire_ctx = await contexte_pour_ia(db, phone_digits=phone_digits, client_id=scope_uid,
                                              requete=requete_recherche(text_modele, historique))

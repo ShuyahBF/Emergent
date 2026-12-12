@@ -101,8 +101,16 @@ def test_message_laisse_sans_boucle_lot548():
         assert await ml.recent(db, "s1") is True and await ml.recent(db, "autre") is False
         await db[ml.COLLECTION].update_one({"session_id": "s1"}, {"$set": {"cree_le": "2020-01-01T00:00:00"}})
         assert await ml.recent(db, "s1") is False                                                                                   # plus de 10 minutes : nouvelle réponse possible
-        await db.liluvine_pro_messages.insert_one({"session_id": "s1", "role": "assistant", "created_at": "2026-12-11T10:00:00",
+        from datetime import datetime, timedelta, timezone
+        recent = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat()
+        ancien = (datetime.now(timezone.utc) - timedelta(hours=5)).isoformat()
+        await db.liluvine_pro_messages.insert_one({"session_id": "s2", "role": "assistant", "created_at": ancien,
                                                    "content": "Désolé nous ne sommes pas disponibles durant tout ce week end."})
-        assert await cl.consigne_deja_envoyee(db, "s1", [origine]) is True
-        assert await cl.consigne_deja_envoyee(db, "s1", [origine], "2026-12-12T00:00") is False                                    # envoyé AVANT la consigne : ne compte pas
+        # lot 549 : le texte a été envoyé il y a 5 h = NOUVELLE conversation, il doit être renvoyé (le 1er message ne disparaît plus)
+        assert await cl.consigne_deja_envoyee(db, "s2", [origine]) is False
+        await db.liluvine_pro_messages.insert_one({"session_id": "s1", "role": "assistant", "created_at": recent,
+                                                   "content": "Désolé nous ne sommes pas disponibles durant tout ce week end."})
+        assert await cl.consigne_deja_envoyee(db, "s1", [origine]) is True                                                          # envoyé il y a 30 min : même conversation
+        fin_fenetre = (datetime.now(timezone.utc) - timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M")
+        assert await cl.consigne_deja_envoyee(db, "s1", [origine], fin_fenetre) is False                                           # envoyé AVANT le début de la consigne : ne compte pas
     asyncio.run(scenario())

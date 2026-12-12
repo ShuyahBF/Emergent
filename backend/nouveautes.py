@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "547", "date": "2026-12-12",
+        "titre": "📩 Messages laissés : suivi sous chaque consigne",
+        "description": "Écran Consignes : cliquez une consigne, ses messages laissés s'affichent dessous (plus récent d'abord, numéro WhatsApp, contact, inscription dans l'agenda). Administrateur et superviseur ; plus rien dans Paramètres.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "546", "date": "2026-12-12",
         "titre": "📩 Messages laissés pendant une consigne : liste et agenda",
         "description": "Chaque message laissé par un contact pendant une consigne est listé (à traiter / traité) et inscrit dans un agenda Google réglable (par défaut sup.alphasofti@gmail.com), à l'heure de reprise.",

@@ -66,3 +66,17 @@ def test_vers_agenda_ok_echec_desactive():
         appels.clear()
         assert (await ml.vers_agenda(db, d, None, bon))["etat"] == "desactive" and appels == []        # désactivé : aucun appel à Google
     asyncio.run(scenario())
+
+
+def test_liste_filtree_par_consigne_lot547():
+    """Lot 547 : le suivi d'une consigne ne montre que ses messages, du plus récent au plus ancien."""
+    async def scenario():
+        db = _db()
+        a = await ml.enregistrer(db, session_id="s", tenant="", telephone="1", nom="A", message="premier", consigne_id="c1")
+        await db[ml.COLLECTION].update_one({"id": a["id"]}, {"$set": {"cree_le": "2026-12-12T10:00:00"}})
+        b = await ml.enregistrer(db, session_id="s", tenant="", telephone="2", nom="B", message="second", consigne_id="c1")
+        await db[ml.COLLECTION].update_one({"id": b["id"]}, {"$set": {"cree_le": "2026-12-12T11:00:00"}})
+        await ml.enregistrer(db, session_id="s", tenant="", telephone="3", nom="C", message="autre", consigne_id="c2")
+        assert [m["message"] for m in await ml.lister(db, consigne_id="c1")] == ["second", "premier"]
+        assert len(await ml.lister(db)) == 3 and await ml.lister(db, consigne_id="inconnue") == []
+    asyncio.run(scenario())

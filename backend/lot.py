@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "546"
-LOT_LIBELLE = "Consignes à Liluvine : liste des messages laissés par les contacts, inscrits dans un agenda Google réglable."
+LOT = "547"
+LOT_LIBELLE = "Consignes à Liluvine : messages laissés affichés sous le tableau des consignes, pour la consigne sélectionnée (administrateur et superviseur)."

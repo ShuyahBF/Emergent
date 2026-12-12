@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, MessageCircle, Monitor, Pause, Pencil, Play, RefreshCw, Save, Sparkles, StopCircle, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
+import MessagesLaissesConsigne from "./MessagesLaissesConsigne";
 
 const EXEMPLES = [
   "Ce matin, pour tout appel au sujet de RDV, informe que je ne suis pas disponible.",
@@ -45,6 +46,7 @@ export default function LiluvineConsignes() {
   const [enCours, setEnCours] = useState(false);
   const [tri, setTri] = useState({ cle: "debut", sens: -1 });
   const [edition, setEdition] = useState(null);          // lot 515 : consigne en cours de modification ou de relance (fenêtre)
+  const [choisie, setChoisie] = useState(null);           // lot 547 : consigne SÉLECTIONNÉE (clic sur sa ligne) : ses messages laissés s'affichent sous le tableau
   const [initial, setInitial] = useState("");            // valeurs à l'ouverture : le bouton Enregistrer n'est actif que si quelque chose a changé
 
   const charger = useCallback(async (annonce = true) => {
@@ -175,7 +177,8 @@ export default function LiluvineConsignes() {
           <tbody>
             {lignes.length === 0 && <tr><td colSpan={9} className="px-3 py-4 text-slate-500">Aucune consigne pour le moment.</td></tr>}
             {lignes.map((c) => { const e = etatDe(c); const so = sourceDe(c); const peutRelancer = c.statut !== "active" || !c.active_maintenant; return (
-              <tr key={c.id} className="border-t hover:bg-sky-400/15">
+              <tr key={c.id} onClick={() => setChoisie(c.id)} aria-selected={choisie === c.id} data-testid="consigne-ligne" title="Cliquer pour voir les messages laissés pour cette consigne"
+                  className={`border-t cursor-pointer hover:bg-sky-400/15 ${choisie === c.id ? "ligne-selectionnee" : ""}`}>
                 <td className="px-2 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${e.classe}`}>{e.texte}</span></td>
                 <td className="px-2 py-2"><span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${so.classe}`} data-testid="consigne-source"><so.Icone className="w-3 h-3" /> {so.texte}</span></td>
                 <td className="px-2 py-2 max-w-xs text-xs italic text-slate-600" data-testid="consigne-phrase">{c.texte ? `« ${c.texte} »` : "—"}</td>
@@ -194,6 +197,11 @@ export default function LiluvineConsignes() {
           </tbody>
         </table>
       </div>
+
+      {/* Lot 547 — suivi de la consigne sélectionnée : messages laissés (plus récent d'abord), numéro WhatsApp, identité du contact, état de l'agenda */}
+      {choisie && lignes.find((c) => c.id === choisie)
+        ? <MessagesLaissesConsigne consigne={lignes.find((c) => c.id === choisie)} />
+        : <p className="rounded-xl border border-dashed border-slate-300 p-3 text-sm text-slate-500" data-testid="messages-laisses-invite">Cliquez sur une consigne du tableau pour voir les messages que les contacts ont laissés pendant cette consigne.</p>}
 
       {/* Fenêtre « Ce que Liluvine a compris » : dimensions de la règle 11, défilement dans la fenêtre */}
       <section className="rounded-xl border border-slate-200 bg-white p-3" data-testid="envois-masse">

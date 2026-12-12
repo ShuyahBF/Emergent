@@ -16,6 +16,7 @@ import consignes_liluvine as cl
 import commande_hfsql_wa as chw
 import raccourcis_hfsql as rh
 import consignes_masse as cm
+import messages_laisses as ml
 from routes.liluvine_partage import est_admin, verifier_element
 
 
@@ -74,6 +75,15 @@ class RaccourciHfsql(BaseModel):
     sql: str = Field(default="", max_length=4100)
     zone: str = Field(default="", max_length=40)
     confirmer: bool = False
+
+
+class ReglagesMessagesLaisses(BaseModel):
+    agenda_actif: bool = True
+    calendrier: str = Field(default="", max_length=200)
+
+
+class MarqueTraite(BaseModel):
+    traite: bool = True
 
 
 class ListeAcces(BaseModel):
@@ -271,6 +281,49 @@ def setup_consignes_liluvine_routes(*, db, api, get_current_user) -> None:
         if not await rh.supprimer(db, identifiant):
             raise HTTPException(status_code=404, detail="Raccourci introuvable.")
         return {"ok": True}
+
+    # ---- Lot 546 : messages laissés par les contacts pendant une consigne -------------------------------------------------
+    @api.get("/admin/liluvine-messages-laisses", tags=["Liluvine — consignes"])
+    async def messages_laisses(user: dict = Depends(get_current_user)):
+        await _autoriser(user)
+        liste = await ml.lister(db)
+        return {"messages": liste, "reglages": await ml.lire_reglages(db), "a_traiter": sum(1 for m in liste if m.get("statut") != "traite")}
+
+    @api.put("/admin/liluvine-messages-laisses/reglages", tags=["Liluvine — consignes"])
+    async def regler_messages_laisses(payload: ReglagesMessagesLaisses, user: dict = Depends(get_current_user)):
+        if not est_admin(user):
+            raise HTTPException(status_code=403, detail="Réservé à l'administrateur")
+        try:
+            return {"reglages": await ml.ecrire_reglages(db, payload.agenda_actif, payload.calendrier or ml.CALENDRIER_DEFAUT)}
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+
+    @api.post("/admin/liluvine-messages-laisses/{identifiant}/traite", tags=["Liluvine — consignes"])
+    async def marquer_message_laisse(identifiant: str, payload: MarqueTraite, user: dict = Depends(get_current_user)):
+        await _autoriser(user)
+        doc = await ml.marquer(db, identifiant, payload.traite, _par(user))
+        if not doc:
+            raise HTTPException(status_code=404, detail="Message introuvable")
+        return {"message": doc}
+
+    @api.post("/admin/liluvine-messages-laisses/{identifiant}/agenda", tags=["Liluvine — consignes"])
+    async def renvoyer_vers_agenda(identifiant: str, user: dict = Depends(get_current_user)):
+        """Réessaie l'inscription dans l'agenda (après un échec, ou après avoir changé le calendrier). Départ immédiat : une seule création, demandée par une personne."""
+        await _autoriser(user)
+        doc = await db[ml.COLLECTION].find_one({"id": identifiant}, {"_id": 0})
+        if not doc:
+            raise HTTPException(status_code=404, detail="Message introuvable")
+        import google_calendar as gc
+
+        async def _creer(titre, desc, debut, fin, calendar_id=None):
+            return await gc.create_event(titre, desc, debut, fin, timezone_str="UTC", calendar_id=calendar_id)
+        cons = next((c for c in await cl.charger(db) if c.get("id") == doc.get("consigne_id")), {})
+        try:
+            reprise = cl.lire_date(cons.get("fin"))
+        except ValueError:
+            reprise = None
+        etat = await ml.vers_agenda(db, doc, reprise, _creer)
+        return {"agenda": etat}
 
     @api.get("/admin/liluvine-consignes-acces", tags=["Liluvine — consignes"])
     async def acces(user: dict = Depends(get_current_user)):

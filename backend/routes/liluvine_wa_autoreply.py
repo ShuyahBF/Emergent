@@ -1609,6 +1609,33 @@ async def autoreply_to_inbound(
                                   reply_to_message_id=quote_mid)
     if not send_res.get("ok"):
         return {"ok": False, "reason": f"send_failed: {send_res.get('error')}", "send": send_res}
+    # Lot 546 — MESSAGE LAISSÉ pendant une consigne : le contact a déjà reçu le texte de la consigne et écrit encore. Le message est rangé dans la liste « Messages laissés »
+    # (Paramètres → Consignes à Liluvine) et inscrit dans l'agenda choisi. En ARRIÈRE-PLAN (règle 7) : la réponse au contact ne l'attend jamais.
+    if _bloc_consignes and _deja_envoyee:
+        async def _noter_message_laisse() -> None:
+            try:
+                import messages_laisses as _ml
+                import google_calendar as _gc
+                from consignes_liluvine import consigne_en_cours as _en_cours, lire_date as _lire_date
+                cons = await _en_cours(db, scope_uid)
+                fiche = await _ml.enregistrer(
+                    db, session_id=session_id, tenant=scope_uid or "", telephone=phone_digits,
+                    nom=(contact or {}).get("name") or inbound_doc.get("from_profile_name") or inbound_doc.get("contact_name") or "",
+                    message=text, consigne_id=cons.get("id") or "")
+                if not fiche:
+                    return
+                try:
+                    reprise = _lire_date(cons.get("fin"))
+                except ValueError:
+                    reprise = None
+
+                async def _creer(titre, desc, debut, fin, calendar_id=None):
+                    return await _gc.create_event(titre, desc, debut, fin, timezone_str="UTC", calendar_id=calendar_id)
+                etat = await _ml.vers_agenda(db, fiche, reprise, _creer)
+                logger.info("[wa_autoreply] message laissé enregistré (agenda : %s)", etat.get("etat"))
+            except Exception:  # noqa: BLE001 — jamais bloquant
+                logger.warning("[wa_autoreply] message laissé non enregistré", exc_info=True)
+        asyncio.create_task(_noter_message_laisse())
     # Messages suivants d'une consigne (2e, 3e), dans l'ordre, sans citation, avec une courte pause pour garder l'ordre d'arrivée sur WhatsApp
     for suite in messages_a_envoyer[1:]:
         try:

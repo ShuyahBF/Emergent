@@ -178,13 +178,15 @@ async def create_event(
     end_iso: str,
     attendee_email: Optional[str] = None,
     timezone_str: str = "UTC",
+    calendar_id: Optional[str] = None,
 ) -> Optional[str]:
-    """Create event on configured calendar. Returns event id or None."""
+    """Create event on configured calendar. Returns event id or None.
+    Lot 546 : `calendar_id` (facultatif) choisit un AUTRE calendrier que celui des Paramètres (ex. l'agenda du support) ; sans lui, comportement inchangé."""
     service = await _build_service()
     if service is None:
         return None
     s = await _get_settings()
-    calendar_id = s.get("google_calendar_email") or "primary"
+    calendar_id = calendar_id or s.get("google_calendar_email") or "primary"
 
     body = {
         "summary": summary,

@@ -809,6 +809,19 @@ function AdsTab({ status, actualisation }) {
                   </span>
                 </p>
               )}
+              {/* Lot 561 — limite de dépense du compte atteinte (ou presque) : Meta arrête la diffusion de TOUTES les campagnes */}
+              {(resume.plafond_atteint || resume.plafond_proche) && (
+                <p className={`mt-2 flex items-start gap-2 rounded-md border p-2 text-sm ${resume.plafond_atteint ? "border-red-600 bg-red-100 text-red-900" : "border-amber-500 bg-amber-50 text-amber-900"}`} role="alert" data-testid="meta-ads-plafond">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>
+                    {resume.plafond_atteint
+                      ? "Limite de dépense atteinte : Meta a ARRÊTÉ la diffusion de toutes les campagnes de ce compte, même payé. Augmentez ou retirez la limite de dépense du compte pour que les publicités diffusent de nouveau."
+                      : "Limite de dépense presque atteinte (90 % ou plus) : Meta arrêtera la diffusion quand elle sera atteinte."}
+                    {" "}Plafond : {fmtNombre(resume.plafond?.valeur, 2)} {resume.devise}, dépensé : {fmtNombre(resume.depense_totale?.valeur, 2)} {resume.devise}.{" "}
+                    <a href={lienFacturation(selAcc)} target="_blank" rel="noopener noreferrer" className="font-semibold underline text-blue-800">Changer la limite dans Meta ↗</a>
+                  </span>
+                </p>
+              )}
               {/* Lot 534 — compte prépayé sans fonds : Facebook affiche « Erreur de paiement » sur les campagnes */}
               {resume.fonds_epuises && (
                 <p className="mt-2 flex items-start gap-2 text-sm text-red-800" data-testid="meta-ads-fonds">

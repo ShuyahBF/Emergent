@@ -385,7 +385,8 @@ async def _enregistrer(db, consignes: List[Dict[str, Any]]) -> None:
     await db.settings.update_one({"_id": ID_CONSIGNES}, {"$set": {"consignes": consignes[:MAX_CONSIGNES]}}, upsert=True)
 
 
-async def creer(db, proposition: Dict[str, Any], texte: str, par: str, tenant: str = "", tenants: Optional[List[str]] = None, source: str = "site") -> Dict[str, Any]:
+async def creer(db, proposition: Dict[str, Any], texte: str, par: str, tenant: str = "", tenants: Optional[List[str]] = None, source: str = "site",
+                 extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Active une consigne VALIDÉE par la personne. Refuse une nature que le serveur n'applique pas encore.
     `source` = d'où vient la consigne : « site » (écran Consignes de SAWALI) ou « whatsapp » (donnée par un numéro autorisé)."""
     p = valider_proposition(proposition, texte)
@@ -401,6 +402,8 @@ async def creer(db, proposition: Dict[str, Any], texte: str, par: str, tenant: s
     ts = tenants_de({"tenants": tenants, "tenant": tenant})            # lot 462 : un ou plusieurs clients (`tenant` = le premier, pour les anciens usages)
     fiche = {"id": uuid.uuid4().hex[:12], "texte": str(texte or "")[:MAX_TEXTE], **p, "tenant": ts[0] if ts else "", "tenants": ts, "statut": "active", "source": "whatsapp" if source == "whatsapp" else "site",
              "creee_par": par, "creee_le": datetime.now(timezone.utc).isoformat()}
+    if extra:                                                          # lot 555 : marques propres à un mode (ex. « concentration » : bouton de la barre latérale)
+        fiche.update({k: v for k, v in extra.items() if k in ("concentration", "texte_reponse")})
     toutes.append(fiche)
     await _enregistrer(db, toutes)
     return fiche
@@ -625,4 +628,45 @@ async def numero_autorise(db, numero: Any) -> Optional[Dict[str, Any]]:
     for e in await lister_acces(db):
         if e["cle"] == cle and e["actif"]:
             return e
+    return None
+
+
+# ---------------------------------------------------------------- lot 555 : mode « Concentration » (bouton de la barre latérale)
+TEXTE_CONCENTRATION_DEFAUT = "Je suis en pleine concentration et indisponible pour le moment. Votre message est bien reçu, il sera transmis et vous serez recontacté dès que possible."
+HEURES_CONCENTRATION_MAX = 168
+
+
+def proposition_concentration(texte_reponse: str, heures: Optional[float] = None, fin: str = "", instant: Optional[datetime] = None) -> Dict[str, Any]:
+    """Consigne « de réponse » prête à valider pour le mode Concentration : du MAINTENANT jusqu'à une date de fin OU pour un nombre d'heures.
+    Liluvine répond avec le texte choisi, tel quel. ValueError si le texte est vide ou si la durée est absente / hors limites (jamais de consigne sans fin)."""
+    instant = instant or maintenant()
+    texte_reponse = re.sub(r"\s+", " ", str(texte_reponse or "")).strip()[:600]
+    if len(texte_reponse) < 5:
+        raise ValueError("Saisissez le texte de réponse de Liluvine.")
+    if heures:
+        try:
+            h = float(heures)
+        except (TypeError, ValueError):
+            raise ValueError("Nombre d'heures illisible.")
+        if not 0 < h <= HEURES_CONCENTRATION_MAX:
+            raise ValueError(f"Choisissez entre 1 et {HEURES_CONCENTRATION_MAX} heures.")
+        f = instant + timedelta(hours=h)
+    else:
+        try:
+            f = lire_date(fin)
+        except ValueError:
+            raise ValueError("Date de fin illisible.")
+        if f is None:
+            raise ValueError("Choisissez une durée en heures ou une date de fin.")
+        if f <= instant:
+            raise ValueError("La date de fin doit être dans le futur.")
+    return {"nature": "reponse", "debut": texte_date(instant), "fin": texte_date(f), "resume": f"Concentration : {texte_reponse}"[:200],
+            "instruction": f"Mode concentration : réponds à TOUT contact en envoyant ce texte, tel quel, sans rien ajouter d'autre : « {texte_reponse} »"}
+
+
+def concentration_active(consignes: List[Dict[str, Any]], tenant_utilisateur: str = "") -> Optional[Dict[str, Any]]:
+    """La concentration ACTIVE qui concerne cette personne : la sienne (son compte) ou une générale ; None sinon."""
+    for c in consignes:
+        if c.get("concentration") and est_active(c) and concerne(c, tenant_utilisateur):
+            return c
     return None

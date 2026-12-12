@@ -189,3 +189,33 @@ def test_un_evenement_par_contact_lot553():
         e4 = await ml.vers_agenda(db, d4, None, creer, modifier)
         assert e4["etat"] == "ok" and e4["evenement"].startswith("ev") and appels["creer"] == 3
     asyncio.run(scenario())
+
+
+def test_concentration_lot555():
+    """Lot 555 : proposition de concentration (heures OU date de fin, bornes), consigne marquée, détection de la concentration active selon la portée."""
+    import consignes_liluvine as cl
+    from datetime import datetime, timedelta
+    import pytest
+    inst = datetime(2026, 12, 12, 10, 0)
+    p = cl.proposition_concentration("Je suis en réunion jusqu'à cet après-midi, merci de votre patience.", heures=3, instant=inst)
+    assert p["debut"] == "2026-12-12T10:00" and p["fin"] == "2026-12-12T13:00" and "Je suis en réunion" in p["instruction"] and p["nature"] == "reponse"
+    p2 = cl.proposition_concentration("Indisponible pour le moment, je reviens vers vous.", fin="2026-12-13T09:00", instant=inst)
+    assert p2["fin"] == "2026-12-13T09:00"
+    for mauvais in ({"texte_reponse": "ok"}, {"texte_reponse": "Texte assez long pour être valide", "heures": 0},
+                    {"texte_reponse": "Texte assez long pour être valide", "heures": 500}, {"texte_reponse": "Texte assez long pour être valide"},
+                    {"texte_reponse": "Texte assez long pour être valide", "fin": "2026-12-01T09:00"}):
+        with pytest.raises(ValueError):
+            cl.proposition_concentration(instant=inst, **mauvais)
+
+    async def scenario():
+        db = _db()
+        prop = cl.proposition_concentration("Je suis en concentration, votre message sera transmis.", heures=2)
+        f = await cl.creer(db, prop, 'Concentration — tu réponds : "Je suis en concentration, votre message sera transmis."', "Admin", tenant="client1",
+                           extra={"concentration": True, "texte_reponse": "Je suis en concentration, votre message sera transmis.", "inconnu": "x"})
+        assert f["concentration"] is True and "inconnu" not in f and f["tenants"] == ["client1"]
+        tout = await cl.charger(db)
+        assert cl.concentration_active(tout, "client1")["id"] == f["id"]
+        assert cl.concentration_active(tout, "autre") is None                      # concentration d'un autre compte : ne me concerne pas
+        g = await cl.creer(db, prop, "Concentration générale pour tous les clients", "Admin", extra={"concentration": True})
+        assert cl.concentration_active(await cl.charger(db), "autre")["id"] == g["id"]   # une concentration générale concerne tout le monde
+    asyncio.run(scenario())

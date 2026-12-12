@@ -36,6 +36,7 @@ import { useWhatsAppNotifier } from "@/hooks/useWhatsAppNotifier";
 import WaSoundPreferences from "@/components/WaSoundPreferences";
 import { useActivityFeedNotifier } from "@/hooks/useActivityFeedNotifier";
 import { useConsignesNotifier } from "@/hooks/useConsignesNotifier";   // lot 554
+import { BoutonConcentration, PanneauConcentration, useConcentration } from "@/components/ConcentrationBas";   // lot 555
 import { useTicketNotifier } from "@/hooks/useTicketNotifier";
 import { useErrorRegistryNotifier } from "@/hooks/useErrorRegistryNotifier";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -706,6 +707,9 @@ function PortalLayoutInner({ admin = false }) {
   const waNotifier = useWhatsAppNotifier({ enabled: p4ShowMsgNotifs });
   // Iter34x — toasts live des actions des autres utilisateurs liés
   useActivityFeedNotifier(!!user);
+  // Lot 555 — mode Concentration : administrateur et superviseur autorisé à « Consignes » (le serveur refuse les autres)
+  const voitConcentration = !!user && ["admin", "superviseur"].includes(user.role) && (!partageLiluvine?.restreint || (partageLiluvine.elements || []).includes("consignes"));
+  const concentration = useConcentration(voitConcentration);
   // Lot 554 — notification à l'arrivée d'un message laissé en réponse à une consigne (administrateur et superviseur)
   useConsignesNotifier(!!user && ["admin", "superviseur"].includes(user.role), navigate, user?.role === "admin" ? "/admin/liluvine-consignes" : "/portal/liluvine-consignes");
   // Iter36b — toasts + son sur nouveaux tickets / changements de statut
@@ -1096,6 +1100,11 @@ function PortalLayoutInner({ admin = false }) {
               <PastilleAtlas mesure={mesureAtlas} ouvert={panneauBas === "atlas"}
                 onClick={() => setPanneauBas((p) => (p === "atlas" ? null : "atlas"))} />
             )}
+            {/* Lot 555 — Concentration : Liluvine répond avec un texte choisi, pour une durée choisie (juste avant Réglages) */}
+            {voitConcentration && (
+              <BoutonConcentration actif={!!concentration.etat?.active} ouvert={panneauBas === "concentration"}
+                onClick={() => setPanneauBas((p) => (p === "concentration" ? null : "concentration"))} />
+            )}
             {/* Réglages : préférences de son, mode sombre, notes VIDAL */}
             <button type="button" onClick={() => setPanneauBas((p) => (p === "reglages" ? null : "reglages"))}
               aria-expanded={panneauBas === "reglages"}
@@ -1116,6 +1125,10 @@ function PortalLayoutInner({ admin = false }) {
           {/* Panneau déplié : détail de la base Atlas */}
           {panneauBas === "atlas" && user?.role === "admin" && (
             <div className="pt-1.5 border-t border-white/10"><DetailAtlas mesure={mesureAtlas} /></div>
+          )}
+          {/* Panneau déplié : concentration (lot 555) */}
+          {panneauBas === "concentration" && voitConcentration && (
+            <div className="pt-1.5 border-t border-white/10"><PanneauConcentration etat={concentration.etat} relire={concentration.relire} /></div>
           )}
           {/* Panneau déplié : réglages */}
           {panneauBas === "reglages" && (

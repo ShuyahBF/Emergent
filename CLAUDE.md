@@ -74,6 +74,13 @@ méthode de travail par défaut, sans qu'il soit nécessaire de les redemander.
 - Les mentions « aucune nouvelle collection » des lots plus anciens (ci-dessous) décrivent le choix fait à l'époque ; elles ne s'imposent plus aux nouveaux lots.
 - Premier lot concerné : 497 (pointage d'inventaire par téléphone : `pointage_inventaires`, `pointage_saisies`, `pointage_structures`).
 
+## Parallélisation automatique des traitements (règle du propriétaire, 12/12/2026 : « parallélise automatiquement tous traitements/tâches qui le peuvent »)
+- Tout traitement ou tâche dont les parties sont INDÉPENDANTES (lectures de base, comptages, appels à des services, calculs) est lancé EN PARALLÈLE dès sa conception : serveur Python = `asyncio.gather(...)` (avec `return_exceptions=True`
+  quand une lecture qui échoue ne doit pas casser les autres) ; jamais une suite de `await` l'un après l'autre quand rien ne les lie. Même principe côté site (`Promise.all`) et en tâche de fond (`asyncio.create_task`).
+- On ne parallélise PAS ce qui dépend d'un résultat précédent, ni des écritures qui doivent rester ordonnées (numérotation, solde, transaction) ; deux écritures sur la même fiche restent en série.
+- Un code existant que l'on retouche et qui enchaîne des lectures indépendantes est parallélisé au passage. Modèles : `backend/consignes_stats.py` (6 lectures ensemble), `routes/liluvine_wa_autoreply.py` (contexte du compte + RAG métier, base de connaissances + mémoire Qdrant, lectures de consignes).
+- Cette règle prolonge la règle 7 (chargement des pages et gros calculs) : elle vaut pour TOUTES les plateformes, existantes ou à venir.
+
 ## Outils de maintenance et d'analyse (règle 9, 17/10/2026 : « règle ultra importante »)
 Le propriétaire vient de WinDev : il ne maîtrise ni Python ni PowerShell et préfère les interfaces graphiques.
 - NE JAMAIS lui concevoir d'outil de maintenance ou d'analyse qui demande le moins du monde de manipuler Python, PowerShell ou Visual Studio.

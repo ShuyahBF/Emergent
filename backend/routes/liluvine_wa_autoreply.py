@@ -1278,13 +1278,14 @@ async def autoreply_to_inbound(
     try:
         from consignes_liluvine import (pour_prompt as _pp_pre, consigne_deja_envoyee as _deja_pre, formulations_actives as _formul_pre,
                                         consigne_en_cours as _cons_pre, lire_date as _ld_pre)
-        if await _pp_pre(db, scope_uid):
-            _c_pre = await _cons_pre(db, scope_uid)
+        # lot 555 : les trois lectures de consignes sont indépendantes → en parallèle
+        _bloc_pre, _c_pre, _formul_liste = await asyncio.gather(_pp_pre(db, scope_uid), _cons_pre(db, scope_uid), _formul_pre(db, scope_uid))
+        if _bloc_pre:
             try:
                 _depuis_pre = (_ld_pre(_c_pre.get("debut")).strftime("%Y-%m-%dT%H:%M") if _c_pre.get("debut") else "")
             except ValueError:
                 _depuis_pre = ""
-            _deja_precoce = await _deja_pre(db, f"wa:{scope_uid}:{phone_digits}", await _formul_pre(db, scope_uid), _depuis_pre)
+            _deja_precoce = await _deja_pre(db, f"wa:{scope_uid}:{phone_digits}", _formul_liste, _depuis_pre)
     except Exception:  # noqa: BLE001
         _deja_precoce = False
     if _deja_precoce:
@@ -1295,17 +1296,21 @@ async def autoreply_to_inbound(
         # Lot 189 — sur la ligne de la plateforme, seuls les membres de l'équipe reçoivent les données du compte (contacts,
         # tickets, paiements, rendez-vous, notes) : les clients n'ont aucun rôle sur la plateforme. Les comptes clients
         # (leurs propres lignes WhatsApp) gardent leur comportement.
-        if platform_tenant and not await _expediteur_equipe(db, phone_digits, scope_uid):
-            ctx = ""
-        else:
-            ctx = await _fetch_context_snippets(db, user_doc, text)
+        # Lot 555 — règle « tout ce qui peut être parallélisé l'est » : les deux lectures sont indépendantes, elles partent ENSEMBLE (au lieu de l'une après l'autre)
+        async def _lire_ctx() -> str:
+            if platform_tenant and not await _expediteur_equipe(db, phone_digits, scope_uid):
+                return ""
+            return await _fetch_context_snippets(db, user_doc, text)
+
         # Iter40 (2026-02) — Business RAG : queries on RDV/Tickets/HR/Caisse…
         # Filtré par ACL (liste blanche par module/numéro).
-        try:
-            from routes.liluvine_business_rag import build_business_rag_context
-            biz_ctx = await build_business_rag_context(db, phone_digits=phone_digits, query=text)
-        except Exception:  # noqa: BLE001
-            biz_ctx = ""
+        async def _lire_biz() -> str:
+            try:
+                from routes.liluvine_business_rag import build_business_rag_context
+                return await build_business_rag_context(db, phone_digits=phone_digits, query=text)
+            except Exception:  # noqa: BLE001
+                return ""
+        ctx, biz_ctx = await asyncio.gather(_lire_ctx(), _lire_biz())
     # Lot 184 — historique chargé AVANT la recherche : la requête Qdrant tient compte des messages précédents.
     session_id = f"wa:{scope_uid}:{phone_digits}"
     try:
@@ -1322,24 +1327,29 @@ async def autoreply_to_inbound(
     # Lot 185 — « 2 » répond à la liste numérotée de Liluvine : le modèle et la recherche reçoivent l'option choisie
     text_modele = traduire_choix_numerique(text, historique)
     # Iter38r-fix9c — Also inject the Knowledge Base for WhatsApp auto-reply
-    try:
-        if _deja_precoce:
-            raise RuntimeError("chemin rapide")    # lot 549 : pas de base de connaissances pour un simple remerciement
-        from routes.liluvine_kb import build_kb_context
-        # Lot 23 — un prospect ne reçoit que les entrées « tous » et « prospects » de la base.
-        kb = await build_kb_context(db, max_chars=4000, query=requete_recherche(text_modele, historique),
-                                    audience="prospects" if is_prospect else "clients")  # smaller budget for WA
-    except Exception:
-        kb = ""
+    # Lot 555 — base de connaissances ET mémoire Qdrant sont indépendantes : lancées EN PARALLÈLE (le temps d'attente est celui de la plus lente, plus la somme des deux)
+    async def _lire_kb() -> str:
+        try:
+            if _deja_precoce:
+                return ""                          # lot 549 : pas de base de connaissances pour un simple remerciement
+            from routes.liluvine_kb import build_kb_context
+            # Lot 23 — un prospect ne reçoit que les entrées « tous » et « prospects » de la base.
+            return await build_kb_context(db, max_chars=4000, query=requete_recherche(text_modele, historique),
+                                          audience="prospects" if is_prospect else "clients")  # smaller budget for WA
+        except Exception:
+            return ""
+
     # Lot 344 — mémoire des conversations (Qdrant) : extraits pertinents des anciens échanges de CE numéro (jamais d'un autre client)
-    try:
-        if _deja_precoce:
-            raise RuntimeError("chemin rapide")    # lot 549 : pas de mémoire Qdrant pour un simple remerciement
-        from routes.wa_memoire_qdrant import contexte_pour_ia
-        memoire_ctx = await contexte_pour_ia(db, phone_digits=phone_digits, client_id=scope_uid,
-                                             requete=requete_recherche(text_modele, historique))
-    except Exception:  # noqa: BLE001
-        memoire_ctx = ""
+    async def _lire_memoire() -> str:
+        try:
+            if _deja_precoce:
+                return ""                          # lot 549 : pas de mémoire Qdrant pour un simple remerciement
+            from routes.wa_memoire_qdrant import contexte_pour_ia
+            return await contexte_pour_ia(db, phone_digits=phone_digits, client_id=scope_uid,
+                                          requete=requete_recherche(text_modele, historique))
+        except Exception:  # noqa: BLE001
+            return ""
+    kb, memoire_ctx = await asyncio.gather(_lire_kb(), _lire_memoire())
     contact_tag = ""
     if contact and contact.get("name"):
         contact_tag = f"\n\nContact qui écrit : {contact['name']} ({contact.get('code') or phone_digits})"

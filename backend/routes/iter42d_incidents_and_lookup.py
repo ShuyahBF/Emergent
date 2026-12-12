@@ -276,6 +276,8 @@ def attach_iter42d_routes(
                       "errors_webhook_pause_by": user.get("email")}},
             upsert=True,
         )
+        from routes.error_registry import vider_cache_reglages     # lot 517 : la pause s'applique immédiatement
+        vider_cache_reglages()
         return {"ok": True, "pause": pause}
 
     @api.post("/admin/incidents-webhook/regenerate-password", tags=["Admin — Incidents Webhook"])

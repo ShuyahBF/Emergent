@@ -195,31 +195,24 @@ def test_boucle_outils_github(monkeypatch):
     """Claude appelle un outil (lecture du dépôt) puis conclut : le résultat de l'outil lui est bien renvoyé."""
     import asyncio
     import types
-    import anthropic
+    import ia_client
 
     vus = []
+    tours = {"n": 0}
 
-    class FauxMessages:
-        def __init__(self):
-            self.tour = 0
-
-        async def create(self, **params):
-            vus.append(params)
-            self.tour += 1
-            if self.tour == 1:
-                return types.SimpleNamespace(content=[
-                    types.SimpleNamespace(type="text", text="Je regarde."),
-                    types.SimpleNamespace(type="tool_use", id="t1", name="lister_fichiers", input={"chemin": ""})])
-            return types.SimpleNamespace(content=[types.SimpleNamespace(type="text", text='<avis>{"verdict": "approuve"}</avis>')])
-
-    class FauxClient:
-        def __init__(self, **k):
-            self.messages = FauxMessages()
+    async def fausse_requete(cle, params, flux=False):
+        """Remplace l'appel HTTP direct (lot 527) : 1er tour = appel d'outil, 2e tour = avis final."""
+        vus.append(params)
+        tours["n"] += 1
+        if tours["n"] == 1:
+            return {"content": [{"type": "text", "text": "Je regarde."},
+                                {"type": "tool_use", "id": "t1", "name": "lister_fichiers", "input": {"chemin": ""}}]}
+        return {"content": [{"type": "text", "text": '<avis>{"verdict": "approuve"}</avis>'}]}
 
     async def faux_outil(depot, nom, entree):
         return f"📄 README.md ({depot}, {nom})"
 
-    monkeypatch.setattr(anthropic, "AsyncAnthropic", FauxClient)
+    monkeypatch.setattr(ia_client, "requete_anthropic", fausse_requete)
     monkeypatch.setattr(ac, "executer_outil", faux_outil)
     sortie = asyncio.run(ac.appeler_analyse("sys", "demande", "modele", "ShuyahBF/dentalcare"))
     assert ac.normaliser_avis(sortie)["verdict"] == "approuve"

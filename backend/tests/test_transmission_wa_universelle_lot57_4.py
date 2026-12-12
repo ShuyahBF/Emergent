@@ -101,7 +101,11 @@ def test_modele_trois_variables():
     valeurs = [p["text"] for p in composants[0]["parameters"]]
     assert nom == "transmission_universelle" and langue == "fr"
     assert valeurs[1] == "Cabinet ALBARKA" and valeurs[2] == "Votre rendez-vous" and "/" in valeurs[0]
-    # Message trop long pour le modèle -> 422
-    assert _envoyer(client, "albarka", cle, {"id": "t2", "to": "+22670000006", "message": "x" * 901}).status_code == 422
+    # Lot 520 : message plus long que la variable du modèle -> envoyé en plusieurs modèles « (1/2) », « (2/2) »
+    avant = len(envois)
+    assert _envoyer(client, "albarka", cle, {"id": "t2", "to": "+22670000006", "message": "x" * 901}).status_code == 200
+    assert len(envois) - avant == 2
+    # Au-delà de la limite d'un message texte (4 096 caractères) -> toujours refusé
+    assert _envoyer(client, "albarka", cle, {"id": "t2b", "to": "+22670000006", "message": "x" * 4097}).status_code == 422
     # « to » obligatoire en mode émetteur
     assert _envoyer(client, "albarka", cle, {"id": "t3", "message": "x"}).status_code == 422

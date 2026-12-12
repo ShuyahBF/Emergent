@@ -237,12 +237,15 @@ app = FastAPI(
         "Tous les endpoints sont préfixés par /api. "
         "Documentation interactive : /api/docs (Swagger) et /api/redoc."
     ),
-    # Iter43-fix15 (2026-03) — Swagger/Redoc/OpenAPI doivent être sous /api/*
-    # pour passer par l'ingress Kubernetes (sinon 404 en production).
-    docs_url="/api/docs",
-    redoc_url="/api/redoc",
-    openapi_url="/api/openapi.json",
+    # Iter43-fix15 (2026-03) — Swagger/Redoc/OpenAPI sous /api/*.
+    # Lot 522 (11/12/2026) : FastAPI ne calcule plus la description lui-même (+43 Mo retenus au premier appel) ;
+    # les trois adresses sont ajoutées juste en dessous par openapi_fichier.installer et servent le fichier préparé au démarrage.
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
+import openapi_fichier as _openapi_fichier  # noqa: E402
+_openapi_fichier.installer(app)   # /api/openapi.json (fichier), /api/docs (Swagger), /api/redoc
 api = APIRouter(prefix="/api")
 
 app.add_middleware(
@@ -346,6 +349,11 @@ async def ip_blacklist_middleware(request, call_next):
                 ip_obj = ipaddress.ip_address(client_ip)
                 for net in _BLACKLIST_CACHE["nets"]:
                     if ip_obj in net:
+                        # Lot 517 — le serveur WebDev du propriétaire (relais des erreurs d'Aizenta, Biolog, eKol…) peut
+                        # envoyer au Registre des erreurs malgré la liste noire ; le reste de l'API lui reste fermé.
+                        from routes.error_registry import exemptee_liste_noire
+                        if exemptee_liste_noire(path, client_ip):
+                            break
                         # Lot 25 — Le super-admin SAWALI n'est jamais bloqué (vérifié
                         # seulement quand l'IP est bloquée, donc sans coût pour les autres).
                         if await _request_is_super_admin(request):

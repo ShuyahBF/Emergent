@@ -66,6 +66,87 @@ def appels_refuses(limite: int = 5) -> Dict[str, Any]:
     return {"total": sum(f["nombre"] for f in liste), "adresses": [dict(f) for f in liste[:limite]]}
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Lot 517 — réouverture du Registre au serveur WebDev du propriétaire (hébergé chez Kalanda), sans risque d'inondation.
+# Constat (09/12/2026) : l'adresse de ce serveur, qui relaie les erreurs d'Aizenta, Biolog, eKol…, était dans la liste
+# noire d'adresses IP (posée après le lot 463, quand il renvoyait en boucle pendant une pause). Depuis au moins le
+# 01/12, chaque rapport était refusé (403) et renvoyé aussitôt : 2 à 3 envois par seconde, aucun rapport reçu.
+# Le service WebDev ne peut plus être modifié (plus de licence PC SOFT) : tout se règle ici.
+#   1. EXEMPTION : les adresses de ERRORS_INGEST_IPS_AUTORISEES (variable d'environnement, par défaut ce serveur)
+#      passent la liste noire POUR /api/errors/ingest SEULEMENT ; le reste de l'API leur reste fermé.
+#   2. DOUBLONS : un rapport identique (même expéditeur, logiciel, client, statut, demandeur et motif) reçu dans les
+#      10 minutes reçoit « OK » avec le numéro du premier, SANS nouvelle fiche : le service cesse de le renvoyer.
+#   3. FREIN : au plus 30 NOUVELLES fiches par minute et par adresse ; au-delà, 429 + Retry-After (réponse en mémoire).
+#   4. RÉGLAGES (jeton, pause, sévérités) gardés 15 s en mémoire : plus de lecture en base à chaque envoi.
+# ---------------------------------------------------------------------------------------------------------------------
+import hashlib  # noqa: E402
+import os  # noqa: E402
+import time  # noqa: E402
+
+IPS_AUTORISEES_DEFAUT = "185.124.200.63"        # serveur WebDev du propriétaire (Kalanda, loué à l'année)
+DOUBLON_DUREE_S = 600                           # un même rapport n'est enregistré qu'une fois par 10 minutes
+MAX_NOUVELLES_PAR_MINUTE = 30                   # nouvelles fiches acceptées par minute et par adresse
+REGLAGES_DUREE_S = 15                           # durée de vie du cache des réglages du webhook
+MAX_EMPREINTES = 5000                           # borne mémoire du cache des doublons
+
+_doublons: Dict[str, Dict[str, Any]] = {}       # empreinte -> {"instant", "id", "number"}
+_debit: Dict[str, List[float]] = {}             # adresse -> instants des dernières nouvelles fiches (60 s)
+_reglages: Dict[str, Any] = {"instant": 0.0, "valeur": None}
+
+
+def ips_autorisees() -> set:
+    """Adresses exemptées de la liste noire pour le Registre (variable ERRORS_INGEST_IPS_AUTORISEES, séparées par des virgules)."""
+    brut = os.environ.get("ERRORS_INGEST_IPS_AUTORISEES", IPS_AUTORISEES_DEFAUT)
+    return {x.strip() for x in brut.split(",") if x.strip()}
+
+
+def exemptee_liste_noire(chemin: str, ip: str) -> bool:
+    """True si cette requête peut passer la liste noire : envoi au Registre des erreurs par une adresse autorisée."""
+    return (chemin or "").rstrip("/") == "/api/errors/ingest" and (ip or "") in ips_autorisees()
+
+
+def vider_cache_reglages() -> None:
+    """Appelé quand l'admin change la pause du webhook : la nouvelle valeur s'applique tout de suite."""
+    _reglages["instant"] = 0.0
+
+
+def empreinte_rapport(ip: str, doc: Dict[str, Any]) -> str:
+    """Empreinte d'un rapport : ce qui le rend « le même » (les numéros et dates d'envoi sont ignorés)."""
+    morceaux = [ip or ""] + [str(doc.get(k) or "") for k in
+                             ("CodeApplicatif", "Code_Client", "StatutEnCours", "NuméroDemandeur", "Motif")]
+    return hashlib.sha1("\x1f".join(morceaux).encode("utf-8")).hexdigest()
+
+
+def doublon_recent(empreinte: str, maintenant: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """Le premier enregistrement de ce rapport s'il date de moins de 10 minutes, sinon None."""
+    maintenant = time.monotonic() if maintenant is None else maintenant
+    vu = _doublons.get(empreinte)
+    if vu and maintenant - vu["instant"] < DOUBLON_DUREE_S:
+        return vu
+    return None
+
+
+def noter_rapport(empreinte: str, ident: str, numero: str, maintenant: Optional[float] = None) -> None:
+    if len(_doublons) >= MAX_EMPREINTES:
+        _doublons.clear()                          # borne mémoire : au pire, un doublon passe une fois de plus
+    _doublons[empreinte] = {"instant": time.monotonic() if maintenant is None else maintenant, "id": ident, "number": numero}
+
+
+def debit_depasse(ip: str, maintenant: Optional[float] = None) -> bool:
+    """True si cette adresse a déjà créé MAX_NOUVELLES_PAR_MINUTE fiches dans la dernière minute."""
+    maintenant = time.monotonic() if maintenant is None else maintenant
+    recents = [t for t in _debit.get(ip, []) if maintenant - t < 60]
+    _debit[ip] = recents
+    if len(_debit) > 1000:                         # borne mémoire : on oublie les adresses sans envoi récent
+        for cle in [k for k, v in _debit.items() if not v]:
+            _debit.pop(cle, None)
+    return len(recents) >= MAX_NOUVELLES_PAR_MINUTE
+
+
+def noter_debit(ip: str, maintenant: Optional[float] = None) -> None:
+    _debit.setdefault(ip, []).append(time.monotonic() if maintenant is None else maintenant)
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -175,7 +256,11 @@ def attach_error_registry_routes(*, api, db, get_current_user):
         `{TicketDemnde: {...}}`, Biolog: `{Erreur: {...}}` etc.) ainsi que
         le format plat historique. L'unwrap est automatique.
         """
-        s = await db.settings.find_one({"_id": "global"}, {"_id": 0, "errors_webhook_token": 1, "error_severity_mapping": 1, "errors_webhook_pause": 1}) or {}
+        # Lot 517 : réglages gardés 15 s en mémoire (au lieu d'une lecture en base à chaque envoi)
+        if _reglages["valeur"] is None or time.monotonic() - _reglages["instant"] > REGLAGES_DUREE_S:
+            _reglages["valeur"] = await db.settings.find_one({"_id": "global"}, {"_id": 0, "errors_webhook_token": 1, "error_severity_mapping": 1, "errors_webhook_pause": 1}) or {}
+            _reglages["instant"] = time.monotonic()
+        s = _reglages["valeur"]
         # Pause temporaire (lot 172) : refus 503 sans toucher au token ; réglée depuis les Paramètres.
         if s.get("errors_webhook_pause"):
             from ip_client import ip_reelle
@@ -198,6 +283,17 @@ def attach_error_registry_routes(*, api, db, get_current_user):
         except Exception as exc:  # pydantic.ValidationError
             raise HTTPException(status_code=422, detail=str(exc))
         doc = payload.model_dump()
+        # Lot 517 — même rapport déjà reçu il y a moins de 10 min : « OK » avec le numéro du premier, sans nouvelle fiche
+        from ip_client import ip_reelle
+        ip = ip_reelle(request)
+        empreinte = empreinte_rapport(ip, doc)
+        deja = doublon_recent(empreinte)
+        if deja:
+            return {"ok": True, "id": deja["id"], "number": deja["number"], "doublon": True}
+        # Lot 517 — frein : au plus 30 nouvelles fiches par minute et par adresse
+        if debit_depasse(ip):
+            raise HTTPException(status_code=429, detail="Trop de rapports d'erreur : réessayez dans une minute",
+                                headers={"Retry-After": "60"})
         # Iter43-fix — Sévérité interne dérivée du mapping admin
         try:
             mapping = (s.get("error_severity_mapping") or {}) if isinstance(s, dict) else {}
@@ -247,6 +343,8 @@ def attach_error_registry_routes(*, api, db, get_current_user):
                 doc["Numéro_Généré"] = f"ERR-{year}-{uuid.uuid4().hex[:6].upper()}"
         await db.error_registry.insert_one(doc.copy())
         doc.pop("_id", None)
+        noter_rapport(empreinte, doc["id"], doc["Numéro_Généré"])      # lot 517 : les renvois identiques seront reconnus
+        noter_debit(ip)
         return {"ok": True, "id": doc["id"], "number": doc["Numéro_Généré"]}
 
     @api.get("/me/errors", tags=["Registre des erreurs"])

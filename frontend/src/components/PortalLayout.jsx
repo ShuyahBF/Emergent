@@ -106,7 +106,7 @@ const clientLinks = [
   { to: "/portal/planning", label: "Planning consultations", icon: Calendar },
   // Iter38h — Meta integration (Pages + Messenger + Ads). Shown only if at
   // least one of the three meta_* features is enabled for the tenant.
-  { to: "/portal/meta", label: "Meta (Facebook/Messenger/Ads)", icon: MessageCircle, metaOnly: true },
+  { to: "/portal/meta", label: "Meta (Facebook/Messenger/Ads)", icon: MessageCircle, metaOnly: true, metaBadges: true },   // lot 532 : 3 bulles
   { to: "/portal/tickets", label: "Tickets", tKey: "nav.tickets", icon: Ticket, badgeKey: "tickets_pending" },
   // Lot 86 — requêtes du client (dysfonctionnements, remarques, logiciels, équipements ; écrites ou vocales)
   { to: "/portal/requetes", label: "Mes requêtes", icon: MessageSquareWarning },
@@ -165,6 +165,9 @@ const adminLinks = [
   { to: "/admin/messaging", label: "Messagerie WhatsApp", icon: MessageCircle },
   { to: "/admin/whatsapp-carrousel", label: "Carrousel WhatsApp", icon: GalleryHorizontalEnd },   // lot 40
   { to: "/admin/whatsapp-templates", label: "Templates WhatsApp", icon: FileEdit },
+  // Lot 528 — Intégration Meta (Pages Facebook, Messenger, Ads) : absente de la barre de l'espace
+  // administration, donc introuvable pour un superviseur. Même page que dans le portail client.
+  { to: "/portal/meta", label: "Meta (Facebook/Messenger/Ads)", icon: MessageCircle, adminOrSup: true, metaBadges: true },   // lot 532 : 3 bulles
   // Lot 70 — appels sortants planifiés de Liluvine (relances, prospection, anniversaires…)
   { to: "/admin/liluvine-agenda", label: "Agenda d'appels", icon: PhoneCall, groupe: "liluvine", partage: "agenda" },
   // Lot 79.6 — messages WhatsApp retenus par la barrière anti-rafale (tous correspondants)
@@ -288,6 +291,8 @@ function PortalLayoutInner({ admin = false }) {
   // Lot 41 — nouvelles données reçues : soumissions de formulaires (bulle verte) et
   // réponses aux sondages (bulle bleue), depuis la dernière consultation de chacun.
   const [fsNouveautes, setFsNouveautes] = useState({ formulaires: 0, sondages: 0 });
+  // Lot 532 — bulles du lien Meta : nouveaux commentaires (Pages), messages reçus à lire (Messenger), problèmes (Ads)
+  const [metaCompteurs, setMetaCompteurs] = useState({ pages: 0, messenger: 0, ads: 0 });
   // Iter38h — Tenant meta features (loaded from /me/features)
   const [metaEnabled, setMetaEnabled] = useState(false);
   // Iter38r-fix7 — Full features object for per-link gate (visible-but-disabled)
@@ -608,7 +613,16 @@ function PortalLayoutInner({ admin = false }) {
       const r3 = await apiClient.get("/me/planning/counts");
       setWalkInsToday(r3.data?.today_walk_ins_open || 0);
     } catch { /* noop */ }
-  }, [user]);
+    // Lot 532 — bulles Meta, seulement pour qui voit le lien Meta (admin, superviseur ou client avec un module Meta)
+    const voitMeta = ["admin", "superviseur"].includes(user.role)
+      || tenantFeatures.meta_pages || tenantFeatures.meta_messenger || tenantFeatures.meta_ads;
+    if (voitMeta) {
+      try {
+        const r5 = await apiClient.get("/me/meta/compteurs");
+        setMetaCompteurs({ pages: r5.data?.pages || 0, messenger: r5.data?.messenger || 0, ads: r5.data?.ads || 0 });
+      } catch { /* noop */ }
+    }
+  }, [user, tenantFeatures]);
 
   useEffect(() => { refreshBadges(); }, [refreshBadges, location.pathname]);
   useEffect(() => {
@@ -618,7 +632,11 @@ function PortalLayoutInner({ admin = false }) {
   // Lot 41 — les pages Données / Résultats signalent une consultation : bulles relues aussitôt
   useEffect(() => {
     window.addEventListener("sawali:fs-vu", refreshBadges);
-    return () => window.removeEventListener("sawali:fs-vu", refreshBadges);
+    window.addEventListener("sawali:meta-vu", refreshBadges);       // lot 532 : onglet Pages / conversation ouverts
+    return () => {
+      window.removeEventListener("sawali:fs-vu", refreshBadges);
+      window.removeEventListener("sawali:meta-vu", refreshBadges);
+    };
   }, [refreshBadges]);
 
   // When user navigates to a page that has a module, mark it as seen.
@@ -805,7 +823,7 @@ function PortalLayoutInner({ admin = false }) {
            data-testid={bureau ? "sidebar-liste" : undefined}>
         {(() => {
         // Lot 73 — dessin d'un lien du menu (inchangé), réutilisé pour les liens du groupe « Liluvine »
-        const rendreLien = ({ to, label, tKey, icon: Icon, end, module, soon, badgeKey, featureGate, showBadges, disabled, disabledReason, alsoActive, fsBadges }) => {
+        const rendreLien = ({ to, label, tKey, icon: Icon, end, module, soon, badgeKey, featureGate, showBadges, disabled, disabledReason, alsoActive, fsBadges, metaBadges }) => {
           // Lot 27 — actif aussi sur les chemins associés (ex. sondages sous « Formulaires & Sondages »)
           const extraActive = (alsoActive || []).some((p) => location.pathname === p || location.pathname.startsWith(p + "/"));
           // Lot 23 — le badge du Centre de Messagerie affiche le MÊME nombre que la cloche
@@ -918,6 +936,21 @@ function PortalLayoutInner({ admin = false }) {
                   {liveCount > 99 ? "99+" : liveCount}
                 </span>
               )}
+              {/* Lot 532 — bulles Meta : Pages (bleu), Messenger (violet), Ads (rouge) */}
+              {metaBadges && !isDisabled && [
+                ["pages", "bg-blue-500", "nouveau(x) commentaire(s) sur les Pages"],
+                ["messenger", "bg-violet-500", "conversation(s) Messenger avec des messages reçus à lire"],
+                ["ads", "bg-rose-600", "problème(s) Ads : paiement en souffrance ou campagne avec problèmes"],
+              ].map(([cle, couleur, libelle]) => metaCompteurs[cle] > 0 && (
+                <span
+                  key={cle}
+                  className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full ${couleur} text-white text-[10px] font-bold tabular-nums ring-2 ring-[#0E1F3D] animate-in fade-in slide-in-from-right-1`}
+                  data-testid={`badge-meta-${cle}`}
+                  title={`${metaCompteurs[cle]} ${libelle}`}
+                >
+                  {metaCompteurs[cle] > 99 ? "99+" : metaCompteurs[cle]}
+                </span>
+              ))}
               {/* Lot 41 — nouvelles données : formulaires (vert) et sondages (bleu) */}
               {fsBadges && !isDisabled && fsNouveautes.formulaires > 0 && (
                 <span

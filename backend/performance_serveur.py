@@ -125,6 +125,44 @@ def calculer_mesure(brut: Dict[str, Any], reglages: Dict[str, Any], instant: Opt
             "alerte": pct >= seuil_pct, "origine_limite": origine}
 
 
+# ------------------------------------------------------------------------------------------------------------- hausses de mémoire (lot 521)
+# Constat du 10/12/2026 : la mémoire du serveur monte d'environ 80 Mo par jour, par paliers (+17 Mo à 12:00, +15 Mo à 14:30, +33 Mo à 17:30),
+# sans que l'on sache QUOI la fait monter. Chaque appel de l'API et chaque tâche planifiée qui font grossir le processus d'au moins
+# SEUIL_HAUSSE_MO sont notés (journal Render « [memoire] » + les 50 derniers en mémoire, rendus par GET …/performance/appels).
+# Lecture de /proc/self/statm : quelques microsecondes, sans effet sur la vitesse des appels. Des appels simultanés peuvent se partager
+# une hausse : c'est un INDICE, à recouper (la route qui revient souvent est la bonne piste).
+SEUIL_HAUSSE_MO = 5.0
+HAUSSES: Deque[Dict[str, Any]] = deque(maxlen=50)
+try:
+    import os as _os
+    _PAGE = _os.sysconf("SC_PAGE_SIZE")
+except (AttributeError, ValueError, OSError):  # pragma: no cover — système sans sysconf
+    _PAGE = 4096
+
+
+def memoire_processus(statm: str = "/proc/self/statm") -> Optional[int]:
+    """Mémoire résidente du processus en octets (None hors Linux). Plus rapide que /proc/self/status."""
+    texte = _lire(statm)
+    try:
+        return int(texte.split()[1]) * _PAGE if texte else None
+    except (IndexError, ValueError):
+        return None
+
+
+def noter_hausse(origine: str, avant: Optional[int], apres: Optional[int], instant: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+    """Note une hausse de mémoire d'au moins SEUIL_HAUSSE_MO pendant `origine` (« GET /api/x » ou « tâche id »). Renvoie la note, ou None."""
+    if avant is None or apres is None:
+        return None
+    hausse = (apres - avant) / MO
+    if hausse < SEUIL_HAUSSE_MO:
+        return None
+    note = {"le": (instant or datetime.now(timezone.utc)).isoformat(), "origine": str(origine)[:200],
+            "hausse_mo": round(hausse, 1), "processus_mo": round(apres / MO, 1)}
+    HAUSSES.append(note)
+    logger.warning("[memoire] +%.1f Mo pendant %s (processus : %.0f Mo)", hausse, note["origine"], apres / MO)
+    return note
+
+
 # ------------------------------------------------------------------------------------------------------------- appels les plus lents
 RE_IDENTIFIANT = re.compile(r"^(?:\d+|[0-9a-fA-F]{8,}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$")
 
@@ -318,6 +356,7 @@ class MesureAppels:
             await self.app(scope, receive, send)
             return
         debut = time.perf_counter()
+        memoire_avant = memoire_processus()                                  # lot 521 : hausse de mémoire pendant l'appel
         etat = {"statut": 0, "flux": False}
         compteur = CompteurBase()
         jeton = COMPTEUR_BASE.set(compteur)                                   # les requêtes à la base de CET appel s'y comptent (lot 472)
@@ -342,6 +381,8 @@ class MesureAppels:
                     route = getattr(scope.get("route"), "path", None) or normaliser_chemin(chemin)   # route déclarée (« /api/x/{id} »), sinon chemin nettoyé
                     self.suivi.enregistrer(scope.get("method") or "GET", route, (time.perf_counter() - debut) * 1000, etat["statut"] or 500,
                                           compteur.ops, compteur.ms)
+                noter_hausse(f"{scope.get('method') or 'GET'} {getattr(scope.get('route'), 'path', None) or normaliser_chemin(chemin)}",
+                             memoire_avant, memoire_processus())
             except Exception:  # noqa: BLE001 — la mesure ne doit JAMAIS casser un appel
                 logger.debug("[performance] appel non mesuré", exc_info=True)
 
@@ -394,9 +435,36 @@ async def appels(db, limite: int = 40) -> Dict[str, Any]:
     """Classement EN DIRECT ; juste après un redémarrage (rien de mesuré), le dernier relevé horaire gardé avant l'arrêt est rendu, clairement signalé."""
     direct = SUIVI.classement(limite)
     if direct:
-        return {"source": "direct", **SUIVI.resume(), "classement": direct, "objectif_ms": SEUIL_LENT_MS, "boucle": RETARD.resume()}
+        return {"source": "direct", **SUIVI.resume(), "classement": direct, "objectif_ms": SEUIL_LENT_MS, "boucle": RETARD.resume(),
+                "hausses_memoire": list(HAUSSES)[::-1]}
     releve = (await _fiche(db)).get("releve_appels") or {}
     if releve:
         return {"source": "releve", "depuis": releve.get("depuis"), "releve_le": releve.get("le"), "routes": releve.get("routes", 0), "appels": releve.get("appels", 0),
                 "lents": releve.get("lents", 0), "erreurs": releve.get("erreurs", 0), "classement": (releve.get("classement") or [])[:limite], "objectif_ms": SEUIL_LENT_MS}
-    return {"source": "vide", **SUIVI.resume(), "classement": [], "objectif_ms": SEUIL_LENT_MS, "boucle": RETARD.resume()}
+    return {"source": "vide", **SUIVI.resume(), "classement": [], "objectif_ms": SEUIL_LENT_MS, "boucle": RETARD.resume(),
+            "hausses_memoire": list(HAUSSES)[::-1]}
+
+
+# ------------------------------------------------------------------------------------------------------------- tâches planifiées (lot 521)
+def installer_suivi_taches(planificateur) -> bool:
+    """Note la hausse de mémoire de chaque tâche planifiée (APScheduler : départ → fin). Renvoie False si l'écoute n'a pas pu être posée."""
+    try:
+        from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_EXECUTED, EVENT_JOB_SUBMITTED
+    except Exception:  # noqa: BLE001
+        return False
+    departs: Dict[str, Optional[int]] = {}
+
+    def ecouter(evenement) -> None:
+        try:
+            if evenement.code == EVENT_JOB_SUBMITTED:
+                departs[evenement.job_id] = memoire_processus()
+            else:
+                noter_hausse(f"tâche {evenement.job_id}", departs.pop(evenement.job_id, None), memoire_processus())
+        except Exception:  # noqa: BLE001 — la mesure ne doit jamais gêner une tâche
+            pass
+
+    try:
+        planificateur.add_listener(ecouter, EVENT_JOB_SUBMITTED | EVENT_JOB_EXECUTED | EVENT_JOB_ERROR)
+        return True
+    except Exception:  # noqa: BLE001
+        return False

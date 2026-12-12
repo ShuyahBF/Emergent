@@ -16,7 +16,7 @@ import {
   Upload, FileText, Lightbulb, ExternalLink, Copy, ChevronDown, ChevronRight,
 } from "lucide-react";
 
-import { RefreshCw as Ico15RefreshCw, X as Ico15X } from "lucide-react";
+import { RefreshCw as Ico15RefreshCw, X as Ico15X, Tag as Ico15Tag } from "lucide-react";
 const CSV_TEMPLATE = `name,trigger_text,response_text,trigger_variations,response_media_url,response_media_kind,active
 Promo Rentrée,Puis-je en savoir plus,Bonjour ! Merci pour votre intérêt. Voici nos offres...,plus d'infos|votre offre|détails,https://example.com/promo.jpg,image,true
 Nouveauté Produit,Comment commander,Voici notre procédure de commande...,je veux commander|acheter|prix,,,true
@@ -40,6 +40,25 @@ export default function LiluvineReactionsSection() {
   const [metaGuideOpen, setMetaGuideOpen] = useState(false);
   const [convertingSid, setConvertingSid] = useState(null);
   const [convertForm, setConvertForm] = useState({ name: "", response_text: "" });
+
+  // Lot 526 — rattrapage : tous les contacts détectés par les modèles sont marqués « Prospect » dans le carnet de contacts
+  const [marquage, setMarquage] = useState(false);
+  const marquerProspects = async () => {
+    setMarquage(true);
+    toast.info("Marquage des prospects en cours…");
+    try {
+      const r = await apiClient.post("/admin/liluvine/reactions-prospects/rattrapage");
+      const b = r.data || {};
+      if (b.actif === false) {
+        toast.warning("Marquage « Prospect » désactivé (Paramètres → Auto-réponse WhatsApp → Prospects).");
+      } else {
+        toast.success(`${b.numeros || 0} contact(s) détecté(s) : ${b.marques || 0} marqué(s) Prospect, ${b.deja || 0} déjà prospect(s), `
+          + `${b.a_importer || 0} à importer (marqués), ${b.exclus || 0} utilisateur(s) du système exclu(s).`);
+      }
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || "Marquage impossible");
+    } finally { setMarquage(false); }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -316,6 +335,14 @@ export default function LiluvineReactionsSection() {
                 <span className="text-xs text-slate-400 ml-auto">
                   Total : <strong>{stats.totals?.replied || 0}</strong> / {stats.totals?.received || 0} ({stats.totals?.reply_rate || 0}%)
                 </span>
+                {/* Lot 526 — fait aussi automatiquement après chaque démarrage et chaque nuit */}
+                <button type="button" onClick={marquerProspects} disabled={marquage}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"
+                        title="Place en « Prospect » dans le carnet de contacts tous les contacts détectés par les modèles (déjà fait automatiquement chaque nuit)"
+                        data-testid="liluvine-marquer-prospects">
+                  {marquage ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Ico15Tag className="h-3.5 w-3.5" />}
+                  Marquer Prospects
+                </button>
               </div>
               {stats.templates?.length === 0 ? (
                 <p className="text-xs text-slate-400 italic">Aucun modèle configuré</p>

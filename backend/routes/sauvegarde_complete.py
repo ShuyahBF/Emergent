@@ -75,6 +75,7 @@ exclue de l'export et jamais touchée par un import.
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import io
 import json
@@ -82,6 +83,7 @@ import logging
 import os
 import re
 import secrets
+import sys
 import time
 import zipfile
 from collections import deque
@@ -124,7 +126,15 @@ COLLECTIONS_TECHNIQUES = frozenset({
 SUFFIXES_JOURNAUX = ("_log", "_logs", "_traces", "_audit", "_journal")
 COMPTES_TOLERES_IMPORT = 1  # « Base vide uniquement » : l'administrateur initial qui lance l'import
 
-LOT_LECTURE = 500  # documents lus puis écrits dans l'archive par lot
+LOT_LECTURE = 500  # documents lus puis écrits dans l'archive par lot (au plus)
+# Lot 518 — la sauvegarde de 03:00 faisait tuer le serveur (512 Mo) presque chaque nuit : un lot de
+# 500 documents, quelle que soit leur taille, existait en mémoire en 3 à 4 copies. Désormais un lot part
+# dès 1 Mo de texte, et le curseur MongoDB ne ramène que 100 documents à la fois.
+LOT_OCTETS = 1024 * 1024
+LOT_CURSEUR = 100
+# Envoi vers R2 : 2 morceaux de 8 Mo en parallèle (boto3 en met 10 par défaut, soit ~80 Mo de mémoire)
+R2_ENVOIS_PARALLELES = 2
+R2_TAILLE_MORCEAU = 8 * 1024 * 1024
 LOT_INSERTION = 1000  # documents insérés par lot à l'import
 DUREE_FICHIER = 3600  # un export est effacé au plus tard 1 h après sa création
 DUREE_LIEN = 600  # un lien de téléchargement vaut 10 minutes, une seule fois
@@ -367,6 +377,23 @@ def _serialiser(docs: List[dict]) -> bytes:
     return "".join(json_util.dumps(d, json_options=CANONIQUE, ensure_ascii=False) + "\n" for d in docs).encode("utf-8")
 
 
+def _ligne(doc: dict) -> bytes:
+    """Lot 518 — une ligne JSONL (même format que _serialiser, document par document)."""
+    return (json_util.dumps(doc, json_options=CANONIQUE, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def lot_plein(nombre: int, octets: int) -> bool:
+    """Lot 518 — un lot part dès LOT_LECTURE documents OU LOT_OCTETS octets (gros documents)."""
+    return nombre >= LOT_LECTURE or octets >= LOT_OCTETS
+
+
+def config_transfert_r2():
+    """Lot 518 — réglage d'envoi boto3 économe en mémoire (2 morceaux de 8 Mo en parallèle)."""
+    from boto3.s3.transfer import TransferConfig
+    return TransferConfig(multipart_threshold=R2_TAILLE_MORCEAU, multipart_chunksize=R2_TAILLE_MORCEAU,
+                          max_concurrency=R2_ENVOIS_PARALLELES, use_threads=True)
+
+
 async def exporter(chemin: Path, phrase: str, signature: Optional[bytes], tache_id: Optional[str] = None) -> Dict[str, Any]:
     """Écrit l'export complet chiffré dans `chemin`. Renvoie le manifeste."""
     noms = await _collections()
@@ -398,26 +425,33 @@ async def exporter(chemin: Path, phrase: str, signature: Optional[bytes], tache_
         archive = zipfile.ZipFile(ecrivain, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6)
         return sortie, ecrivain, archive
 
+    liberer_memoire()   # lot 518 : partir de la mémoire la plus basse possible
     sortie, ecrivain, archive = await asyncio.to_thread(ouvrir)
     faits, documents, dernier = 0, 0, 0.0
     try:
         for nom in noms:
             entree = await asyncio.to_thread(archive.open, f"collections/{nom}.jsonl", "w", force_zip64=True)
-            n, lot = 0, []
-            async for doc in db[nom].find({}, batch_size=LOT_LECTURE):
-                lot.append(doc)
-                if len(lot) >= LOT_LECTURE:
-                    await asyncio.to_thread(entree.write, await asyncio.to_thread(_serialiser, lot))
-                    n += len(lot)
-                    lot = []
+            # Lot 518 : chaque document est transformé en ligne dès sa lecture (le document lu est aussitôt
+            # libéré) ; le lot de lignes part dès 500 documents OU 1 Mo. Jamais plus de ~1 Mo en attente.
+            n, lignes, octets = 0, [], 0
+            async for doc in db[nom].find({}, batch_size=LOT_CURSEUR):
+                ligne = _ligne(doc)
+                del doc
+                lignes.append(ligne)
+                octets += len(ligne)
+                n += 1                                  # documents comptés un par un
+                if lot_plein(len(lignes), octets):
+                    bloc = b"".join(lignes)
+                    lignes, octets = [], 0
+                    await asyncio.to_thread(entree.write, bloc)
+                    del bloc                            # le bloc écrit est libéré tout de suite
                     if time.monotonic() - dernier > 2:
                         dernier = time.monotonic()
                         await _maj(tache_id, progression={"collection": nom, "collections_faites": faits,
                                                           "collections_total": len(noms),
                                                           "documents": documents + n, "documents_total": documents_total})
-            if lot:
-                await asyncio.to_thread(entree.write, await asyncio.to_thread(_serialiser, lot))
-                n += len(lot)
+            if lignes:
+                await asyncio.to_thread(entree.write, b"".join(lignes))
             await asyncio.to_thread(entree.close)
             index = await _lister_index(db[nom])
             await asyncio.to_thread(archive.writestr, f"index/{nom}.json",
@@ -425,6 +459,7 @@ async def exporter(chemin: Path, phrase: str, signature: Optional[bytes], tache_
             manifeste["collections"][nom] = {"documents": n, "index": len(index)}
             faits += 1
             documents += n
+            liberer_memoire()   # lot 518 : rend au système la mémoire de la collection terminée
         manifeste["total_documents"] = documents
         await asyncio.to_thread(archive.writestr, "manifeste.json",
                                 json.dumps(manifeste, ensure_ascii=False, indent=1))
@@ -699,6 +734,79 @@ def _client_r2(cfg: Dict[str, str]):
 
 _FABRIQUE_R2: Dict[str, Callable] = {"client": _client_r2}  # remplaçable en test
 
+# ---------------------------------------------------------------------------
+# Lot 521 — la sauvegarde de 03:00 tourne dans un PROCESSUS SÉPARÉ (sauvegarde_processus.py)
+# ---------------------------------------------------------------------------
+# Constat du 10/12/2026 : après la sauvegarde, le serveur gardait ~120 Mo de plus (330 → 454 Mo), jamais rendus ; ajoutés à la montée de
+# la journée, il atteignait 87 % de ses 512 Mo dès 05:00. Un processus séparé (≈ 75 Mo + l'export) rend TOUTE sa mémoire en s'arrêtant.
+# SAUVEGARDE_PROCESSUS_SEPARE=0 (variable Render) revient à l'ancienne façon (export dans le serveur), sans redéploiement de code.
+DOSSIER_BACKEND = Path(__file__).resolve().parent.parent
+COMMANDE_PROCESSUS: List[str] = [sys.executable, "-m", "sauvegarde_processus"]   # remplaçable en test
+DELAI_PROCESSUS = 3 * 3600          # au-delà : le processus est arrêté (même durée que le verrou de la sauvegarde)
+PREFIXE_PROCESSUS = "@@"
+
+
+def processus_separe_actif() -> bool:
+    return (os.environ.get("SAUVEGARDE_PROCESSUS_SEPARE") or "1").strip() not in ("0", "non", "false", "False")
+
+
+async def _exporter_envoyer_isole(chemin: Path, cle: str, cfg: Dict[str, str], tache_id: Optional[str]) -> Dict[str, Any]:
+    """Lance l'export + l'envoi R2 dans un processus séparé et suit ses nouvelles. Renvoie {collections, total_documents, taille}.
+    Les paramètres (dont la phrase et les identifiants R2) passent par l'entrée standard : jamais par la ligne de commande ni les journaux."""
+    signature = _cle_signature()
+    params = {"chemin": str(chemin), "phrase": _phrase_auto(), "cle": cle, "cfg": cfg, "exclues": sorted(EXCLUES),
+              "signature": base64.b64encode(signature).decode("ascii") if signature else None}
+    proc = await asyncio.create_subprocess_exec(
+        *COMMANDE_PROCESSUS, cwd=str(DOSSIER_BACKEND), stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, limit=1024 * 1024)
+    erreurs: deque = deque(maxlen=15)            # dernières lignes d'erreur du processus (pour le diagnostic)
+    resultat: Dict[str, Any] = {}
+
+    async def lire_erreurs():
+        async for brut in proc.stderr:
+            erreurs.append(brut.decode("utf-8", "replace").rstrip())
+
+    async def lire_nouvelles():
+        async for brut in proc.stdout:
+            texte = brut.decode("utf-8", "replace").strip()
+            if not texte.startswith(PREFIXE_PROCESSUS):
+                continue                                   # avertissement d'une bibliothèque : ignoré
+            try:
+                m = json.loads(texte[len(PREFIXE_PROCESSUS):])
+            except ValueError:
+                continue
+            if "fin" in m:
+                resultat["fin"] = m["fin"]
+            elif "erreur" in m:
+                resultat["erreur"] = m["erreur"]
+            else:
+                await _maj(tache_id, m.get("ligne"), **{k: m[k] for k in ("etape", "progression") if k in m})
+
+    lecteur_erreurs = asyncio.create_task(lire_erreurs())
+    try:
+        proc.stdin.write(json.dumps(params).encode("utf-8"))
+        await proc.stdin.drain()
+        proc.stdin.close()
+        await asyncio.wait_for(lire_nouvelles(), timeout=DELAI_PROCESSUS)
+        code = await asyncio.wait_for(proc.wait(), timeout=60)
+        await asyncio.wait_for(lecteur_erreurs, timeout=10)
+    except BaseException:
+        # Délai dépassé, serveur qui s'arrête… : le processus ne doit jamais rester orphelin
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+        lecteur_erreurs.cancel()
+        raise
+    if code == 0 and resultat.get("fin"):
+        return resultat["fin"]
+    motif = resultat.get("erreur")
+    if not motif:
+        # Arrêt brutal (ex. code -9 : tué faute de mémoire) : on le dit, avec la fin du journal d'erreurs (jetons masqués)
+        motif = f"le processus de sauvegarde s'est arrêté (code {code})"
+        if erreurs:
+            motif += " : " + " | ".join(list(erreurs)[-3:])
+    raise sf.ErreurSauvegarde(_motif(RuntimeError(motif)))
+
 
 def _phrase_auto() -> str:
     return (os.environ.get("SAUVEGARDE_AUTO_PHRASE") or "").strip()
@@ -792,6 +900,11 @@ async def _rendre_verrou(nom: str) -> None:
 
 
 async def _destinataire() -> str:
+    """Adresse du rapport de sauvegarde. Lot 518.1 : la variable Render SAUVEGARDE_RAPPORT_EMAIL passe en premier
+    (le propriétaire reçoit le rapport sur sa boîte personnelle), puis les réglages, puis l'adresse par défaut."""
+    variable = (os.environ.get("SAUVEGARDE_RAPPORT_EMAIL") or "").strip()
+    if variable and "@" in variable:
+        return variable
     s = await db.settings.find_one({"_id": "global"}, {"_id": 0, "auto_snapshot_email_to": 1, "health_email_to": 1}) or {}
     for adresse in (s.get("auto_snapshot_email_to"), s.get("health_email_to"), _ENVOIS["email_defaut"]):
         if adresse and "@" in str(adresse):
@@ -844,25 +957,36 @@ async def sauvegarde_automatique(declencheur: str = "cron:quotidienne-03h") -> D
     details: Dict[str, Any] = {"date": f"{debut:%d/%m/%Y %H:%M} UTC", "declencheur": declencheur,
                                "bucket": cfg["bucket"], "cle": cle}
     try:
-        manifeste = await exporter(chemin, _phrase_auto(), _cle_signature(), tache_id)
-        taille = chemin.stat().st_size
-        await _maj(tache_id, f"Envoi vers R2 : {cfg['bucket']}/{cle} ({_taille_lisible(taille)})", etape="Envoi vers R2")
-        client = _FABRIQUE_R2["client"](cfg)
-        await asyncio.to_thread(client.upload_file, str(chemin), cfg["bucket"], cle,
-                                ExtraArgs={"ContentType": "application/octet-stream"})
-        tete = await asyncio.to_thread(client.head_object, Bucket=cfg["bucket"], Key=cle)
-        if int(tete.get("ContentLength", -1)) != taille:
-            raise sf.ErreurSauvegarde("La taille du fichier dans R2 ne correspond pas : envoi incomplet")
+        client = _FABRIQUE_R2["client"](cfg)       # contrôle les identifiants R2 AVANT de lancer l'export
+        if processus_separe_actif():
+            # Lot 521 : export + envoi R2 dans un processus séparé, qui rend toute sa mémoire en s'arrêtant
+            resume = await _exporter_envoyer_isole(chemin, cle, cfg, tache_id)
+            nb_collections, total_documents, taille = resume["collections"], resume["total_documents"], int(resume["taille"])
+        else:
+            manifeste = await exporter(chemin, _phrase_auto(), _cle_signature(), tache_id)
+            nb_collections, total_documents = len(manifeste["collections"]), manifeste["total_documents"]
+            taille = chemin.stat().st_size
+            await _maj(tache_id, f"Envoi vers R2 : {cfg['bucket']}/{cle} ({_taille_lisible(taille)})", etape="Envoi vers R2")
+            # Lot 518 : envoi en 2 morceaux de 8 Mo à la fois (au lieu de 10), pour ne pas refaire un pic de mémoire
+            await asyncio.to_thread(client.upload_file, str(chemin), cfg["bucket"], cle,
+                                    ExtraArgs={"ContentType": "application/octet-stream"}, Config=config_transfert_r2())
+            tete = await asyncio.to_thread(client.head_object, Bucket=cfg["bucket"], Key=cle)
+            if int(tete.get("ContentLength", -1)) != taille:
+                raise sf.ErreurSauvegarde("La taille du fichier dans R2 ne correspond pas : envoi incomplet")
         await _maj(tache_id, "Rétention (7 quotidiennes, 4 hebdomadaires, 12 mensuelles)…", etape="Rétention")
         purge = await asyncio.to_thread(_appliquer_retention, client, cfg)
         duree = (_maintenant() - debut).total_seconds()
-        details.update(collections=len(manifeste["collections"]), documents=manifeste["total_documents"],
+        details.update(collections=nb_collections, documents=total_documents,
                        taille=taille, taille_lisible=_taille_lisible(taille), duree_s=duree,
                        retention=f"{purge['conservees']} conservée(s), {purge['supprimees']} supprimée(s)")
         await db[SUIVI].update_one({"_id": "etat_auto"}, {"$set": {
             "derniere_reussite": {"le": _iso(), "cle": cle, "taille": taille, "duree_s": duree,
-                                  "documents": manifeste["total_documents"], "declencheur": declencheur},
+                                  "documents": total_documents, "declencheur": declencheur},
             "derniere_tentative": {"le": _iso(debut), "statut": "TERMINE", "declencheur": declencheur}}}, upsert=True)
+        # Lot 518 : trace lisible dans les journaux Render (vérification du matin sans ouvrir la base)
+        logger.info("[sauvegarde-complete] sauvegarde automatique RÉUSSIE : %s documents, %s, %.0f s, %s%s",
+                    total_documents, _taille_lisible(taille), duree, cle,
+                    " (processus séparé)" if processus_separe_actif() else "")
         details["email_envoye"] = await _rapport_email(True, details)
         await _maj(tache_id, "Sauvegarde automatique terminée" + ("" if details["email_envoye"] else
                                                                    " (rapport e-mail non envoyé)"),

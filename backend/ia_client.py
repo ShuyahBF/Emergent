@@ -12,7 +12,7 @@ interface que celle utilisée dans le code :
 
 Fournisseurs et clés (le paramètre `api_key` des appelants est IGNORÉ : c'était
 souvent EMERGENT_LLM_KEY ; on lit la clé du fournisseur) :
-    anthropic -> ANTHROPIC_API_KEY        (SDK officiel `anthropic`, AsyncAnthropic)
+    anthropic -> ANTHROPIC_API_KEY        (lot 527 : API Messages appelée en HTTP direct, httpx)
     openai    -> OPENAI_API_KEY           (SDK officiel `openai`)
     gemini    -> GOOGLE_GEMINI_API_KEY    (SDK `google-genai`, déjà présent)
 `cle_ia(fournisseur)` renvoie cette clé ("" si absente) : les appelants qui
@@ -375,7 +375,7 @@ async def _sdk_pret(module: str) -> None:
 
 def prechauffer_sdk() -> None:
     """Lot 71.2 — importe les SDK d'IA à l'avance (appelé dans un fil au démarrage du serveur)."""
-    for module in ("anthropic", "openai", "google.genai"):
+    for module in ("openai", "google.genai"):   # lot 527 : plus de SDK anthropic
         try:
             importlib.import_module(module)
             _SDK_PRETS.add(module)
@@ -384,12 +384,131 @@ def prechauffer_sdk() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Anthropic (SDK officiel)
+# Anthropic — lot 527 : appel HTTP DIRECT de l'API Messages (sans le SDK `anthropic`)
 # ---------------------------------------------------------------------------
+# Pourquoi : le SDK `anthropic` coûte ~41 Mo de mémoire dès son premier import (mesuré : +30,8 Mo en production
+# au premier appel IA après un redémarrage, +33,5 Mo pendant un résumé de presse). Nous n'utilisons qu'une
+# seule route de l'API (POST /v1/messages) : httpx, déjà chargé par le serveur, suffit.
+# Comportement conservé : mêmes en-têtes, même corps JSON, 2 nouvelles tentatives sur erreur passagère
+# (429, 5xx, 529 « surchargé », coupure réseau), flux SSE au-delà de SEUIL_FLUX_TOKENS.
+URL_API_ANTHROPIC = "https://api.anthropic.com/v1/messages"
+VERSION_API_ANTHROPIC = "2023-06-01"
+REESSAIS_ANTHROPIC = 2                    # nouvelles tentatives après un échec passager (comme le SDK)
+STATUTS_PASSAGERS = {408, 409, 429, 500, 502, 503, 504, 529}
+
+
+class ErreurApiAnthropic(Exception):
+    """Réponse d'erreur de l'API Anthropic (statut HTTP + message lisible)."""
+
+    def __init__(self, statut: int, message: str) -> None:
+        super().__init__(f"API Anthropic {statut} : {message}")
+        self.statut = statut
+
+
 def _nouveau_client_anthropic(cle: str):
-    """Client asynchrone Anthropic (fonction séparée pour pouvoir la simuler en test)."""
-    from anthropic import AsyncAnthropic
-    return AsyncAnthropic(api_key=cle, timeout=DELAI_SECONDES, max_retries=2)
+    """Client HTTP asynchrone (fonction séparée pour pouvoir la simuler en test).
+
+    `cle` n'est pas mise dans le client : elle est ajoutée à chaque requête par `requete_anthropic`."""
+    import httpx
+    return httpx.AsyncClient(timeout=httpx.Timeout(DELAI_SECONDES, connect=20.0))
+
+
+def _entetes_anthropic(cle: str) -> Dict[str, str]:
+    """En-têtes exigés par l'API (clé, version) ; JSON en entrée et en sortie."""
+    return {"x-api-key": cle, "anthropic-version": VERSION_API_ANTHROPIC,
+            "content-type": "application/json", "accept": "application/json"}
+
+
+def _message_erreur(reponse: Any) -> str:
+    """Texte d'erreur de l'API ({"error": {"message": …}}), sinon début du corps brut."""
+    try:
+        return str((reponse.json().get("error") or {}).get("message") or reponse.text[:300])
+    except Exception:  # noqa: BLE001 — corps non JSON
+        return (getattr(reponse, "text", "") or "")[:300]
+
+
+def _delai_avant_reessai(essai: int, reponse: Any = None) -> float:
+    """Attente avant la tentative suivante : en-tête retry-after s'il est raisonnable, sinon 0,5 s, 1 s…"""
+    try:
+        attente = float(reponse.headers.get("retry-after")) if reponse is not None else None
+    except (TypeError, ValueError):
+        attente = None
+    if attente is not None and 0 <= attente <= 20:
+        return attente
+    return min(8.0, 0.5 * (2 ** essai))
+
+
+def _lire_flux_sse(lignes: List[str]) -> Dict[str, Any]:
+    """Reconstitue la réponse finale à partir des évènements SSE (texte, stop_reason, jetons)."""
+    import json
+    texte: List[str] = []
+    resultat: Dict[str, Any] = {"content": [], "stop_reason": None, "usage": {"input_tokens": 0, "output_tokens": 0}}
+    for ligne in lignes:
+        if not ligne.startswith("data:"):
+            continue                                    # lignes « event: … » et vides ignorées
+        try:
+            evt = json.loads(ligne[5:].strip())
+        except ValueError:
+            continue
+        genre = evt.get("type")
+        if genre == "message_start":
+            u = (evt.get("message") or {}).get("usage") or {}
+            resultat["usage"]["input_tokens"] = int(u.get("input_tokens") or 0)
+            resultat["usage"]["output_tokens"] = int(u.get("output_tokens") or 0)
+        elif genre == "content_block_delta" and (evt.get("delta") or {}).get("type") == "text_delta":
+            texte.append(evt["delta"].get("text") or "")
+        elif genre == "message_delta":
+            resultat["stop_reason"] = (evt.get("delta") or {}).get("stop_reason") or resultat["stop_reason"]
+            u = evt.get("usage") or {}
+            if u.get("output_tokens") is not None:
+                resultat["usage"]["output_tokens"] = int(u["output_tokens"])
+        elif genre == "error":
+            raise ErreurApiAnthropic(500, str((evt.get("error") or {}).get("message") or "erreur dans le flux"))
+    resultat["content"] = [{"type": "text", "text": "".join(texte)}]
+    return resultat
+
+
+async def requete_anthropic(cle: str, corps: Dict[str, Any], flux: bool = False) -> Dict[str, Any]:
+    """POST /v1/messages ; renvoie la réponse JSON (dict : content, stop_reason, usage…).
+
+    Avec `flux=True`, la réponse arrive en évènements SSE (indispensable pour les très longues réponses)
+    et le même dict est reconstitué. Les erreurs passagères sont retentées REESSAIS_ANTHROPIC fois."""
+    import httpx
+    requete = dict(corps, stream=True) if flux else corps
+    client = _nouveau_client_anthropic(cle)
+    try:
+        essai = 0
+        while True:
+            try:
+                if flux:
+                    async with client.stream("POST", URL_API_ANTHROPIC, json=requete,
+                                             headers=_entetes_anthropic(cle)) as reponse:
+                        if reponse.status_code == 200:
+                            return _lire_flux_sse([ligne async for ligne in reponse.aiter_lines()])
+                        await reponse.aread()
+                else:
+                    reponse = await client.post(URL_API_ANTHROPIC, json=requete, headers=_entetes_anthropic(cle))
+                    if reponse.status_code == 200:
+                        return reponse.json()
+            except (httpx.TransportError, httpx.TimeoutException) as exc:
+                # Coupure réseau / délai dépassé : nouvelle tentative, puis abandon avec l'erreur d'origine
+                if essai >= REESSAIS_ANTHROPIC:
+                    raise
+                await asyncio.sleep(_delai_avant_reessai(essai))
+                essai += 1
+                logger.info("[ia] anthropic : nouvelle tentative %s après %s", essai, type(exc).__name__)
+                continue
+            # Statut d'erreur : on retente seulement les erreurs passagères
+            if reponse.status_code in STATUTS_PASSAGERS and essai < REESSAIS_ANTHROPIC:
+                await asyncio.sleep(_delai_avant_reessai(essai, reponse))
+                essai += 1
+                continue
+            raise ErreurApiAnthropic(reponse.status_code, _message_erreur(reponse))
+    finally:
+        try:
+            await client.aclose()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def messages_anthropic(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -431,27 +550,16 @@ async def _appel_anthropic(cle: str, modele: str, systeme: str, messages: List[D
     if params.get("stop"):
         stop = params["stop"]
         requete["stop_sequences"] = [stop] if isinstance(stop, str) else list(stop)
-    await _sdk_pret("anthropic")   # lot 71.2 : import hors de la boucle
-    client = _nouveau_client_anthropic(cle)
-    try:
-        if max_tokens > SEUIL_FLUX_TOKENS:
-            async with client.messages.stream(**requete) as flux:
-                reponse = await flux.get_final_message()
-        else:
-            reponse = await client.messages.create(**requete)
-    finally:
-        try:
-            await client.close()
-        except Exception:  # noqa: BLE001
-            pass
-    if getattr(reponse, "stop_reason", None) == "refusal":
+    # Lot 527 : appel HTTP direct (plus d'import du SDK) ; flux SSE pour les très longues réponses
+    reponse = await requete_anthropic(cle, requete, flux=max_tokens > SEUIL_FLUX_TOKENS)
+    stop_reason = reponse.get("stop_reason")
+    if stop_reason == "refusal":
         raise ChatError("Requête refusée par le modèle (refusal).")
-    texte = "".join(getattr(b, "text", "") or "" for b in (reponse.content or [])
-                    if getattr(b, "type", None) == "text")
-    if getattr(reponse, "stop_reason", None) == "max_tokens":
+    texte = "".join(b.get("text") or "" for b in (reponse.get("content") or []) if b.get("type") == "text")
+    if stop_reason == "max_tokens":
         logger.warning("[ia] réponse tronquée (max_tokens=%s, modèle %s)", max_tokens, modele)
-    u = getattr(reponse, "usage", None)
-    return ChatResponse(texte, Usage(getattr(u, "input_tokens", 0), getattr(u, "output_tokens", 0)))
+    u = reponse.get("usage") or {}
+    return ChatResponse(texte, Usage(u.get("input_tokens", 0), u.get("output_tokens", 0)))
 
 
 # ---------------------------------------------------------------------------

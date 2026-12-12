@@ -49,6 +49,11 @@ async def on_startup():
     # Lot 330 : chat interne (support Loois, plateformes, messages non lus) — tous les filtres commencent par client_id ; sans index, chaque
     # requête relisait toute la collection (rapport Query Shape d'Atlas : ~36 000 requêtes en 3 jours). Idempotent, moins de 1 Mo.
     await db.internal_chat_messages.create_index([("client_id", 1), ("created_at", -1)])
+    # Lot 516 : l'icône des postes Loois interroge GET /support-loois/etat (≈ 18 000 fois par jour). Ses deux lectures du chat
+    # filtrent client_id + recipient_id : sans cet index, chaque appel relisait tous les messages de l'espace support.
+    await db.internal_chat_messages.create_index([("client_id", 1), ("recipient_id", 1), ("created_at", -1)])
+    # Lot 516 : sondages en attente d'un poste (même route) — filtre contact_id + canal, tri created_at
+    await db.wa_survey_invites.create_index([("contact_id", 1), ("canal", 1), ("created_at", 1)])
     await db.api_traces.create_index("status")
     # Visit tracking — hot path, queried by date + page
     await db.visits.create_index("datetime")
@@ -831,6 +836,12 @@ async def _start_scheduler():
         from apscheduler.triggers.cron import CronTrigger
         if _scheduler is None:
             _scheduler = AsyncIOScheduler(timezone="Africa/Abidjan")
+            # Lot 521 : hausse de mémoire de chaque tâche planifiée notée (journal « [memoire] »), pour trouver ce qui fait grossir le serveur
+            try:
+                import performance_serveur as _perf_memoire
+                _perf_memoire.installer_suivi_taches(_scheduler)
+            except Exception:  # noqa: BLE001
+                logger.debug("[scheduler] suivi mémoire des tâches non installé", exc_info=True)
             _safe_add_job(
                 _send_weekly_digest,
                 CronTrigger(day_of_week="fri", hour=5, minute=0, timezone="Africa/Abidjan"),
@@ -939,6 +950,78 @@ async def _start_scheduler():
                 coalesce=True,
                 misfire_grace_time=120,
             )
+            # Lot 526 — contacts détectés par les modèles de réponse aux publicités : tous marqués « Prospect » (rattrapage
+            # idempotent) 3 minutes après le démarrage, puis chaque nuit à 04:20 (contacts importés entre-temps).
+            async def _scheduled_prospects_modeles():
+                try:
+                    from routes.marquage_prospect_pub import rattraper_prospects_modeles
+                    await rattraper_prospects_modeles(db)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("[prospect_pub] rattrapage en échec : %s", exc)
+            _safe_add_job(
+                _scheduled_prospects_modeles,
+                CronTrigger(hour=4, minute=20, timezone="Africa/Abidjan"),
+                id="prospects_modeles_nuit",
+                replace_existing=True,
+                max_instances=1,
+                coalesce=True,
+                misfire_grace_time=3600,
+            )
+            try:
+                from datetime import datetime as _dt526, timedelta as _td526, timezone as _tz526
+                _safe_add_job(
+                    _scheduled_prospects_modeles,
+                    "date",
+                    run_date=_dt526.now(_tz526.utc) + _td526(minutes=3),
+                    id="prospects_modeles_demarrage",
+                    replace_existing=True,
+                    misfire_grace_time=600,
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug("[prospect_pub] rattrapage de démarrage non programmé", exc_info=True)
+            # Lot 531 — taux de change vers le FCFA (dollar…) synchronisés sur le cours du marché : chaque jour
+            # à 06:05 (heure de Ouagadougou) et 2 minutes après le démarrage. L'euro reste à parité fixe.
+            async def _scheduled_taux_fcfa():
+                try:
+                    from routes.services_renouveler import synchroniser_taux
+                    await synchroniser_taux(db)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("[taux] synchronisation en échec : %s", exc)
+            _safe_add_job(
+                _scheduled_taux_fcfa,
+                CronTrigger(hour=6, minute=5, timezone="Africa/Abidjan"),
+                id="taux_fcfa_quotidien",
+                replace_existing=True,
+                max_instances=1,
+                coalesce=True,
+                misfire_grace_time=6 * 3600,
+            )
+            try:
+                from datetime import datetime as _dt531, timedelta as _td531, timezone as _tz531
+                _safe_add_job(
+                    _scheduled_taux_fcfa,
+                    "date",
+                    run_date=_dt531.now(_tz531.utc) + _td531(minutes=2),
+                    id="taux_fcfa_demarrage",
+                    replace_existing=True,
+                    misfire_grace_time=600,
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug("[taux] synchronisation de démarrage non programmée", exc_info=True)
+            # Lot 536 — anciens noms de plateformes (« Paiement Mobile » → auRor) corrigés une fois au démarrage
+            async def _renommer_plateformes():
+                try:
+                    from routes.liluvine_emetteurs import renommer_anciens_noms
+                    n = await renommer_anciens_noms(db)
+                    if n:
+                        logger.info("[emetteurs] %s plateforme(s) renommée(s) (Paiement Mobile → auRor)", n)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("[emetteurs] renommage impossible : %s", exc)
+            try:
+                _safe_add_job(_renommer_plateformes, "date", run_date=_dt531.now(_tz531.utc) + _td531(minutes=1),
+                              id="renommer_plateformes_demarrage", replace_existing=True, misfire_grace_time=600)
+            except Exception:  # noqa: BLE001
+                logger.debug("[emetteurs] renommage non programmé", exc_info=True)
             # Lot 352 — alertes des plateformes : contrôle toutes les 10 minutes (échecs d'envoi WhatsApp bloquants : paiement Meta, jeton…)
             async def _scheduled_alertes_plateformes():
                 try:

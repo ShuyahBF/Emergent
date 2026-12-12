@@ -500,3 +500,18 @@ def make_liluvine_emetteurs_router(*, db, get_current_admin) -> APIRouter:
 
 
 __all__ = ["make_liluvine_emetteurs_router"]
+
+
+# Lot 536 — « Paiement Mobile » s'appelle désormais auRor : les alertes WhatsApp (« 👀 Visite sur … ») affichaient
+# encore l'ancien nom enregistré dans la fiche de l'émetteur. Renommage au démarrage, sans effet s'il est déjà fait.
+ANCIENS_NOMS = {"paiement mobile": "auRor"}
+
+
+async def renommer_anciens_noms(db) -> int:
+    """Remplace les anciens noms de plateforme (sans tenir compte des majuscules) ; rend le nombre de fiches renommées."""
+    total = 0
+    for ancien, nouveau in ANCIENS_NOMS.items():
+        r = await db.liluvine_emetteurs.update_many(
+            {"nom": {"$regex": f"^\\s*{re.escape(ancien)}\\s*$", "$options": "i"}}, {"$set": {"nom": nouveau}})
+        total += r.modified_count
+    return total

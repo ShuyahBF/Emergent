@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "545", "date": "2026-12-12",
+        "titre": "💬 Consignes à Liluvine : plus de répétition du texte déjà envoyé",
+        "description": "Quand le texte de la consigne a déjà été envoyé au contact, le serveur le retire lui-même de la réponse de l'IA : le message laissé ne reçoit que son remerciement.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "544", "date": "2026-12-12",
         "titre": "💬 Consignes à Liluvine : le message laissé n'est plus suivi d'une boucle",
         "description": "Si le texte de la consigne a déjà été envoyé au contact, son message suivant est traité comme « le message laissé » : remerciement et confirmation de transmission, sans répéter le texte de la consigne.",

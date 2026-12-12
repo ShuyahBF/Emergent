@@ -252,6 +252,32 @@ async def consigne_deja_envoyee(db, session_id: str, formulations: List[str]) ->
     return False
 
 
+def retirer_texte_consigne(messages: List[str], formulations: List[str]) -> List[str]:
+    """Lot 545 — le texte de la consigne a DÉJÀ été envoyé à ce contact : on le retire de la réponse de l'IA, qui le recopiait depuis l'historique (essai du 12/12/2026 : texte répété,
+    puis remerciement). Un message qui commence ou contient le début d'une phrase citée de la formulation d'origine est supprimé ; si l'un d'eux mêle texte répété ET suite
+    (remerciement), seule la suite après le texte répété est gardée. Si tout disparaîtrait, la réponse d'origine est conservée (jamais de réponse vide)."""
+    motifs = []
+    for f in formulations or []:
+        f = re.sub(r"\s+", " ", str(f or ""))
+        motifs += [_motif_debut(m.group(1).strip()) for m in _CITATION.finditer(f)]
+    if not motifs:
+        return messages
+    gardes: List[str] = []
+    for m in messages:
+        if any(mo.search(m) for mo in motifs):
+            # 1) le message est entièrement le texte répété : supprimé ; 2) il contient aussi autre chose après : on garde la fin à partir du dernier texte répété
+            fins = [mo.search(m) for mo in motifs if mo.search(m)]
+            dernier = max(fins, key=lambda r: r.start())
+            apres = m[dernier.end():]
+            # la fin du texte répété est la fin de sa phrase citée : on cherche le début de la suite (après le dernier point suivi d'une majuscule)
+            suite = re.split(r"(?<=[.!?])\s+(?=(?:Merci|Je confirme|Votre message|Bien reçu))", apres, maxsplit=1)
+            if len(suite) == 2 and suite[1].strip():
+                gardes.append(suite[1].strip())
+            continue
+        gardes.append(m)
+    return gardes or messages
+
+
 def placer_en_dernier(sys_text: str, bloc: str) -> str:
     """Lot 538 — place le bloc des consignes du moment (déjà inséré plus haut dans le prompt) TOUT À LA FIN, suivi d'un rappel de priorité.
     Constat du 12/12/2026 : au début d'un long prompt (mode WhatsApp, contexte, base de connaissances…), la consigne était diluée, et dans le chemin « client »

@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "544"
-LOT_LIBELLE = "Consignes à Liluvine : le message laissé par le contact reçoit son remerciement, sans répéter le texte de la consigne."
+LOT = "545"
+LOT_LIBELLE = "Consignes à Liluvine : le texte de la consigne déjà envoyé est retiré de la réponse par le code (le message laissé reçoit seulement son remerciement)."

@@ -1453,7 +1453,10 @@ async def autoreply_to_inbound(
         except Exception:  # noqa: BLE001
             logger.warning("[wa_autoreply] état de la consigne indéterminé", exc_info=True)
         # Rappel aussi dans le message de l'IA lui-même (jamais montré ni enregistré) : un modèle suit mieux ce qui est dans le dernier message reçu.
-        text_modele = (text_modele + "\n\n[Rappel interne, à ne jamais citer : applique à la lettre les CONSIGNES DU MOMENT du système pour cette réponse, avec le nombre de messages demandé : plusieurs messages distincts = séparés par une ligne ===MESSAGE===.]")
+        if _deja_envoyee:
+            text_modele = (text_modele + "\n\n[Rappel interne, à ne jamais citer : le texte de la consigne a DÉJÀ été envoyé à ce contact, ne le répète pas ; réponds seulement à son message laissé (remerciement et confirmation de transmission), en un seul message.]")
+        else:
+            text_modele = (text_modele + "\n\n[Rappel interne, à ne jamais citer : applique à la lettre les CONSIGNES DU MOMENT du système pour cette réponse, avec le nombre de messages demandé : plusieurs messages distincts = séparés par une ligne ===MESSAGE===.]")
     try:
         chat = LlmChat(
             api_key=api_key, session_id=session_id, system_message=sys_text, initial_messages=historique,
@@ -1587,6 +1590,12 @@ async def autoreply_to_inbound(
     if _bloc_consignes:
         signature = ""
         # Lot 543 — l'IA ne place pas toujours le séparateur : si la formulation d'origine du responsable demande plusieurs messages, le CODE coupe la réponse
+        if _deja_envoyee:
+            # Lot 545 — le texte de la consigne a déjà été envoyé : le code retire ce que l'IA en a recopié (elle copie l'historique de la conversation)
+            from consignes_liluvine import retirer_texte_consigne as _retirer_texte, formulations_actives as _formulations_deja
+            avant = len(messages_a_envoyer)
+            messages_a_envoyer = _retirer_texte(messages_a_envoyer, await _formulations_deja(db, scope_uid))
+            logger.info("[wa_autoreply] consigne : texte déjà envoyé retiré de la réponse (%d -> %d message(s))", avant, len(messages_a_envoyer))
         if len(messages_a_envoyer) == 1 and not _deja_envoyee:
             from consignes_liluvine import decouper_selon_formulation as _decouper_formulation, formulations_actives as _formulations_actives
             messages_a_envoyer = _decouper_formulation(messages_a_envoyer[0], await _formulations_actives(db, scope_uid))

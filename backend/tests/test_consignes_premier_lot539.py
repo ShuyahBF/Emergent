@@ -85,3 +85,16 @@ def test_consigne_deja_envoyee_lot544():
         assert await cl.consigne_deja_envoyee(db, "autre", [origine]) is False                    # autre conversation
         assert await cl.consigne_deja_envoyee(db, "s1", []) is False
     asyncio.run(scenario())
+
+
+def test_retirer_texte_consigne_lot545():
+    """Lot 545 : le cas réel du 12/12/2026 (texte répété, puis remerciement) ne laisse que le remerciement."""
+    origine = ('Tu réponds : "Désolé nous ne sommes pas disponibles durant tout ce week end. Nous reprendrons lundi". '
+               'Puis ajoute "Si vous souhaitez néanmoins laisser un message je peux l\'enregistrer"')
+    repete = "Désolé nous ne sommes pas disponibles durant tout ce week end. Nous reprendrons lundi 14 décembre 2026 à 8h00. Si vous souhaitez néanmoins laisser un message je peux l'enregistrer pour le remettre lundi."
+    merci = "Merci de laisser votre message. Je confirme qu'il sera transmis dès lundi."
+    assert cl.retirer_texte_consigne([repete, merci], [origine]) == [merci]                 # deux messages : le répété est supprimé
+    assert cl.retirer_texte_consigne([repete + " " + merci], [origine]) == [merci]          # un seul bloc : on garde la suite
+    assert cl.retirer_texte_consigne([merci], [origine]) == [merci]                          # rien à retirer
+    assert cl.retirer_texte_consigne([repete], [origine]) == [repete]                        # jamais de réponse vide
+    assert cl.retirer_texte_consigne([repete, merci], []) == [repete, merci]

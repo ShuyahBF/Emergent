@@ -332,7 +332,9 @@ def setup_consignes_liluvine_routes(*, db, api, get_current_user) -> None:
             reprise = cl.lire_date(cons.get("fin"))
         except ValueError:
             reprise = None
-        etat = await ml.vers_agenda(db, doc, reprise, _creer)
+        async def _modifier(ident, titre, desc, calendar_id=None):      # lot 553 : un seul événement par contact
+            return await gc.update_event(ident, summary=titre, description=desc, timezone_str="UTC", calendar_id=calendar_id)
+        etat = await ml.vers_agenda(db, doc, reprise, _creer, _modifier)
         return {"agenda": etat}
 
     @api.get("/admin/liluvine-consignes-acces", tags=["Liluvine — consignes"])

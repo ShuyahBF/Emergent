@@ -1506,7 +1506,9 @@ async def autoreply_to_inbound(
 
             async def _creer(titre, desc, debut, fin, calendar_id=None):
                 return await _gc.create_event(titre, desc, debut, fin, timezone_str="UTC", calendar_id=calendar_id)
-            etat = await _ml.vers_agenda(db, fiche, reprise, _creer)
+            async def _modifier(ident, titre, desc, calendar_id=None):      # lot 553 : un seul événement par contact
+                return await _gc.update_event(ident, summary=titre, description=desc, timezone_str="UTC", calendar_id=calendar_id)
+            etat = await _ml.vers_agenda(db, fiche, reprise, _creer, _modifier)
             logger.info("[wa_autoreply] message laissé enregistré (agenda : %s)", etat.get("etat"))
         except Exception:  # noqa: BLE001 — jamais bloquant
             logger.warning("[wa_autoreply] message laissé non enregistré", exc_info=True)

@@ -76,20 +76,53 @@ async def enregistrer(db, *, session_id: str, tenant: str, telephone: str, nom: 
     return doc
 
 
+def evenement_groupe(docs: List[Dict[str, Any]], reprise: Optional[datetime], instant: Optional[datetime] = None) -> Dict[str, str]:
+    """Lot 553 — UN événement par contact : tous ses messages laissés (du plus ancien au plus récent) dans la description. Même créneau que `evenement`."""
+    docs = sorted(docs, key=lambda d: str(d.get("cree_le") or ""))
+    base = evenement(docs[-1], reprise, instant)
+    nom = docs[-1].get("nom") or "Contact inconnu"
+    tel = f"+{docs[-1].get('telephone')}" if docs[-1].get("telephone") else "numéro inconnu"
+    lignes = [f"• {str(d.get('cree_le') or '')[:16].replace('T', ' ')} UTC : « {str(d.get('message') or '')[:MAX_MESSAGE]} »" for d in docs]
+    base["titre"] = (f"📩 Message laissé — {nom}" if len(docs) == 1 else f"📩 {len(docs)} messages laissés — {nom}")[:120]
+    base["description"] = (f"Messages laissés à Liluvine pendant une consigne.\nContact : {nom} ({tel})\n\n" + "\n".join(lignes) +
+                           "\n\nÀ remettre au responsable ou à l'équipe, puis marquer « traité » dans SAWALI (Consignes à Liluvine → messages laissés).")
+    return base
+
+
 async def vers_agenda(db, doc: Dict[str, Any], reprise: Optional[datetime],
-                      creer: Callable[..., Awaitable[Optional[str]]]) -> Dict[str, Any]:
-    """Inscrit le message dans l'agenda choisi (réglages) et note le résultat dans la fiche. `creer(summary, description, start_iso, end_iso, calendar_id=…)` rend l'id de l'événement ou None."""
+                      creer: Callable[..., Awaitable[Optional[str]]],
+                      modifier: Optional[Callable[..., Awaitable[bool]]] = None) -> Dict[str, Any]:
+    """Inscrit le message dans l'agenda choisi (réglages) et note le résultat dans la fiche. `creer(summary, description, start_iso, end_iso, calendar_id=…)` rend l'id de l'événement ou None.
+    Lot 553 : UN SEUL événement par contact et par consigne. Si ce contact a déjà un événement (même consigne, même calendrier), il est MIS À JOUR (`modifier(id, summary, description, calendar_id=…)`
+    rend vrai/faux) avec tous ses messages ; événement introuvable ou refusé : on en crée un nouveau (jamais de message sans trace dans l'agenda)."""
     reglages = await lire_reglages(db)
     if not reglages["agenda_actif"]:
         etat = {"etat": "desactive"}
     else:
-        ev = evenement(doc, reprise)
+        cal = reglages["calendrier"]
+        existant = None
+        tous: List[Dict[str, Any]] = [doc]
         try:
-            ident = await creer(ev["titre"], ev["description"], ev["debut"], ev["fin"], calendar_id=reglages["calendrier"])
-            etat = {"etat": "ok", "calendrier": reglages["calendrier"], "evenement": ident, "le": ev["debut"]} if ident else \
-                   {"etat": "echec", "calendrier": reglages["calendrier"], "erreur": "Google Agenda n'a pas créé l'événement (compte non relié, ou calendrier non accessible)"}
+            if modifier is not None and doc.get("telephone"):
+                freres = await db[COLLECTION].find({"telephone": doc.get("telephone"), "consigne_id": doc.get("consigne_id") or "", "id": {"$ne": doc["id"]}}, {"_id": 0}).to_list(200)
+                tous = freres + [doc]
+                existant = next((f for f in sorted(freres, key=lambda d: str(d.get("cree_le") or ""), reverse=True)
+                                 if (f.get("agenda") or {}).get("etat") == "ok" and (f.get("agenda") or {}).get("evenement") and (f.get("agenda") or {}).get("calendrier") == cal), None)
+        except Exception:  # noqa: BLE001 — au pire, un événement séparé comme avant
+            existant, tous = None, [doc]
+        ev = evenement_groupe(tous, reprise)
+        etat = None
+        try:
+            if existant is not None:
+                ident = existant["agenda"]["evenement"]
+                if await modifier(ident, ev["titre"], ev["description"], calendar_id=cal):
+                    etat = {"etat": "ok", "calendrier": cal, "evenement": ident, "le": existant["agenda"].get("le") or ev["debut"], "groupe": True}
+            if etat is None:
+                ident = await creer(ev["titre"], ev["description"], ev["debut"], ev["fin"], calendar_id=cal)
+                etat = {"etat": "ok", "calendrier": cal, "evenement": ident, "le": ev["debut"]} if ident else \
+                       {"etat": "echec", "calendrier": cal, "erreur": "Google Agenda n'a pas créé l'événement (compte non relié, ou calendrier non accessible)"}
         except Exception as exc:  # noqa: BLE001
-            etat = {"etat": "echec", "calendrier": reglages["calendrier"], "erreur": str(exc)[:160]}
+            etat = {"etat": "echec", "calendrier": cal, "erreur": str(exc)[:160]}
     await db[COLLECTION].update_one({"id": doc["id"]}, {"$set": {"agenda": etat}})
     return etat
 

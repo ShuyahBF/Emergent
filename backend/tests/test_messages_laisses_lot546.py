@@ -156,3 +156,36 @@ def test_statistiques_cartes_et_synthese_lot551():
         assert cs.bloc_synthese({}) == ""
         assert st["recus_jour"] == 3 and "reçus aujourd'hui : 3" in texte                                                          # lot 552
     asyncio.run(scenario())
+
+
+def test_un_evenement_par_contact_lot553():
+    """Lot 553 : un contact qui laisse plusieurs messages n'a qu'UN événement d'agenda, mis à jour avec tous ses messages ; un événement refusé est recréé."""
+    appels = {"creer": 0, "modifier": []}
+
+    async def creer(titre, desc, debut, fin, calendar_id=None):
+        appels["creer"] += 1
+        return f"ev{appels['creer']}"
+
+    async def modifier(ident, titre, desc, calendar_id=None):
+        appels["modifier"].append((ident, titre, desc))
+        return ident != "ev-mort"
+
+    async def scenario():
+        db = _db()
+        d1 = await ml.enregistrer(db, session_id="s1", tenant="", telephone="22607332313", nom="Diaboido", message="premier", consigne_id="c1")
+        e1 = await ml.vers_agenda(db, d1, None, creer, modifier)
+        assert e1["evenement"] == "ev1" and appels["creer"] == 1
+        d2 = await ml.enregistrer(db, session_id="s1", tenant="", telephone="22607332313", nom="Diaboido", message="second", consigne_id="c1")
+        e2 = await ml.vers_agenda(db, d2, None, creer, modifier)
+        assert e2["evenement"] == "ev1" and e2.get("groupe") and appels["creer"] == 1                       # mis à jour, pas recréé
+        ident, titre, desc = appels["modifier"][-1]
+        assert "2 messages laissés" in titre and "premier" in desc and "second" in desc
+        d3 = await ml.enregistrer(db, session_id="s9", tenant="", telephone="22670000000", nom="Autre", message="x", consigne_id="c1")
+        await ml.vers_agenda(db, d3, None, creer, modifier)
+        assert appels["creer"] == 2                                                                          # autre contact : son propre événement
+        # événement supprimé côté Google (modification refusée) : un nouvel événement est créé
+        await db[ml.COLLECTION].update_many({"telephone": "22607332313"}, {"$set": {"agenda.evenement": "ev-mort"}})
+        d4 = await ml.enregistrer(db, session_id="s1", tenant="", telephone="22607332313", nom="Diaboido", message="troisième", consigne_id="c1")
+        e4 = await ml.vers_agenda(db, d4, None, creer, modifier)
+        assert e4["etat"] == "ok" and e4["evenement"].startswith("ev") and appels["creer"] == 3
+    asyncio.run(scenario())

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "561", "date": "2026-12-12",
+        "titre": "🚨 Meta Ads : bandeau « limite de dépense atteinte »",
+        "description": "Un bandeau rouge prévient quand la limite de dépense du compte publicitaire est atteinte (Meta arrête alors toute diffusion), orange à 90 %.",
+        "rubrique": "Intégration Meta (Facebook / Messenger / Ads)",
+    },
+    {
         "lot": "560", "date": "2026-12-12",
         "titre": "👥 Consignes et Concentration : tous les clients ou une sélection",
         "description": "Une consigne ou la Concentration peut viser tous les clients ou plusieurs clients cochés dans une liste (administrateur).",

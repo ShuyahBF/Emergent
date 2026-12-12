@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "560"
-LOT_LIBELLE = "Consignes et mode Concentration : portée sur tous les clients ou une sélection de clients (tenants), liste à cases partagée."
+LOT = "561"
+LOT_LIBELLE = "Meta Ads : bandeau d'alerte quand la limite de dépense du compte publicitaire est atteinte ou presque atteinte (la diffusion est alors arrêtée par Meta)."

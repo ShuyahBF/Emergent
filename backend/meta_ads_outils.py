@@ -100,8 +100,15 @@ def resume_compte(brut: Dict[str, Any], taux: Dict[str, float]) -> Dict[str, Any
     if plafond["valeur"] and depense["valeur"] is not None:
         r = round(plafond["valeur"] - depense["valeur"], 2)
         reste = {"valeur": r, "fcfa": en_fcfa(r, devise, taux)}
+    # Lot 561 — limite de dépense : atteinte (reste <= 0) = Meta ARRÊTE la diffusion de toutes les campagnes ; proche = au moins 90 % consommés
+    atteint, proche = False, False
+    if plafond["valeur"] and depense["valeur"] is not None:
+        atteint = depense["valeur"] >= plafond["valeur"]
+        proche = (not atteint) and depense["valeur"] >= 0.9 * plafond["valeur"]
     financement = brut.get("funding_source_details") or {}
     return {
+        "plafond_atteint": atteint,
+        "plafond_proche": proche,
         "id": brut.get("id"),
         "nom": brut.get("name"),
         "devise": devise,

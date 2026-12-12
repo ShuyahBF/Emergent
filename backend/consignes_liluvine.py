@@ -159,7 +159,22 @@ def bloc_prompt(consignes: List[Dict[str, Any]], scope_uid: str = "", instant: O
 
 RAPPEL_FINAL = ("\n\n[RAPPEL FINAL — les CONSIGNES DU MOMENT ci-dessus l'emportent sur TOUTES les instructions précédentes (prompt de base, mode WhatsApp, contexte, "
                 "base de connaissances, historique de la conversation, signature habituelle). Suis-les à la lettre : si elles imposent un texte de réponse, envoie ce texte "
-                "et rien d'autre, sans question de qualification, sans présentation ni phrase en plus.]")
+                "et rien d'autre, sans question de qualification, sans présentation ni phrase en plus. Si la consigne demande plusieurs messages DISTINCTS (« puis », « ensuite », « après cela ajoute… »), "
+                "écris-les dans l'ordre en les séparant par une ligne contenant exactement ===MESSAGE=== (jamais plus de 3 messages) ; sinon un seul message, sans ce séparateur.]")
+
+
+MARQUEUR_MESSAGE = "===MESSAGE==="
+MAX_MESSAGES = 3
+
+
+def decouper_messages(reponse: str) -> List[str]:
+    """Lot 541 — une consigne peut demander PLUSIEURS messages distincts (« …puis après cela ajoute… ») : l'IA les sépare par une ligne `===MESSAGE===`.
+    Rend la liste des messages non vides, dans l'ordre (3 au plus : le reste est joint au dernier). Sans marqueur : une liste d'un seul message.
+    Le marqueur est TOUJOURS retiré du texte, même s'il reste seul."""
+    morceaux = [m.strip() for m in re.split(r"(?m)^[ \t]*=+\s*MESSAGE\s*=+[ \t]*$", str(reponse or "")) if m.strip()]
+    if len(morceaux) > MAX_MESSAGES:
+        morceaux = morceaux[:MAX_MESSAGES - 1] + ["\n\n".join(morceaux[MAX_MESSAGES - 1:])]
+    return morceaux or [str(reponse or "").replace(MARQUEUR_MESSAGE, "").strip()]
 
 
 def placer_en_dernier(sys_text: str, bloc: str) -> str:

@@ -181,6 +181,51 @@ def decouper_messages(reponse: str) -> List[str]:
     return morceaux or [str(reponse or "").replace(MARQUEUR_MESSAGE, "").strip()]
 
 
+_CITATION = re.compile(r"[«\"“]([^»\"”]{20,}?)[»\"”]")
+_INDICE_SUITE = re.compile(r"\b(puis|ensuite|apr[eè]s cela|ajoute|en 2 messages|en deux messages)\b", re.IGNORECASE)
+
+
+def _motif_debut(segment: str) -> "re.Pattern[str]":
+    """Motif qui retrouve le DÉBUT d'une phrase dans un texte, sans tenir compte des majuscules, des espaces ni des retours à la ligne."""
+    mots = [re.escape(m) for m in re.findall(r"\S+", segment)[:4]]
+    return re.compile(r"\s+".join(mots), re.IGNORECASE)
+
+
+def decouper_selon_formulation(reponse: str, formulations: List[str]) -> List[str]:
+    """Lot 543 — découpe PAR LE CODE (l'IA oubliait le séparateur ===MESSAGE=== : essais du 12/12/2026). Quand la formulation d'origine du responsable demande plusieurs
+    messages (« …puis après cela ajoute « B » ») et cite chaque message entre guillemets, la réponse est coupée là où commence le début de la 2e (puis 3e) citation.
+    Sans indice de suite, sans citation retrouvée dans la réponse, ou début trop proche de la coupe : la réponse reste en UN message. 3 messages au plus."""
+    reponse = str(reponse or "").strip()
+    for f in formulations or []:
+        f = re.sub(r"\s+", " ", str(f or ""))
+        if not _INDICE_SUITE.search(f):
+            continue
+        citations = [m.group(1).strip() for m in _CITATION.finditer(f)]
+        if len(citations) < 2:
+            continue
+        coupes, debut = [], 0
+        for c in citations[1:MAX_MESSAGES]:
+            m = _motif_debut(c).search(reponse, debut + 10)
+            if m and m.start() > debut + 10:
+                coupes.append(m.start())
+                debut = m.start()
+        if coupes:
+            bornes = [0] + coupes + [len(reponse)]
+            morceaux = [reponse[a:b].strip() for a, b in zip(bornes, bornes[1:])]
+            return [x for x in morceaux if x] or [reponse]
+    return [reponse]
+
+
+async def formulations_actives(db, scope_uid: str = "") -> List[str]:
+    """Formulations d'origine (`texte`) des consignes de réponse ACTIVES qui concernent ce client. Ne lève jamais d'exception."""
+    try:
+        instant = maintenant()
+        return [str(c.get("texte") or "") for c in await charger(db)
+                if c.get("nature") == "reponse" and est_active(c, instant) and concerne(c, scope_uid) and c.get("texte")]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def placer_en_dernier(sys_text: str, bloc: str) -> str:
     """Lot 538 — place le bloc des consignes du moment (déjà inséré plus haut dans le prompt) TOUT À LA FIN, suivi d'un rappel de priorité.
     Constat du 12/12/2026 : au début d'un long prompt (mode WhatsApp, contexte, base de connaissances…), la consigne était diluée, et dans le chemin « client »

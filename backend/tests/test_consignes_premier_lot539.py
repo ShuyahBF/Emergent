@@ -57,3 +57,15 @@ def test_bloc_donne_la_formulation_d_origine_lot542():
     assert "Puis après cela ajoute" in bloc and "Réponds A." in bloc
     c2 = dict(c, texte="Réponds A. Si vous voulez, B.")        # identique : pas de doublon
     assert "Formulation d'origine" not in cl.bloc_prompt([c2], "")
+
+
+def test_decoupe_par_le_code_lot543():
+    """Lot 543 : la consigne réelle du 12/12/2026, réponse de l'IA en un seul bloc → 2 messages."""
+    origine = ('A partir de ce samedi tu ne réponds simplement que: "Désolé nous ne sommes pas disponibles durant tout ce week end. Nous reprendrons lundi. '
+               'Passez un bon week end". Pas d\'autres messages. Puis après cela ajoute "Si vous souhaitez néanmoins laisser un message je peux l\'enregistrer"')
+    rep = "Désolé nous ne sommes pas disponibles durant tout ce week end. Nous reprendrons lundi 14 décembre 2026 à 8h00. Passez un bon week end. Si vous souhaitez néanmoins laisser un message je peux l'enregistrer pour le remettre lundi."
+    msgs = cl.decouper_selon_formulation(rep, [origine])
+    assert len(msgs) == 2 and msgs[0].endswith("bon week end.") and msgs[1].startswith("Si vous souhaitez")
+    assert cl.decouper_selon_formulation(rep, ['Réponds "Désolé nous ne sommes pas disponibles" seulement et "Si vous souhaitez" rien d autre']) == [rep]   # pas d'indice de suite
+    assert cl.decouper_selon_formulation("Réponse sans la 2e phrase.", [origine]) == ["Réponse sans la 2e phrase."]                                    # citation absente : un seul message
+    assert cl.decouper_selon_formulation(rep, []) == [rep]

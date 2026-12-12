@@ -17,6 +17,7 @@ import commande_hfsql_wa as chw
 import raccourcis_hfsql as rh
 import consignes_masse as cm
 import messages_laisses as ml
+import concentration_messages as cmsg
 from routes.liluvine_partage import est_admin, verifier_element
 
 
@@ -92,6 +93,21 @@ class ConcentrationDemande(BaseModel):
     heures: Optional[float] = None
     fin: str = ""
     portee: str = "compte"                 # « compte » (le compte de la personne) ou « general » (tout SAWALI)
+
+
+class MessageConcentration(BaseModel):
+    """Lot 557 : message de concentration à enregistrer."""
+    texte: str = Field(default="", max_length=cmsg.MAX_TEXTE * 2)
+
+
+class GenerationConcentration(BaseModel):
+    """Lot 557 : brouillon (facultatif) à faire rédiger / améliorer par l'IA."""
+    brouillon: str = Field(default="", max_length=cmsg.MAX_TEXTE * 2)
+    heures: Optional[float] = None
+
+
+class MoteurDictee(BaseModel):
+    moteur: str = "navigateur"
 
 
 class ListeAcces(BaseModel):
@@ -308,7 +324,46 @@ def setup_consignes_liluvine_routes(*, db, api, get_current_user) -> None:
         """État du mode Concentration : la consigne de concentration active qui concerne cette personne (la sienne ou une générale), et le texte par défaut."""
         await _autoriser(user)
         c = cl.concentration_active(await cl.charger(db), _tenant_de(user))
-        return {"active": c, "texte_defaut": cl.TEXTE_CONCENTRATION_DEFAUT, "heures_max": cl.HEURES_CONCENTRATION_MAX}
+        return {"active": c, "texte_defaut": cl.TEXTE_CONCENTRATION_DEFAUT, "heures_max": cl.HEURES_CONCENTRATION_MAX,
+                "messages": await cmsg.lister(db, _tenant_de(user))}                       # lot 557 : messages enregistrés de ce compte
+
+    @api.post("/admin/liluvine-concentration/messages", tags=["Liluvine — consignes"])
+    async def concentration_message_enregistrer(payload: MessageConcentration, user: dict = Depends(get_current_user)):
+        """Lot 557 : enregistre (ou met à jour) un message de concentration dans la bibliothèque de ce compte."""
+        await _autoriser(user)
+        try:
+            m = await cmsg.enregistrer(db, _tenant_de(user), payload.texte, _par(user))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        return {"ok": True, "message": m, "messages": await cmsg.lister(db, _tenant_de(user))}
+
+    @api.delete("/admin/liluvine-concentration/messages/{identifiant}", tags=["Liluvine — consignes"])
+    async def concentration_message_supprimer(identifiant: str, user: dict = Depends(get_current_user)):
+        await _autoriser(user)
+        if not await cmsg.supprimer(db, _tenant_de(user), identifiant):
+            raise HTTPException(status_code=404, detail="Message introuvable.")
+        return {"ok": True, "messages": await cmsg.lister(db, _tenant_de(user))}
+
+    @api.post("/admin/liluvine-concentration/generer", tags=["Liluvine — consignes"])
+    async def concentration_generer(payload: GenerationConcentration, user: dict = Depends(get_current_user)):
+        """Lot 557 : l'IA rédige (ou améliore) le texte proposé ; rien n'est enregistré ni activé."""
+        await _autoriser(user)
+        return await cmsg.generer(payload.brouillon, payload.heures, cl.TEXTE_CONCENTRATION_DEFAUT)
+
+    # ---- Lot 557 : moteur de dictée par défaut (lu par le bouton « Dicter », réglé par l'administrateur dans les Paramètres) ----
+    @api.get("/admin/liluvine-dictee", tags=["Liluvine — consignes"])
+    async def dictee_lire(user: dict = Depends(get_current_user)):
+        await _autoriser(user)
+        return {"moteur": await cmsg.lire_moteur_dictee(db), "peut_regler": est_admin(user)}
+
+    @api.put("/admin/liluvine-dictee", tags=["Liluvine — consignes"])
+    async def dictee_regler(payload: MoteurDictee, user: dict = Depends(get_current_user)):
+        if not est_admin(user):
+            raise HTTPException(status_code=403, detail="Réservé à l'administrateur")
+        try:
+            return {"moteur": await cmsg.ecrire_moteur_dictee(db, payload.moteur)}
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
 
     @api.post("/admin/liluvine-concentration", tags=["Liluvine — consignes"])
     async def concentration_activer(payload: ConcentrationDemande, user: dict = Depends(get_current_user)):

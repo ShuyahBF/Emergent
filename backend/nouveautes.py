@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "553", "date": "2026-12-12",
+        "titre": "📅 Messages laissés : un événement par contact",
+        "description": "Un contact qui laisse plusieurs messages n'a plus qu'un seul événement dans l'agenda : il est mis à jour avec tous ses messages.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "552", "date": "2026-12-12",
         "titre": "📥 Consignes : messages reçus dans la journée",
         "description": "Le nombre de messages laissés reçus aujourd'hui s'ajoute aux cartes de l'écran Consignes et à la synthèse journalière de Liluvine.",

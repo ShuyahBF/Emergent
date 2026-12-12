@@ -314,13 +314,15 @@ async def update_event(
     start_iso: Optional[str] = None,
     end_iso: Optional[str] = None,
     timezone_str: str = "UTC",
+    calendar_id: Optional[str] = None,
 ) -> bool:
-    """Patch an event on the configured calendar."""
+    """Patch an event on the configured calendar.
+    Lot 553 : `calendar_id` (facultatif) vise un AUTRE calendrier (ex. l'agenda du support) ; sans lui, comportement inchangé."""
     service = await _build_service()
     if service is None:
         return False
     s = await _get_settings()
-    calendar_id = s.get("google_calendar_email") or "primary"
+    calendar_id = calendar_id or s.get("google_calendar_email") or "primary"
     body: dict = {}
     if summary is not None:
         body["summary"] = summary

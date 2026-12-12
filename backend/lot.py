@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "555"
-LOT_LIBELLE = "Consignes à Liluvine : mode Concentration (pictogramme de la barre latérale) ; traitements indépendants lancés en parallèle (réponses WhatsApp, cartes)."
+LOT = "556"
+LOT_LIBELLE = "Consignes à Liluvine : dictée en mode mixte (navigateur ou IA Whisper) ; pictogramme Concentration sur la ligne Paramètres ; liste Portée lisible."

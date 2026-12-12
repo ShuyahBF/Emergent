@@ -1388,6 +1388,14 @@ async def autoreply_to_inbound(
     except Exception:  # noqa: BLE001
         logger.warning("[wa_autoreply] contexte de la publication indisponible", exc_info=True)
 
+    # Lot 538 — consignes du moment : relues et placées TOUT À LA FIN du prompt avec un rappel de priorité (chemins prospect ET client ; constat du 12/12/2026 :
+    # la consigne « week-end » n'était pas suivie, diluée au début du prompt, ou remplacée par le prompt « client à jour » des Paramètres).
+    try:
+        from consignes_liluvine import pour_prompt as _consignes_finales, placer_en_dernier as _consignes_en_dernier
+        sys_text = _consignes_en_dernier(sys_text, await _consignes_finales(db, scope_uid))
+    except Exception:  # noqa: BLE001 — une panne ici ne doit jamais empêcher la réponse
+        logger.warning("[wa_autoreply] consignes du moment non replacées", exc_info=True)
+
     # Call the LLM
     api_key = _cle_ia()
     if not api_key:

@@ -110,3 +110,17 @@ def test_routes_suspendre_modifier_relancer(db):
     assert c.post("/api/admin/liluvine-consignes/inconnu/relancer", json={}).status_code == 404
     assert c.put("/api/admin/liluvine-consignes/inconnu", json={"instruction": "x"}).status_code == 404
     assert _app(db, "client").post(f"/api/admin/liluvine-consignes/{cid}/suspendre").status_code == 403
+
+
+def test_consignes_placees_en_dernier_avec_rappel():
+    """Lot 538 — le bloc des consignes est déplacé à la FIN du prompt (une seule fois) et suivi du rappel de priorité ; sans bloc, rien ne change."""
+    bloc = cl.bloc_prompt([{"nature": "reponse", "statut": "active", "instruction": "Réponds seulement : bon week-end", "debut": "2000-01-01T00:00", "fin": "2999-01-01T00:00"}])
+    assert bloc
+    sys_text = "BASE" + bloc + "\n\n[Mode WhatsApp] ...\nCONTEXTE ET BASE DE CONNAISSANCES"
+    final = cl.placer_en_dernier(sys_text, bloc)
+    assert final.count(bloc) == 1 and final.index(bloc) > final.index("CONTEXTE ET BASE DE CONNAISSANCES")
+    assert final.endswith(cl.RAPPEL_FINAL) and "l'emportent sur TOUTES" in final
+    assert cl.placer_en_dernier(sys_text, "") == sys_text
+    # chemin « client » : un prompt réglé dans les Paramètres avait remplacé la consigne ; elle est de nouveau ajoutée à la fin
+    sans = "PROMPT CLIENT À JOUR\n\n[Mode WhatsApp] ..."
+    assert cl.placer_en_dernier(sans, bloc).endswith(cl.RAPPEL_FINAL) and bloc in cl.placer_en_dernier(sans, bloc)

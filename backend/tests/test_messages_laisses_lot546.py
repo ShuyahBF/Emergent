@@ -80,3 +80,29 @@ def test_liste_filtree_par_consigne_lot547():
         assert [m["message"] for m in await ml.lister(db, consigne_id="c1")] == ["second", "premier"]
         assert len(await ml.lister(db)) == 3 and await ml.lister(db, consigne_id="inconnue") == []
     asyncio.run(scenario())
+
+
+def test_message_laisse_sans_boucle_lot548():
+    """Lot 548 : prompt dédié, garde-fou contre la répétition du texte d'accueil, un seul remerciement dans les 10 minutes, fenêtre « depuis le début »."""
+    import consignes_liluvine as cl
+    origine = ('Tu réponds : "Désolé nous ne sommes pas disponibles durant tout ce week end. Nous reprendrons lundi". '
+               'Puis ajoute "Si vous souhaitez néanmoins laisser un message je peux l\'enregistrer"')
+    cons = {"texte": origine, "instruction": "Réponds A. Si un contact laisse un message, remercie-le."}
+    sys = cl.systeme_message_laisse(cons)
+    assert "DÉJÀ été envoyé" in sys and "Puis ajoute" in sys and "Ne répète PAS" in sys
+    assert cl.repete_la_consigne(["Si vous souhaitez néanmoins laisser un message je peux l'enregistrer"], [origine]) is True      # 2e partie seule : répétition
+    assert cl.repete_la_consigne(["Merci de laisser votre message, il sera transmis."], [origine]) is False
+    assert cl.MERCI_PAR_DEFAUT and not cl.repete_la_consigne([cl.MERCI_PAR_DEFAUT], [origine])                                      # le remerciement par défaut ne se répète pas lui-même
+
+    async def scenario():
+        db = _db()
+        assert await ml.recent(db, "s1") is False
+        await ml.enregistrer(db, session_id="s1", tenant="", telephone="1", nom="A", message="m")
+        assert await ml.recent(db, "s1") is True and await ml.recent(db, "autre") is False
+        await db[ml.COLLECTION].update_one({"session_id": "s1"}, {"$set": {"cree_le": "2020-01-01T00:00:00"}})
+        assert await ml.recent(db, "s1") is False                                                                                   # plus de 10 minutes : nouvelle réponse possible
+        await db.liluvine_pro_messages.insert_one({"session_id": "s1", "role": "assistant", "created_at": "2026-12-11T10:00:00",
+                                                   "content": "Désolé nous ne sommes pas disponibles durant tout ce week end."})
+        assert await cl.consigne_deja_envoyee(db, "s1", [origine]) is True
+        assert await cl.consigne_deja_envoyee(db, "s1", [origine], "2026-12-12T00:00") is False                                    # envoyé AVANT la consigne : ne compte pas
+    asyncio.run(scenario())

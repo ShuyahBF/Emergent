@@ -1446,7 +1446,13 @@ async def autoreply_to_inbound(
         # Lot 544 — le contact répond APRÈS avoir reçu le texte de la consigne : son message est « le message laissé », pas une première prise de contact
         try:
             from consignes_liluvine import consigne_deja_envoyee as _deja, formulations_actives as _formul, ETAT_DEJA_ENVOYE as _ETAT
-            _deja_envoyee = await _deja(db, session_id, await _formul(db, scope_uid))
+            from consignes_liluvine import consigne_en_cours as _cons_dep, lire_date as _ld_dep
+            _c_dep = await _cons_dep(db, scope_uid)
+            try:
+                _depuis = (_ld_dep(_c_dep.get("debut")).strftime("%Y-%m-%dT%H:%M") if _c_dep.get("debut") else "")
+            except ValueError:
+                _depuis = ""
+            _deja_envoyee = await _deja(db, session_id, await _formul(db, scope_uid), _depuis)
             if _deja_envoyee:
                 sys_text = sys_text + _ETAT
             logger.info("[wa_autoreply] consigne déjà envoyée à ce contact : %s", "OUI" if _deja_envoyee else "NON")
@@ -1457,9 +1463,54 @@ async def autoreply_to_inbound(
             text_modele = (text_modele + "\n\n[Rappel interne, à ne jamais citer : le texte de la consigne a DÉJÀ été envoyé à ce contact, ne le répète pas ; réponds seulement à son message laissé (remerciement et confirmation de transmission), en un seul message.]")
         else:
             text_modele = (text_modele + "\n\n[Rappel interne, à ne jamais citer : applique à la lettre les CONSIGNES DU MOMENT du système pour cette réponse, avec le nombre de messages demandé : plusieurs messages distincts = séparés par une ligne ===MESSAGE===.]")
+    # Lot 546 — MESSAGE LAISSÉ pendant une consigne : le contact a déjà reçu le texte de la consigne et écrit encore. Le message est rangé dans la liste « Messages laissés »
+    # (écran Consignes) et inscrit dans l'agenda choisi. En ARRIÈRE-PLAN (règle 7) : la réponse au contact ne l'attend jamais.
+    async def _noter_message_laisse() -> None:
+        try:
+            import messages_laisses as _ml
+            import google_calendar as _gc
+            from consignes_liluvine import consigne_en_cours as _en_cours, lire_date as _lire_date
+            cons = await _en_cours(db, scope_uid)
+            fiche = await _ml.enregistrer(
+                db, session_id=session_id, tenant=scope_uid or "", telephone=phone_digits,
+                nom=(contact or {}).get("name") or inbound_doc.get("from_profile_name") or inbound_doc.get("contact_name") or "",
+                message=text, consigne_id=cons.get("id") or "")
+            if not fiche:
+                return
+            try:
+                reprise = _lire_date(cons.get("fin"))
+            except ValueError:
+                reprise = None
+
+            async def _creer(titre, desc, debut, fin, calendar_id=None):
+                return await _gc.create_event(titre, desc, debut, fin, timezone_str="UTC", calendar_id=calendar_id)
+            etat = await _ml.vers_agenda(db, fiche, reprise, _creer)
+            logger.info("[wa_autoreply] message laissé enregistré (agenda : %s)", etat.get("etat"))
+        except Exception:  # noqa: BLE001 — jamais bloquant
+            logger.warning("[wa_autoreply] message laissé non enregistré", exc_info=True)
+
+    historique_modele = historique
+    if _bloc_consignes and _deja_envoyee:
+        # Lot 547.1 — un message est DÉJÀ venu récemment (et remercié) : celui-ci est enregistré, sans nouvelle réponse (plus de remerciements en boucle)
+        try:
+            import messages_laisses as _ml_r
+            if await _ml_r.recent(db, session_id):
+                asyncio.create_task(_noter_message_laisse())
+                logger.info("[wa_autoreply] consigne : message laissé enregistré, pas de nouvelle réponse (déjà remercié il y a moins de %d min)", _ml_r.DELAI_SANS_NOUVELLE_REPONSE_MIN)
+                return {"ok": False, "reason": "message_laisse_deja_remercie"}
+        except Exception:  # noqa: BLE001
+            logger.warning("[wa_autoreply] contrôle du remerciement récent impossible", exc_info=True)
+        # Prompt DÉDIÉ et sans historique (l'IA recopiait l'historique) : seulement la consigne et le message laissé
+        try:
+            from consignes_liluvine import consigne_en_cours as _cons_c, systeme_message_laisse as _sys_laisse
+            sys_text = _sys_laisse(await _cons_c(db, scope_uid))
+            historique_modele = []
+            text_modele = f"Message laissé par le contact : « {text} »"
+        except Exception:  # noqa: BLE001
+            logger.warning("[wa_autoreply] prompt dédié du message laissé indisponible", exc_info=True)
     try:
         chat = LlmChat(
-            api_key=api_key, session_id=session_id, system_message=sys_text, initial_messages=historique,
+            api_key=api_key, session_id=session_id, system_message=sys_text, initial_messages=historique_modele,
         ).with_model("anthropic", "claude-haiku-4-5-20251001")
         reply = await chat.send_message(UserMessage(text=text_modele))
         try:
@@ -1594,7 +1645,12 @@ async def autoreply_to_inbound(
             # Lot 545 — le texte de la consigne a déjà été envoyé : le code retire ce que l'IA en a recopié (elle copie l'historique de la conversation)
             from consignes_liluvine import retirer_texte_consigne as _retirer_texte, formulations_actives as _formulations_deja
             avant = len(messages_a_envoyer)
-            messages_a_envoyer = _retirer_texte(messages_a_envoyer, await _formulations_deja(db, scope_uid))
+            from consignes_liluvine import repete_la_consigne as _repete, MERCI_PAR_DEFAUT as _MERCI
+            _formul_deja = await _formulations_deja(db, scope_uid)
+            messages_a_envoyer = _retirer_texte(messages_a_envoyer, _formul_deja)
+            if _repete(messages_a_envoyer, _formul_deja):
+                messages_a_envoyer = [_MERCI]         # lot 547.1 : l'IA répète encore le texte d'accueil : remerciement par défaut, jamais la répétition
+                logger.info("[wa_autoreply] consigne : l'IA répétait le texte d'accueil, remerciement par défaut envoyé")
             logger.info("[wa_autoreply] consigne : texte déjà envoyé retiré de la réponse (%d -> %d message(s))", avant, len(messages_a_envoyer))
         if len(messages_a_envoyer) == 1 and not _deja_envoyee:
             from consignes_liluvine import decouper_selon_formulation as _decouper_formulation, formulations_actives as _formulations_actives
@@ -1609,32 +1665,7 @@ async def autoreply_to_inbound(
                                   reply_to_message_id=quote_mid)
     if not send_res.get("ok"):
         return {"ok": False, "reason": f"send_failed: {send_res.get('error')}", "send": send_res}
-    # Lot 546 — MESSAGE LAISSÉ pendant une consigne : le contact a déjà reçu le texte de la consigne et écrit encore. Le message est rangé dans la liste « Messages laissés »
-    # (Paramètres → Consignes à Liluvine) et inscrit dans l'agenda choisi. En ARRIÈRE-PLAN (règle 7) : la réponse au contact ne l'attend jamais.
     if _bloc_consignes and _deja_envoyee:
-        async def _noter_message_laisse() -> None:
-            try:
-                import messages_laisses as _ml
-                import google_calendar as _gc
-                from consignes_liluvine import consigne_en_cours as _en_cours, lire_date as _lire_date
-                cons = await _en_cours(db, scope_uid)
-                fiche = await _ml.enregistrer(
-                    db, session_id=session_id, tenant=scope_uid or "", telephone=phone_digits,
-                    nom=(contact or {}).get("name") or inbound_doc.get("from_profile_name") or inbound_doc.get("contact_name") or "",
-                    message=text, consigne_id=cons.get("id") or "")
-                if not fiche:
-                    return
-                try:
-                    reprise = _lire_date(cons.get("fin"))
-                except ValueError:
-                    reprise = None
-
-                async def _creer(titre, desc, debut, fin, calendar_id=None):
-                    return await _gc.create_event(titre, desc, debut, fin, timezone_str="UTC", calendar_id=calendar_id)
-                etat = await _ml.vers_agenda(db, fiche, reprise, _creer)
-                logger.info("[wa_autoreply] message laissé enregistré (agenda : %s)", etat.get("etat"))
-            except Exception:  # noqa: BLE001 — jamais bloquant
-                logger.warning("[wa_autoreply] message laissé non enregistré", exc_info=True)
         asyncio.create_task(_noter_message_laisse())
     # Messages suivants d'une consigne (2e, 3e), dans l'ordre, sans citation, avec une courte pause pour garder l'ordre d'arrivée sur WhatsApp
     for suite in messages_a_envoyer[1:]:

@@ -108,3 +108,13 @@ async def marquer(db, identifiant: str, traite: bool, par: str) -> Optional[Dict
     if not r.matched_count:
         return None
     return await db[COLLECTION].find_one({"id": identifiant}, {"_id": 0})
+
+
+DELAI_SANS_NOUVELLE_REPONSE_MIN = 10
+
+
+async def recent(db, session_id: str, minutes: int = DELAI_SANS_NOUVELLE_REPONSE_MIN) -> bool:
+    """Un message a-t-il déjà été laissé (et donc remercié) dans cette conversation depuis `minutes` minutes ? Sert à ne pas remercier trois fois de suite un contact
+    qui écrit plusieurs messages à la suite : ils sont tous enregistrés, un seul remerciement est envoyé."""
+    depuis = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%S")
+    return bool(await db[COLLECTION].find_one({"session_id": str(session_id), "cree_le": {"$gte": depuis}}, {"_id": 1}))

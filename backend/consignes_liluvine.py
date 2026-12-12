@@ -232,7 +232,7 @@ ETAT_DEJA_ENVOYE = ("\n\n[ÉTAT DE CETTE CONVERSATION — le texte de la consign
                     "Un seul message, court, sans séparateur ===MESSAGE===.]")
 
 
-async def consigne_deja_envoyee(db, session_id: str, formulations: List[str]) -> bool:
+async def consigne_deja_envoyee(db, session_id: str, formulations: List[str], depuis: str = "") -> bool:
     """Lot 544 — le TEXTE de la consigne (première phrase citée dans la formulation d'origine) a-t-il déjà été envoyé dans CETTE conversation ?
     Constat du 12/12/2026 : après le message du contact, l'IA répétait le texte de la consigne en boucle, ne sachant pas que ce message était « le message laissé ».
     Ne lève jamais d'exception ; faux au moindre doute."""
@@ -243,7 +243,10 @@ async def consigne_deja_envoyee(db, session_id: str, formulations: List[str]) ->
             if not citations:
                 continue
             motif = _motif_debut(citations[0])
-            anciens = await db.liluvine_pro_messages.find({"session_id": session_id, "role": "assistant"}, {"_id": 0, "content": 1}) \
+            filtre = {"session_id": session_id, "role": "assistant"}
+            if depuis:                                                  # lot 547.1 : seulement depuis le début de la consigne (pas les réponses d'avant)
+                filtre["created_at"] = {"$gte": depuis}
+            anciens = await db.liluvine_pro_messages.find(filtre, {"_id": 0, "content": 1}) \
                 .sort("created_at", -1).limit(20).to_list(20)
             if any(motif.search(str(a.get("content") or "")) for a in anciens):
                 return True
@@ -288,6 +291,32 @@ async def consigne_en_cours(db, scope_uid: str = "") -> Dict[str, Any]:
     except Exception:  # noqa: BLE001
         pass
     return {}
+
+
+# Lot 547.1 — état « message laissé » : l'IA reçoit un petit prompt DÉDIÉ (sans l'historique, qu'elle recopiait : essais du 12/12/2026 où elle redonnait le texte
+# d'accueil ou sa 2e partie en boucle). Si malgré tout elle répète le texte de la consigne, le remerciement par défaut ci-dessous est envoyé.
+MERCI_PAR_DEFAUT = "Merci de laisser votre message. Je confirme qu'il sera transmis dès la reprise et que vous serez recontacté si nécessaire."
+
+
+def systeme_message_laisse(consigne: Dict[str, Any]) -> str:
+    """Prompt système court pour répondre à un contact qui LAISSE un message (le texte d'accueil de la consigne lui a déjà été envoyé)."""
+    origine = re.sub(r"\s+", " ", str(consigne.get("texte") or "")).strip()
+    return ("Tu es Liluvine, l'assistante de SAWALI, et tu réponds sur WhatsApp en français.\n"
+            f"Le responsable a donné cette consigne : « {origine or consigne.get('instruction') or ''} »\n"
+            f"Consigne retenue : {consigne.get('instruction') or ''}\n"
+            "Le texte d'accueil de cette consigne a DÉJÀ été envoyé à ce contact, et il vient d'écrire : son message est le MESSAGE QU'IL LAISSE.\n"
+            "Réponds UNIQUEMENT ce que la consigne prévoit quand un contact laisse un message (en général : le remercier, confirmer que son message sera transmis à la reprise, "
+            "et qu'il sera recontacté si nécessaire). Un seul message court. "
+            "Ne répète PAS le texte d'accueil, ne dis pas que vous n'êtes pas disponibles, ne propose pas de laisser un message, ne pose aucune question, n'écris aucune signature.")
+
+
+def repete_la_consigne(messages: List[str], formulations: List[str]) -> bool:
+    """Vrai si l'un des messages reprend le début d'une phrase citée de la formulation d'origine (le texte d'accueil de la consigne)."""
+    motifs = []
+    for f in formulations or []:
+        f = re.sub(r"\s+", " ", str(f or ""))
+        motifs += [_motif_debut(m.group(1).strip()) for m in _CITATION.finditer(f)]
+    return any(mo.search(m) for m in messages for mo in motifs)
 
 
 def placer_en_dernier(sys_text: str, bloc: str) -> str:

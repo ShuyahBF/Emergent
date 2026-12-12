@@ -181,7 +181,7 @@ export default function LiluvineConsignes() {
                   className={`border-t cursor-pointer hover:bg-sky-400/15 ${choisie === c.id ? "ligne-selectionnee" : ""}`}>
                 <td className="px-2 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${e.classe}`}>{e.texte}</span></td>
                 <td className="px-2 py-2"><span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${so.classe}`} data-testid="consigne-source"><so.Icone className="w-3 h-3" /> {so.texte}</span></td>
-                <td className="px-2 py-2 max-w-xs text-xs italic text-slate-600" data-testid="consigne-phrase">{c.texte ? `« ${c.texte} »` : "—"}</td>
+                <td className="px-2 py-2 max-w-[16rem] truncate whitespace-nowrap text-xs italic text-slate-600" data-testid="consigne-phrase" title={c.texte || ""}>{c.texte ? `« ${c.texte} »` : "—"}</td>
                 <td className="px-2 py-2 max-w-md">{c.resume || c.instruction}</td>
                 <td className="px-2 py-2 text-xs">{donnees.natures?.[c.nature] || c.nature}</td>
                 <td className="px-2 py-2 whitespace-nowrap">{joliDate(c.debut)}</td>

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "548", "date": "2026-12-12",
+        "titre": "📩 Message laissé : un seul remerciement, plus de boucle",
+        "description": "Un contact qui laisse un message reçoit UN remerciement (prompt dédié sans l'historique) ; ses messages suivants dans les 10 minutes sont enregistrés sans nouvelle réponse. La phrase d'origine est tronquée dans le tableau des consignes.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "547", "date": "2026-12-12",
         "titre": "📩 Messages laissés : suivi sous chaque consigne",
         "description": "Écran Consignes : cliquez une consigne, ses messages laissés s'affichent dessous (plus récent d'abord, numéro WhatsApp, contact, inscription dans l'agenda). Administrateur et superviseur ; plus rien dans Paramètres.",

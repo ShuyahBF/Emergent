@@ -130,6 +130,12 @@ async def _gather_kpis(db, scope_uid: str, start: date, end: date) -> Dict[str, 
         "payments": await _count("payment_transactions", full),
     }
     kpi["formulaires_sondages"] = await _formulaires_sondages(db, scope_uid, start_iso, end_iso)
+    # Lot 551 — consignes à Liluvine : les chiffres des cartes de l'écran Consignes (consignes, messages laissés traités / non traités)
+    try:
+        import consignes_stats as _cs
+        kpi["consignes"] = await _cs.statistiques(db)
+    except Exception:  # noqa: BLE001
+        kpi["consignes"] = {}
     # Lot 61 — activité et usage de chaque plateforme (adLyn, beAuthentik, Ster, ALBARKA…)
     try:
         from routes.rapport_plateformes import activite_plateformes, fenetre_plateformes
@@ -307,7 +313,12 @@ async def build_synthese(db, *, start: date, end: date, scope_uid: Optional[str]
     texte = await _call_liluvine(db, prompt)
     bloc = bloc_formulaires_sondages(kpis)                  # lot 41 : chiffres exacts ajoutés tels quels
     # Lot 61 — rapport d'activité de chaque plateforme, chiffres exacts ajoutés tels quels
-    blocs = [b for b in (bloc, _bloc_plateformes(kpis)) if b]
+    try:
+        import consignes_stats as _cs2
+        bloc_consignes = _cs2.bloc_synthese(kpis.get("consignes"))      # lot 551 : chiffres exacts ajoutés tels quels
+    except Exception:  # noqa: BLE001
+        bloc_consignes = ""
+    blocs = [b for b in (bloc, bloc_consignes, _bloc_plateformes(kpis)) if b]
     return "\n\n".join([texte, *blocs])
 
 

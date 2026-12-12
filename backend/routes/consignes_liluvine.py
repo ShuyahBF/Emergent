@@ -285,12 +285,11 @@ def setup_consignes_liluvine_routes(*, db, api, get_current_user) -> None:
     # ---- Lot 550 : bulles de la barre latérale (messages laissés à traiter + consignes actives), UNE route légère -------------
     @api.get("/admin/liluvine-consignes-compteurs", tags=["Liluvine — consignes"])
     async def compteurs_consignes(user: dict = Depends(get_current_user)):
-        """Deux nombres pour les bulles du menu « Consignes » : messages laissés NON traités et consignes ACTIVES maintenant.
-        Mêmes droits que l'écran (administrateur, ou superviseur avec l'élément « Consignes » partagé). Deux comptages simples, sans boucle."""
+        """Chiffres des bulles du menu ET des cartes de l'écran Consignes (lot 551) : une seule source (`consignes_stats.statistiques`).
+        Mêmes droits que l'écran (administrateur, ou superviseur avec l'élément « Consignes » partagé)."""
         await _autoriser(user)
-        a_traiter = await db[ml.COLLECTION].count_documents({"statut": {"$ne": "traite"}})
-        actives = sum(1 for c in await cl.charger(db) if cl.est_active(c))
-        return {"a_traiter": a_traiter, "actives": actives}
+        import consignes_stats as cs
+        return await cs.statistiques(db)
 
     # ---- Lot 546 : messages laissés par les contacts pendant une consigne -------------------------------------------------
     @api.get("/admin/liluvine-messages-laisses", tags=["Liluvine — consignes"])

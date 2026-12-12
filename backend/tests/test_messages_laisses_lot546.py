@@ -129,3 +129,29 @@ def test_compteurs_bulles_menu_lot550():
         await ml.marquer(db, fiche["id"], True, "admin")
         assert await db[ml.COLLECTION].count_documents({"statut": {"$ne": "traite"}}) == 1
     asyncio.run(scenario())
+
+
+def test_statistiques_cartes_et_synthese_lot551():
+    """Lot 551 : chiffres des cartes (consignes terminées, messages traités / non traités, intervalle) et bloc de la synthèse journalière."""
+    import consignes_stats as cs
+    import consignes_liluvine as cl
+
+    async def scenario():
+        db = _db()
+        await db.settings.update_one({"_id": cl.ID_CONSIGNES}, {"$set": {"consignes": [
+            {"id": "a", "statut": "active", "debut": "2020-01-01T00:00", "fin": "2099-01-01T00:00"},
+            {"id": "b", "statut": "arretee", "debut": "2020-01-01T00:00", "fin": "2099-01-01T00:00"},
+            {"id": "c", "statut": "active", "debut": "2020-01-01T00:00", "fin": "2020-01-02T00:00"},     # fin dépassée = terminée
+            {"id": "d", "statut": "suspendue", "debut": "2020-01-01T00:00", "fin": "2020-01-02T00:00"},   # suspendue : jamais « terminée »
+        ]}}, upsert=True)
+        for sid in ("s1", "s2", "s3"):
+            await ml.enregistrer(db, session_id=sid, tenant="", telephone="1", nom="A", message="m")
+        f = await db[ml.COLLECTION].find_one({"session_id": "s1"})
+        await ml.marquer(db, f["id"], True, "admin")
+        st = await cs.statistiques(db)
+        assert (st["total"], st["actives"], st["traitees"], st["suspendues"]) == (4, 1, 2, 1)
+        assert (st["messages_traites"], st["a_traiter"]) == (1, 2) and st["depuis"] and st["jusqu_a"] >= st["depuis"]
+        texte = cs.bloc_synthese(st)
+        assert "4 au total" in texte and "NON traités : 2" in texte and "traités : 1" in texte
+        assert cs.bloc_synthese({}) == ""
+    asyncio.run(scenario())

@@ -205,8 +205,9 @@ async def _enregistrer(db, consignes: List[Dict[str, Any]]) -> None:
     await db.settings.update_one({"_id": ID_CONSIGNES}, {"$set": {"consignes": consignes[:MAX_CONSIGNES]}}, upsert=True)
 
 
-async def creer(db, proposition: Dict[str, Any], texte: str, par: str, tenant: str = "", tenants: Optional[List[str]] = None) -> Dict[str, Any]:
-    """Active une consigne VALIDÉE par la personne. Refuse une nature que le serveur n'applique pas encore."""
+async def creer(db, proposition: Dict[str, Any], texte: str, par: str, tenant: str = "", tenants: Optional[List[str]] = None, source: str = "site") -> Dict[str, Any]:
+    """Active une consigne VALIDÉE par la personne. Refuse une nature que le serveur n'applique pas encore.
+    `source` = d'où vient la consigne : « site » (écran Consignes de SAWALI) ou « whatsapp » (donnée par un numéro autorisé)."""
     p = valider_proposition(proposition, texte)
     if p["nature"] not in NATURES_APPLIQUEES:
         raise ValueError(f"« {NATURES[p['nature']]} » n'est pas encore appliquée par SAWALI (prochain lot) : la consigne n'a PAS été activée.")
@@ -218,7 +219,7 @@ async def creer(db, proposition: Dict[str, Any], texte: str, par: str, tenant: s
     if len(toutes) >= MAX_CONSIGNES:
         toutes = [c for c in toutes if est_active(c)] or toutes[-(MAX_CONSIGNES // 2):]       # on fait de la place : les consignes terminées partent d'abord
     ts = tenants_de({"tenants": tenants, "tenant": tenant})            # lot 462 : un ou plusieurs clients (`tenant` = le premier, pour les anciens usages)
-    fiche = {"id": uuid.uuid4().hex[:12], "texte": str(texte or "")[:MAX_TEXTE], **p, "tenant": ts[0] if ts else "", "tenants": ts, "statut": "active",
+    fiche = {"id": uuid.uuid4().hex[:12], "texte": str(texte or "")[:MAX_TEXTE], **p, "tenant": ts[0] if ts else "", "tenants": ts, "statut": "active", "source": "whatsapp" if source == "whatsapp" else "site",
              "creee_par": par, "creee_le": datetime.now(timezone.utc).isoformat()}
     toutes.append(fiche)
     await _enregistrer(db, toutes)
@@ -226,13 +227,86 @@ async def creer(db, proposition: Dict[str, Any], texte: str, par: str, tenant: s
 
 
 async def arreter(db, identifiant: str, par: str) -> bool:
+    """Arrêt DÉFINITIF d'une consigne active ou suspendue (elle reste dans la liste et peut être relancée)."""
     toutes = await charger(db)
     for c in toutes:
-        if c["id"] == identifiant and c.get("statut") == "active":
+        if c["id"] == identifiant and c.get("statut") in ("active", "suspendue"):
             c["statut"], c["arretee_par"], c["arretee_le"] = "arretee", par, datetime.now(timezone.utc).isoformat()
             await _enregistrer(db, toutes)
             return True
     return False
+
+
+def _trouver(toutes: List[Dict[str, Any]], identifiant: str) -> Dict[str, Any]:
+    for c in toutes:
+        if c["id"] == identifiant:
+            return c
+    raise LookupError("Consigne introuvable")
+
+
+async def suspendre(db, identifiant: str, par: str) -> Dict[str, Any]:
+    """SUSPEND une consigne active : Liluvine cesse de l'appliquer tout de suite, mais la consigne est gardée (dates et texte) et peut être relancée."""
+    toutes = await charger(db)
+    c = _trouver(toutes, identifiant)
+    if c.get("statut") != "active":
+        raise ValueError("Seule une consigne active peut être suspendue.")
+    c["statut"], c["suspendue_par"], c["suspendue_le"] = "suspendue", par, datetime.now(timezone.utc).isoformat()
+    await _enregistrer(db, toutes)
+    return c
+
+
+def _lire_dates_saisies(debut: Any, fin: Any) -> tuple:
+    """Dates saisies par la personne : ValueError claire si illisibles."""
+    try:
+        return lire_date(debut), lire_date(fin)
+    except ValueError:
+        raise ValueError("Date illisible : utilisez le format AAAA-MM-JJ HH:MM.")
+
+
+async def relancer(db, identifiant: str, par: str, debut: Any = "", fin: Any = "") -> Dict[str, Any]:
+    """RELANCE une consigne suspendue, arrêtée ou terminée. Les dates peuvent être redonnées ; si la date de fin est dépassée et qu'aucune nouvelle fin
+    n'est donnée, la relance est REFUSÉE (une consigne relancée ne doit pas être « active » pour rien). Le début, s'il n'est pas redonné et qu'il est passé, reste tel quel."""
+    toutes = await charger(db)
+    c = _trouver(toutes, identifiant)
+    if c.get("statut") == "active" and est_active(c):
+        raise ValueError("Cette consigne est déjà active.")
+    d, f = _lire_dates_saisies(debut, fin)
+    nouveau_debut = d or lire_date(c.get("debut")) or maintenant()
+    nouvelle_fin = f or lire_date(c.get("fin"))
+    if nouvelle_fin is None or nouvelle_fin < maintenant():
+        raise ValueError("La date de fin est dépassée : choisissez une nouvelle date de fin pour relancer la consigne.")
+    if nouvelle_fin <= nouveau_debut:
+        raise ValueError("La fin doit être après le début.")
+    c["debut"], c["fin"], c["statut"] = texte_date(nouveau_debut), texte_date(nouvelle_fin), "active"
+    c["relancee_par"], c["relancee_le"] = par, datetime.now(timezone.utc).isoformat()
+    for cle in ("arretee_par", "arretee_le", "suspendue_par", "suspendue_le"):
+        c.pop(cle, None)
+    await _enregistrer(db, toutes)
+    return c
+
+
+async def modifier(db, identifiant: str, champs: Dict[str, Any], par: str) -> Dict[str, Any]:
+    """MODIFIE une consigne (ce que Liluvine fera, dates, créneau bloqué). La nature, la phrase d'origine, la source et l'état ne changent pas :
+    une consigne suspendue reste suspendue, une consigne active applique tout de suite le nouveau texte. Contrôles identiques à la création."""
+    toutes = await charger(db)
+    c = _trouver(toutes, identifiant)
+    brut = {k: champs[k] for k in ("instruction", "debut", "fin", "creneau_debut", "creneau_fin") if champs.get(k) is not None}
+    d, f = _lire_dates_saisies(brut.get("debut", c.get("debut")), brut.get("fin", c.get("fin")))
+    if d and f and f <= d:
+        raise ValueError("La fin doit être après le début.")
+    instruction = re.sub(r"\s+", " ", str(brut.get("instruction", c.get("instruction")) or "")).strip()[:MAX_TEXTE]
+    if not instruction:
+        raise ValueError("La consigne est vide")
+    c["instruction"], c["resume"] = instruction, instruction[:200]
+    c["debut"], c["fin"] = texte_date(d), texte_date(f)
+    if c.get("nature") == "blocage":
+        cd, cf = lire_heure(brut.get("creneau_debut", c.get("creneau_debut"))), lire_heure(brut.get("creneau_fin", c.get("creneau_fin")))
+        if not (cd and cf and cd < cf):
+            raise ValueError("Précisez le créneau de la journée (de HH:MM à HH:MM, le début avant la fin).")
+        c["creneau_debut"], c["creneau_fin"] = cd, cf
+    c["modifiee_par"], c["modifiee_le"] = par, datetime.now(timezone.utc).isoformat()
+    await _enregistrer(db, toutes)
+    return c
 
 
 async def pour_prompt(db, scope_uid: str = "") -> str:

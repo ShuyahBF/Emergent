@@ -100,7 +100,7 @@ async def traiter(db, numero: Any, texte: str, instant: Optional[datetime] = Non
             return "D'accord, la consigne est annulée. Rien n'a été activé ni envoyé."
         try:
             if attente["etape"] == "consigne":
-                fiche = await cl.creer(db, attente["proposition"], attente["texte"], par, tenant=acces.get("tenant") or "", tenants=acces.get("tenants") or [])
+                fiche = await cl.creer(db, attente["proposition"], attente["texte"], par, tenant=acces.get("tenant") or "", tenants=acces.get("tenants") or [], source="whatsapp")
                 return f"✅ Consigne activée (n° {fiche['id']}). Liluvine l'applique dès maintenant. Pour l'arrêter : écran Liluvine → Consignes."
             if attente["etape"] == "masse_apercu":                # 1er OUI : montrer la liste (deuxième temps de confirmation)
                 ap = await cm.apercu(db, attente["message"], attente["rdv_du"], attente["rdv_au"], par, instant)

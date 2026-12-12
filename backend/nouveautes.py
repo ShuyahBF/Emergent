@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "537", "date": "2026-12-12",
+        "titre": "💬 Consignes à Liluvine : suspendre, modifier, relancer",
+        "description": "Chaque consigne peut être suspendue, modifiée (texte, dates, créneau) puis relancée ; le tableau montre la source (site ou WhatsApp) et la phrase d'origine avant ce qu'a compris Liluvine.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "536", "date": "2026-12-11",
         "titre": "✏️ Alertes WhatsApp : « auRor » au lieu de « Paiement Mobile », nom des plateformes modifiable",
         "description": "Les alertes WhatsApp de visite et de connexion (« 👀 Visite sur … ») affichent désormais auRor au lieu de l'ancien nom « Paiement Mobile ». Dans la liste des émetteurs (plateformes), le nom de chaque plateforme se modifie directement ; il est enregistré à la sortie du champ.",

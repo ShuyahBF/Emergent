@@ -3,6 +3,7 @@
 #   POST   /admin/liluvine-consignes/interpreter   la phrase est comprise ET MONTRÉE, rien n'est activé
 #   POST   /admin/liluvine-consignes               la personne VALIDE : la consigne devient active
 #   POST   /admin/liluvine-consignes/{id}/arreter  arrêt immédiat
+#   POST   /admin/liluvine-consignes/{id}/suspendre | /relancer ; PUT /admin/liluvine-consignes/{id} (modifier)   lot 515
 #   GET/PUT /admin/liluvine-consignes/acces        numéros WhatsApp autorisés à donner des consignes (par client / tenant)   administrateur SEUL
 from __future__ import annotations
 
@@ -32,6 +33,20 @@ class ValidationConsigne(BaseModel):
     fin: str = ""
     creneau_debut: str = ""                    # blocage : heure du jour de début (« 12:00 »)
     creneau_fin: str = ""
+
+
+class ModificationConsigne(BaseModel):
+    """Champs modifiables d'une consigne ; un champ absent (None) reste tel quel."""
+    instruction: Optional[str] = Field(default=None, max_length=cl.MAX_TEXTE)
+    debut: Optional[str] = None
+    fin: Optional[str] = None
+    creneau_debut: Optional[str] = None
+    creneau_fin: Optional[str] = None
+
+
+class RelanceConsigne(BaseModel):
+    debut: str = ""                            # vide = on garde le début actuel
+    fin: str = ""                              # vide = on garde la fin actuelle (refusé si elle est dépassée)
 
 
 class ApercuMasse(BaseModel):
@@ -111,6 +126,41 @@ def setup_consignes_liluvine_routes(*, db, api, get_current_user) -> None:
         if not await cl.arreter(db, identifiant, _par(user)):
             raise HTTPException(status_code=404, detail="Consigne introuvable ou déjà arrêtée")
         return {"ok": True}
+
+    # ---- Lot 515 : SUSPENDRE, RELANCER, MODIFIER une consigne (même droits que « Arrêter »)
+    def _reponse(c: dict) -> dict:
+        c["active_maintenant"] = cl.est_active(c)
+        return {"ok": True, "consigne": c}
+
+    @api.post("/admin/liluvine-consignes/{identifiant}/suspendre", tags=["Liluvine — consignes"])
+    async def suspendre(identifiant: str, user: dict = Depends(get_current_user)):
+        await _autoriser(user)
+        try:
+            return _reponse(await cl.suspendre(db, identifiant, _par(user)))
+        except LookupError:
+            raise HTTPException(status_code=404, detail="Consigne introuvable")
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+
+    @api.post("/admin/liluvine-consignes/{identifiant}/relancer", tags=["Liluvine — consignes"])
+    async def relancer(identifiant: str, payload: RelanceConsigne, user: dict = Depends(get_current_user)):
+        await _autoriser(user)
+        try:
+            return _reponse(await cl.relancer(db, identifiant, _par(user), payload.debut, payload.fin))
+        except LookupError:
+            raise HTTPException(status_code=404, detail="Consigne introuvable")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+
+    @api.put("/admin/liluvine-consignes/{identifiant}", tags=["Liluvine — consignes"])
+    async def modifier(identifiant: str, payload: ModificationConsigne, user: dict = Depends(get_current_user)):
+        await _autoriser(user)
+        try:
+            return _reponse(await cl.modifier(db, identifiant, payload.model_dump(), _par(user)))
+        except LookupError:
+            raise HTTPException(status_code=404, detail="Consigne introuvable")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
 
     # ---- Lot 456 : envois en masse — APERÇU (rien ne part) puis CONFIRMATION (liée à l'aperçu vu) puis envoi en arrière-plan
     @api.post("/admin/liluvine-consignes/masse/apercu", tags=["Liluvine — consignes"])

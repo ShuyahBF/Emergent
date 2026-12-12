@@ -35,6 +35,7 @@ import WeatherWidget from "@/components/WeatherWidget";
 import { useWhatsAppNotifier } from "@/hooks/useWhatsAppNotifier";
 import WaSoundPreferences from "@/components/WaSoundPreferences";
 import { useActivityFeedNotifier } from "@/hooks/useActivityFeedNotifier";
+import { useConsignesNotifier } from "@/hooks/useConsignesNotifier";   // lot 554
 import { useTicketNotifier } from "@/hooks/useTicketNotifier";
 import { useErrorRegistryNotifier } from "@/hooks/useErrorRegistryNotifier";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -705,6 +706,8 @@ function PortalLayoutInner({ admin = false }) {
   const waNotifier = useWhatsAppNotifier({ enabled: p4ShowMsgNotifs });
   // Iter34x — toasts live des actions des autres utilisateurs liés
   useActivityFeedNotifier(!!user);
+  // Lot 554 — notification à l'arrivée d'un message laissé en réponse à une consigne (administrateur et superviseur)
+  useConsignesNotifier(!!user && ["admin", "superviseur"].includes(user.role), navigate, user?.role === "admin" ? "/admin/liluvine-consignes" : "/portal/liluvine-consignes");
   // Iter36b — toasts + son sur nouveaux tickets / changements de statut
   useTicketNotifier(!!user);
   // Iter43-fix2 — Notifications dédiées au Registre des Erreurs

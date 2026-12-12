@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "552", "date": "2026-12-12",
+        "titre": "📥 Consignes : messages reçus dans la journée",
+        "description": "Le nombre de messages laissés reçus aujourd'hui s'ajoute aux cartes de l'écran Consignes et à la synthèse journalière de Liluvine.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "551", "date": "2026-12-12",
         "titre": "📊 Consignes : cartes fixes et synthèse journalière",
         "description": "L'écran Consignes affiche en tête, fixes, 4 cartes : consignes, consignes traitées, messages traités, messages non traités (nombre et intervalle de dates). Ces chiffres sont repris dans la synthèse journalière de Liluvine.",

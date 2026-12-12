@@ -8,6 +8,7 @@
 #   - intervalle de dates des non traités = du plus ancien au plus récent (heure du Burkina = UTC).
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 import consignes_liluvine as cl
@@ -30,7 +31,7 @@ def consigne_terminee(c: Dict[str, Any]) -> bool:
 async def statistiques(db) -> Dict[str, Any]:
     """Chiffres des cartes. Quatre comptages et deux lectures d'un seul document (règle 7 : aucune boucle de lectures). Ne lève jamais d'exception."""
     sortie: Dict[str, Any] = {"total": 0, "traitees": 0, "actives": 0, "suspendues": 0,
-                              "messages_traites": 0, "a_traiter": 0, "depuis": "", "jusqu_a": ""}
+                              "messages_traites": 0, "a_traiter": 0, "depuis": "", "jusqu_a": "", "recus_jour": 0}
     try:
         consignes = await cl.charger(db)
         sortie["total"] = len(consignes)
@@ -43,6 +44,9 @@ async def statistiques(db) -> Dict[str, Any]:
         col = db[ml.COLLECTION]
         sortie["messages_traites"] = await col.count_documents({"statut": "traite"})
         sortie["a_traiter"] = await col.count_documents({"statut": {"$ne": "traite"}})
+        # Lot 552 — messages REÇUS dans la journée (depuis 00:00 UTC = heure du Burkina), traités ou non
+        debut_jour = datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00")
+        sortie["recus_jour"] = await col.count_documents({"cree_le": {"$gte": debut_jour}})
         if sortie["a_traiter"]:
             filtre = {"statut": {"$ne": "traite"}}
             ancien = await col.find(filtre, {"_id": 0, "cree_le": 1}).sort("cree_le", 1).limit(1).to_list(1)
@@ -65,11 +69,12 @@ def _jj_mm(iso: str) -> str:
 def bloc_synthese(st: Optional[Dict[str, Any]]) -> str:
     """Bloc texte de la synthèse journalière (WhatsApp / e-mail) : les chiffres des cartes, tels quels. Vide s'il n'y a ni consigne ni message."""
     st = st or {}
-    if not st.get("total") and not st.get("messages_traites") and not st.get("a_traiter"):
+    if not st.get("total") and not st.get("messages_traites") and not st.get("a_traiter") and not st.get("recus_jour"):
         return ""
     lignes = ["💬 *Consignes à Liluvine*",
               f"• Consignes : {st.get('total', 0)} au total, {st.get('actives', 0)} active(s), "
               f"{st.get('traitees', 0)} traitée(s) (terminées ou arrêtées), {st.get('suspendues', 0)} suspendue(s)",
+              f"• Messages laissés reçus aujourd'hui : {st.get('recus_jour', 0)}",
               f"• Messages laissés traités : {st.get('messages_traites', 0)}"]
     n = st.get("a_traiter", 0)
     if n:

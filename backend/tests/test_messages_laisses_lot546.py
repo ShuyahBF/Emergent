@@ -154,4 +154,5 @@ def test_statistiques_cartes_et_synthese_lot551():
         texte = cs.bloc_synthese(st)
         assert "4 au total" in texte and "NON traités : 2" in texte and "traités : 1" in texte
         assert cs.bloc_synthese({}) == ""
+        assert st["recus_jour"] == 3 and "reçus aujourd'hui : 3" in texte                                                          # lot 552
     asyncio.run(scenario())

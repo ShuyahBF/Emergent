@@ -50,7 +50,7 @@ export default function CartesConsignes() {
           detail="terminées ou arrêtées" />
         <Carte icone={MailCheck} testid="carte-messages-traites" titre="Messages traités" nombre={st.messages_traites}
           couleur={{ bordure: "border-teal-200", pastille: "bg-teal-100 text-teal-700", nombre: "text-teal-800" }}
-          detail="messages laissés remis" />
+          detail={`messages laissés remis · ${st.recus_jour || 0} reçu(s) aujourd'hui`} />
         <Carte icone={Inbox} testid="carte-messages-a-traiter" titre="Messages non traités" nombre={st.a_traiter}
           couleur={st.a_traiter ? { bordure: "border-orange-300", pastille: "bg-orange-100 text-orange-700", nombre: "text-orange-700" }
                                 : { bordure: "border-slate-200", pastille: "bg-slate-100 text-slate-600", nombre: "text-slate-700" }}

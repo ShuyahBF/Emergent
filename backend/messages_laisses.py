@@ -94,8 +94,10 @@ async def vers_agenda(db, doc: Dict[str, Any], reprise: Optional[datetime],
     return etat
 
 
-async def lister(db, limite: int = MAX_LISTE) -> List[Dict[str, Any]]:
-    docs = await db[COLLECTION].find({}, {"_id": 0}).sort("cree_le", -1).limit(max(1, min(limite, MAX_LISTE))).to_list(MAX_LISTE)
+async def lister(db, limite: int = MAX_LISTE, consigne_id: str = "") -> List[Dict[str, Any]]:
+    """Messages laissés, du plus récent au plus ancien ; `consigne_id` limite la liste à ceux d'UNE consigne (lot 547 : suivi sous le tableau des consignes)."""
+    filtre = {"consigne_id": str(consigne_id)} if consigne_id else {}
+    docs = await db[COLLECTION].find(filtre, {"_id": 0}).sort("cree_le", -1).limit(max(1, min(limite, MAX_LISTE))).to_list(MAX_LISTE)
     return docs
 
 

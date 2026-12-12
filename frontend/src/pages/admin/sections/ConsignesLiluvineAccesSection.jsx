@@ -6,12 +6,10 @@
 // Backend : GET/PUT /api/admin/liluvine-consignes-acces (administrateur seul). Enregistrement explicite (règle 15).
 // ============================================================================
 import React, { useCallback, useEffect, useState } from "react";
-import { Ban, CalendarPlus, Check, ChevronDown, Copy, Plus, RefreshCw, Save, Search, Send, Trash2, Undo2 } from "lucide-react";
+import { Ban, Check, ChevronDown, Copy, Plus, RefreshCw, Save, Search, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import ThTri from "@/components/ThTri";
-import { useTri } from "@/lib/tri";
 
 
 // Lot 456.1 — modèle Meta des envois en masse HORS fenêtre de 24 h : le texte à soumettre à Meta (avec le bouton « Bien reçu ») et le nom du modèle une fois approuvé.
@@ -79,102 +77,6 @@ function ModeleMasse() {
           </p>)}
         <p className="text-[11px] text-slate-500">Tant que Meta n'a pas répondu, le statut est relu automatiquement toutes les heures ; dès l'approbation, le modèle est activé tout seul. Sans modèle actif, les contacts hors fenêtre de 24 h restent « non envoyé ».</p>
       </div>
-    </div>
-  );
-}
-
-// Lot 546 — MESSAGES LAISSÉS pendant une consigne : le contact a reçu le texte de la consigne (« laissez un message, je le remettrai lundi ») et a écrit.
-// Chaque message est listé ici (à traiter / traité) et inscrit dans un agenda Google réglable ci-dessous (par défaut sup.alphasofti@gmail.com).
-// Backend : GET /admin/liluvine-messages-laisses, PUT …/reglages (administrateur), POST …/{id}/traite, POST …/{id}/agenda. Enregistrement explicite (règle 15).
-const ETAT_AGENDA = {
-  ok: ["bg-emerald-100 text-emerald-800", "inscrit dans l'agenda"],
-  echec: ["bg-red-100 text-red-800", "échec d'inscription"],
-  en_attente: ["bg-amber-100 text-amber-800", "inscription en cours"],
-  desactive: ["bg-slate-200 text-slate-700", "agenda désactivé"],
-};
-
-function MessagesLaisses() {
-  const [liste, setListe] = useState(null);
-  const [reglages, setReglages] = useState({ agenda_actif: true, calendrier: "" });
-  const [initial, setInitial] = useState("");
-  const modifie = JSON.stringify(reglages) !== initial;
-  const charger = useCallback(async (avecToast = true) => {
-    if (avecToast) toast("Lecture des messages laissés en cours…");
-    try {
-      const r = await apiClient.get("/admin/liluvine-messages-laisses");
-      setListe(r.data.messages); setReglages(r.data.reglages); setInitial(JSON.stringify(r.data.reglages));
-      if (avecToast) toast.success(`${r.data.messages.length} message(s) laissé(s), dont ${r.data.a_traiter} à traiter.`);
-    } catch (e) { setListe([]); toast.error(e?.response?.data?.detail || "Lecture des messages laissés impossible"); }
-  }, []);
-  useEffect(() => { charger(false); }, [charger]);
-
-  const enregistrer = async () => {
-    toast("Enregistrement du calendrier en cours…");
-    try { const r = await apiClient.put("/admin/liluvine-messages-laisses/reglages", reglages); setReglages(r.data.reglages); setInitial(JSON.stringify(r.data.reglages)); toast.success(r.data.reglages.agenda_actif ? `Enregistré : les messages iront dans l'agenda ${r.data.reglages.calendrier}.` : "Enregistré : les messages ne seront plus inscrits dans un agenda."); }
-    catch (e) { toast.error(e?.response?.data?.detail || "Enregistrement impossible"); }
-  };
-  const marquer = async (m, traite) => {
-    toast(traite ? "Marquage « traité » en cours…" : "Remise « à traiter » en cours…");
-    try { const r = await apiClient.post(`/admin/liluvine-messages-laisses/${m.id}/traite`, { traite }); setListe((l) => l.map((x) => (x.id === m.id ? r.data.message : x))); toast.success(traite ? "Message marqué traité." : "Message remis à traiter."); }
-    catch (e) { toast.error(e?.response?.data?.detail || "Action impossible"); }
-  };
-  const agenda = async (m) => {
-    toast("Inscription dans l'agenda en cours…");
-    try { const r = await apiClient.post(`/admin/liluvine-messages-laisses/${m.id}/agenda`); setListe((l) => l.map((x) => (x.id === m.id ? { ...x, agenda: r.data.agenda } : x)));
-      if (r.data.agenda.etat === "ok") toast.success(`Inscrit dans l'agenda ${r.data.agenda.calendrier}.`); else toast.error(r.data.agenda.erreur || "Inscription impossible"); }
-    catch (e) { toast.error(e?.response?.data?.detail || "Inscription impossible"); }
-  };
-
-  const { lignes, tri, basculer } = useTri(liste || [], {
-    date: (m) => m.cree_le, contact: (m) => m.nom || "", numero: (m) => m.telephone || "", message: (m) => m.message || "",
-    agenda: (m) => m.agenda?.etat || "", statut: (m) => (m.statut === "traite" ? "traité" : "à traiter"),
-  });
-  const aTraiter = (liste || []).filter((m) => m.statut !== "traite").length;
-  return (
-    <div className="mt-4 space-y-3 rounded-xl border border-slate-200 p-3" data-testid="messages-laisses">
-      <h4 className="font-semibold">📩 Messages laissés pendant une consigne {liste && <span className={`ml-1 rounded-full px-2 py-0.5 text-xs font-semibold ${aTraiter ? "bg-red-100 text-red-800" : "bg-emerald-100 text-emerald-800"}`}>{aTraiter} à traiter</span>}</h4>
-      <p className="text-xs text-slate-600">Quand un contact écrit après avoir reçu le texte d'une consigne (« laissez un message, je le remettrai lundi »), son message est listé ici et inscrit dans l'agenda Google choisi, à l'heure de reprise de la consigne.</p>
-      <div className="flex flex-wrap items-end gap-3 rounded-lg bg-slate-50 p-2" data-testid="messages-laisses-reglages">
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={reglages.agenda_actif} onChange={(e) => setReglages((r) => ({ ...r, agenda_actif: e.target.checked }))} /> Inscrire dans un agenda Google</label>
-        <label className="block text-sm font-semibold">Agenda (adresse Google)
-          <input value={reglages.calendrier} onChange={(e) => setReglages((r) => ({ ...r, calendrier: e.target.value }))} placeholder="sup.alphasofti@gmail.com" disabled={!reglages.agenda_actif} data-testid="messages-laisses-calendrier" className="mt-1 block w-72 rounded-lg border border-slate-300 p-2 text-sm font-normal disabled:opacity-50" />
-        </label>
-        <button type="button" onClick={enregistrer} disabled={!modifie} data-testid="messages-laisses-enregistrer" className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-3 py-1 text-sm font-semibold text-white disabled:opacity-50"><Save className="w-4 h-4" /> Enregistrer</button>
-        {modifie && <span className="text-xs text-amber-700">modifié, non enregistré</span>}
-        <button type="button" onClick={() => charger(true)} data-testid="messages-laisses-actualiser" className="ml-auto inline-flex items-center gap-1 rounded-full border border-slate-300 px-3 py-1 text-sm"><RefreshCw className="w-4 h-4" /> Actualiser</button>
-      </div>
-      <p className="text-[11px] text-slate-500">Le compte Google relié à SAWALI (Paramètres → Google Agenda) doit pouvoir écrire dans cet agenda ; sinon l'état affiche « échec d'inscription » et le bouton « Inscrire dans l'agenda » permet de réessayer.</p>
-      {liste === null ? <p className="text-sm text-slate-500">Chargement…</p> : (
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-sm">
-            <thead><tr className="text-left text-slate-600">
-              <ThTri cle="date" tri={tri} onTri={basculer}>Date et heure</ThTri><ThTri cle="contact" tri={tri} onTri={basculer}>Contact</ThTri>
-              <ThTri cle="numero" tri={tri} onTri={basculer}>Numéro</ThTri><ThTri cle="message" tri={tri} onTri={basculer}>Message laissé</ThTri>
-              <ThTri cle="agenda" tri={tri} onTri={basculer}>Agenda</ThTri><ThTri cle="statut" tri={tri} onTri={basculer}>Statut</ThTri><th className="p-2">Actions</th>
-            </tr></thead>
-            <tbody>
-              {lignes.map((m) => {
-                const [classe, libelle] = ETAT_AGENDA[m.agenda?.etat] || ETAT_AGENDA.en_attente;
-                return (
-                  <tr key={m.id} className="border-t align-top">
-                    <td className="p-2 whitespace-nowrap text-slate-600">{quand(m.cree_le ? `${m.cree_le}Z` : "")}</td>
-                    <td className="p-2 font-semibold text-sky-800">{m.nom || "—"}</td>
-                    <td className="p-2 whitespace-nowrap">{m.telephone ? `+${m.telephone}` : "—"}</td>
-                    <td className="p-2 max-w-md whitespace-pre-wrap">{m.message}</td>
-                    <td className="p-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${classe}`} title={m.agenda?.erreur || m.agenda?.calendrier || ""}>{libelle}</span></td>
-                    <td className="p-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${m.statut === "traite" ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}>{m.statut === "traite" ? "✓ traité" : "à traiter"}</span></td>
-                    <td className="p-2"><div className="flex gap-2">
-                      {m.statut === "traite"
-                        ? <button type="button" onClick={() => marquer(m, false)} title="Remettre à traiter" aria-label="Remettre à traiter" className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-300 text-slate-700"><Undo2 className="w-4 h-4" /></button>
-                        : <button type="button" onClick={() => marquer(m, true)} title="Marquer traité (message remis)" aria-label="Marquer traité" data-testid="message-laisse-traite" className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-emerald-700 text-white"><Check className="w-4 h-4" /></button>}
-                      {m.agenda?.etat !== "ok" && <button type="button" onClick={() => agenda(m)} title="Inscrire dans l'agenda" aria-label="Inscrire dans l'agenda" className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-sky-700 text-white"><CalendarPlus className="w-4 h-4" /></button>}
-                    </div></td>
-                  </tr>);
-              })}
-              {lignes.length === 0 && <tr><td colSpan={7} className="p-2 text-slate-500">Aucun message laissé pour le moment.</td></tr>}
-            </tbody>
-          </table>
-        </div>)}
     </div>
   );
 }
@@ -276,7 +178,6 @@ export default function ConsignesLiluvineAccesSection() {
         <button type="button" onClick={charger} className="inline-flex items-center gap-1 rounded-full border border-slate-300 px-3 py-1 text-sm"><RefreshCw className="w-4 h-4" /> Actualiser</button>
         {modifie && <span className="text-xs text-amber-700">modifié, non enregistré</span>}
       </div>
-      <MessagesLaisses />
       <ModeleMasse />
     </div>
   );

@@ -331,6 +331,37 @@ async def pour_prompt(db, scope_uid: str = "") -> str:
         return ""
 
 
+async def consulter_en_premier(db, scope_uid: str = "") -> Dict[str, Any]:
+    """Lot 539 — CONSULTATION DES CONSIGNES AVANT TOUTE RÉPONSE de Liluvine (demande du propriétaire, 12/12/2026 : « avant toutes réponses, recherches, etc.,
+    Liluvine doit d'abord consulter les consignes activées et en cours »). Rend un résumé SANS AUCUN TEXTE de consigne (compteurs, états, dates) pour le journal :
+    `actives` (nombre de consignes de réponse / blocage qui s'appliquent maintenant à ce client), `autres` (consignes non actives : id, statut, début, fin, raison).
+    Ne lève JAMAIS d'exception."""
+    resume: Dict[str, Any] = {"total": 0, "actives": 0, "autres": []}
+    try:
+        instant = maintenant()
+        toutes = await charger(db)
+        resume["total"] = len(toutes)
+        for c in toutes:
+            if c.get("nature") not in ("reponse", "blocage"):
+                continue
+            if est_active(c, instant) and concerne(c, scope_uid) and c.get("instruction"):
+                resume["actives"] += 1
+                continue
+            if c.get("statut") != "active":
+                raison = f"statut={c.get('statut')}"
+            elif not concerne(c, scope_uid):
+                raison = "autre_client"
+            elif not c.get("instruction"):
+                raison = "sans_instruction"
+            else:
+                raison = "hors_periode"
+            resume["autres"].append({"id": c.get("id"), "raison": raison, "debut": c.get("debut"), "fin": c.get("fin")})
+        resume["instant"] = texte_date(instant)
+    except Exception:  # noqa: BLE001
+        resume["erreur"] = True
+    return resume
+
+
 # ---------------------------------------------------------------- compréhension par l'IA (transcription seulement)
 CONSIGNE_SYSTEME = (
     "Tu aides un responsable à donner des consignes à son assistante IA Liluvine. Tu REÇOIS une phrase et tu la TRANSCRIS en JSON, sans rien inventer. "

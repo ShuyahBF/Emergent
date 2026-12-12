@@ -7,7 +7,7 @@
 // Backend : GET/POST /api/admin/liluvine-consignes, POST …/interpreter, POST …/{id}/arreter.
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Check, RefreshCw, Sparkles, StopCircle, Users, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, MessageCircle, Monitor, Pause, Pencil, Play, RefreshCw, Save, Sparkles, StopCircle, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 
@@ -16,12 +16,20 @@ const EXEMPLES = [
   "Jusqu'à lundi prochain, aucune demande d'intervention n'est acceptée entre 12h et 13h.",
   "Envoie un message à tous les RDV pour informer d'un décalage d'1h dans l'heure prévue.",
 ];
-const COLONNES = [["etat", "État"], ["resume", "Consigne"], ["nature", "Nature"], ["debut", "Début"], ["fin", "Fin"], ["creee_par", "Donnée par"]];
+const COLONNES = [["etat", "État"], ["source", "Source"], ["texte", "Phrase d'origine"], ["resume", "Ce que Liluvine a compris"], ["nature", "Nature"], ["debut", "Début"], ["fin", "Fin"], ["creee_par", "Donnée par"]];
 
 // « 2026-11-25T08:00 » → « 25/11/2026 08:00 »
 const joliDate = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(t || ""); return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}` : "—"; };
+// Source de la consigne : écran de SAWALI ou WhatsApp (une consigne d'avant le lot 515 n'a pas le champ : on le déduit de « donnée par »)
+function sourceDe(c) {
+  const whatsapp = c.source === "whatsapp" || (!c.source && /^WhatsApp /.test(c.creee_par || ""));
+  return whatsapp ? { cle: "whatsapp", Icone: MessageCircle, texte: "WhatsApp", classe: "bg-green-100 text-green-800" } : { cle: "site", Icone: Monitor, texte: "Site SAWALI", classe: "bg-sky-100 text-sky-800" };
+}
+// « 2026-11-25T08:00 » → valeur d'un champ datetime-local
+const pourChamp = (t) => (t || "").slice(0, 16);
 // État affiché d'une consigne (texte ET couleur : jamais la couleur seule)
 function etatDe(c) {
+  if (c.statut === "suspendue") return { cle: "3 suspendue", texte: "⏸ Suspendue", classe: "bg-orange-100 text-orange-800" };
   if (c.statut === "arretee") return { cle: "4 arrêtée", texte: "Arrêtée", classe: "bg-slate-100 text-slate-700" };
   if (c.active_maintenant) return { cle: "1 active", texte: "● Active maintenant", classe: "bg-emerald-100 text-emerald-800" };
   const maintenant = new Date().toISOString().slice(0, 16);
@@ -36,6 +44,8 @@ export default function LiluvineConsignes() {
   const [proposition, setProposition] = useState(null);  // ce que SAWALI a compris, en attente de validation
   const [enCours, setEnCours] = useState(false);
   const [tri, setTri] = useState({ cle: "debut", sens: -1 });
+  const [edition, setEdition] = useState(null);          // lot 515 : consigne en cours de modification ou de relance (fenêtre)
+  const [initial, setInitial] = useState("");            // valeurs à l'ouverture : le bouton Enregistrer n'est actif que si quelque chose a changé
 
   const charger = useCallback(async (annonce = true) => {
     if (annonce) toast("Actualisation des consignes en cours…");
@@ -85,6 +95,33 @@ export default function LiluvineConsignes() {
     catch (e) { toast.error(e?.response?.data?.detail || "Activation impossible"); }
     finally { setEnCours(false); }
   };
+  // Lot 515 — suspendre, modifier, relancer (toast « … en cours » puis résultat)
+  const suspendre = async (c) => {
+    toast("Suspension de la consigne en cours…");
+    try { await apiClient.post(`/admin/liluvine-consignes/${c.id}/suspendre`); toast.success("Consigne suspendue : Liluvine ne l'applique plus. Vous pouvez la relancer."); await charger(false); }
+    catch (e) { toast.error(e?.response?.data?.detail || "Suspension impossible"); }
+  };
+  const ouvrirEdition = (c, mode) => {
+    const e = { id: c.id, mode, nature: c.nature, instruction: c.instruction || "", debut: pourChamp(c.debut), fin: pourChamp(c.fin), creneau_debut: c.creneau_debut || "", creneau_fin: c.creneau_fin || "", texte: c.texte || "", source: sourceDe(c) };
+    setEdition(e); setInitial(JSON.stringify([e.instruction, e.debut, e.fin, e.creneau_debut, e.creneau_fin]));
+  };
+  const modifie = edition && JSON.stringify([edition.instruction, edition.debut, edition.fin, edition.creneau_debut, edition.creneau_fin]) !== initial;
+  const enregistrerEdition = async () => {
+    setEnCours(true); toast("Enregistrement de la consigne en cours…");
+    try {
+      await apiClient.put(`/admin/liluvine-consignes/${edition.id}`, { instruction: edition.instruction, debut: edition.debut, fin: edition.fin, ...(edition.nature === "blocage" ? { creneau_debut: edition.creneau_debut, creneau_fin: edition.creneau_fin } : {}) });
+      toast.success("Consigne modifiée : Liluvine applique le nouveau texte."); setEdition(null); await charger(false);
+    } catch (e) { toast.error(e?.response?.data?.detail || "Modification impossible"); }
+    finally { setEnCours(false); }
+  };
+  const relancer = async (c, dates = {}) => {
+    setEnCours(true); toast("Relance de la consigne en cours…");
+    try { await apiClient.post(`/admin/liluvine-consignes/${c.id}/relancer`, dates); toast.success("Consigne relancée : Liluvine l'applique de nouveau."); setEdition(null); await charger(false); }
+    catch (e) { toast.error(e?.response?.data?.detail || "Relance impossible"); }
+    finally { setEnCours(false); }
+  };
+  // Relance : si la date de fin est dépassée, on demande d'abord une nouvelle fin (fenêtre) au lieu d'échouer
+  const demanderRelance = (c) => ((c.fin || "") < new Date().toISOString().slice(0, 16) ? ouvrirEdition(c, "relance") : relancer(c));
   const arreter = async (c) => {
     if (!window.confirm("Arrêter cette consigne tout de suite ? Liluvine reprendra son comportement habituel.")) return;
     try { await apiClient.post(`/admin/liluvine-consignes/${c.id}/arreter`); toast.success("Consigne arrêtée."); await charger(false); }
@@ -92,7 +129,7 @@ export default function LiluvineConsignes() {
   };
 
   const lignes = useMemo(() => {
-    const l = (donnees?.consignes || []).map((c) => ({ ...c, etat: etatDe(c).cle }));
+    const l = (donnees?.consignes || []).map((c) => ({ ...c, etat: etatDe(c).cle, source: sourceDe(c).texte }));
     l.sort((a, b) => {
       const va = a[tri.cle] || "", vb = b[tri.cle] || "";
       if (!va && vb) return 1;                            // les valeurs vides restent en dernier
@@ -136,16 +173,23 @@ export default function LiluvineConsignes() {
         <table className="min-w-full text-sm">
           <thead className="bg-slate-50 text-slate-700"><tr>{COLONNES.map(([c, t]) => entete(c, t))}<th className="px-2 py-2 text-left">Action</th></tr></thead>
           <tbody>
-            {lignes.length === 0 && <tr><td colSpan={7} className="px-3 py-4 text-slate-500">Aucune consigne pour le moment.</td></tr>}
-            {lignes.map((c) => { const e = etatDe(c); return (
+            {lignes.length === 0 && <tr><td colSpan={9} className="px-3 py-4 text-slate-500">Aucune consigne pour le moment.</td></tr>}
+            {lignes.map((c) => { const e = etatDe(c); const so = sourceDe(c); const peutRelancer = c.statut !== "active" || !c.active_maintenant; return (
               <tr key={c.id} className="border-t hover:bg-sky-400/15">
                 <td className="px-2 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${e.classe}`}>{e.texte}</span></td>
+                <td className="px-2 py-2"><span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${so.classe}`} data-testid="consigne-source"><so.Icone className="w-3 h-3" /> {so.texte}</span></td>
+                <td className="px-2 py-2 max-w-xs text-xs italic text-slate-600" data-testid="consigne-phrase">{c.texte ? `« ${c.texte} »` : "—"}</td>
                 <td className="px-2 py-2 max-w-md">{c.resume || c.instruction}</td>
                 <td className="px-2 py-2 text-xs">{donnees.natures?.[c.nature] || c.nature}</td>
                 <td className="px-2 py-2 whitespace-nowrap">{joliDate(c.debut)}</td>
                 <td className="px-2 py-2 whitespace-nowrap">{joliDate(c.fin)}</td>
                 <td className="px-2 py-2">{c.creee_par || "—"}</td>
-                <td className="px-2 py-2">{c.statut === "active" && <button type="button" onClick={() => arreter(c)} className="inline-flex items-center gap-1 rounded-full border border-red-300 px-2 py-0.5 text-xs text-red-700"><StopCircle className="w-3 h-3" /> Arrêter</button>}</td>
+                <td className="px-2 py-2"><div className="flex flex-wrap gap-1">
+                  <button type="button" onClick={() => ouvrirEdition(c, "modifier")} title="Modifier la consigne" aria-label="Modifier la consigne" data-testid="consigne-modifier" className="inline-flex items-center gap-1 rounded-full border border-sky-300 px-2 py-0.5 text-xs text-sky-800"><Pencil className="w-3 h-3" /> Modifier</button>
+                  {c.statut === "active" && c.active_maintenant && <button type="button" onClick={() => suspendre(c)} title="Suspendre : Liluvine n'applique plus la consigne, vous pourrez la relancer" aria-label="Suspendre la consigne" data-testid="consigne-suspendre" className="inline-flex items-center gap-1 rounded-full border border-orange-300 px-2 py-0.5 text-xs text-orange-800"><Pause className="w-3 h-3" /> Suspendre</button>}
+                  {peutRelancer && <button type="button" onClick={() => demanderRelance(c)} title="Relancer la consigne" aria-label="Relancer la consigne" data-testid="consigne-relancer" className="inline-flex items-center gap-1 rounded-full border border-emerald-300 px-2 py-0.5 text-xs text-emerald-800"><Play className="w-3 h-3" /> Relancer</button>}
+                  {(c.statut === "active" || c.statut === "suspendue") && <button type="button" onClick={() => arreter(c)} title="Arrêter définitivement" aria-label="Arrêter la consigne" className="inline-flex items-center gap-1 rounded-full border border-red-300 px-2 py-0.5 text-xs text-red-700"><StopCircle className="w-3 h-3" /> Arrêter</button>}
+                </div></td>
               </tr>); })}
           </tbody>
         </table>
@@ -174,6 +218,35 @@ export default function LiluvineConsignes() {
               </tr>))}</tbody></table></div>
         )}
       </section>
+      {edition && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3" role="dialog" aria-modal="true" aria-label={edition.mode === "relance" ? "Relancer la consigne" : "Modifier la consigne"}>
+          <div className="w-full max-w-xl max-h-[85dvh] overflow-y-auto rounded-2xl bg-white p-4 space-y-3" data-testid="consigne-edition">
+            <h3 className="text-lg font-bold text-slate-900">{edition.mode === "relance" ? "▶ Relancer la consigne" : "✏️ Modifier la consigne"}</h3>
+            <p className="text-xs text-slate-600"><b>Source :</b> {edition.source.texte}{edition.texte && <> · phrase d'origine : <i>« {edition.texte} »</i></>}</p>
+            {edition.mode === "relance" && <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900" role="alert">La date de fin est dépassée : choisissez une nouvelle fin pour relancer la consigne.</p>}
+            {edition.mode !== "relance" && (
+              <label className="block text-sm font-semibold">Ce que Liluvine fera
+                <textarea value={edition.instruction} onChange={(e) => setEdition({ ...edition, instruction: e.target.value })} rows={3} maxLength={1500} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm font-normal" data-testid="edition-instruction" />
+              </label>)}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="text-sm font-semibold">Début<input type="datetime-local" value={edition.debut} onChange={(e) => setEdition({ ...edition, debut: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm font-normal" /></label>
+              <label className="text-sm font-semibold">Fin<input type="datetime-local" value={edition.fin} onChange={(e) => setEdition({ ...edition, fin: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm font-normal" data-testid="edition-fin" /></label>
+            </div>
+            {edition.mode !== "relance" && edition.nature === "blocage" && (
+              <div className="grid grid-cols-2 gap-2">
+                <label className="text-sm font-semibold">Créneau bloqué : de<input type="time" value={edition.creneau_debut} onChange={(e) => setEdition({ ...edition, creneau_debut: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm font-normal" /></label>
+                <label className="text-sm font-semibold">à<input type="time" value={edition.creneau_fin} onChange={(e) => setEdition({ ...edition, creneau_fin: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm font-normal" /></label>
+              </div>)}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {edition.mode !== "relance" && modifie && <span className="mr-auto text-xs font-semibold text-orange-700">● Modifié, non enregistré</span>}
+              <button type="button" onClick={() => setEdition(null)} className="inline-flex items-center gap-1 rounded-full border border-slate-300 px-4 py-2 text-sm"><X className="w-4 h-4" /> Fermer</button>
+              {edition.mode === "relance"
+                ? <button type="button" onClick={() => relancer(edition, { debut: edition.debut, fin: edition.fin })} disabled={enCours || !edition.fin} data-testid="edition-relancer" className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><Play className="w-4 h-4" /> Relancer</button>
+                : <button type="button" onClick={enregistrerEdition} disabled={enCours || !modifie || !edition.instruction.trim()} data-testid="edition-enregistrer" className="inline-flex items-center gap-1 rounded-full bg-sky-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><Save className="w-4 h-4" /> Enregistrer</button>}
+            </div>
+          </div>
+        </div>
+      )}
       {proposition && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3" role="dialog" aria-modal="true" aria-label="Ce que Liluvine a compris">
           <div className="w-full max-w-xl max-h-[85dvh] overflow-y-auto rounded-2xl bg-white p-4 space-y-3" data-testid="consigne-proposition">

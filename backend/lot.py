@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "514.5"
-LOT_LIBELLE = "Registre : correction répercutée dans le rapprochement des honoraires et Dateheure_modification écrite (SAWALI + Loois mobile 1.19.0)."
+LOT = "515"
+LOT_LIBELLE = "Consignes à Liluvine : suspendre, modifier et relancer une consigne ; colonnes Source et Phrase d'origine dans le tableau."

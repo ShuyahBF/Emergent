@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "515", "date": "2026-12-12",
+        "titre": "💬 Consignes à Liluvine : suspendre, modifier, relancer",
+        "description": "Chaque consigne peut être suspendue, modifiée (texte, dates, créneau) puis relancée ; le tableau montre la source (site ou WhatsApp) et la phrase d'origine avant ce qu'a compris Liluvine.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "514.5", "date": "2026-12-05",
         "titre": "📒 Loois mobile 1.19.0 : correction répercutée dans le rapprochement des honoraires",
         "description": "Chaque ligne corrigée au registre met aussi à jour ComptaMédecinsRapprochementPrestations et écrit Dateheure_modification (date et heure de la correction) dans A_Acheté.",

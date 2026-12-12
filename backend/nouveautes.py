@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "546", "date": "2026-12-12",
+        "titre": "📩 Messages laissés pendant une consigne : liste et agenda",
+        "description": "Chaque message laissé par un contact pendant une consigne est listé (à traiter / traité) et inscrit dans un agenda Google réglable (par défaut sup.alphasofti@gmail.com), à l'heure de reprise.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "545", "date": "2026-12-12",
         "titre": "💬 Consignes à Liluvine : plus de répétition du texte déjà envoyé",
         "description": "Quand le texte de la consigne a déjà été envoyé au contact, le serveur le retire lui-même de la réponse de l'IA : le message laissé ne reçoit que son remerciement.",

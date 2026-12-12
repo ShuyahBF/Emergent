@@ -278,6 +278,18 @@ def retirer_texte_consigne(messages: List[str], formulations: List[str]) -> List
     return gardes or messages
 
 
+async def consigne_en_cours(db, scope_uid: str = "") -> Dict[str, Any]:
+    """Lot 546 — la première consigne de RÉPONSE active qui concerne ce client (id et fin = heure de reprise), ou {}. Ne lève jamais d'exception."""
+    try:
+        instant = maintenant()
+        for c in await charger(db):
+            if c.get("nature") == "reponse" and est_active(c, instant) and concerne(c, scope_uid):
+                return c
+    except Exception:  # noqa: BLE001
+        pass
+    return {}
+
+
 def placer_en_dernier(sys_text: str, bloc: str) -> str:
     """Lot 538 — place le bloc des consignes du moment (déjà inséré plus haut dans le prompt) TOUT À LA FIN, suivi d'un rappel de priorité.
     Constat du 12/12/2026 : au début d'un long prompt (mode WhatsApp, contexte, base de connaissances…), la consigne était diluée, et dans le chemin « client »

@@ -47,3 +47,13 @@ def test_decouper_messages_lot541():
     assert cl.decouper_messages("A\n  ===  MESSAGE  ===  \nB\n===MESSAGE===\nC\n===MESSAGE===\nD") == ["A", "B", "C\n\nD"]
     assert all("MESSAGE===" not in m for m in cl.decouper_messages("===MESSAGE===\nA\n===MESSAGE===\n"))
     assert "===MESSAGE===" in cl.RAPPEL_FINAL            # l'IA est bien informée du séparateur
+
+
+def test_bloc_donne_la_formulation_d_origine_lot542():
+    """Lot 542 : le « puis… » de la phrase d'origine arrive à l'IA, même si la reformulation l'a fondu."""
+    c = {"id": "x", "nature": "reponse", "statut": "active", "instruction": "Réponds A. Si vous voulez, B.",
+         "texte": 'Tu réponds : "A". Puis après cela ajoute "B"', "debut": "", "fin": ""}
+    bloc = cl.bloc_prompt([c], "")
+    assert "Puis après cela ajoute" in bloc and "Réponds A." in bloc
+    c2 = dict(c, texte="Réponds A. Si vous voulez, B.")        # identique : pas de doublon
+    assert "Formulation d'origine" not in cl.bloc_prompt([c2], "")

@@ -1443,7 +1443,7 @@ async def autoreply_to_inbound(
     if _bloc_consignes:
         sys_text = _consignes_en_dernier(sys_text, _bloc_consignes)
         # Rappel aussi dans le message de l'IA lui-même (jamais montré ni enregistré) : un modèle suit mieux ce qui est dans le dernier message reçu.
-        text_modele = (text_modele + "\n\n[Rappel interne, à ne jamais citer : applique à la lettre les CONSIGNES DU MOMENT du système pour cette réponse.]")
+        text_modele = (text_modele + "\n\n[Rappel interne, à ne jamais citer : applique à la lettre les CONSIGNES DU MOMENT du système pour cette réponse, avec le nombre de messages demandé : plusieurs messages distincts = séparés par une ligne ===MESSAGE===.]")
     try:
         chat = LlmChat(
             api_key=api_key, session_id=session_id, system_message=sys_text, initial_messages=historique,

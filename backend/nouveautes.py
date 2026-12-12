@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "542", "date": "2026-12-12",
+        "titre": "💬 Consignes à Liluvine : le nombre de messages est respecté",
+        "description": "L'IA reçoit aussi la formulation d'origine du responsable (le « puis… » se perdait dans la reformulation) : une consigne en deux messages donne bien deux messages séparés.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "541", "date": "2026-12-12",
         "titre": "💬 Consignes à Liluvine : sans signature, en plusieurs messages",
         "description": "Pendant une consigne de réponse, Liluvine n'ajoute plus sa signature « visitez notre site » ; si la consigne demande plusieurs messages (« puis ajoute… »), ils partent séparément, dans l'ordre.",

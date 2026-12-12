@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "560", "date": "2026-12-12",
+        "titre": "👥 Consignes et Concentration : tous les clients ou une sélection",
+        "description": "Une consigne ou la Concentration peut viser tous les clients ou plusieurs clients cochés dans une liste (administrateur).",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "559", "date": "2026-12-12",
         "titre": "🔔 Consigne « rappel » : Liluvine vous prévient par WhatsApp",
         "description": "Dites « rappelle-moi le 9 janvier de faire l'inventaire, 3 jours avant » : Liluvine envoie le rappel à la date et à l'heure voulues.",

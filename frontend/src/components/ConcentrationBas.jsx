@@ -1,12 +1,13 @@
 // ConcentrationBas.jsx — lot 555 : mode « Concentration » dans la barre latérale (juste avant le bouton Réglages).
 // Un clic sur le pictogramme ouvre un petit panneau : on choisit le texte de réponse de Liluvine, la durée (un nombre d'heures OU une date de fin)
-// et la portée (mon compte / général), puis « Activer maintenant ». Liluvine répond alors avec ce texte à tout contact, du moment de l'activation
+// et la portée (mon compte / général / sélection de clients), puis « Activer maintenant ». Liluvine répond alors avec ce texte à tout contact, du moment de l'activation
 // jusqu'à la fin. C'est une consigne ordinaire (visible dans l'écran Consignes, arrêtable) : rien de caché.
 // Réservé à l'administrateur et au superviseur autorisé (le serveur refuse les autres).
 import React, { useCallback, useEffect, useState } from "react";
 import { Focus, FolderOpen, Play, Save, Sparkles, Square, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
+import { ListeClients, useClientsTenants } from "@/components/ListeClientsMulti";
 
 // État de la concentration (lue au chargement, toutes les 60 s et quand les consignes changent)
 export function useConcentration(actif) {
@@ -45,6 +46,8 @@ export function PanneauConcentration({ etat, relire }) {
   const [heures, setHeures] = useState(2);
   const [fin, setFin] = useState("");
   const [portee, setPortee] = useState("compte");
+  const [clientsChoisis, setClientsChoisis] = useState([]);   // lot 560 : clients cochés quand la portée est « clients »
+  const clients = useClientsTenants(!!etat?.est_admin);
   const [occupe, setOccupe] = useState(false);
   const [messages, setMessages] = useState(null);      // lot 557 : messages enregistrés (null = pas encore lus, on prend ceux de l'état)
   const [choix, setChoix] = useState("");              // message enregistré sélectionné dans la liste
@@ -54,7 +57,7 @@ export function PanneauConcentration({ etat, relire }) {
   const activer = async () => {
     setOccupe(true); toast("Activation de la concentration en cours…");
     try {
-      await apiClient.post("/admin/liluvine-concentration", { texte_reponse: texte, heures: mode === "heures" ? Number(heures) : null, fin: mode === "fin" ? fin : "", portee });
+      await apiClient.post("/admin/liluvine-concentration", { texte_reponse: texte, heures: mode === "heures" ? Number(heures) : null, fin: mode === "fin" ? fin : "", portee, tenants: portee === "clients" ? clientsChoisis : [] });
       toast.success("Concentration activée : Liluvine répond avec votre texte."); window.dispatchEvent(new Event("sawali:consignes-vu")); await relire();
     } catch (e) { toast.error(e?.response?.data?.detail || "Activation impossible"); } finally { setOccupe(false); }
   };
@@ -95,7 +98,7 @@ export function PanneauConcentration({ etat, relire }) {
     return (
       <div className="space-y-1.5" data-testid="panneau-concentration">
         <p className="text-[11px] font-semibold text-emerald-300 inline-flex items-center gap-1"><Focus className="h-3.5 w-3.5" /> Concentration active</p>
-        <p className="text-[11px] text-slate-300">Jusqu'au <b>{fr(c.fin)}</b> · {c.tenants?.length ? "mon compte" : "général"}</p>
+        <p className="text-[11px] text-slate-300">Jusqu'au <b>{fr(c.fin)}</b> · {c.tenants?.length > 1 ? `${c.tenants.length} clients` : c.tenants?.length ? "mon compte ou 1 client" : "général"}</p>
         <p className="text-[11px] text-slate-400 italic line-clamp-3">« {c.texte_reponse || c.resume} »</p>
         <button type="button" onClick={arreter} disabled={occupe} data-testid="concentration-arreter"
           className="w-full inline-flex items-center justify-center gap-1 rounded bg-rose-500/20 px-2 py-1 text-[11px] font-semibold text-rose-200 ring-1 ring-rose-400/40 hover:bg-rose-500/30 disabled:opacity-50"><Square className="h-3 w-3" /> Arrêter la concentration</button>
@@ -136,8 +139,12 @@ export function PanneauConcentration({ etat, relire }) {
         : <label className="block text-[10px] text-slate-400">Date et heure de fin<input type="datetime-local" value={fin} onChange={(e) => setFin(e.target.value)} className={`${champ} mt-0.5`} data-testid="concentration-fin" /></label>}
       <label className="block text-[10px] text-slate-400">Portée
         <select value={portee} onChange={(e) => setPortee(e.target.value)} className={`${champ} mt-0.5`} data-testid="concentration-portee">
-          <option value="compte" className="bg-slate-800 text-white">Mon compte</option><option value="general" className="bg-slate-800 text-white">Général (tous les clients)</option></select></label>
-      <button type="button" onClick={activer} disabled={occupe || texte.trim().length < 5} data-testid="concentration-activer"
+          <option value="compte" className="bg-slate-800 text-white">Mon compte</option><option value="general" className="bg-slate-800 text-white">Général (tous les clients)</option>
+          {etat.est_admin && <option value="clients" className="bg-slate-800 text-white">Sélection de clients…</option>}</select></label>
+      {portee === "clients" && (
+        <div data-testid="concentration-clients"><ListeClients sombre largeur="w-full" libelleTous="Aucun client coché" clients={clients} ligne={{ tenants: clientsChoisis, tenants_noms: [] }} onChange={(codes) => setClientsChoisis(codes)} />
+          <p className="mt-0.5 text-[10px] text-slate-400">Cochez un ou plusieurs clients : seuls leurs contacts recevront cette réponse.</p></div>)}
+      <button type="button" onClick={activer} disabled={occupe || texte.trim().length < 5 || (portee === "clients" && clientsChoisis.length === 0)} data-testid="concentration-activer"
         className="w-full inline-flex items-center justify-center gap-1 rounded bg-emerald-500/25 px-2 py-1 text-[11px] font-semibold text-emerald-100 ring-1 ring-emerald-400/40 hover:bg-emerald-500/35 disabled:opacity-50"><Play className="h-3 w-3" /> Activer maintenant</button>
     </div>
   );

@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { apiClient } from "@/lib/api";
+import { MODELES, texteShuyahStore } from "@/lib/modelesPublication";
 import {
   Facebook, MessageCircle, Megaphone, Loader2, RefreshCw, Send, Image as ImageIcon,
   LogOut, CheckCircle2, AlertTriangle, Plus, BarChart3,
@@ -281,8 +282,23 @@ function PagesTab({ status, reload, actualisation }) {
   }, [selPage]);
   useEffect(() => { loadPosts(); }, [loadPosts, actualisation]);
 
+  // Lot 562 — modèles de publication, confirmation avant d'écrire sur la Page, copie du texte pour un profil personnel
+  const [modele, setModele] = useState(MODELES[0].id);
+  const [aConfirmer, setAConfirmer] = useState(false);
+  const nomPage = status.pages?.find((p) => p.page_id === selPage)?.name || "cette Page";
+  const utiliserModele = () => {
+    const m = MODELES.find((x) => x.id === modele);
+    if (m) { setComposer({ ...composer, ...m.appliquer(), published: true }); toast.success("Modèle chargé : relisez le texte puis publiez."); }
+  };
+  const copierPourProfil = async () => {
+    // Facebook ne laisse plus une application publier sur un profil personnel : on copie le texte (lien marqué « profil »), à coller à la main
+    try { await navigator.clipboard.writeText(texteShuyahStore("profil")); toast.success("Texte copié pour votre profil personnel : ouvrez Facebook et collez-le dans « Quoi de neuf ? »."); }
+    catch { toast.error("Copie impossible : sélectionnez le texte à la main."); }
+  };
+
   const publish = async () => {
     if (!composer.message.trim()) return toast.warning("Saisissez un message");
+    setAConfirmer(false);
     setBusy(true);
     try {
       await apiClient.post(`/me/meta/pages/${selPage}/posts`, composer);
@@ -322,6 +338,13 @@ function PagesTab({ status, reload, actualisation }) {
         {/* Composer */}
         <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
           <h3 className="text-sm font-semibold flex items-center gap-2"><Plus className="h-4 w-4" /> Nouveau post</h3>
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2" data-testid="meta-modeles">
+            <select value={modele} onChange={(e) => setModele(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-1.5 text-sm" aria-label="Modèle de publication">
+              {MODELES.map((m) => <option key={m.id} value={m.id}>{m.nom}</option>)}
+            </select>
+            <button type="button" onClick={utiliserModele} className="rounded-lg border border-blue-400 px-3 py-1.5 text-sm text-blue-800" data-testid="meta-modele-utiliser">Utiliser le modèle</button>
+            <button type="button" onClick={copierPourProfil} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm" title="Facebook ne permet pas de publier sur un profil personnel depuis une application : copiez le texte puis collez-le vous-même" data-testid="meta-copier-profil">Copier pour mon profil</button>
+          </div>
           <textarea
             value={composer.message} onChange={(e) => setComposer({ ...composer, message: e.target.value })}
             placeholder="Quoi de neuf ?" rows={4}
@@ -337,9 +360,21 @@ function PagesTab({ status, reload, actualisation }) {
             <input type="checkbox" checked={composer.published} onChange={(e) => setComposer({ ...composer, published: e.target.checked })} />
             Publier immédiatement (sinon brouillon)
           </label>
-          <button onClick={publish} disabled={busy} className="w-full inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm font-medium" data-testid="meta-publish-btn">
-            <Send className="h-4 w-4" /> Publier
-          </button>
+          {/* Lot 562 — l'action d'écriture sur la Page demande TOUJOURS une confirmation qui nomme la Page */}
+          {!aConfirmer ? (
+            <button type="button" onClick={() => (composer.message.trim() ? setAConfirmer(true) : toast.warning("Saisissez un message"))} disabled={busy} className="w-full inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm font-medium" data-testid="meta-post-publish">
+              <Send className="h-4 w-4" /> Publier sur la Page
+            </button>
+          ) : (
+            <div className="rounded-lg border border-amber-500 bg-amber-50 p-3 space-y-2" role="alertdialog" aria-label="Confirmer la publication" data-testid="meta-post-confirmation">
+              <p className="text-sm text-amber-900">{composer.published ? <>Vous allez publier <b>maintenant et publiquement</b> sur la Page <b>« {nomPage} »</b> :</> : <>Vous allez enregistrer un <b>brouillon</b> sur la Page <b>« {nomPage} »</b> :</>}</p>
+              <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-white p-2 text-xs text-slate-800">{composer.message}</pre>
+              <div className="flex gap-2">
+                <button type="button" onClick={publish} disabled={busy} className="flex-1 inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-3 py-2 rounded-lg text-sm font-medium" data-testid="meta-post-confirmer"><Send className="h-4 w-4" /> Confirmer et publier</button>
+                <button type="button" onClick={() => setAConfirmer(false)} className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm">Annuler</button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Photo uploader */}

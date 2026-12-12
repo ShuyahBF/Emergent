@@ -263,12 +263,13 @@ async def transcribe_audio(
         from routes.ai_quotas import track_ai_usage as _track_ai
     except ImportError:
         _track_ai = None
-    api_key = (s.get("openai_api_key") or "").strip()
+    # Lot 558 : clé des Paramètres, sinon variable d'environnement OPENAI_API_KEY (Render) — comme pour Anthropic
+    api_key = (s.get("openai_api_key") or "").strip() or (os.environ.get("OPENAI_API_KEY") or "").strip()
     model = (s.get("openai_whisper_model") or "whisper-1").strip()
     if not api_key:
         raise HTTPException(
             status_code=503,
-            detail="Transcription audio non configurée. Demandez à l'admin d'ajouter une clé OpenAI dans /admin/settings.",
+            detail="Transcription audio non configurée. Demandez à l'admin d'ajouter une clé OpenAI dans /admin/settings (ou la variable OPENAI_API_KEY).",
         )
     # Stream the upload into memory (capped) — Whisper limit is 25 Mo
     raw = await file.read()

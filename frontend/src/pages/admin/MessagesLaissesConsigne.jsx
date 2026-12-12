@@ -57,7 +57,7 @@ export default function MessagesLaissesConsigne({ consigne }) {
 
   // Plus récent d'abord (demande du propriétaire) ; tous les en-têtes restent triables (règle 19)
   const { lignes, tri, basculer } = useTri(liste || [], {
-    date: (m) => m.cree_le, contact: (m) => m.nom || "", numero: (m) => m.telephone || "", message: (m) => m.message || "",
+    date: (m) => m.cree_le, contact: (m) => m.nom || "", numero: (m) => `${m.telephone || ""} ${m.client_lie || ""}`, message: (m) => m.message || "",
     agenda: (m) => m.agenda?.etat || "", statut: (m) => (m.statut === "traite" ? "traité" : "à traiter"),
   }, { cle: "date", sens: "desc" });
   const aTraiter = (liste || []).filter((m) => m.statut !== "traite").length;
@@ -97,7 +97,8 @@ export default function MessagesLaissesConsigne({ consigne }) {
                   <tr key={m.id} className="border-t align-top hover:bg-sky-400/15" data-testid="message-laisse">
                     <td className="p-2 whitespace-nowrap text-slate-600">{quand(m.cree_le)}</td>
                     <td className="p-2 max-w-md whitespace-pre-wrap">{m.message}</td>
-                    <td className="p-2 whitespace-nowrap font-semibold text-sky-800">{m.telephone ? `+${m.telephone}` : "—"}</td>
+                    <td className="p-2 whitespace-nowrap font-semibold text-sky-800">{m.telephone ? `+${m.telephone}` : "—"}
+                      {m.client_lie && <span className="block text-[11px] font-semibold text-emerald-700" title="Client lié à ce contact" data-testid="message-client-lie">🏢 {m.client_lie}</span>}</td>
                     <td className="p-2">{m.nom || "—"}</td>
                     <td className="p-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${classe}`} title={m.agenda?.erreur || m.agenda?.calendrier || ""}>{libelle}</span></td>
                     <td className="p-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${m.statut === "traite" ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}>{m.statut === "traite" ? "✓ traité" : "à traiter"}</span></td>

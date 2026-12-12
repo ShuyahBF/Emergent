@@ -5,7 +5,7 @@ import {
   LayoutDashboard, Calendar, FileText, Wrench, Users, GalleryHorizontalEnd,
   Settings, LogOut, Menu, X, Inbox, Mail, ShieldCheck, Boxes, FileEdit, Star, Briefcase, Newspaper, Send, Activity, Globe2, ShieldAlert, History, GraduationCap, Bug, HeartPulse, Database, Link2, MessageCircle, MessageSquare, Zap, Shield, Wand2, FolderOpen, BarChart3, Wallet, Receipt, ShoppingBag, Banknote, Ticket, Tag, Bell, BellOff, Volume2, VolumeX, Bot, Megaphone, ClipboardList, ScrollText, Languages, AlertOctagon, AlertTriangle, Sparkles, CircleDollarSign, Factory, Moon, Sun, StickyNote, Pill, Stethoscope, ScanText, Monitor, PhoneCall,
 } from "lucide-react";
-import { ChevronDown, SlidersHorizontal } from "lucide-react";   // lot 73 : flèche du groupe « Liluvine » dépliable
+import { ChevronDown, SlidersHorizontal, Search as IconeRecherche, X as IconeEffacer } from "lucide-react";   // lot 73 : flèche du groupe « Liluvine » dépliable
 import { Radar, Server, Cpu } from "lucide-react";   // lot 80 : menu « Équipements »
 import { MessageSquareWarning, MessageSquareText } from "lucide-react";   // lot 86 : requêtes des clients ; lot 454 : consignes à Liluvine
 import { LifeBuoy, MapPin as IconeLieu } from "lucide-react";   // lot 92 : synthèse du support ; lot 388 : lieux (balises)
@@ -288,6 +288,7 @@ function PortalLayoutInner({ admin = false }) {
   const [equipementsOuvert, setEquipementsOuvert] = useState(false);   // lot 393 : repliés au lancement de la plateforme (le groupe s'ouvre seul si la page affichée en fait partie)
   // Lot 79.10 — bas de la barre latérale compact : panneau déplié (null, "atlas" ou "reglages")
   const [panneauBas, setPanneauBas] = useState(null);
+  const [rechercheMenu, setRechercheMenu] = useState("");   // lot 558 : recherche générique dans les options de la barre latérale
   // Lot 79.10 — mesure Atlas lue seulement pour l'administrateur (pastille + détail du bas de la barre latérale)
   const mesureAtlas = useMesureAtlas(user?.role === "admin");
   // Lot 41 — nouvelles données reçues : soumissions de formulaires (bulle verte) et
@@ -835,9 +836,27 @@ function PortalLayoutInner({ admin = false }) {
       <div className="px-2 mb-3" data-testid="sidebar-weather-row">
         <WeatherWidget variant="compact" placement="portal" className="w-full justify-start" />
       </div>
+      {/* Lot 558 — recherche dans le menu : tape quelques lettres, la liste se réduit aux options qui correspondent (sans accents ni majuscules) ;
+          Entrée ouvre la première, Échap efface. */}
+      <div className="px-2 mb-2" data-testid="sidebar-recherche">
+        <label className="relative block">
+          <IconeRecherche className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input type="search" value={rechercheMenu} onChange={(e) => setRechercheMenu(e.target.value)} placeholder="Rechercher dans le menu…"
+            aria-label="Rechercher dans le menu" data-testid="sidebar-recherche-champ" autoComplete="off"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setRechercheMenu("");
+              if (e.key === "Enter") { const premier = document.querySelector("[data-testid='sidebar-liste'] a, nav[data-recherche='1'] a"); if (premier) { premier.click(); setRechercheMenu(""); } }
+            }}
+            className="w-full rounded-full bg-white/10 py-1.5 pl-8 pr-8 text-sm text-white ring-1 ring-white/15 placeholder:text-slate-400 focus:outline-none focus:ring-sawali-blue [&::-webkit-search-cancel-button]:hidden" />
+          {rechercheMenu && (
+            <button type="button" onClick={() => setRechercheMenu("")} aria-label="Effacer la recherche" title="Effacer la recherche" data-testid="sidebar-recherche-effacer"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-300 hover:bg-white/10"><IconeEffacer className="h-3.5 w-3.5" /></button>
+          )}
+        </label>
+      </div>
       </div>
       <nav className={bureau ? "space-y-1 flex-1 min-h-[8rem] overflow-y-auto overscroll-contain -mx-2 px-2" : "space-y-1"}
-           data-testid={bureau ? "sidebar-liste" : undefined}>
+           data-testid={bureau ? "sidebar-liste" : undefined} data-recherche={rechercheMenu.trim() ? "1" : undefined}>
         {(() => {
         // Lot 73 — dessin d'un lien du menu (inchangé), réutilisé pour les liens du groupe « Liluvine »
         const rendreLien = ({ to, label, tKey, icon: Icon, end, module, soon, badgeKey, featureGate, showBadges, disabled, disabledReason, alsoActive, fsBadges, metaBadges, consignesBadges }) => {
@@ -1030,7 +1049,20 @@ function PortalLayoutInner({ admin = false }) {
           );
         };
         // Lots 173 et 176 : « Paramètres » n'est plus dans la liste défilante, c'est un pictogramme sur la ligne « Alerte WhatsApp »
-        return rendreMenu(links.filter((l) => l.to !== "/admin/settings"), rendreLien);
+        const visibles = links.filter((l) => l.to !== "/admin/settings");
+        // Lot 558 — recherche : liste PLATE des options qui contiennent tous les mots tapés (libellé et nom du groupe), groupes dépliés d'office
+        const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+        const mots = norm(rechercheMenu).split(/\s+/).filter(Boolean);
+        if (mots.length) {
+          const trouves = visibles.filter((l) => {
+            const texte = norm(`${l.tKey ? t(l.tKey, l.label) : l.label} ${l.groupe && GROUPES[l.groupe] ? GROUPES[l.groupe].libelle : ""}`);
+            return mots.every((m) => texte.includes(m));
+          });
+          return trouves.length
+            ? trouves.map(rendreLien)
+            : <p className="px-3 py-2 text-xs text-slate-400" data-testid="sidebar-recherche-vide">Aucune option ne correspond.</p>;
+        }
+        return rendreMenu(visibles, rendreLien);
         })()}
       </nav>
 

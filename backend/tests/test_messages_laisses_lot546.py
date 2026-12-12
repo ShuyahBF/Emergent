@@ -251,3 +251,20 @@ def test_messages_concentration_et_moteur_dictee_lot557():
         g2 = await cm.generer("", None, "Texte par défaut assez long.")
         assert g2["texte"] == "Texte par défaut assez long." or g2["ia"] is True
     asyncio.run(scenario())
+
+
+def test_client_lie_des_messages_laisses_lot558():
+    """Lot 558 : le nom du client lié au contact est ajouté au message (rapprochement sur les 8 derniers chiffres) ; vide si aucun rattachement."""
+    async def scenario():
+        db = _db()
+        await db.users.insert_one({"id": "cli1", "company": "PHARMACIE DU PROGRÈS", "email": "x@y.z"})
+        await db.directory_contacts.insert_many([
+            {"id": "c1", "client_id": "t1", "linked_client_id": "cli1", "whatsapp": "+226 07 33 23 13", "name": "Diaboido"},
+            {"id": "c2", "client_id": "t1", "whatsapp": "22670111111", "name": "Sans client"},
+            {"id": "c3", "client_id": "autre", "linked_client_id": "cli1", "whatsapp": "22655555555"},      # autre compte : ignoré
+        ])
+        msgs = [{"telephone": "22607332313", "tenant": "t1"}, {"telephone": "22670111111", "tenant": "t1"}, {"telephone": "22655555555", "tenant": "t1"}, {"telephone": "", "tenant": "t1"}]
+        r = await ml.annoter_clients(db, msgs)
+        assert r[0]["client_lie"] == "PHARMACIE DU PROGRÈS" and r[1]["client_lie"] == "" and r[2]["client_lie"] == ""
+        assert await ml.annoter_clients(db, []) == []
+    asyncio.run(scenario())

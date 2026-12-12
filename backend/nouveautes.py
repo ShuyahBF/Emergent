@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "562", "date": "2026-12-12",
+        "titre": "📣 Publier sur la Page : modèle ShuyahStore et confirmation",
+        "description": "Onglet Pages : modèle de publication prêt (formulaire + plateforme), confirmation avant de publier, copie du texte pour un profil personnel.",
+        "rubrique": "Intégration Meta (Facebook / Messenger / Ads)",
+    },
+    {
         "lot": "561", "date": "2026-12-12",
         "titre": "🚨 Meta Ads : bandeau « limite de dépense atteinte »",
         "description": "Un bandeau rouge prévient quand la limite de dépense du compte publicitaire est atteinte (Meta arrête alors toute diffusion), orange à 90 %.",

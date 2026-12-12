@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "543", "date": "2026-12-12",
+        "titre": "💬 Consignes à Liluvine : découpe en plusieurs messages par le code",
+        "description": "Quand la consigne demande plusieurs messages (« …puis ajoute « B » »), le serveur coupe lui-même la réponse au début de chaque message cité, sans dépendre de l'IA.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "542", "date": "2026-12-12",
         "titre": "💬 Consignes à Liluvine : le nombre de messages est respecté",
         "description": "L'IA reçoit aussi la formulation d'origine du responsable (le « puis… » se perdait dans la reformulation) : une consigne en deux messages donne bien deux messages séparés.",

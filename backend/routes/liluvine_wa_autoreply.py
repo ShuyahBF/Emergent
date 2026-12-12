@@ -1576,6 +1576,11 @@ async def autoreply_to_inbound(
     messages_a_envoyer = _decouper_messages(reply) if _bloc_consignes else [reply.replace("===MESSAGE===", "").strip() or reply]
     if _bloc_consignes:
         signature = ""
+        # Lot 543 — l'IA ne place pas toujours le séparateur : si la formulation d'origine du responsable demande plusieurs messages, le CODE coupe la réponse
+        if len(messages_a_envoyer) == 1:
+            from consignes_liluvine import decouper_selon_formulation as _decouper_formulation, formulations_actives as _formulations_actives
+            messages_a_envoyer = _decouper_formulation(messages_a_envoyer[0], await _formulations_actives(db, scope_uid))
+            logger.info("[wa_autoreply] consigne : %d message(s) à envoyer", len(messages_a_envoyer))
     final_text = "\n\n".join(messages_a_envoyer) + (f"\n\n{signature}" if signature else "")
 
     # Send via Meta Graph API

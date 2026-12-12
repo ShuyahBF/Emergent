@@ -71,7 +71,7 @@ const clientLinks = [
   // Lot 79.6 — messages WhatsApp retenus par la barrière anti-rafale (tous correspondants)
   { to: "/portal/liluvine-messages-bloques", label: "Messages bloqués", icon: ShieldAlert, adminOrSup: true, groupe: "liluvine", partage: "bloques" },
   // Lot 454 — consignes à Liluvine (« ce matin, pour tout appel au sujet de RDV… ») : sous-menu Liluvine, superviseur compris
-  { to: "/portal/liluvine-consignes", label: "Consignes", icon: MessageSquareText, adminOrSup: true, groupe: "liluvine", partage: "consignes" },
+  { to: "/portal/liluvine-consignes", label: "Consignes", icon: MessageSquareText, adminOrSup: true, groupe: "liluvine", partage: "consignes", consignesBadges: true },
   // Lot 466 — historique des conversations WhatsApp du Centre de Messagerie, par client et contacts (PDF / CSV)
   { to: "/portal/liluvine-historique-conversations", label: "Historique Conversation", icon: History, adminOrSup: true, groupe: "liluvine", partage: "historique_conversations" },
   // Lot 34 — activation par client de « Formulaires et Sondages » et « OCR sur Pièces »
@@ -172,7 +172,7 @@ const adminLinks = [
   { to: "/admin/liluvine-agenda", label: "Agenda d'appels", icon: PhoneCall, groupe: "liluvine", partage: "agenda" },
   // Lot 79.6 — messages WhatsApp retenus par la barrière anti-rafale (tous correspondants)
   { to: "/admin/liluvine-messages-bloques", label: "Messages bloqués", icon: ShieldAlert, groupe: "liluvine", partage: "bloques" },
-  { to: "/admin/liluvine-consignes", label: "Consignes", icon: MessageSquareText, groupe: "liluvine", partage: "consignes" },   // lot 454
+  { to: "/admin/liluvine-consignes", label: "Consignes", icon: MessageSquareText, groupe: "liluvine", partage: "consignes", consignesBadges: true },   // lot 454
   { to: "/admin/liluvine-historique-conversations", label: "Historique Conversation", icon: History, groupe: "liluvine", partage: "historique_conversations" },   // lot 466
   // Lot 73 — Liluvine PRO (assistant) accessible aussi depuis le menu Liluvine de l'administration
   { to: "/portal/liluvine", label: "Liluvine PRO (Assistant IA)", icon: Bot, groupe: "liluvine", partage: "pro" },
@@ -293,6 +293,7 @@ function PortalLayoutInner({ admin = false }) {
   const [fsNouveautes, setFsNouveautes] = useState({ formulaires: 0, sondages: 0 });
   // Lot 532 — bulles du lien Meta : nouveaux commentaires (Pages), messages reçus à lire (Messenger), problèmes (Ads)
   const [metaCompteurs, setMetaCompteurs] = useState({ pages: 0, messenger: 0, ads: 0 });
+  const [consignesCompteurs, setConsignesCompteurs] = useState({ a_traiter: 0, actives: 0 });   // lot 550 : bulles du lien « Consignes »
   // Iter38h — Tenant meta features (loaded from /me/features)
   const [metaEnabled, setMetaEnabled] = useState(false);
   // Iter38r-fix7 — Full features object for per-link gate (visible-but-disabled)
@@ -622,6 +623,13 @@ function PortalLayoutInner({ admin = false }) {
         setMetaCompteurs({ pages: r5.data?.pages || 0, messenger: r5.data?.messenger || 0, ads: r5.data?.ads || 0 });
       } catch { /* noop */ }
     }
+    // Lot 550 — bulles du lien « Consignes » : messages laissés non traités + consignes actives (administrateur et superviseur ; une erreur 403 est ignorée)
+    if (["admin", "superviseur"].includes(user.role)) {
+      try {
+        const r6 = await apiClient.get("/admin/liluvine-consignes-compteurs");
+        setConsignesCompteurs({ a_traiter: r6.data?.a_traiter || 0, actives: r6.data?.actives || 0 });
+      } catch { /* noop */ }
+    }
   }, [user, tenantFeatures]);
 
   useEffect(() => { refreshBadges(); }, [refreshBadges, location.pathname]);
@@ -633,9 +641,11 @@ function PortalLayoutInner({ admin = false }) {
   useEffect(() => {
     window.addEventListener("sawali:fs-vu", refreshBadges);
     window.addEventListener("sawali:meta-vu", refreshBadges);       // lot 532 : onglet Pages / conversation ouverts
+    window.addEventListener("sawali:consignes-vu", refreshBadges);  // lot 550 : message traité, consigne créée / arrêtée
     return () => {
       window.removeEventListener("sawali:fs-vu", refreshBadges);
       window.removeEventListener("sawali:meta-vu", refreshBadges);
+      window.removeEventListener("sawali:consignes-vu", refreshBadges);
     };
   }, [refreshBadges]);
 
@@ -823,7 +833,7 @@ function PortalLayoutInner({ admin = false }) {
            data-testid={bureau ? "sidebar-liste" : undefined}>
         {(() => {
         // Lot 73 — dessin d'un lien du menu (inchangé), réutilisé pour les liens du groupe « Liluvine »
-        const rendreLien = ({ to, label, tKey, icon: Icon, end, module, soon, badgeKey, featureGate, showBadges, disabled, disabledReason, alsoActive, fsBadges, metaBadges }) => {
+        const rendreLien = ({ to, label, tKey, icon: Icon, end, module, soon, badgeKey, featureGate, showBadges, disabled, disabledReason, alsoActive, fsBadges, metaBadges, consignesBadges }) => {
           // Lot 27 — actif aussi sur les chemins associés (ex. sondages sous « Formulaires & Sondages »)
           const extraActive = (alsoActive || []).some((p) => location.pathname === p || location.pathname.startsWith(p + "/"));
           // Lot 23 — le badge du Centre de Messagerie affiche le MÊME nombre que la cloche
@@ -951,6 +961,27 @@ function PortalLayoutInner({ admin = false }) {
                   {metaCompteurs[cle] > 99 ? "99+" : metaCompteurs[cle]}
                 </span>
               ))}
+              {/* Lot 550 — bulles « Consignes » : messages laissés à traiter (orange) et consignes actives (vert) ; le nombre est écrit, jamais la couleur seule */}
+              {consignesBadges && !isDisabled && consignesCompteurs.a_traiter > 0 && (
+                <span
+                  className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-orange-500 text-white text-[10px] font-bold tabular-nums ring-2 ring-[#0E1F3D] animate-in fade-in slide-in-from-right-1"
+                  data-testid="badge-consignes-a-traiter"
+                  aria-label={`${consignesCompteurs.a_traiter} message(s) laissé(s) non traité(s)`}
+                  title={`${consignesCompteurs.a_traiter} message(s) laissé(s) par des contacts, non encore traité(s)`}
+                >
+                  {consignesCompteurs.a_traiter > 99 ? "99+" : consignesCompteurs.a_traiter}
+                </span>
+              )}
+              {consignesBadges && !isDisabled && consignesCompteurs.actives > 0 && (
+                <span
+                  className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-emerald-500 text-white text-[10px] font-bold tabular-nums ring-2 ring-[#0E1F3D] animate-in fade-in slide-in-from-right-1"
+                  data-testid="badge-consignes-actives"
+                  aria-label={`${consignesCompteurs.actives} consigne(s) active(s)`}
+                  title={`${consignesCompteurs.actives} consigne(s) active(s) en ce moment`}
+                >
+                  {consignesCompteurs.actives > 99 ? "99+" : consignesCompteurs.actives}
+                </span>
+              )}
               {/* Lot 41 — nouvelles données : formulaires (vert) et sondages (bleu) */}
               {fsBadges && !isDisabled && fsNouveautes.formulaires > 0 && (
                 <span

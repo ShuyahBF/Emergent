@@ -233,7 +233,8 @@ ETAT_DEJA_ENVOYE = ("\n\n[ÉTAT DE CETTE CONVERSATION — le texte de la consign
 
 
 # Lot 549 — au-delà de ce délai sans échange, le contact qui écrit est une NOUVELLE conversation : il reçoit de nouveau le texte de la consigne.
-DELAI_NOUVELLE_CONVERSATION_H = 2
+# Lot 550 : ramené de 2 h à 30 minutes (essais du 12/12/2026 : avec 2 h, un numéro de test servi plusieurs fois dans l'après-midi ne revoyait jamais le 1er message).
+DELAI_NOUVELLE_CONVERSATION_H = 0.5
 
 
 async def consigne_deja_envoyee(db, session_id: str, formulations: List[str], depuis: str = "") -> bool:

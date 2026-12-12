@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "556", "date": "2026-12-12",
+        "titre": "🎤 Dictée mixte (navigateur ou IA Whisper) et Concentration",
+        "description": "La dictée des consignes propose deux moteurs au choix : navigateur (instantané) ou IA Whisper (précis, marche sous Firefox), avec secours automatique. Le pictogramme Concentration passe sur la ligne « Paramètres » de la barre latérale ; la liste « Portée » est lisible.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "555", "date": "2026-12-12",
         "titre": "🎯 Mode Concentration et traitements en parallèle",
         "description": "Un pictogramme Concentration (avant Réglages, barre latérale) active une consigne de réponse immédiate jusqu'à une date ou pour N heures, pour son compte ou en général. Les lectures indépendantes de Liluvine partent en parallèle (réponses plus rapides).",

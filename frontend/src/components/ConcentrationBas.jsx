@@ -30,8 +30,8 @@ export function BoutonConcentration({ actif, ouvert, onClick }) {
     <button type="button" onClick={onClick} aria-expanded={ouvert} data-testid="bouton-concentration"
       aria-label={actif ? "Concentration active : ouvrir" : "Activer le mode Concentration"}
       title={actif ? "Concentration ACTIVE : Liluvine répond à votre place" : "Concentration : Liluvine répond avec votre texte, pour une durée choisie"}
-      className={`inline-flex items-center justify-center text-[10px] rounded px-1.5 py-1 ring-1 transition-colors ${actif ? "bg-emerald-500/25 text-emerald-200 ring-emerald-400/50 animate-pulse" : ouvert ? "bg-white/15 text-white ring-white/30" : "bg-white/5 text-slate-300 ring-white/10 hover:bg-white/10"}`}>
-      <Focus className="h-3 w-3" />
+      className={`inline-flex items-center justify-center h-5 w-5 rounded transition-colors ${actif ? "bg-emerald-500/30 text-emerald-200 animate-pulse" : ouvert ? "bg-sawali-blue text-white" : "text-slate-300 hover:bg-white/10 hover:text-white"}`}>
+      <Focus className="h-3.5 w-3.5" />
     </button>
   );
 }
@@ -74,7 +74,7 @@ export function PanneauConcentration({ etat, relire }) {
       </div>
     );
   }
-  const champ = "w-full rounded bg-white/10 px-1.5 py-1 text-[11px] text-white ring-1 ring-white/15 placeholder:text-slate-500";
+  const champ = "w-full rounded bg-white/10 px-1.5 py-1 text-[11px] text-white ring-1 ring-white/15 placeholder:text-slate-500 [color-scheme:dark]";   // lot 556 : [color-scheme:dark] = liste déroulante sombre, texte lisible
   return (
     <div className="space-y-1.5" data-testid="panneau-concentration">
       <p className="text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1"><Focus className="h-3.5 w-3.5" /> Mode Concentration</p>
@@ -89,7 +89,7 @@ export function PanneauConcentration({ etat, relire }) {
         : <label className="block text-[10px] text-slate-400">Date et heure de fin<input type="datetime-local" value={fin} onChange={(e) => setFin(e.target.value)} className={`${champ} mt-0.5`} data-testid="concentration-fin" /></label>}
       <label className="block text-[10px] text-slate-400">Portée
         <select value={portee} onChange={(e) => setPortee(e.target.value)} className={`${champ} mt-0.5`} data-testid="concentration-portee">
-          <option value="compte">Mon compte</option><option value="general">Général (tous les clients)</option></select></label>
+          <option value="compte" className="bg-slate-800 text-white">Mon compte</option><option value="general" className="bg-slate-800 text-white">Général (tous les clients)</option></select></label>
       <button type="button" onClick={activer} disabled={occupe || texte.trim().length < 5} data-testid="concentration-activer"
         className="w-full inline-flex items-center justify-center gap-1 rounded bg-emerald-500/25 px-2 py-1 text-[11px] font-semibold text-emerald-100 ring-1 ring-emerald-400/40 hover:bg-emerald-500/35 disabled:opacity-50"><Play className="h-3 w-3" /> Activer maintenant</button>
     </div>

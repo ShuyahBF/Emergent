@@ -1062,6 +1062,11 @@ function PortalLayoutInner({ admin = false }) {
                 présent seulement si le profil y a droit (le lien reste dans `links`, filtré par rôle comme avant). */}
             {/* Lot 366 : l'Administrateur / Superviseur garde ce pictogramme AUSSI dans la barre du portail (/portal/…, p. ex. l'éditeur
                 de formulaire) : il disparaissait car `links` y est la liste du CLIENT, sans le lien /admin/settings. */}
+            {/* Lot 556 — Concentration : juste AVANT « Paramètres », sur la 1ère ligne (Liluvine répond avec un texte choisi, pour une durée choisie) */}
+            {voitConcentration && (
+              <BoutonConcentration actif={!!concentration.etat?.active} ouvert={panneauBas === "concentration"}
+                onClick={() => setPanneauBas((p) => (p === "concentration" ? null : "concentration"))} />
+            )}
             {(isAdminOrSup || links.some((l) => l.to === "/admin/settings")) && (
               <NavLink
                 to="/admin/settings"
@@ -1099,11 +1104,6 @@ function PortalLayoutInner({ admin = false }) {
             {user?.role === "admin" && (
               <PastilleAtlas mesure={mesureAtlas} ouvert={panneauBas === "atlas"}
                 onClick={() => setPanneauBas((p) => (p === "atlas" ? null : "atlas"))} />
-            )}
-            {/* Lot 555 — Concentration : Liluvine répond avec un texte choisi, pour une durée choisie (juste avant Réglages) */}
-            {voitConcentration && (
-              <BoutonConcentration actif={!!concentration.etat?.active} ouvert={panneauBas === "concentration"}
-                onClick={() => setPanneauBas((p) => (p === "concentration" ? null : "concentration"))} />
             )}
             {/* Réglages : préférences de son, mode sombre, notes VIDAL */}
             <button type="button" onClick={() => setPanneauBas((p) => (p === "reglages" ? null : "reglages"))}

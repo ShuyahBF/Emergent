@@ -45,7 +45,7 @@ export default function MessagesLaissesConsigne({ consigne }) {
   };
   const marquer = async (m, traite) => {
     toast(traite ? "Marquage « traité » en cours…" : "Remise « à traiter » en cours…");
-    try { const r = await apiClient.post(`/admin/liluvine-messages-laisses/${m.id}/traite`, { traite }); setListe((l) => l.map((x) => (x.id === m.id ? r.data.message : x))); toast.success(traite ? "Message marqué traité." : "Message remis à traiter."); }
+    try { const r = await apiClient.post(`/admin/liluvine-messages-laisses/${m.id}/traite`, { traite }); setListe((l) => l.map((x) => (x.id === m.id ? r.data.message : x))); toast.success(traite ? "Message marqué traité." : "Message remis à traiter."); window.dispatchEvent(new Event("sawali:consignes-vu")); }
     catch (e) { toast.error(e?.response?.data?.detail || "Action impossible"); }
   };
   const agenda = async (m) => {

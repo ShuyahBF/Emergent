@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "550", "date": "2026-12-12",
+        "titre": "🔔 Consignes : bulles dans le menu",
+        "description": "Le lien « Consignes » du menu affiche une bulle orange (messages laissés non traités) et une bulle verte (consignes actives). Le texte de la consigne est renvoyé à un contact revenant après 30 minutes sans échange.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "549", "date": "2026-12-12",
         "titre": "⚡ Consignes : réponse plus rapide et 1er message renvoyé",
         "description": "Le remerciement du message laissé n'attend plus le chargement du contexte (environ 5 s gagnées) ; le texte de la consigne est renvoyé à tout contact qui revient après plus de 2 h.",

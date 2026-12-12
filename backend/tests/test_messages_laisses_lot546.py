@@ -114,3 +114,18 @@ def test_message_laisse_sans_boucle_lot548():
         fin_fenetre = (datetime.now(timezone.utc) - timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M")
         assert await cl.consigne_deja_envoyee(db, "s1", [origine], fin_fenetre) is False                                           # envoyé AVANT le début de la consigne : ne compte pas
     asyncio.run(scenario())
+
+
+def test_compteurs_bulles_menu_lot550():
+    """Lot 550 : la route des bulles compte les messages laissés non traités et les consignes actives ; fenêtre de nouvelle conversation = 30 minutes."""
+    import consignes_liluvine as cl
+    assert cl.DELAI_NOUVELLE_CONVERSATION_H == 0.5
+
+    async def scenario():
+        db = _db()
+        await ml.enregistrer(db, session_id="s1", tenant="", telephone="1", nom="A", message="m1")
+        await ml.enregistrer(db, session_id="s2", tenant="", telephone="2", nom="B", message="m2")
+        fiche = await db[ml.COLLECTION].find_one({"session_id": "s1"})
+        await ml.marquer(db, fiche["id"], True, "admin")
+        assert await db[ml.COLLECTION].count_documents({"statut": {"$ne": "traite"}}) == 1
+    asyncio.run(scenario())

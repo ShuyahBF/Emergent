@@ -51,7 +51,7 @@ export default function LiluvineConsignes() {
 
   const charger = useCallback(async (annonce = true) => {
     if (annonce) toast("Actualisation des consignes en cours…");
-    try { const r = await apiClient.get("/admin/liluvine-consignes"); setDonnees(r.data); if (annonce) toast.success(`${r.data.consignes.length} consigne(s) relue(s).`); }
+    try { const r = await apiClient.get("/admin/liluvine-consignes"); setDonnees(r.data); window.dispatchEvent(new Event("sawali:consignes-vu")); if (annonce) toast.success(`${r.data.consignes.length} consigne(s) relue(s).`); }
     catch (e) { setDonnees({ erreur: e?.response?.data?.detail || "Lecture impossible", consignes: [] }); toast.error("Lecture impossible"); }
   }, []);
   useEffect(() => { charger(false); }, [charger]);

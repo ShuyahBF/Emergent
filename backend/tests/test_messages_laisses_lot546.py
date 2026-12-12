@@ -219,3 +219,35 @@ def test_concentration_lot555():
         g = await cl.creer(db, prop, "Concentration générale pour tous les clients", "Admin", extra={"concentration": True})
         assert cl.concentration_active(await cl.charger(db), "autre")["id"] == g["id"]   # une concentration générale concerne tout le monde
     asyncio.run(scenario())
+
+
+def test_messages_concentration_et_moteur_dictee_lot557():
+    """Lot 557 : bibliothèque de messages (enregistrer, doublon, par compte, suppression), repli de la génération IA, moteur de dictée par défaut."""
+    import concentration_messages as cm
+    import pytest
+
+    async def scenario():
+        db = _db()
+        a = await cm.enregistrer(db, "c1", "  Je suis en réunion, votre message sera transmis.  ", "Admin")
+        b = await cm.enregistrer(db, "c1", "JE SUIS EN RÉUNION, votre message sera transmis.", "Admin")      # même texte (casse) = mise à jour, pas de doublon
+        assert a["id"] == b["id"] and len(await cm.lister(db, "c1")) == 1
+        await cm.enregistrer(db, "c2", "Message d'un autre compte, bien reçu.", "X")
+        assert len(await cm.lister(db, "c1")) == 1 and len(await cm.lister(db, "c2")) == 1
+        with pytest.raises(ValueError):
+            await cm.enregistrer(db, "c1", "ok", "Admin")
+        assert await cm.supprimer(db, "c2", a["id"]) is False                    # jamais le message d'un autre compte
+        assert await cm.supprimer(db, "c1", a["id"]) is True and await cm.lister(db, "c1") == []
+        for i in range(35):
+            await cm.enregistrer(db, "c3", f"Message numéro {i} de test assez long", "Admin")
+        assert len(await cm.lister(db, "c3")) == cm.MAX_PAR_COMPTE
+        # moteur de dictée : navigateur par défaut, valeur inconnue refusée
+        assert await cm.lire_moteur_dictee(db) == "navigateur"
+        assert await cm.ecrire_moteur_dictee(db, "whisper") == "whisper" and await cm.lire_moteur_dictee(db) == "whisper"
+        with pytest.raises(ValueError):
+            await cm.ecrire_moteur_dictee(db, "autre")
+        # génération sans clé d'IA : repli sûr (brouillon nettoyé, sinon texte par défaut), jamais d'exception
+        g = await cm.generer("  Je reviens vers vous vite.  ", 2, "Texte par défaut assez long.")
+        assert g["texte"] in ("Je reviens vers vous vite.",) or g["ia"] is True
+        g2 = await cm.generer("", None, "Texte par défaut assez long.")
+        assert g2["texte"] == "Texte par défaut assez long." or g2["ia"] is True
+    asyncio.run(scenario())

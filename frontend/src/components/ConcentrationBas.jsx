@@ -4,7 +4,7 @@
 // jusqu'à la fin. C'est une consigne ordinaire (visible dans l'écran Consignes, arrêtable) : rien de caché.
 // Réservé à l'administrateur et au superviseur autorisé (le serveur refuse les autres).
 import React, { useCallback, useEffect, useState } from "react";
-import { Focus, Play, Square } from "lucide-react";
+import { Focus, FolderOpen, Play, Save, Sparkles, Square, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 
@@ -46,6 +46,8 @@ export function PanneauConcentration({ etat, relire }) {
   const [fin, setFin] = useState("");
   const [portee, setPortee] = useState("compte");
   const [occupe, setOccupe] = useState(false);
+  const [messages, setMessages] = useState(null);      // lot 557 : messages enregistrés (null = pas encore lus, on prend ceux de l'état)
+  const [choix, setChoix] = useState("");              // message enregistré sélectionné dans la liste
   useEffect(() => { if (etat && !texte) setTexte(etat.texte_defaut || ""); }, [etat]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!etat) return <p className="text-[11px] text-slate-400">Lecture de l'état…</p>;
 
@@ -60,6 +62,32 @@ export function PanneauConcentration({ etat, relire }) {
     setOccupe(true); toast("Arrêt de la concentration en cours…");
     try { await apiClient.post(`/admin/liluvine-consignes/${etat.active.id}/arreter`); toast.success("Concentration arrêtée : Liluvine reprend son fonctionnement normal."); window.dispatchEvent(new Event("sawali:consignes-vu")); await relire(); }
     catch (e) { toast.error(e?.response?.data?.detail || "Arrêt impossible"); } finally { setOccupe(false); }
+  };
+
+  const liste = messages || etat.messages || [];
+  const dejaEnregistre = liste.some((m) => m.texte.trim().toLowerCase() === texte.trim().toLowerCase());
+  const modifie = texte.trim().length >= 5 && !dejaEnregistre;           // « modifié, non enregistré »
+  // Enregistrer le message tel qu'il est écrit (actif seulement s'il est nouveau ou modifié)
+  const enregistrer = async () => {
+    setOccupe(true); toast("Enregistrement du message en cours…");
+    try { const r = await apiClient.post("/admin/liluvine-concentration/messages", { texte }); setMessages(r.data.messages); setChoix(r.data.message.id); toast.success("Message enregistré : vous pourrez le recharger."); }
+    catch (e) { toast.error(e?.response?.data?.detail || "Enregistrement impossible"); } finally { setOccupe(false); }
+  };
+  // Charger un message déjà enregistré dans le champ
+  const charger = (id) => { setChoix(id); const m = liste.find((x) => x.id === id); if (m) { setTexte(m.texte); toast.success("Message chargé."); } };
+  const supprimer = async () => {
+    if (!choix) return; setOccupe(true); toast("Suppression du message en cours…");
+    try { const r = await apiClient.delete(`/admin/liluvine-concentration/messages/${choix}`); setMessages(r.data.messages); setChoix(""); toast.success("Message supprimé de la liste."); }
+    catch (e) { toast.error(e?.response?.data?.detail || "Suppression impossible"); } finally { setOccupe(false); }
+  };
+  // Faire rédiger (ou améliorer) le texte par l'IA : il reste dans le champ, rien n'est enregistré ni activé
+  const generer = async () => {
+    setOccupe(true); toast("Rédaction par l'IA en cours…");
+    try {
+      const r = await apiClient.post("/admin/liluvine-concentration/generer", { brouillon: texte, heures: mode === "heures" ? Number(heures) : null });
+      setTexte(r.data.texte || texte);
+      if (r.data.ia) toast.success("Texte proposé par l'IA : relisez-le, puis enregistrez ou activez."); else toast.error("IA indisponible : texte conservé tel quel.");
+    } catch (e) { toast.error(e?.response?.data?.detail || "Rédaction impossible"); } finally { setOccupe(false); }
   };
 
   const c = etat.active;
@@ -80,6 +108,25 @@ export function PanneauConcentration({ etat, relire }) {
       <p className="text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1"><Focus className="h-3.5 w-3.5" /> Mode Concentration</p>
       <label className="block text-[10px] text-slate-400">Réponse de Liluvine
         <textarea value={texte} onChange={(e) => setTexte(e.target.value)} rows={3} maxLength={600} className={`${champ} mt-0.5`} data-testid="concentration-texte" /></label>
+      {/* Lot 557 : IA, enregistrer, charger (pictogramme + légende, règle 15) */}
+      <div className="flex flex-wrap items-center gap-1">
+        <button type="button" onClick={generer} disabled={occupe} data-testid="concentration-ia" title="Faire rédiger ou améliorer le message par l'IA"
+          className="inline-flex items-center gap-1 rounded bg-violet-500/25 px-1.5 py-1 text-[10px] font-semibold text-violet-100 ring-1 ring-violet-400/40 hover:bg-violet-500/35 disabled:opacity-50"><Sparkles className="h-3 w-3" /> IA</button>
+        <button type="button" onClick={enregistrer} disabled={occupe || !modifie} data-testid="concentration-enregistrer" title="Enregistrer ce message pour le réutiliser"
+          className="inline-flex items-center gap-1 rounded bg-sky-500/25 px-1.5 py-1 text-[10px] font-semibold text-sky-100 ring-1 ring-sky-400/40 hover:bg-sky-500/35 disabled:opacity-40"><Save className="h-3 w-3" /> Enregistrer</button>
+        {modifie && <span className="text-[10px] text-amber-300">modifié, non enregistré</span>}
+      </div>
+      {liste.length > 0 && (
+        <div className="flex items-center gap-1">
+          <FolderOpen className="h-3 w-3 shrink-0 text-slate-400" />
+          <select value={choix} onChange={(e) => charger(e.target.value)} className={champ} aria-label="Charger un message enregistré" data-testid="concentration-charger">
+            <option value="" className="bg-slate-800 text-white">Charger un message enregistré…</option>
+            {liste.map((m) => <option key={m.id} value={m.id} className="bg-slate-800 text-white">{m.texte.slice(0, 60)}</option>)}
+          </select>
+          <button type="button" onClick={supprimer} disabled={occupe || !choix} data-testid="concentration-supprimer" aria-label="Supprimer le message enregistré" title="Supprimer le message enregistré"
+            className="shrink-0 rounded p-1 text-rose-300 hover:bg-white/10 disabled:opacity-30"><Trash2 className="h-3.5 w-3.5" /></button>
+        </div>
+      )}
       <div className="flex gap-1 text-[10px]">
         <label className="inline-flex items-center gap-1 text-slate-300"><input type="radio" checked={mode === "heures"} onChange={() => setMode("heures")} /> Pendant</label>
         <label className="inline-flex items-center gap-1 text-slate-300"><input type="radio" checked={mode === "fin"} onChange={() => setMode("fin")} /> Jusqu'au</label>

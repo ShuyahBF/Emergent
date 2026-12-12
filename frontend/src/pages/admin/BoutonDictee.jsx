@@ -13,7 +13,13 @@ import { apiClient } from "@/lib/api";
 
 const Reconnaissance = typeof window !== "undefined" ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
 const CLE_MODE = "sawali_dictee_moteur";
-const lireMode = () => { try { const m = localStorage.getItem(CLE_MODE); if (m === "navigateur" || m === "whisper") return m; } catch { /* stockage indisponible */ } return Reconnaissance ? "navigateur" : "whisper"; };
+// Lot 557 : moteur par défaut réglé par l'administrateur (Paramètres) ; le choix personnel mémorisé sur ce navigateur reste prioritaire.
+let moteurDefautServeur = null;                       // lu une seule fois (cache de la page)
+const choixPersonnel = () => { try { const m = localStorage.getItem(CLE_MODE); if (m === "navigateur" || m === "whisper") return m; } catch { /* stockage indisponible */ } return null; };
+const lireMode = () => {
+  const m = choixPersonnel() || moteurDefautServeur || "navigateur";
+  return m === "navigateur" && !Reconnaissance ? "whisper" : m;      // navigateur sans reconnaissance vocale : Whisper
+};
 
 export default function BoutonDictee({ valeur, onChange, disabled = false, testid = "bouton-dictee" }) {
   const [mode, setMode] = useState(lireMode);          // « navigateur » ou « whisper »
@@ -26,6 +32,14 @@ export default function BoutonDictee({ valeur, onChange, disabled = false, testi
   const valeurRef = useRef(valeur); valeurRef.current = valeur;
   const onChangeRef = useRef(onChange); onChangeRef.current = onChange;
 
+  // Lot 557 : au premier affichage, lit le moteur par défaut des Paramètres et l'applique si la personne n'a pas fait de choix personnel
+  useEffect(() => {
+    if (moteurDefautServeur) return;
+    apiClient.get("/admin/liluvine-dictee").then((r) => {
+      moteurDefautServeur = r.data?.moteur === "whisper" ? "whisper" : "navigateur";
+      if (!choixPersonnel()) setMode(lireMode());
+    }).catch(() => { /* réglage illisible : on garde le comportement habituel */ });
+  }, []);
   const choisir = (m) => { setMode(m); try { localStorage.setItem(CLE_MODE, m); } catch { /* stockage indisponible */ } };
   const lacher = () => { try { flux.current?.getTracks().forEach((t) => t.stop()); } catch { /* déjà libéré */ } flux.current = null; };
   // Arrêt propre si l'écran se ferme pendant la dictée
@@ -92,7 +106,7 @@ export default function BoutonDictee({ valeur, onChange, disabled = false, testi
     <span className="inline-flex items-center gap-1">
       <button type="button" onClick={etat === "ecoute" ? arreter : demarrer} disabled={disabled || occupe} data-testid={testid}
         aria-label={etat === "ecoute" ? "Arrêter la dictée vocale" : "Dicter la consigne à la voix"} title={etat === "ecoute" ? "Arrêter la dictée" : "Dicter à la voix"}
-        className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold disabled:opacity-50 ${etat === "ecoute" ? "border-red-300 bg-red-50 text-red-700 animate-pulse" : "border-violet-300 bg-violet-50 text-violet-800 hover:bg-violet-100"}`}>
+        className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold disabled:opacity-50 ${etat === "ecoute" ? "border-red-300 bg-red-50 text-red-700 animate-pulse" : "border-orange-600 bg-orange-500 text-white hover:bg-orange-600"}`}>
         {etat === "ecoute" ? <Square className="w-4 h-4" /> : occupe ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mic className="w-4 h-4" />}
         {etat === "ecoute" ? "Arrêter la dictée" : occupe ? "Transcription…" : "Dicter"}
       </button>

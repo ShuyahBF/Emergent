@@ -123,6 +123,36 @@ function ListeClients({ clients, ligne, onChange }) {
   );
 }
 
+// Lot 557 — moteur de dictée par défaut (bouton « Dicter » des consignes et du mode Concentration) : navigateur (instantané) ou IA Whisper (précis).
+// Une personne peut garder son propre choix sur son navigateur ; ce réglage sert à celles qui n'en ont pas. Enregistrement explicite (règle 15).
+function MoteurDicteeDefaut() {
+  const [moteur, setMoteur] = useState(null);
+  const [initial, setInitial] = useState(null);
+  const [occupe, setOccupe] = useState(false);
+  useEffect(() => { apiClient.get("/admin/liluvine-dictee").then((r) => { setMoteur(r.data.moteur); setInitial(r.data.moteur); }).catch(() => {}); }, []);
+  if (!moteur) return null;
+  const enregistrer = async () => {
+    setOccupe(true); toast("Enregistrement du moteur de dictée en cours…");
+    try { const r = await apiClient.put("/admin/liluvine-dictee", { moteur }); setInitial(r.data.moteur); toast.success("Moteur de dictée par défaut enregistré."); }
+    catch (e) { toast.error(e?.response?.data?.detail || "Enregistrement impossible"); } finally { setOccupe(false); }
+  };
+  return (
+    <div className="mt-4 space-y-2 rounded-xl border border-slate-200 p-3" data-testid="moteur-dictee-defaut">
+      <h4 className="font-semibold">🎤 Moteur de dictée par défaut</h4>
+      <p className="text-xs text-slate-600">Utilisé par le bouton « Dicter » (consignes, Concentration) tant que la personne n'a pas fait son propre choix. IA Whisper demande la clé OpenAI dans les Paramètres.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <select value={moteur} onChange={(e) => setMoteur(e.target.value)} className="rounded border border-slate-300 bg-white px-2 py-1 text-sm" data-testid="moteur-dictee-select">
+          <option value="navigateur">Navigateur (instantané)</option>
+          <option value="whisper">IA Whisper (précis)</option>
+        </select>
+        <button type="button" onClick={enregistrer} disabled={occupe || moteur === initial} data-testid="moteur-dictee-enregistrer"
+          className="inline-flex items-center gap-1 rounded-full bg-sawali-blue px-3 py-1 text-sm font-semibold text-white disabled:opacity-40"><Save className="w-4 h-4" /> Enregistrer</button>
+        {moteur !== initial && <span className="text-xs text-amber-700">modifié, non enregistré</span>}
+      </div>
+    </div>
+  );
+}
+
 export default function ConsignesLiluvineAccesSection() {
   const [lignes, setLignes] = useState(null);
   const [initial, setInitial] = useState("");
@@ -178,6 +208,7 @@ export default function ConsignesLiluvineAccesSection() {
         <button type="button" onClick={charger} className="inline-flex items-center gap-1 rounded-full border border-slate-300 px-3 py-1 text-sm"><RefreshCw className="w-4 h-4" /> Actualiser</button>
         {modifie && <span className="text-xs text-amber-700">modifié, non enregistré</span>}
       </div>
+      <MoteurDicteeDefaut />
       <ModeleMasse />
     </div>
   );

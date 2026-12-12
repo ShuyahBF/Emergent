@@ -11,6 +11,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Check, MessageCircle, Monitor, Pause, 
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import MessagesLaissesConsigne from "./MessagesLaissesConsigne";
+import CartesConsignes from "./CartesConsignes";   // lot 551 : cartes fixes en tête
 
 const EXEMPLES = [
   "Ce matin, pour tout appel au sujet de RDV, informe que je ne suis pas disponible.",
@@ -151,6 +152,7 @@ export default function LiluvineConsignes() {
   const nonAppliquee = proposition && !proposition.appliquee && !proposition.envoi_masse;
   return (
     <div className="space-y-4 p-4" data-testid="liluvine-consignes">
+      <CartesConsignes />
       <div>
         <h1 className="text-xl font-bold text-slate-900">💬 Consignes à Liluvine</h1>
         <p className="text-sm text-slate-600 mt-1">Donnez vos instructions comme à une vraie secrétaire. Liluvine les comprend, vous les montre, et ne les applique qu'après votre « Valider ». Heures en heure de Ouagadougou (UTC).</p>

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "551", "date": "2026-12-12",
+        "titre": "📊 Consignes : cartes fixes et synthèse journalière",
+        "description": "L'écran Consignes affiche en tête, fixes, 4 cartes : consignes, consignes traitées, messages traités, messages non traités (nombre et intervalle de dates). Ces chiffres sont repris dans la synthèse journalière de Liluvine.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "550", "date": "2026-12-12",
         "titre": "🔔 Consignes : bulles dans le menu",
         "description": "Le lien « Consignes » du menu affiche une bulle orange (messages laissés non traités) et une bulle verte (consignes actives). Le texte de la consigne est renvoyé à un contact revenant après 30 minutes sans échange.",

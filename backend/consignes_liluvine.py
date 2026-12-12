@@ -36,8 +36,9 @@ NATURES = {
     "reponse": "Réponse de Liluvine (WhatsApp, appels, chat)",
     "blocage": "Blocage de créneaux (demandes non acceptées)",
     "masse": "Message à un groupe (envoi en masse)",
+    "rappel": "Rappel envoyé par WhatsApp à une date prévue",          # lot 559 : Liluvine ENVOIE d'elle-même (tâche de fond), voir consignes_rappels.py
 }
-NATURES_APPLIQUEES = ("reponse", "blocage")   # natures que le serveur applique réellement (« masse » est refusée à l'activation tant qu'elle n'est pas appliquée)
+NATURES_APPLIQUEES = ("reponse", "blocage", "rappel")   # natures que le serveur applique réellement (« masse » est refusée à l'activation tant qu'elle n'est pas appliquée)
 
 
 def maintenant() -> datetime:
@@ -98,6 +99,12 @@ def valider_proposition(brut: Any, texte: str, instant: Optional[datetime] = Non
     if nature == "blocage":                                                         # créneau de la journée où les demandes ne sont pas acceptées
         cd, cf = lire_heure(b.get("creneau_debut")), lire_heure(b.get("creneau_fin"))
         sortie["creneau_debut"], sortie["creneau_fin"] = (cd, cf) if cd and cf and cd < cf else ("", "")
+    if nature == "rappel":                                                          # lot 559 : rappel envoyé par WhatsApp (jours d'envoi calculés par le code)
+        import consignes_rappels as cr
+        r = cr.normaliser(b)
+        sortie.update(r)
+        if r["rappel_dates"]:                                                       # la période de la consigne = du premier envoi à la fin du dernier jour
+            sortie["debut"], sortie["fin"] = cr.fenetre_activite(r)
     if nature == "masse":                                                           # envoi en masse : jamais « activé », seulement APERÇU puis confirmation (consignes_masse.py)
         sortie["rdv_du"] = str(b.get("rdv_du") or "")[:10]
         sortie["rdv_au"] = str(b.get("rdv_au") or b.get("rdv_du") or "")[:10]
@@ -396,12 +403,17 @@ async def creer(db, proposition: Dict[str, Any], texte: str, par: str, tenant: s
         raise ValueError("La consigne est vide")
     if p["nature"] == "blocage" and not (p.get("creneau_debut") and p.get("creneau_fin")):
         raise ValueError("Précisez le créneau de la journée (de HH:MM à HH:MM, le début avant la fin) : la consigne n'a PAS été activée.")
+    if p["nature"] == "rappel":
+        import consignes_rappels as cr
+        cr.verifier(p)
     toutes = await charger(db)
     if len(toutes) >= MAX_CONSIGNES:
         toutes = [c for c in toutes if est_active(c)] or toutes[-(MAX_CONSIGNES // 2):]       # on fait de la place : les consignes terminées partent d'abord
     ts = tenants_de({"tenants": tenants, "tenant": tenant})            # lot 462 : un ou plusieurs clients (`tenant` = le premier, pour les anciens usages)
     fiche = {"id": uuid.uuid4().hex[:12], "texte": str(texte or "")[:MAX_TEXTE], **p, "tenant": ts[0] if ts else "", "tenants": ts, "statut": "active", "source": "whatsapp" if source == "whatsapp" else "site",
              "creee_par": par, "creee_le": datetime.now(timezone.utc).isoformat()}
+    if p["nature"] == "rappel":
+        fiche["rappel_envoyes"] = {}                                   # lot 559 : état de chaque jour d'envoi (envoye / non_envoye / echec), jamais refait si envoyé
     if extra:                                                          # lot 555 : marques propres à un mode (ex. « concentration » : bouton de la barre latérale)
         fiche.update({k: v for k, v in extra.items() if k in ("concentration", "texte_reponse")})
     toutes.append(fiche)
@@ -473,6 +485,8 @@ async def modifier(db, identifiant: str, champs: Dict[str, Any], par: str) -> Di
     une consigne suspendue reste suspendue, une consigne active applique tout de suite le nouveau texte. Contrôles identiques à la création."""
     toutes = await charger(db)
     c = _trouver(toutes, identifiant)
+    if c.get("nature") == "rappel":
+        raise ValueError("Un rappel ne se modifie pas : arrêtez-le puis créez-en un nouveau (les jours d'envoi sont calculés à la création).")
     brut = {k: champs[k] for k in ("instruction", "debut", "fin", "creneau_debut", "creneau_fin") if champs.get(k) is not None}
     d, f = _lire_dates_saisies(brut.get("debut", c.get("debut")), brut.get("fin", c.get("fin")))
     if d and f and f <= d:
@@ -534,11 +548,14 @@ async def consulter_en_premier(db, scope_uid: str = "") -> Dict[str, Any]:
 # ---------------------------------------------------------------- compréhension par l'IA (transcription seulement)
 CONSIGNE_SYSTEME = (
     "Tu aides un responsable à donner des consignes à son assistante IA Liluvine. Tu REÇOIS une phrase et tu la TRANSCRIS en JSON, sans rien inventer. "
-    "Réponds UNIQUEMENT par un objet JSON : {\"nature\": \"reponse\"|\"blocage\"|\"masse\", \"resume\": \"une phrase\", \"instruction\": \"consigne écrite à l'impératif pour Liluvine\", "
+    "Réponds UNIQUEMENT par un objet JSON : {\"nature\": \"reponse\"|\"blocage\"|\"masse\"|\"rappel\", \"resume\": \"une phrase\", \"instruction\": \"consigne écrite à l'impératif pour Liluvine\", "
     "\"debut\": \"AAAA-MM-JJTHH:MM\", \"fin\": \"AAAA-MM-JJTHH:MM\", \"creneau_debut\": \"HH:MM\", \"creneau_fin\": \"HH:MM\", \"rdv_du\": \"AAAA-MM-JJ\", \"rdv_au\": \"AAAA-MM-JJ\", \"message\": \"texte à envoyer\"}. "
     "Pour nature = masse : rdv_du / rdv_au = les jours des rendez-vous concernés (« demain » = la date de demain), message = le texte EXACT à envoyer aux clients (poli, court, en français, sans inventer d'heure absente de la phrase) ; sinon laisse-les vides. "
+    "Pour nature = rappel (la personne veut QUE LILUVINE LUI ENVOIE un message à une date : « rappelle-moi que… », « préviens-moi… ») : rappel_date = le jour de l'événement à rappeler (calcule-le d'après la date actuelle, ex. « premier samedi de janvier » = AAAA-MM-JJ), "
+    "rappel_texte = le message à envoyer, bref (ex. « Inventaire demain à la pharmacie… »), rappel_jours_avant = combien de jours AVANT l'événement commencent les rappels (0 = le jour même), rappel_chaque_jour = true si on veut un rappel CHAQUE jour à partir de là jusqu'à l'événement, "
+    "rappel_heure = heure d'envoi HH:MM (vide = 08:00), rappel_numero = numéro WhatsApp UNIQUEMENT s'il est écrit dans la phrase (sinon vide) ; sinon laisse ces champs vides. "
     "Pour nature = blocage, creneau_debut / creneau_fin = l'heure de la journée où les demandes ne sont pas acceptées (ex. « entre 12h et 13h » = 12:00 et 13:00) ; sinon laisse-les vides. "
-    "nature = reponse (ce que Liluvine dit pendant la période), blocage (créneaux où l'on n'accepte pas de demande) ou masse (envoyer un message à un groupe). "
+    "nature = reponse (ce que Liluvine dit pendant la période), blocage (créneaux où l'on n'accepte pas de demande), masse (envoyer un message à un groupe) ou rappel (envoyer un rappel à la personne à une date). "
     "Les heures sont en UTC (= heure du Burkina Faso). « Ce matin » = de maintenant à 12:00 ; « jusqu'à lundi » = jusqu'à lundi 23:59 ; sans période : jusqu'à la fin de la journée. "
     "Si la phrase demande plusieurs messages distincts (« puis », « ensuite », « après cela ajoute »), écris dans instruction : « envoie DEUX messages distincts : message 1 : « … » ; message 2 : « … » » (le bon nombre), sans les fondre en un seul. "
     "N'invente ni date, ni nom, ni chiffre absent de la phrase."

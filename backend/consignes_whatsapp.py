@@ -55,6 +55,9 @@ def resume_proposition(p: Dict[str, Any]) -> str:
     lignes = [f"Voici ce que j'ai compris ({cl.NATURES.get(p['nature'], p['nature'])}) :", f"« {p['instruction']} »", f"Du {p['debut'].replace('T', ' à ')} au {p['fin'].replace('T', ' à ')} (heure du Burkina Faso)."]
     if p["nature"] == "blocage":
         lignes.append(f"Créneau bloqué : de {p.get('creneau_debut') or '?'} à {p.get('creneau_fin') or '?'}.")
+    if p["nature"] == "rappel":
+        jours = p.get("rappel_dates") or []
+        lignes.append(f"Rappel envoyé à +{p.get('rappel_numero') or '?'} à {p.get('rappel_heure') or '08:00'} : " + (f"les {len(jours)} jours du {jours[0]} au {jours[-1]}" if len(jours) > 1 else f"le {jours[0] if jours else '?'}") + ".")
     return "\n".join(lignes)
 
 
@@ -134,6 +137,12 @@ async def traiter(db, numero: Any, texte: str, instant: Optional[datetime] = Non
                 "Rien n'est envoyé. Répondez OUI pour voir la liste des destinataires, NON pour annuler (valable 15 minutes).")
     if not prop.get("appliquee"):
         return "⚠️ Cette nature de consigne n'est pas encore appliquée par SAWALI : rien n'a été activé."
+    if prop["nature"] == "rappel":                                  # lot 559 : sans numéro dans la phrase, le rappel part au numéro qui donne la consigne
+        import consignes_rappels as _cr
+        if not prop.get("rappel_numero"):
+            prop["rappel_numero"] = _cr.chiffres(numero)
+        if not prop.get("rappel_date") or not prop.get("rappel_dates"):
+            return "⚠️ Je n'ai pas compris le jour de l'événement à rappeler (ex. « rappelle-moi le 9 janvier… »). Reformulez la consigne."
     if prop["nature"] == "blocage" and not (prop.get("creneau_debut") and prop.get("creneau_fin")):
         return "⚠️ Je n'ai pas compris le créneau (ex. « entre 12h et 13h »). Reformulez la consigne."
     await _poser(db, cle, {"etape": "consigne", "proposition": {k: v for k, v in prop.items() if k not in ("ia", "appliquee", "envoi_masse")}, "texte": phrase, "expire_le": expire})

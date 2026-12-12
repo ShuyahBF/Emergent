@@ -35,6 +35,13 @@ class ValidationConsigne(BaseModel):
     fin: str = ""
     creneau_debut: str = ""                    # blocage : heure du jour de début (« 12:00 »)
     creneau_fin: str = ""
+    # lot 559 : rappel envoyé par WhatsApp (nature « rappel ») ; les jours d'envoi sont recalculés par le serveur
+    rappel_numero: str = Field(default="", max_length=40)
+    rappel_texte: str = Field(default="", max_length=700)
+    rappel_date: str = Field(default="", max_length=10)
+    rappel_jours_avant: int = Field(default=0, ge=0, le=30)
+    rappel_chaque_jour: bool = False
+    rappel_heure: str = Field(default="", max_length=5)
 
 
 class ModificationConsigne(BaseModel):

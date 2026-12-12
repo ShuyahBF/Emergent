@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "558"
-LOT_LIBELLE = "Recherche dans le menu de la barre latérale ; client lié affiché sous le numéro des messages laissés ; clé OpenAI de Whisper lue aussi dans OPENAI_API_KEY."
+LOT = "559"
+LOT_LIBELLE = "Consigne « rappel » : Liluvine envoie un rappel WhatsApp à la date voulue (un jour précis, N jours avant ou chaque jour jusqu'à l'événement)."

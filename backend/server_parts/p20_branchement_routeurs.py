@@ -548,6 +548,8 @@ async def _resume_wa_surveys():
     """Reprend un envoi de sondage interrompu par un redémarrage (hors preview)."""
     asyncio.create_task(_wa_surveys["resume"]())
     asyncio.create_task(_envois_formulaires["demarrer"]())      # lot 42 : envois de formulaires
+    import consignes_rappels as _consignes_rappels              # lot 559 : rappels de consignes envoyés par WhatsApp à la date prévue
+    asyncio.create_task(_consignes_rappels.boucle(db, _is_preview_environment))
 
 # Iter40 (2026-02) — Form categories (max 6 per tenant)
 from routes.form_categories import attach_form_categories_routes as _attach_form_categories  # noqa: E402

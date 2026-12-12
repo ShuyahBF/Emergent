@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "559", "date": "2026-12-12",
+        "titre": "🔔 Consigne « rappel » : Liluvine vous prévient par WhatsApp",
+        "description": "Dites « rappelle-moi le 9 janvier de faire l'inventaire, 3 jours avant » : Liluvine envoie le rappel à la date et à l'heure voulues.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "558", "date": "2026-12-12",
         "titre": "🔎 Recherche dans le menu, client lié des messages laissés, clé OpenAI par variable",
         "description": "Champ de recherche au-dessus du menu latéral ; nom du client lié sous le numéro WhatsApp des messages laissés ; Whisper lit aussi OPENAI_API_KEY.",

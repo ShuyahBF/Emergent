@@ -192,7 +192,7 @@ export default function LiluvineConsignes() {
                 <td className="px-2 py-2 whitespace-nowrap">{joliDate(c.fin)}</td>
                 <td className="px-2 py-2">{c.creee_par || "—"}</td>
                 <td className="px-2 py-2"><div className="flex flex-wrap gap-1">
-                  <button type="button" onClick={() => ouvrirEdition(c, "modifier")} title="Modifier la consigne" aria-label="Modifier la consigne" data-testid="consigne-modifier" className="inline-flex items-center gap-1 rounded-full border border-sky-300 px-2 py-0.5 text-xs text-sky-800"><Pencil className="w-3 h-3" /> Modifier</button>
+                  {c.nature !== "rappel" && <button type="button" onClick={() => ouvrirEdition(c, "modifier")} title="Modifier la consigne" aria-label="Modifier la consigne" data-testid="consigne-modifier" className="inline-flex items-center gap-1 rounded-full border border-sky-300 px-2 py-0.5 text-xs text-sky-800"><Pencil className="w-3 h-3" /> Modifier</button>}
                   {c.statut === "active" && c.active_maintenant && <button type="button" onClick={() => suspendre(c)} title="Suspendre : Liluvine n'applique plus la consigne, vous pourrez la relancer" aria-label="Suspendre la consigne" data-testid="consigne-suspendre" className="inline-flex items-center gap-1 rounded-full border border-orange-300 px-2 py-0.5 text-xs text-orange-800"><Pause className="w-3 h-3" /> Suspendre</button>}
                   {peutRelancer && <button type="button" onClick={() => demanderRelance(c)} title="Relancer la consigne" aria-label="Relancer la consigne" data-testid="consigne-relancer" className="inline-flex items-center gap-1 rounded-full border border-emerald-300 px-2 py-0.5 text-xs text-emerald-800"><Play className="w-3 h-3" /> Relancer</button>}
                   {(c.statut === "active" || c.statut === "suspendue") && <button type="button" onClick={() => arreter(c)} title="Arrêter définitivement" aria-label="Arrêter la consigne" className="inline-flex items-center gap-1 rounded-full border border-red-300 px-2 py-0.5 text-xs text-red-700"><StopCircle className="w-3 h-3" /> Arrêter</button>}
@@ -278,6 +278,19 @@ export default function LiluvineConsignes() {
               <div className="grid grid-cols-2 gap-2" data-testid="consigne-creneau">
                 <label className="text-sm font-semibold">Créneau bloqué : de<input type="time" value={proposition.creneau_debut || ""} onChange={(e) => setProposition({ ...proposition, creneau_debut: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm font-normal" /></label>
                 <label className="text-sm font-semibold">à<input type="time" value={proposition.creneau_fin || ""} onChange={(e) => setProposition({ ...proposition, creneau_fin: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm font-normal" /></label>
+              </div>
+            )}
+            {proposition.nature === "rappel" && (
+              <div className="space-y-2 rounded-lg border border-sky-200 bg-sky-50 p-2" data-testid="consigne-rappel">
+                <p className="text-xs text-sky-900">🔔 Liluvine enverra ce rappel par WhatsApp au numéro ci-dessous (les dates d'envoi sont recalculées par SAWALI à l'enregistrement).</p>
+                <label className="block text-sm font-semibold">Numéro WhatsApp à rappeler<input type="tel" value={proposition.rappel_numero || ""} onChange={(e) => setProposition({ ...proposition, rappel_numero: e.target.value })} placeholder="22670123456" className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm font-normal" /></label>
+                <label className="block text-sm font-semibold">Texte du rappel<textarea value={proposition.rappel_texte || ""} onChange={(e) => setProposition({ ...proposition, rappel_texte: e.target.value })} rows={2} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm font-normal" /></label>
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="text-sm font-semibold">Date de l'événement<input type="date" value={proposition.rappel_date || ""} onChange={(e) => setProposition({ ...proposition, rappel_date: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm font-normal" /></label>
+                  <label className="text-sm font-semibold">Jours avant<input type="number" min="0" max="30" value={proposition.rappel_jours_avant ?? 0} onChange={(e) => setProposition({ ...proposition, rappel_jours_avant: Number(e.target.value) || 0 })} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm font-normal" /></label>
+                  <label className="text-sm font-semibold">Heure<input type="time" value={proposition.rappel_heure || "08:00"} onChange={(e) => setProposition({ ...proposition, rappel_heure: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm font-normal" /></label>
+                </div>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!proposition.rappel_chaque_jour} onChange={(e) => setProposition({ ...proposition, rappel_chaque_jour: e.target.checked })} /> Rappeler chaque jour jusqu'à l'événement</label>
               </div>
             )}
             {proposition.envoi_masse && (

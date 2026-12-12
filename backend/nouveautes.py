@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "539", "date": "2026-12-12",
+        "titre": "💬 Consignes à Liluvine : consultées avant toute réponse",
+        "description": "À chaque message WhatsApp, Liluvine consulte d'abord les consignes activées et en cours (avant commandes, recherches et réponse) ; le journal du serveur indique combien étaient actives et si elles ont été transmises à l'IA.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "538", "date": "2026-12-12",
         "titre": "💬 Consignes à Liluvine : appliquées à la lettre sur WhatsApp",
         "description": "Les consignes actives sont désormais placées en fin de prompt avec priorité absolue (prospects comme clients) : une consigne « réponds seulement ce texte » n'est plus diluée ni remplacée par le prompt réglé dans les Paramètres.",

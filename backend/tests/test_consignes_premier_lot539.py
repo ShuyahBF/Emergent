@@ -1,0 +1,30 @@
+"""Lot 539 — consultation des consignes en premier : résumé sans texte, raisons des consignes non actives."""
+import asyncio
+from datetime import datetime, timedelta
+
+import mongomock_motor
+
+import consignes_liluvine as cl
+
+
+def _fmt(d):
+    return d.strftime("%Y-%m-%dT%H:%M")
+
+
+def test_consulter_en_premier_compte_actives_et_explique_les_autres():
+    async def scenario():
+        db = mongomock_motor.AsyncMongoMockClient()["t"]
+        now = cl.maintenant()
+        consignes = [
+            {"id": "a1", "nature": "reponse", "statut": "active", "instruction": "Réponds X", "debut": _fmt(now - timedelta(hours=1)), "fin": _fmt(now + timedelta(hours=1))},
+            {"id": "a2", "nature": "reponse", "statut": "suspendue", "instruction": "Y", "debut": "", "fin": ""},
+            {"id": "a3", "nature": "reponse", "statut": "active", "instruction": "Z", "debut": _fmt(now + timedelta(days=1)), "fin": ""},
+            {"id": "a4", "nature": "reponse", "statut": "active", "instruction": "W", "tenants": ["autre"], "debut": "", "fin": ""},
+        ]
+        await db.settings.update_one({"_id": cl.ID_CONSIGNES}, {"$set": {"consignes": consignes}}, upsert=True)
+        r = await cl.consulter_en_premier(db, "client1")
+        assert r["actives"] == 1 and r["total"] == 4
+        raisons = {x["id"]: x["raison"] for x in r["autres"]}
+        assert raisons == {"a2": "statut=suspendue", "a3": "hors_periode", "a4": "autre_client"}
+        assert "Réponds X" not in str(r)          # jamais le texte d'une consigne dans le résumé
+    asyncio.run(scenario())

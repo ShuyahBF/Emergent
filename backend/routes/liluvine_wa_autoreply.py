@@ -496,6 +496,14 @@ async def autoreply_to_inbound(
     clic_bouton = (inbound_doc.get("message_type") or "text") in ("button", "interactive") and bool(text)
     if (inbound_doc.get("message_type") or "text") != "text" and not clic_bouton:
         return {"ok": False, "reason": "non_text_message"}
+    # Lot 539 — AVANT TOUTE RÉPONSE, recherche ou commande : Liluvine consulte d'abord les consignes activées et en cours (demande du propriétaire, 12/12/2026).
+    # Le résumé (compteurs, états, dates : jamais le texte) est écrit dans le journal du serveur ; les consignes actives sont ensuite injectées en fin de prompt.
+    try:
+        from consignes_liluvine import consulter_en_premier as _consulter_consignes
+        _resume_consignes = await _consulter_consignes(db, inbound_doc.get("client_id") or "")
+        logger.info("[wa_autoreply] consignes consultées en premier : %s", _resume_consignes)
+    except Exception:  # noqa: BLE001 — jamais bloquant
+        logger.warning("[wa_autoreply] consultation des consignes impossible", exc_info=True)
     # Skip if the message is a Liluvine remote command (! / / prefix already handled)
     # EXCEPT for the public commands `!Garde` and `!Meteo`/`!Météo` (handled below).
     cmd_lower = text.lower()
@@ -1392,7 +1400,10 @@ async def autoreply_to_inbound(
     # la consigne « week-end » n'était pas suivie, diluée au début du prompt, ou remplacée par le prompt « client à jour » des Paramètres).
     try:
         from consignes_liluvine import pour_prompt as _consignes_finales, placer_en_dernier as _consignes_en_dernier
-        sys_text = _consignes_en_dernier(sys_text, await _consignes_finales(db, scope_uid))
+        _bloc_consignes = await _consignes_finales(db, scope_uid)
+        sys_text = _consignes_en_dernier(sys_text, _bloc_consignes)
+        # Lot 539 — preuve dans le journal : une consigne a-t-elle été placée dans le prompt envoyé à l'IA ? (longueur seulement, jamais le texte)
+        logger.info("[wa_autoreply] consignes injectées dans le prompt : %s (bloc de %d caractères, client=%s)", "OUI" if _bloc_consignes else "NON", len(_bloc_consignes), scope_uid or "-")
     except Exception:  # noqa: BLE001 — une panne ici ne doit jamais empêcher la réponse
         logger.warning("[wa_autoreply] consignes du moment non replacées", exc_info=True)
 

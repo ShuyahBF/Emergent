@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import logging
 import os
+import asyncio
 import re
 import secrets
 import uuid
@@ -1569,14 +1570,28 @@ async def autoreply_to_inbound(
     signature = persona_signature or (settings_doc.get("liluvine_wa_autoreply_signature") or "").strip()
     if not signature:
         signature = "— 🤖 Réponse automatique Liluvine PRO"
-    final_text = f"{reply}\n\n{signature}" if signature else reply
+    # Lot 541 — pendant une CONSIGNE active, aucune signature ni « visitez notre site » : le message est exactement celui voulu par le responsable.
+    # Une consigne peut aussi demander plusieurs messages distincts (« …puis ajoute… ») : l'IA les sépare par ===MESSAGE===, ils partent l'un après l'autre.
+    from consignes_liluvine import decouper_messages as _decouper_messages
+    messages_a_envoyer = _decouper_messages(reply) if _bloc_consignes else [reply.replace("===MESSAGE===", "").strip() or reply]
+    if _bloc_consignes:
+        signature = ""
+    final_text = "\n\n".join(messages_a_envoyer) + (f"\n\n{signature}" if signature else "")
 
     # Send via Meta Graph API
     quote_mid = inbound_doc.get("wa_message_id")
-    send_res = await wa_send_text(inbound_doc.get("from") or f"+{phone_digits}", final_text,
+    destinataire = inbound_doc.get("from") or f"+{phone_digits}"
+    send_res = await wa_send_text(destinataire, messages_a_envoyer[0] + (f"\n\n{signature}" if signature and len(messages_a_envoyer) == 1 else ""),
                                   reply_to_message_id=quote_mid)
     if not send_res.get("ok"):
         return {"ok": False, "reason": f"send_failed: {send_res.get('error')}", "send": send_res}
+    # Messages suivants d'une consigne (2e, 3e), dans l'ordre, sans citation, avec une courte pause pour garder l'ordre d'arrivée sur WhatsApp
+    for suite in messages_a_envoyer[1:]:
+        try:
+            await asyncio.sleep(1.5)
+            await wa_send_text(destinataire, suite)
+        except Exception:  # noqa: BLE001 — le premier message est déjà parti : on le note sans tout faire échouer
+            logger.warning("[wa_autoreply] message suivant de la consigne non envoyé", exc_info=True)
     if afficher_niveaux and wa_send_interactive_button is not None:
         try:
             from routes.niveaux_boutons import BOUTONS as _BTN_NIV, TEXTE_CHOIX as _TXT_NIV

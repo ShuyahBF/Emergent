@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "541", "date": "2026-12-12",
+        "titre": "💬 Consignes à Liluvine : sans signature, en plusieurs messages",
+        "description": "Pendant une consigne de réponse, Liluvine n'ajoute plus sa signature « visitez notre site » ; si la consigne demande plusieurs messages (« puis ajoute… »), ils partent séparément, dans l'ordre.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "540", "date": "2026-12-12",
         "titre": "💬 Consignes à Liluvine : vraiment prioritaires sur WhatsApp",
         "description": "Cause trouvée par le journal : le bloc de classement des conversations passait APRÈS la consigne et l'IA l'écoutait en premier. La consigne est maintenant la dernière chose lue par l'IA et rappelée dans son message.",

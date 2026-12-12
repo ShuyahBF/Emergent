@@ -38,3 +38,12 @@ def test_placer_en_dernier_ne_double_jamais_le_rappel():
     deux = cl.placer_en_dernier(une + "\n[CLASSEMENT ...]", bloc)
     assert deux.endswith(cl.RAPPEL_FINAL) and deux.count(cl.RAPPEL_FINAL) == 1 and deux.count("Réponds X") == 1
     assert deux.index("[CLASSEMENT") < deux.index("Réponds X")
+
+
+def test_decouper_messages_lot541():
+    """Lot 541 : « …puis ajoute… » = 2 messages séparés par ===MESSAGE=== ; marqueur toujours retiré ; 3 messages au plus."""
+    assert cl.decouper_messages("Bonjour A\n===MESSAGE===\nSi vous voulez B") == ["Bonjour A", "Si vous voulez B"]
+    assert cl.decouper_messages("Un seul message") == ["Un seul message"]
+    assert cl.decouper_messages("A\n  ===  MESSAGE  ===  \nB\n===MESSAGE===\nC\n===MESSAGE===\nD") == ["A", "B", "C\n\nD"]
+    assert all("MESSAGE===" not in m for m in cl.decouper_messages("===MESSAGE===\nA\n===MESSAGE===\n"))
+    assert "===MESSAGE===" in cl.RAPPEL_FINAL            # l'IA est bien informée du séparateur

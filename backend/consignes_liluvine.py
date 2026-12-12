@@ -226,6 +226,32 @@ async def formulations_actives(db, scope_uid: str = "") -> List[str]:
         return []
 
 
+ETAT_DEJA_ENVOYE = ("\n\n[ÉTAT DE CETTE CONVERSATION — le texte de la consigne a DÉJÀ été envoyé à ce contact (voir l'historique). Ne le répète PAS, ni en entier ni en partie, "
+                    "et ne redis pas qu'on n'est pas disponible. Le message qu'il vient d'écrire est le MESSAGE QU'IL LAISSE : applique uniquement la partie de la consigne "
+                    "qui dit quoi faire quand le contact laisse un message (en général : le remercier, confirmer que son message sera transmis à la reprise, et qu'il sera recontacté si nécessaire). "
+                    "Un seul message, court, sans séparateur ===MESSAGE===.]")
+
+
+async def consigne_deja_envoyee(db, session_id: str, formulations: List[str]) -> bool:
+    """Lot 544 — le TEXTE de la consigne (première phrase citée dans la formulation d'origine) a-t-il déjà été envoyé dans CETTE conversation ?
+    Constat du 12/12/2026 : après le message du contact, l'IA répétait le texte de la consigne en boucle, ne sachant pas que ce message était « le message laissé ».
+    Ne lève jamais d'exception ; faux au moindre doute."""
+    try:
+        for f in formulations or []:
+            f = re.sub(r"\s+", " ", str(f or ""))
+            citations = [m.group(1).strip() for m in _CITATION.finditer(f)]
+            if not citations:
+                continue
+            motif = _motif_debut(citations[0])
+            anciens = await db.liluvine_pro_messages.find({"session_id": session_id, "role": "assistant"}, {"_id": 0, "content": 1}) \
+                .sort("created_at", -1).limit(20).to_list(20)
+            if any(motif.search(str(a.get("content") or "")) for a in anciens):
+                return True
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
+
 def placer_en_dernier(sys_text: str, bloc: str) -> str:
     """Lot 538 — place le bloc des consignes du moment (déjà inséré plus haut dans le prompt) TOUT À LA FIN, suivi d'un rappel de priorité.
     Constat du 12/12/2026 : au début d'un long prompt (mode WhatsApp, contexte, base de connaissances…), la consigne était diluée, et dans le chemin « client »

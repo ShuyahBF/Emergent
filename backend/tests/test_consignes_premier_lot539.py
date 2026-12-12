@@ -69,3 +69,19 @@ def test_decoupe_par_le_code_lot543():
     assert cl.decouper_selon_formulation(rep, ['Réponds "Désolé nous ne sommes pas disponibles" seulement et "Si vous souhaitez" rien d autre']) == [rep]   # pas d'indice de suite
     assert cl.decouper_selon_formulation("Réponse sans la 2e phrase.", [origine]) == ["Réponse sans la 2e phrase."]                                    # citation absente : un seul message
     assert cl.decouper_selon_formulation(rep, []) == [rep]
+
+
+def test_consigne_deja_envoyee_lot544():
+    """Lot 544 : le texte de la consigne a déjà été envoyé dans cette conversation → l'état « message laissé » est détecté."""
+    import mongomock_motor
+    origine = 'Tu réponds : "Désolé nous ne sommes pas disponibles durant tout ce week end". Puis ajoute "Si vous souhaitez laisser un message je peux l\'enregistrer"'
+
+    async def scenario():
+        db = mongomock_motor.AsyncMongoMockClient()["t2"]
+        assert await cl.consigne_deja_envoyee(db, "s1", [origine]) is False                       # rien envoyé encore
+        await db.liluvine_pro_messages.insert_one({"session_id": "s1", "role": "assistant", "created_at": "2026-12-12T13:29:00",
+                                                   "content": "Désolé nous ne sommes pas disponibles durant tout ce week end. Nous reprendrons lundi."})
+        assert await cl.consigne_deja_envoyee(db, "s1", [origine]) is True
+        assert await cl.consigne_deja_envoyee(db, "autre", [origine]) is False                    # autre conversation
+        assert await cl.consigne_deja_envoyee(db, "s1", []) is False
+    asyncio.run(scenario())

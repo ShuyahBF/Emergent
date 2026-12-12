@@ -79,8 +79,8 @@ def test_consigne_deja_envoyee_lot544():
     async def scenario():
         db = mongomock_motor.AsyncMongoMockClient()["t2"]
         assert await cl.consigne_deja_envoyee(db, "s1", [origine]) is False                       # rien envoyé encore
-        await db.liluvine_pro_messages.insert_one({"session_id": "s1", "role": "assistant", "created_at": "2026-12-12T13:29:00",
-                                                   "content": "Désolé nous ne sommes pas disponibles durant tout ce week end. Nous reprendrons lundi."})
+        await db.liluvine_pro_messages.insert_one({"session_id": "s1", "role": "assistant", "created_at": (__import__("datetime").datetime.now(__import__("datetime").timezone.utc) - __import__("datetime").timedelta(minutes=20)).isoformat(),
+                                                   "content": "Désolé nous ne sommes pas disponibles durant tout ce week end. Nous reprendrons lundi."})   # lot 549 : date relative (fenêtre de 2 h)
         assert await cl.consigne_deja_envoyee(db, "s1", [origine]) is True
         assert await cl.consigne_deja_envoyee(db, "autre", [origine]) is False                    # autre conversation
         assert await cl.consigne_deja_envoyee(db, "s1", []) is False

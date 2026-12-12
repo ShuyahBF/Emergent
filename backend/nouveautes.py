@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "549", "date": "2026-12-12",
+        "titre": "⚡ Consignes : réponse plus rapide et 1er message renvoyé",
+        "description": "Le remerciement du message laissé n'attend plus le chargement du contexte (environ 5 s gagnées) ; le texte de la consigne est renvoyé à tout contact qui revient après plus de 2 h.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "548", "date": "2026-12-12",
         "titre": "📩 Message laissé : un seul remerciement, plus de boucle",
         "description": "Un contact qui laisse un message reçoit UN remerciement (prompt dédié sans l'historique) ; ses messages suivants dans les 10 minutes sont enregistrés sans nouvelle réponse. La phrase d'origine est tronquée dans le tableau des consignes.",

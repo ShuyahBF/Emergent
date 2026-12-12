@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "540", "date": "2026-12-12",
+        "titre": "💬 Consignes à Liluvine : vraiment prioritaires sur WhatsApp",
+        "description": "Cause trouvée par le journal : le bloc de classement des conversations passait APRÈS la consigne et l'IA l'écoutait en premier. La consigne est maintenant la dernière chose lue par l'IA et rappelée dans son message.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "539", "date": "2026-12-12",
         "titre": "💬 Consignes à Liluvine : consultées avant toute réponse",
         "description": "À chaque message WhatsApp, Liluvine consulte d'abord les consignes activées et en cours (avant commandes, recherches et réponse) ; le journal du serveur indique combien étaient actives et si elles ont été transmises à l'IA.",

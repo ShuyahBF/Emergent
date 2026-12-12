@@ -28,3 +28,13 @@ def test_consulter_en_premier_compte_actives_et_explique_les_autres():
         assert raisons == {"a2": "statut=suspendue", "a3": "hors_periode", "a4": "autre_client"}
         assert "Réponds X" not in str(r)          # jamais le texte d'une consigne dans le résumé
     asyncio.run(scenario())
+
+
+def test_placer_en_dernier_ne_double_jamais_le_rappel():
+    """Lot 540 : rappelée après le bloc de classement, la consigne reste en toute fin, avec UN SEUL rappel."""
+    bloc = "\n\n[CONSIGNES DU MOMENT — x]\n- Réponds X"
+    texte = "base" + bloc + "\nautre"
+    une = cl.placer_en_dernier(texte, bloc)
+    deux = cl.placer_en_dernier(une + "\n[CLASSEMENT ...]", bloc)
+    assert deux.endswith(cl.RAPPEL_FINAL) and deux.count(cl.RAPPEL_FINAL) == 1 and deux.count("Réponds X") == 1
+    assert deux.index("[CLASSEMENT") < deux.index("Réponds X")

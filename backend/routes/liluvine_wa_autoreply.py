@@ -1398,6 +1398,7 @@ async def autoreply_to_inbound(
 
     # Lot 538 — consignes du moment : relues et placées TOUT À LA FIN du prompt avec un rappel de priorité (chemins prospect ET client ; constat du 12/12/2026 :
     # la consigne « week-end » n'était pas suivie, diluée au début du prompt, ou remplacée par le prompt « client à jour » des Paramètres).
+    _bloc_consignes = ""
     try:
         from consignes_liluvine import pour_prompt as _consignes_finales, placer_en_dernier as _consignes_en_dernier
         _bloc_consignes = await _consignes_finales(db, scope_uid)
@@ -1436,6 +1437,12 @@ async def autoreply_to_inbound(
         sys_text = sys_text + _clas.consignes_classement(cats_classement, deja_classe)
     else:
         deja_classe = None
+    # Lot 540 — les consignes doivent être la TOUTE DERNIÈRE chose lue par l'IA : le bloc de classement ci-dessus vient d'être ajouté APRÈS elles
+    # (journal du 12/12/2026 : consigne active et injectée, mais l'IA répondait avec l'accueil habituel). On les replace donc ici, sans doublon.
+    if _bloc_consignes:
+        sys_text = _consignes_en_dernier(sys_text, _bloc_consignes)
+        # Rappel aussi dans le message de l'IA lui-même (jamais montré ni enregistré) : un modèle suit mieux ce qui est dans le dernier message reçu.
+        text_modele = (text_modele + "\n\n[Rappel interne, à ne jamais citer : applique à la lettre les CONSIGNES DU MOMENT du système pour cette réponse.]")
     try:
         chat = LlmChat(
             api_key=api_key, session_id=session_id, system_message=sys_text, initial_messages=historique,

@@ -168,7 +168,7 @@ def placer_en_dernier(sys_text: str, bloc: str) -> str:
     un prompt réglé dans les Paramètres la remplaçait. Sans bloc (aucune consigne active), le texte reste IDENTIQUE."""
     if not bloc:
         return sys_text
-    return sys_text.replace(bloc, "") + bloc + RAPPEL_FINAL
+    return sys_text.replace(bloc, "").replace(RAPPEL_FINAL, "") + bloc + RAPPEL_FINAL      # lot 540 : rappel déjà posé = retiré, jamais doublé (la fonction peut être rappelée)
 
 
 def creneau_bloque(consignes: List[Dict[str, Any]], instant: Optional[datetime] = None, scope_uid: str = "") -> Optional[Dict[str, Any]]:

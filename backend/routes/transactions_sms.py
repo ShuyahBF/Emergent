@@ -486,6 +486,27 @@ def vue_plateforme(p: Dict[str, Any]) -> Dict[str, Any]:
             "operateur": p["operateur"], "client": p.get("lien_libelle") or p.get("client_nom")}
 
 
+MESSAGE_APPELANTS_MIN = 5
+MESSAGE_APPELANTS_MAX = 600
+
+
+def nettoyer_message_appelants(texte: Any) -> str:
+    """Lot 565 — message que Liluvine écrit à un appelant WhatsApp refusé : espaces normalisés, 600 caractères au plus. Lève ValueError si trop court."""
+    t = re.sub(r"[ \t]+", " ", str(texte or "").replace("\r", "")).strip()[:MESSAGE_APPELANTS_MAX]
+    if len(t) < MESSAGE_APPELANTS_MIN:
+        raise ValueError(f"Le message doit faire au moins {MESSAGE_APPELANTS_MIN} caractères")
+    return t
+
+
+async def message_appelants_du_telephone(db) -> str:
+    """Lot 565 — message réglé dans l'application Concentration d'un téléphone source : le plus récemment enregistré ; vide si aucun."""
+    config = await db.settings.find_one({"_id": PREFIXE_CONFIG}) or {}
+    avec = [x for x in (config.get("sources") or []) if str(x.get("message_appelants") or "").strip()]
+    if not avec:
+        return ""
+    return str(max(avec, key=lambda x: str(x.get("message_appelants_le") or ""))["message_appelants"]).strip()
+
+
 def hacher_cle(cle: str) -> str:
     return hashlib.sha256((cle or "").encode()).hexdigest()
 
@@ -625,6 +646,41 @@ def setup_transactions_sms_routes(*, db, api, get_current_user, maintenant=lambd
         source["recues"] = int(source.get("recues") or 0) + acceptees
         await _ecrire_config(cfg)
         return {"acceptees": acceptees, "doublons": doublons, "ignorees": ignorees}
+
+    async def _source_authentifiee(request: Request):
+        """Téléphone source authentifié par X-Source et X-Cle (même contrôle que l'envoi des paiements). Rend (configuration, source)."""
+        ident = (request.headers.get("X-Source") or "").strip()
+        cle = request.headers.get("X-Cle") or ""
+        cfg = await _lire_config()
+        source = next((x for x in cfg["sources"] if x["id"] == ident), None)
+        if not source or not hmac.compare_digest(source["cle_hash"], hacher_cle(cle)):
+            raise HTTPException(status_code=401, detail="Téléphone inconnu ou clé refusée")
+        return cfg, source
+
+    @api.get("/transactions-sms/v1/message-appelants", tags=["Transactions SMS — téléphone"])
+    async def lire_message_appelants(request: Request):
+        """Lot 565 — l'application relit le message enregistré pour les appelants WhatsApp refusés par la Concentration."""
+        _, source = await _source_authentifiee(request)
+        return {"message": source.get("message_appelants") or "", "le": source.get("message_appelants_le")}
+
+    @api.put("/transactions-sms/v1/message-appelants", tags=["Transactions SMS — téléphone"])
+    async def regler_message_appelants(request: Request):
+        """Lot 565 — l'application Concentration règle le message que Liluvine écrit à un appelant WhatsApp refusé (corps {"message": "…"} ; vide = retour au texte de la Concentration)."""
+        cfg, source = await _source_authentifiee(request)
+        try:
+            corps = await request.json()
+        except Exception:  # noqa: BLE001
+            raise HTTPException(status_code=422, detail="corps JSON attendu")
+        brut = str((corps or {}).get("message") or "").strip() if isinstance(corps, dict) else ""
+        if brut:
+            try:
+                brut = nettoyer_message_appelants(brut)
+            except ValueError as e:
+                raise HTTPException(status_code=422, detail=str(e))
+        source["message_appelants"] = brut
+        source["message_appelants_le"] = maintenant().isoformat()
+        await _ecrire_config(cfg)
+        return {"message": brut, "le": source["message_appelants_le"]}
 
     # ------------------------------------------------------------------ écran (administrateur)
     async def _emetteurs() -> List[Dict[str, str]]:

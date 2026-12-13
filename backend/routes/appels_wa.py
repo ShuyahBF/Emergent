@@ -162,7 +162,14 @@ async def repondre_a_l_appelant(db, call_id: str, tel: str, client_id: Optional[
     try:
         import consignes_liluvine as cl
         c = cl.concentration_active(await cl.charger(db), str(client_id or "")) or {}
-        texte = str(c.get("texte_reponse") or "").strip()
+        texte = ""
+        try:                                                       # lot 565 : le message réglé dans l'application Concentration a la priorité
+            from routes.transactions_sms import message_appelants_du_telephone
+            texte = await message_appelants_du_telephone(db)
+        except Exception:  # noqa: BLE001
+            texte = ""
+        if not texte:
+            texte = str(c.get("texte_reponse") or "").strip()
         if not texte:                                              # anciennes concentrations : le texte est dans l'instruction
             m = re.search(r"«\s*(.+?)\s*»\s*$", str(c.get("instruction") or ""), re.S)
             texte = (m.group(1) if m else "").strip()

@@ -22,6 +22,7 @@
 #   « Autoriser les appels vocaux » dans WhatsApp Manager (Paramètres des appels).
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import uuid
@@ -152,6 +153,49 @@ async def refuser_pour_concentration(db, call_id: str, numero_id: Optional[str],
     return ok
 
 
+async def repondre_a_l_appelant(db, call_id: str, tel: str, client_id: Optional[str], envoyeur=None) -> str:
+    """Lot 564 — après le refus d'un appel pour cause de Concentration, Liluvine ÉCRIT à l'appelant, par WhatsApp, le message prévu par la Concentration
+    (celui que la personne a choisi ou rédigé). Tâche de FOND (règle 7) : le webhook n'attend jamais. Ne lève JAMAIS d'exception ; le résultat est noté sur l'appel
+    (`reponse_concentration` : envoyee / ignoree / echec + détail). Un même appelant ne reçoit le message qu'UNE fois par heure (rappels répétés = pas de harcèlement).
+    `envoyeur(tel, texte)` : fonction d'envoi (injectable pour les tests). Rend l'état noté."""
+    etat, detail = "ignoree", ""
+    try:
+        import consignes_liluvine as cl
+        c = cl.concentration_active(await cl.charger(db), str(client_id or "")) or {}
+        texte = str(c.get("texte_reponse") or "").strip()
+        if not texte:                                              # anciennes concentrations : le texte est dans l'instruction
+            m = re.search(r"«\s*(.+?)\s*»\s*$", str(c.get("instruction") or ""), re.S)
+            texte = (m.group(1) if m else "").strip()
+        recent = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)
+        deja = await db.wa_appels.find_one({"telephone": tel, "reponse_concentration": "envoyee",
+                                            "reponse_concentration_le": {"$gte": recent.isoformat(timespec="seconds")}}, {"_id": 1})
+        if not texte:
+            detail = "aucun texte de réponse dans la Concentration"
+        elif deja:
+            detail = "message déjà envoyé à cet appelant depuis moins d'une heure"
+        else:
+            if envoyeur is None:
+                import consignes_masse as cm
+                envoyeur = cm.envoyeurs_serveur()[0]               # même envoi que les consignes ; la liste noire WhatsApp est respectée par l'expéditeur
+            retour = await envoyeur(tel, texte)
+            if isinstance(retour, dict) and retour.get("bloque"):
+                detail = "contact sur la liste noire : rien envoyé"
+            elif isinstance(retour, dict) and retour.get("ok") is False:
+                etat, detail = "echec", str(retour.get("error") or "envoi refusé par WhatsApp")[:200]
+            else:
+                etat, detail = "envoyee", "texte libre envoyé à l'appelant"
+    except Exception as exc:  # noqa: BLE001 — l'échec (ex. fenêtre de 24 h fermée chez Meta) est noté, jamais propagé
+        etat, detail = "echec", str(exc)[:200]
+        logger.warning("[appels_wa] réponse Concentration à l'appelant non envoyée", exc_info=True)
+    try:
+        await db.wa_appels.update_one({"id": call_id}, {"$set": {
+            "reponse_concentration": etat, "reponse_concentration_detail": detail,
+            "reponse_concentration_le": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")}})
+    except Exception:  # noqa: BLE001
+        pass
+    return etat
+
+
 # ---------------------------------------------------------------------------
 # Webhook Meta (champ « calls ») — appelé par POST /whatsapp/webhook
 # ---------------------------------------------------------------------------
@@ -198,6 +242,8 @@ async def traiter_webhook_appels(db, valeur: Dict[str, Any]) -> int:
             # Lot 563 — Concentration active pour ce client : l'appel est refusé, il ne sonne pas et Liluvine ne décroche pas
             if await concentration_pour(db, qui["client_id"] or await _perimetre_principal(db)):
                 if await refuser_pour_concentration(db, call_id, numero_id, s):
+                    # Lot 564 — Liluvine répond à l'appelant par écrit, en arrière-plan (le webhook n'attend pas)
+                    asyncio.create_task(repondre_a_l_appelant(db, call_id, tel, qui["client_id"] or await _perimetre_principal(db)))
                     continue
             # Lot 69 — Liluvine décroche automatiquement si les réglages le prévoient (toujours, après
             # N secondes sans réponse humaine, ou hors heures d'ouverture). Décision immédiate, appel

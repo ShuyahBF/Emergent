@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "564", "date": "2026-12-13",
+        "titre": "💬 Concentration : Liluvine répond à l'appelant refusé",
+        "description": "Après le refus d'un appel WhatsApp, Liluvine écrit à l'appelant le message de la Concentration (une fois par heure et par appelant) ; le résultat est noté sur l'appel.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "563", "date": "2026-12-13",
         "titre": "📵 Concentration : les appels WhatsApp ne sonnent plus",
         "description": "Pendant une Concentration active, un appel entrant est refusé chez Meta sans sonnerie et noté « refusé — Concentration » dans l'historique.",

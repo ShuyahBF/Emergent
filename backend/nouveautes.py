@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "563", "date": "2026-12-13",
+        "titre": "📵 Concentration : les appels WhatsApp ne sonnent plus",
+        "description": "Pendant une Concentration active, un appel entrant est refusé chez Meta sans sonnerie et noté « refusé — Concentration » dans l'historique.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "562", "date": "2026-12-12",
         "titre": "📣 Publier sur la Page : modèle ShuyahStore et confirmation",
         "description": "Onglet Pages : modèle de publication prêt (formulaire + plateforme), confirmation avant de publier, copie du texte pour un profil personnel.",

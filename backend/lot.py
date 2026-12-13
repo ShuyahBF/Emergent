@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "562"
-LOT_LIBELLE = "Meta Pages : modèles de publication (ShuyahStore), bouton « Publier sur la Page » avec confirmation, copie du texte pour un profil personnel."
+LOT = "563"
+LOT_LIBELLE = "Concentration : les appels WhatsApp entrants sont refusés (sans sonnerie ni décroché de Liluvine) tant qu'une Concentration est active."

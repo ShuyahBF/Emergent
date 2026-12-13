@@ -125,6 +125,33 @@ async def _perimetre_principal(db) -> Optional[str]:
     return (u or {}).get("id")
 
 
+async def concentration_pour(db, client_id: Optional[str]) -> bool:
+    """Lot 563 — une Concentration est-elle active pour le client de cet appel ? Ne lève JAMAIS d'exception : en cas de doute, l'appel sonne comme avant."""
+    try:
+        import consignes_liluvine as cl
+        return cl.concentration_active(await cl.charger(db), str(client_id or "")) is not None
+    except Exception:  # noqa: BLE001
+        logger.warning("[appels_wa] lecture de la Concentration impossible : l'appel sonne", exc_info=True)
+        return False
+
+
+async def refuser_pour_concentration(db, call_id: str, numero_id: Optional[str], s: Dict[str, Any]) -> bool:
+    """Lot 563 — pendant une Concentration, l'appel entrant est REFUSÉ chez Meta tout de suite (aucune sonnerie, aucun décroché de Liluvine) et noté
+    « refusé — Concentration » dans l'historique : rien n'est perdu. Rend True si Meta a bien refusé l'appel."""
+    try:
+        import routes.appel_proprietaire as ap
+        r = await ap._graph_post(s, numero_id or "", "calls", {"messaging_product": "whatsapp", "call_id": call_id, "action": "reject"})
+        ok = bool(r.get("ok"))
+    except Exception:  # noqa: BLE001
+        ok = False
+    maj = {"motif": "concentration", "maj": _maintenant(),
+           "liluvine_decision": "concentration active : appel refusé" if ok else "concentration active : refus impossible chez Meta"}
+    if ok:                                                       # refusé : plus rien à décrocher ; sinon l'offre SDP est gardée pour que l'appel reste décrochable
+        maj.update({"statut": "refuse", "refuse_par_nom": "Concentration", "sdp_offre": None})
+    await db.wa_appels.update_one({"id": call_id}, {"$set": maj})
+    return ok
+
+
 # ---------------------------------------------------------------------------
 # Webhook Meta (champ « calls ») — appelé par POST /whatsapp/webhook
 # ---------------------------------------------------------------------------
@@ -168,6 +195,10 @@ async def traiter_webhook_appels(db, valeur: Dict[str, Any]) -> int:
                 "sonne_le": _iso_depuis_unix(appel.get("timestamp")) or _maintenant(),
                 "created_at": _maintenant(),
             })
+            # Lot 563 — Concentration active pour ce client : l'appel est refusé, il ne sonne pas et Liluvine ne décroche pas
+            if await concentration_pour(db, qui["client_id"] or await _perimetre_principal(db)):
+                if await refuser_pour_concentration(db, call_id, numero_id, s):
+                    continue
             # Lot 69 — Liluvine décroche automatiquement si les réglages le prévoient (toujours, après
             # N secondes sans réponse humaine, ou hors heures d'ouverture). Décision immédiate, appel
             # traité en arrière-plan : le webhook n'attend jamais. Prise atomique (« premier qui décroche »).

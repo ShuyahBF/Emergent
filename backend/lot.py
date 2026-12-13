@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "564"
-LOT_LIBELLE = "Concentration : après le refus d'un appel WhatsApp, Liluvine écrit à l'appelant le message prévu par la Concentration."
+LOT = "565"
+LOT_LIBELLE = "Concentration : le message écrit aux appelants WhatsApp refusés peut être réglé dans l'application Android Concentration."

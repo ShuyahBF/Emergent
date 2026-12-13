@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "565", "date": "2026-12-13",
+        "titre": "📱 Concentration : message des appelants réglé dans l'application",
+        "description": "Le message que Liluvine écrit à un appelant WhatsApp refusé se règle dans l'application Android Concentration ; il passe avant le texte de la Concentration de SAWALI.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "564", "date": "2026-12-13",
         "titre": "💬 Concentration : Liluvine répond à l'appelant refusé",
         "description": "Après le refus d'un appel WhatsApp, Liluvine écrit à l'appelant le message de la Concentration (une fois par heure et par appelant) ; le résultat est noté sur l'appel.",

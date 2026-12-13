@@ -80,3 +80,69 @@ def test_refus_impossible_chez_meta_l_appel_sonne_quand_meme(env, monkeypatch):
     assert lancer(db.wa_appels.find_one({"id": "wacid.C1"}))["statut"] == "sonne"
     a = lancer(db.wa_appels.find_one({"id": "wacid.C1"}))
     assert a["sdp_offre"] == "v=0"                               # toujours décrochable : l'offre n'est pas effacée
+
+
+# ---------------------------------------------------------------------------
+# Lot 564 — Liluvine écrit à l'appelant refusé
+# ---------------------------------------------------------------------------
+
+def _activer(db, texte="Je suis en réunion, je vous rappelle plus tard."):
+    prop = cl.proposition_concentration(texte, heures=2)
+    lancer(_creer(db, prop, texte))
+
+
+def _creer(db, prop, texte):
+    async def f():
+        toutes = await cl.charger(db)
+        toutes.append({"id": "c1", "statut": "active", "concentration": True, "texte_reponse": texte, "tenants": [], **prop})
+        await cl._enregistrer(db, toutes)
+    return f()
+
+
+def test_reponse_envoyee_a_l_appelant(env):
+    db, _ = env
+    lancer(db.wa_appels.insert_one({"id": "A1", "telephone": "22670000001"}))
+    _activer(db)
+    envoyes = []
+
+    async def envoyeur(tel, texte):
+        envoyes.append((tel, texte))
+        return {"ok": True}
+    assert lancer(aw.repondre_a_l_appelant(db, "A1", "22670000001", None, envoyeur)) == "envoyee"
+    assert envoyes == [("22670000001", "Je suis en réunion, je vous rappelle plus tard.")]
+    assert lancer(db.wa_appels.find_one({"id": "A1"}))["reponse_concentration"] == "envoyee"
+
+
+def test_une_seule_reponse_par_heure_et_par_appelant(env):
+    db, _ = env
+    lancer(db.wa_appels.insert_many([{"id": "A1", "telephone": "22670000001"}, {"id": "A2", "telephone": "22670000001"}]))
+    _activer(db)
+    envoyes = []
+
+    async def envoyeur(tel, texte):
+        envoyes.append(tel)
+        return {"ok": True}
+    lancer(aw.repondre_a_l_appelant(db, "A1", "22670000001", None, envoyeur))
+    assert lancer(aw.repondre_a_l_appelant(db, "A2", "22670000001", None, envoyeur)) == "ignoree"
+    assert len(envoyes) == 1
+
+
+def test_echec_d_envoi_note_sans_exception(env):
+    db, _ = env
+    lancer(db.wa_appels.insert_one({"id": "A1", "telephone": "22670000001"}))
+    _activer(db)
+
+    async def envoyeur(tel, texte):
+        raise RuntimeError("fenêtre de 24 h fermée")
+    assert lancer(aw.repondre_a_l_appelant(db, "A1", "22670000001", None, envoyeur)) == "echec"
+    assert "fenêtre" in lancer(db.wa_appels.find_one({"id": "A1"}))["reponse_concentration_detail"]
+
+
+def test_liste_noire_rien_envoye(env):
+    db, _ = env
+    lancer(db.wa_appels.insert_one({"id": "A1", "telephone": "22670000001"}))
+    _activer(db)
+
+    async def envoyeur(tel, texte):
+        return {"ok": False, "bloque": True}
+    assert lancer(aw.repondre_a_l_appelant(db, "A1", "22670000001", None, envoyeur)) == "ignoree"

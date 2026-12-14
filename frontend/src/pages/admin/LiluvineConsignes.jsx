@@ -7,7 +7,7 @@
 // Backend : GET/POST /api/admin/liluvine-consignes, POST …/interpreter, POST …/{id}/arreter.
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Check, MessageCircle, Monitor, Pause, Pencil, Play, RefreshCw, Save, Sparkles, StopCircle, Users, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, MessageCircle, Monitor, Pause, Pencil, Play, RefreshCw, Save, Sparkles, StopCircle, Ticket, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import { ListeClients, useClientsTenants } from "@/components/ListeClientsMulti";
@@ -165,6 +165,12 @@ export default function LiluvineConsignes() {
         <label className="text-sm font-semibold text-slate-800" htmlFor="consigne-texte">Votre consigne</label>
         <textarea id="consigne-texte" value={texte} onChange={(e) => setTexte(e.target.value)} rows={3} maxLength={1500}
           placeholder="Ex. : Ce matin, pour tout appel au sujet de RDV, informe que je ne suis pas disponible." className="w-full rounded-lg border border-slate-300 p-2 text-sm" data-testid="consigne-texte" />
+        {/* Lot 567 — aide : « @ticket » dans la consigne fait donner un numéro de ticket d'attente sur WhatsApp */}
+        <p className="flex items-start gap-1.5 text-xs text-slate-600" data-testid="consigne-aide-ticket">
+          <Ticket className="h-3.5 w-3.5 mt-0.5 shrink-0 text-sawali-blue" />
+          <span>Écrivez <b className="font-mono text-sawali-blue">@ticket</b> dans la consigne pour que Liluvine donne un numéro de ticket d'attente dans sa réponse WhatsApp (ex. #LLV-SAWALI-202603).
+            {/@ticket\b/i.test(texte) && <b className="text-emerald-700"> ✔ Cette consigne délivrera un ticket.</b>}</span>
+        </p>
         <div className="flex flex-wrap items-center gap-1">
           <BoutonDictee valeur={texte} onChange={setTexte} testid="consigne-dictee" />
           {EXEMPLES.map((e) => <button key={e} type="button" onClick={() => setTexte(e)} className="rounded-full border border-slate-300 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-50">{e.length > 62 ? `${e.slice(0, 60)}…` : e}</button>)}

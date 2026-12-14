@@ -3,11 +3,12 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { apiClient } from "@/lib/api";
 import { toast } from "sonner";
-import { ClipboardList, FileText, FileUp, Plus, Edit, Trash2, Copy, Globe, Lock, PlayCircle, Download, Share2, BarChart3, Database, Folder, Search, Settings as SettingsIcon, X, Star, Send } from "lucide-react";
+import { ClipboardList, FileJson, FileText, FileUp, Plus, Edit, Trash2, Copy, Globe, Lock, PlayCircle, Download, Share2, BarChart3, Database, Folder, Search, Settings as SettingsIcon, X, Star, Send } from "lucide-react";
 import ShareFormModal from "@/components/ShareFormModal";
 import EnvoisFormulaireModal from "@/components/EnvoisFormulaireModal";   // lot 42
 import FormsSurveysTabs from "@/components/FormsSurveysTabs";
 import ImportDocumentModal from "@/components/ImportDocumentModal";
+import ImportFichierFormulaireModal from "@/components/ImportFichierFormulaireModal";
 import FormulaireAutomatesPanel from "@/components/FormulaireAutomatesPanel";   // lot 371.3
 import { lireNouveautes, titrePuce } from "@/lib/nouveautesFormulaires";   // lot 41
 
@@ -31,6 +32,7 @@ export default function FormsList({ automates = false }) {
   const [catModalOpen, setCatModalOpen] = useState(false);
   // Lot 33 — « Créer depuis un document » (Word, Excel, PDF, photos)
   const [importOpen, setImportOpen] = useState(false);
+  const [importFichierOpen, setImportFichierOpen] = useState(false);   // lot 566 : import d'un fichier .json
   // Lot 41 — formulaires qui ont reçu des données non consultées : {id: nombre}
   const [nouveaux, setNouveaux] = useState({});
   const navigate = useNavigate();
@@ -147,6 +149,14 @@ export default function FormsList({ automates = false }) {
           data-testid="form-import-doc-btn"
         >
           <FileUp className="h-4 w-4" /> Créer depuis un document
+        </button>
+        {/* Lot 566 — reprendre un formulaire décrit dans un fichier .json (sans IA) */}
+        <button
+          onClick={() => setImportFichierOpen(true)}
+          className="inline-flex items-center gap-2 rounded-lg ring-1 ring-sawali-blue/40 text-sawali-blue px-4 py-2 text-sm hover:bg-sawali-blue/5"
+          data-testid="form-import-fichier-btn"
+        >
+          <FileJson className="h-4 w-4" /> Importer un formulaire (fichier)
         </button>
         {automates && (
           <button
@@ -335,6 +345,10 @@ export default function FormsList({ automates = false }) {
       {importOpen && (
         <ImportDocumentModal cible="formulaire" lienEditeur={(id) => `/portal/forms/${id}/edit`}
           onClose={() => { setImportOpen(false); load(); }} />
+      )}
+
+      {importFichierOpen && (
+        <ImportFichierFormulaireModal onClose={() => { setImportFichierOpen(false); load(); }} />
       )}
 
       {createOpen && (

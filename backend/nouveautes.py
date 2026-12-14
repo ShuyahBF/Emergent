@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "566", "date": "2026-12-14",
+        "titre": "📥 Formulaires : importer un formulaire depuis un fichier",
+        "description": "Dans la page Formulaires, « Importer un formulaire (fichier) » reprend tel quel un formulaire décrit dans un fichier .json : aperçu, contrôle, puis brouillon privé ouvert dans l'éditeur.",
+        "lien": "/admin/forms",
+    },
+    {
         "lot": "565", "date": "2026-12-13",
         "titre": "📱 Concentration : message des appelants réglé dans l'application",
         "description": "Le message que Liluvine écrit à un appelant WhatsApp refusé se règle dans l'application Android Concentration ; il passe avant le texte de la Concentration de SAWALI.",

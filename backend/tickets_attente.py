@@ -1,4 +1,4 @@
-# tickets_attente.py — NUMÉROS DE TICKET D'ATTENTE donnés par Liluvine sur WhatsApp (lot 567).
+# tickets_attente.py — NUMÉROS DE TICKET D'ATTENTE donnés par Liluvine sur WhatsApp (lot 567) et PENDANT UN APPEL (lot 568).
 #
 # Quand une consigne active contient la chaîne « @ticket », Liluvine peut donner un numéro de ticket d'attente dans sa réponse WhatsApp :
 #   1. l'IA écrit exactement « @ticket » là où le numéro doit apparaître (elle n'invente jamais de numéro) ;
@@ -104,3 +104,79 @@ async def remplacer_dans_reponse(db, messages: List[str], bloc_consignes: str, p
         return appliquer(messages, await ticket_du_contact(db, phone_digits, scope_uid))
     except Exception:  # noqa: BLE001 — la réponse part quand même, sans numéro
         return retirer(messages)
+
+
+# =====================================================================================
+# Lot 568 — le même ticket PENDANT UN APPEL décroché par Liluvine
+# =====================================================================================
+# Au téléphone, l'IA écrit aussi « @ticket » ; le serveur met le vrai numéro, Liluvine le DIT caractère par caractère (« L L V, SAWALI, 2 0 2 6, 0 3 »),
+# puis le numéro est ÉCRIT à l'appelant par WhatsApp après l'appel (un numéro entendu se note mal). Le contact garde le même ticket que par message, toute la journée.
+
+INSTRUCTION_APPEL = ("\n\n[TICKET D'ATTENTE — une consigne ci-dessus contient « @ticket ». Là où le numéro de ticket doit être dit, écris EXACTEMENT @ticket "
+                     "(sans rien changer) : le système dira le vrai numéro à ta place et l'enverra aussi par écrit sur WhatsApp. N'invente JAMAIS de numéro de ticket.]")
+
+# Un numéro de ticket dans un texte (le « # » peut avoir été retiré par le nettoyage pour la voix)
+NUMERO = re.compile(r"#?LLV-([A-Z0-9]{1,12})-(\d{4})(\d{2,})")
+
+
+def forme_orale(code: str, annee: str, compteur: str) -> str:
+    """Numéro tel qu'une voix doit le dire : lettres et chiffres un à un, avec des pauses → « L L V, SAWALI, 2 0 2 6, 0 3 »."""
+    return f"L L V, {code}, {' '.join(annee)}, {' '.join(compteur)}"
+
+
+def pour_la_voix(texte: str) -> str:
+    """Remplace chaque numéro de ticket du texte par sa forme orale (le texte ÉCRIT de la transcription, lui, garde le numéro)."""
+    return NUMERO.sub(lambda m: forme_orale(m.group(1), m.group(2), m.group(3)), str(texte or ""))
+
+
+def message_ecrit(numero: str) -> str:
+    """Message WhatsApp envoyé à l'appelant après l'appel, pour qu'il garde son numéro par écrit."""
+    return f"🎫 Votre numéro de ticket d'attente : {numero}\nGardez-le : il vous sera demandé quand nous vous rappellerons. — Liluvine"
+
+
+async def remplacer_dans_appel(db, reponse: str, prompt: str, call_id: str) -> str:
+    """Point d'entrée de la réponse PARLÉE. Ne change rien si l'IA n'a pas écrit « @ticket ».
+    Un numéro n'est délivré que si le prompt de l'appel porte INSTRUCTION_APPEL (= une consigne active contient « @ticket ») ; sinon le marqueur est retiré.
+    Le numéro délivré est noté sur l'appel (`wa_appels.ticket_attente`). Ne lève jamais d'exception."""
+    if not demande_ticket(reponse):
+        return reponse
+    if INSTRUCTION_APPEL not in (prompt or ""):
+        return retirer([reponse])[0]
+    try:
+        appel = await db.wa_appels.find_one({"id": call_id}, {"_id": 0, "telephone": 1, "client_id": 1}) or {}
+        tel = re.sub(r"\D", "", str(appel.get("telephone") or ""))
+        if not tel:
+            return retirer([reponse])[0]
+        numero = await ticket_du_contact(db, tel, appel.get("client_id") or "")
+        await db.wa_appels.update_one({"id": call_id}, {"$set": {"ticket_attente": numero}})
+        return appliquer([reponse], numero)[0]
+    except Exception:  # noqa: BLE001 — l'appel continue, sans numéro
+        return retirer([reponse])[0]
+
+
+async def ecrire_a_l_appelant(db, call_id: str, envoyeur=None) -> str:
+    """Après l'appel : envoie par WhatsApp le ticket dit pendant l'appel. `envoyeur(tel, texte)` injectable pour les tests.
+    Le résultat est noté sur l'appel (`ticket_attente_envoi` : envoye / echec / bloque). Ne lève jamais d'exception. Rend l'état ("" = aucun ticket)."""
+    etat = ""
+    try:
+        appel = await db.wa_appels.find_one({"id": call_id}, {"_id": 0, "telephone": 1, "ticket_attente": 1}) or {}
+        tel, numero = re.sub(r"\D", "", str(appel.get("telephone") or "")), appel.get("ticket_attente")
+        if not tel or not numero:
+            return ""
+        if envoyeur is None:
+            import consignes_masse as cm
+            envoyeur = cm.envoyeurs_serveur()[0]               # même envoi que les consignes ; la liste noire WhatsApp est respectée
+        retour = await envoyeur(tel, message_ecrit(numero))
+        if isinstance(retour, dict) and retour.get("bloque"):
+            etat = "bloque"
+        elif isinstance(retour, dict) and retour.get("ok") is False:
+            etat = "echec"
+        else:
+            etat = "envoye"
+    except Exception:  # noqa: BLE001 — ex. fenêtre de 24 h fermée chez Meta : noté, jamais propagé
+        etat = "echec"
+    try:
+        await db.wa_appels.update_one({"id": call_id}, {"$set": {"ticket_attente_envoi": etat}})
+    except Exception:  # noqa: BLE001
+        pass
+    return etat

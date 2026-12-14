@@ -563,6 +563,14 @@ _attach_import_formulaire(
     next_form_number=_next_form_number, slugify_code=_slugify_code, is_admin_like=_is_admin_or_superviseur,
 )
 
+# Lot 566 — « Importer un formulaire (fichier) » : définition JSON contrôlée puis créée en brouillon, sans IA
+# (routes/import_fichier_formulaire.py).
+from routes.import_fichier_formulaire import attach_import_fichier_formulaire_routes as _attach_import_fichier_formulaire  # noqa: E402
+_attach_import_fichier_formulaire(
+    api=api, db=db, get_current_user=_utilisateur_formulaires, uuid_fn=_uuid,
+    next_form_number=_next_form_number, slugify_code=_slugify_code,
+)
+
 # Lot 36 — Commande WhatsApp « !formulaire » (Liluvine) : document ou photo → formulaire
 # privé, tarif selon le type de client, paiement Mobile Money, puis mise en ligne avec un
 # lien crypté de saisie et un lien crypté des réponses (routes/liluvine_formulaire.py).

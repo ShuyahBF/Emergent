@@ -963,7 +963,7 @@ class Conversation:
             return True
         piste, mesures = self.piste, self.mesures
         self.transcription.append(tour("liluvine", texte, self.debut, _maintenant()))
-        # Lot 568 — la transcription garde le numéro de ticket ÉCRIT ; la voix le dit caractère par caractère
+        # Lot 568 — la transcription garde le numéro de ticket ÉCRIT ; la voix ne dit que le nombre qui suit l'année (lot 569)
         import tickets_attente as _tickets
         morceaux = decouper_phrases(_tickets.pour_la_voix(texte))
         piste.debut_reponse()
@@ -1051,6 +1051,9 @@ class Conversation:
                 # Lot 568 — « @ticket » écrit par l'IA → vrai numéro de ticket d'attente (ou retiré si aucune consigne ne le prévoit)
                 import tickets_attente as _tickets
                 reponse = await _tickets.remplacer_dans_appel(self.db, reponse, prompt, self.call_id)
+                if _tickets.NUMERO.search(reponse):
+                    # Lot 569 — le texte complet, avec le numéro ENTIER, part tout de suite par WhatsApp (tâche de fond : la voix n'attend pas)
+                    _lancer(_tickets.ecrire_a_l_appelant(self.db, self.call_id))
             except Exception:  # noqa: BLE001
                 logger.warning("[liluvine_decroche] réponse IA impossible", exc_info=True)
                 reponse, marque = TEXTE_ERREUR, "erreur"
@@ -1129,7 +1132,7 @@ async def _cloturer(db, s: Dict[str, Any], cfg: Dict[str, Any], appel: Dict[str,
                            "resultat": "répondu par Liluvine", "maj": _maintenant().isoformat()}
     doc = await db.wa_appels.find_one({"id": call_id}, {"_id": 0, "statut": 1, "duree_s": 1, "ticket_attente": 1}) or {}
     if doc.get("ticket_attente"):
-        # Lot 568 — ticket d'attente dit pendant l'appel : rappelé dans le résumé, puis écrit à l'appelant par WhatsApp (tâche de fond, règle 7)
+        # Lot 568 — ticket d'attente dit pendant l'appel : rappelé dans le résumé ; écrit à l'appelant par WhatsApp s'il ne l'a pas déjà été pendant l'appel (tâche de fond, règle 7)
         resume = f"{resume} Ticket d'attente donné : {doc['ticket_attente']}."
         maj["liluvine"]["resume"] = resume
         import tickets_attente as _tickets

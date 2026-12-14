@@ -109,8 +109,8 @@ async def remplacer_dans_reponse(db, messages: List[str], bloc_consignes: str, p
 # =====================================================================================
 # Lot 568 — le même ticket PENDANT UN APPEL décroché par Liluvine
 # =====================================================================================
-# Au téléphone, l'IA écrit aussi « @ticket » ; le serveur met le vrai numéro, Liluvine le DIT caractère par caractère (« L L V, SAWALI, 2 0 2 6, 0 3 »),
-# puis le numéro est ÉCRIT à l'appelant par WhatsApp après l'appel (un numéro entendu se note mal). Le contact garde le même ticket que par message, toute la journée.
+# Au téléphone, l'IA écrit aussi « @ticket » ; le serveur met le vrai numéro, Liluvine ne DIT que le nombre qui suit l'année (« 3 » pour #LLV-SAWALI-202603, lot 569),
+# et le texte complet, avec le numéro ENTIER, est ÉCRIT à l'appelant par WhatsApp pendant l'appel (un numéro entendu se note mal). Le contact garde le même ticket que par message, toute la journée.
 
 INSTRUCTION_APPEL = ("\n\n[TICKET D'ATTENTE — une consigne ci-dessus contient « @ticket ». Là où le numéro de ticket doit être dit, écris EXACTEMENT @ticket "
                      "(sans rien changer) : le système dira le vrai numéro à ta place et l'enverra aussi par écrit sur WhatsApp. N'invente JAMAIS de numéro de ticket.]")
@@ -120,17 +120,22 @@ NUMERO = re.compile(r"#?LLV-([A-Z0-9]{1,12})-(\d{4})(\d{2,})")
 
 
 def forme_orale(code: str, annee: str, compteur: str) -> str:
-    """Numéro tel qu'une voix doit le dire : lettres et chiffres un à un, avec des pauses → « L L V, SAWALI, 2 0 2 6, 0 3 »."""
-    return f"L L V, {code}, {' '.join(annee)}, {' '.join(compteur)}"
+    """Lot 569 — au téléphone, Liluvine ne dit que le NOMBRE qui suit l'année (« #LLV-SAWALI-202603 » → « 3 », « …2026104 » → « 104 ») :
+    le numéro entier était trop long à écouter. Le numéro ENTIER part par écrit sur WhatsApp (ecrire_a_l_appelant)."""
+    return str(int(compteur))
 
 
 def pour_la_voix(texte: str) -> str:
-    """Remplace chaque numéro de ticket du texte par sa forme orale (le texte ÉCRIT de la transcription, lui, garde le numéro)."""
+    """Remplace chaque numéro de ticket du texte par sa forme orale (le texte ÉCRIT de la transcription, lui, garde le numéro entier)."""
     return NUMERO.sub(lambda m: forme_orale(m.group(1), m.group(2), m.group(3)), str(texte or ""))
 
 
-def message_ecrit(numero: str) -> str:
-    """Message WhatsApp envoyé à l'appelant après l'appel, pour qu'il garde son numéro par écrit."""
+def message_ecrit(numero: str, texte: str = "") -> str:
+    """Message WhatsApp envoyé à l'appelant pendant l'appel : le TEXTE COMPLET de ce que Liluvine vient de dire, avec le numéro de ticket EN ENTIER
+    (lot 569 : l'appelant peut ne pas avoir compris la réponse vocale). Sans texte : une phrase simple qui porte le numéro."""
+    texte = re.sub(r"\s+", " ", str(texte or "")).strip()
+    if texte and numero in texte:
+        return f"🎫 {texte}"
     return f"🎫 Votre numéro de ticket d'attente : {numero}\nGardez-le : il vous sera demandé quand nous vous rappellerons. — Liluvine"
 
 
@@ -148,25 +153,29 @@ async def remplacer_dans_appel(db, reponse: str, prompt: str, call_id: str) -> s
         if not tel:
             return retirer([reponse])[0]
         numero = await ticket_du_contact(db, tel, appel.get("client_id") or "")
-        await db.wa_appels.update_one({"id": call_id}, {"$set": {"ticket_attente": numero}})
-        return appliquer([reponse], numero)[0]
+        dit = appliquer([reponse], numero)[0]
+        # le texte complet de la réponse est gardé sur l'appel : il est écrit à l'appelant par WhatsApp (ecrire_a_l_appelant)
+        await db.wa_appels.update_one({"id": call_id}, {"$set": {"ticket_attente": numero, "ticket_attente_texte": dit[:1000]}})
+        return dit
     except Exception:  # noqa: BLE001 — l'appel continue, sans numéro
         return retirer([reponse])[0]
 
 
 async def ecrire_a_l_appelant(db, call_id: str, envoyeur=None) -> str:
-    """Après l'appel : envoie par WhatsApp le ticket dit pendant l'appel. `envoyeur(tel, texte)` injectable pour les tests.
+    """Dès que le ticket est dit (lot 569 ; filet de sécurité à la fin de l'appel) : écrit à l'appelant, par WhatsApp, le texte complet avec le numéro entier. `envoyeur(tel, texte)` injectable pour les tests.
     Le résultat est noté sur l'appel (`ticket_attente_envoi` : envoye / echec / bloque). Ne lève jamais d'exception. Rend l'état ("" = aucun ticket)."""
     etat = ""
     try:
-        appel = await db.wa_appels.find_one({"id": call_id}, {"_id": 0, "telephone": 1, "ticket_attente": 1}) or {}
+        appel = await db.wa_appels.find_one({"id": call_id}, {"_id": 0, "telephone": 1, "ticket_attente": 1, "ticket_attente_texte": 1, "ticket_attente_envoi": 1}) or {}
+        if appel.get("ticket_attente_envoi") == "envoye":      # un seul message écrit par appel, même si Liluvine redit le ticket
+            return "envoye"
         tel, numero = re.sub(r"\D", "", str(appel.get("telephone") or "")), appel.get("ticket_attente")
         if not tel or not numero:
             return ""
         if envoyeur is None:
             import consignes_masse as cm
             envoyeur = cm.envoyeurs_serveur()[0]               # même envoi que les consignes ; la liste noire WhatsApp est respectée
-        retour = await envoyeur(tel, message_ecrit(numero))
+        retour = await envoyeur(tel, message_ecrit(numero, appel.get("ticket_attente_texte") or ""))
         if isinstance(retour, dict) and retour.get("bloque"):
             etat = "bloque"
         elif isinstance(retour, dict) and retour.get("ok") is False:

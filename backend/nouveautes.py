@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "567", "date": "2026-12-14",
+        "titre": "🎫 Consignes à Liluvine : numéro de ticket d'attente",
+        "description": "Écrivez « @ticket » dans une consigne : Liluvine donne dans sa réponse WhatsApp un numéro de ticket d'attente (#LLV-SAWALI-202603), qui avance d'un pas aléatoire à chaque nouveau contact.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "566", "date": "2026-12-14",
         "titre": "📥 Formulaires : importer un formulaire depuis un fichier",
         "description": "Dans la page Formulaires, « Importer un formulaire (fichier) » reprend tel quel un formulaire décrit dans un fichier .json : aperçu, contrôle, puis brouillon privé ouvert dans l'éditeur.",

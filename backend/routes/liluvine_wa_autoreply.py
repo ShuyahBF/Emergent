@@ -1475,6 +1475,10 @@ async def autoreply_to_inbound(
     _deja_envoyee = False
     if _bloc_consignes:
         sys_text = _consignes_en_dernier(sys_text, _bloc_consignes)
+        # Lot 567 — une consigne active contient « @ticket » : l'IA écrit @ticket là où le numéro doit apparaître, le serveur le remplace avant l'envoi
+        import tickets_attente as _tickets
+        if _tickets.demande_ticket(_bloc_consignes):
+            sys_text += _tickets.INSTRUCTION_WHATSAPP
         # Lot 544 — le contact répond APRÈS avoir reçu le texte de la consigne : son message est « le message laissé », pas une première prise de contact
         try:
             from consignes_liluvine import consigne_deja_envoyee as _deja, formulations_actives as _formul, ETAT_DEJA_ENVOYE as _ETAT
@@ -1690,6 +1694,13 @@ async def autoreply_to_inbound(
             from consignes_liluvine import decouper_selon_formulation as _decouper_formulation, formulations_actives as _formulations_actives
             messages_a_envoyer = _decouper_formulation(messages_a_envoyer[0], await _formulations_actives(db, scope_uid))
             logger.info("[wa_autoreply] consigne : %d message(s) à envoyer", len(messages_a_envoyer))
+    # Lot 567 — ticket d'attente : « @ticket » écrit par l'IA devient un vrai numéro (#LLV-SAWALI-202603), le même pour ce contact toute la journée.
+    # Fait ICI, juste avant l'envoi : le texte gardé dans l'historique est celui que le contact a réellement reçu.
+    import tickets_attente as _tickets_envoi
+    _avant_ticket = messages_a_envoyer
+    messages_a_envoyer = await _tickets_envoi.remplacer_dans_reponse(db, messages_a_envoyer, _bloc_consignes, phone_digits, scope_uid)
+    if messages_a_envoyer != _avant_ticket:
+        logger.info("[wa_autoreply] ticket d'attente : marqueur @ticket traité dans la réponse")
     final_text = "\n\n".join(messages_a_envoyer) + (f"\n\n{signature}" if signature else "")
 
     # Send via Meta Graph API

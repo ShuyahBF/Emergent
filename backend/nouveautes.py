@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "568", "date": "2026-12-14",
+        "titre": "🎫 Ticket d'attente : aussi pendant un appel",
+        "description": "Avec « @ticket » dans une consigne, Liluvine donne aussi le numéro de ticket pendant un appel : elle le dit caractère par caractère, puis l'écrit à l'appelant sur WhatsApp. Même ticket que par message dans la journée.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "567", "date": "2026-12-14",
         "titre": "🎫 Consignes à Liluvine : numéro de ticket d'attente",
         "description": "Écrivez « @ticket » dans une consigne : Liluvine donne dans sa réponse WhatsApp un numéro de ticket d'attente (#LLV-SAWALI-202603), qui avance d'un pas aléatoire à chaque nouveau contact.",

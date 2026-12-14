@@ -632,11 +632,25 @@ async def prompt_de_l_appel(db, s: Dict[str, Any], appel: Dict[str, Any]) -> str
         u = await db.users.find_one({"id": contact["client_id"]}, {"_id": 0, "company": 1, "full_name": 1}) or {}
         plateforme = u.get("company") or u.get("full_name")
     consignes = "" if not ligne or ligne.get("principale") else (ligne.get("complement_prompt") or "")
-    return assembler_prompt(base, contact_nom=(contact or {}).get("name") or appel.get("contact_nom"),
+    # Lot 568 — une consigne active contient « @ticket » : Liluvine peut donner le numéro de ticket d'attente pendant l'appel (tickets_attente.py)
+    suite_ticket = ""
+    try:
+        import tickets_attente as _tickets
+        from consignes_liluvine import pour_prompt as _consignes_actives
+        if _tickets.demande_ticket(await _consignes_actives(db, appel.get("client_id") or "")):
+            suite_ticket = _tickets.INSTRUCTION_APPEL
+    except Exception:  # noqa: BLE001 — l'appel continue sans ticket
+        suite_ticket = ""
+    return suite_ticket_apres(assembler_prompt(base, contact_nom=(contact or {}).get("name") or appel.get("contact_nom"),
                             telephone=appel.get("telephone") or "", plateforme=plateforme, ligne=ligne,
                             connaissances=connaissances, consignes_ligne=consignes,
                             transfert=reglages_decroche(s)["transfert_actif"],
-                            max_mots=reglages_decroche(s)["max_mots"], directives=reglages_decroche(s)["directives"])
+                            max_mots=reglages_decroche(s)["max_mots"], directives=reglages_decroche(s)["directives"]), suite_ticket)
+
+
+def suite_ticket_apres(prompt: str, suite: str) -> str:
+    """Lot 568 — ajoute à la FIN du prompt de l'appel l'instruction du ticket d'attente (vide = prompt inchangé)."""
+    return prompt + suite
 
 
 # ---------------------------------------------------------------------------
@@ -949,7 +963,9 @@ class Conversation:
             return True
         piste, mesures = self.piste, self.mesures
         self.transcription.append(tour("liluvine", texte, self.debut, _maintenant()))
-        morceaux = decouper_phrases(texte)
+        # Lot 568 — la transcription garde le numéro de ticket ÉCRIT ; la voix le dit caractère par caractère
+        import tickets_attente as _tickets
+        morceaux = decouper_phrases(_tickets.pour_la_voix(texte))
         piste.debut_reponse()
 
         async def producteur():
@@ -1032,6 +1048,9 @@ class Conversation:
                 reponse, marque = analyser_reponse(rep.get("texte") or "")
                 # Lot 70 — style oral : pas de seconde salutation, une seule question à la fois
                 reponse = limiter_mots(style_telephone(reponse, deja_salue=any(x["qui"] == "liluvine" for x in transcription)), cfg["max_mots"])
+                # Lot 568 — « @ticket » écrit par l'IA → vrai numéro de ticket d'attente (ou retiré si aucune consigne ne le prévoit)
+                import tickets_attente as _tickets
+                reponse = await _tickets.remplacer_dans_appel(self.db, reponse, prompt, self.call_id)
             except Exception:  # noqa: BLE001
                 logger.warning("[liluvine_decroche] réponse IA impossible", exc_info=True)
                 reponse, marque = TEXTE_ERREUR, "erreur"
@@ -1108,7 +1127,13 @@ async def _cloturer(db, s: Dict[str, Any], cfg: Dict[str, Any], appel: Dict[str,
                "qualite_audio": mesures.get("qualite_audio")}
     maj: Dict[str, Any] = {"liluvine": journal, "repondu_par": NOM_LILUVINE, "decroche_par_nom": NOM_LILUVINE,
                            "resultat": "répondu par Liluvine", "maj": _maintenant().isoformat()}
-    doc = await db.wa_appels.find_one({"id": call_id}, {"_id": 0, "statut": 1, "duree_s": 1}) or {}
+    doc = await db.wa_appels.find_one({"id": call_id}, {"_id": 0, "statut": 1, "duree_s": 1, "ticket_attente": 1}) or {}
+    if doc.get("ticket_attente"):
+        # Lot 568 — ticket d'attente dit pendant l'appel : rappelé dans le résumé, puis écrit à l'appelant par WhatsApp (tâche de fond, règle 7)
+        resume = f"{resume} Ticket d'attente donné : {doc['ticket_attente']}."
+        maj["liluvine"]["resume"] = resume
+        import tickets_attente as _tickets
+        _lancer(_tickets.ecrire_a_l_appelant(db, call_id))
     if doc.get("statut") in ("en_cours", "decroche"):
         # Le webhook « terminate » de Meta n'est pas encore arrivé : durée mesurée par le serveur
         maj.update({"statut": "termine", "duree_s": duree_s, "fin": _maintenant().isoformat()})

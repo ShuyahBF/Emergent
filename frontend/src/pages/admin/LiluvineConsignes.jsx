@@ -168,7 +168,7 @@ export default function LiluvineConsignes() {
         {/* Lot 567 — aide : « @ticket » dans la consigne fait donner un numéro de ticket d'attente sur WhatsApp et pendant un appel (lot 568) */}
         <p className="flex items-start gap-1.5 text-xs text-slate-600" data-testid="consigne-aide-ticket">
           <Ticket className="h-3.5 w-3.5 mt-0.5 shrink-0 text-sawali-blue" />
-          <span>Écrivez <b className="font-mono text-sawali-blue">@ticket</b> dans la consigne pour que Liluvine donne un numéro de ticket d'attente dans sa réponse WhatsApp ou pendant un appel (ex. #LLV-SAWALI-202603). Par appel, elle le dit caractère par caractère puis l'écrit à l'appelant sur WhatsApp.
+          <span>Écrivez <b className="font-mono text-sawali-blue">@ticket</b> dans la consigne pour que Liluvine donne un numéro de ticket d'attente dans sa réponse WhatsApp ou pendant un appel (ex. #LLV-SAWALI-202603). Par appel, elle ne dit que le nombre final (« 3 ») et écrit aussitôt à l'appelant, sur WhatsApp, le texte complet avec le numéro entier.
             {/@ticket\b/i.test(texte) && <b className="text-emerald-700"> ✔ Cette consigne délivrera un ticket.</b>}</span>
         </p>
         <div className="flex flex-wrap items-center gap-1">

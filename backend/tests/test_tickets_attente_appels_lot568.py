@@ -22,10 +22,10 @@ def _go(coro):
     return asyncio.run(coro)
 
 
-def test_forme_orale_caractere_par_caractere():
-    # La voix dit les lettres et les chiffres un à un ; le texte écrit garde le numéro
-    assert ta.pour_la_voix("Votre ticket est #LLV-SAWALI-202603.") == "Votre ticket est L L V, SAWALI, 2 0 2 6, 0 3."
-    assert ta.pour_la_voix("ticket LLV-ALBARKA-2026104, merci") == "ticket L L V, ALBARKA, 2 0 2 6, 1 0 4, merci"   # « # » déjà retiré, compteur à 3 chiffres
+def test_forme_orale_nombre_seul():
+    # Lot 569 : la voix ne dit que le nombre qui suit l'année
+    assert ta.pour_la_voix("Votre ticket est #LLV-SAWALI-202603.") == "Votre ticket est 3."
+    assert ta.pour_la_voix("ticket LLV-ALBARKA-2026104, merci") == "ticket 104, merci"   # « # » déjà retiré, compteur à 3 chiffres
     assert ta.pour_la_voix("Bonjour, rappelez-nous demain.") == "Bonjour, rappelez-nous demain."
 
 
@@ -90,7 +90,7 @@ def test_le_ticket_est_ecrit_a_l_appelant_apres_l_appel():
         etats.append(await ta.ecrire_a_l_appelant(db, "a4", refus))
         return etats, envois, (await db.wa_appels.find_one({"id": "a4"}))["ticket_attente_envoi"]
     etats, envois, note = _go(essai())
-    assert etats == ["envoye", "", "echec"] and note == "echec"
+    assert etats == ["envoye", "", "envoye"] and note == "envoye"      # lot 569 : un seul message écrit par appel
     assert len(envois) == 1 and envois[0][0] == TEL and "#LLV-SAWALI-202603" in envois[0][1]
 
 
@@ -103,7 +103,7 @@ def test_le_style_telephone_garde_le_marqueur_puis_la_voix_l_epelle():
     dit = ld.nettoyer_pour_voix(ta.appliquer([texte], "#LLV-SAWALI-202603")[0])
     assert "LLV-SAWALI-202603" in dit
     phrases = ld.decouper_phrases(ta.pour_la_voix(dit))
-    assert any("L L V, SAWALI, 2 0 2 6, 0 3" in p for p in phrases)
+    assert any("ticket d'attente est 3," in p for p in phrases) and not any("LLV" in p for p in phrases)
 
 
 def test_prompt_de_l_appel_porte_l_instruction_seulement_si_demandee():
@@ -111,3 +111,30 @@ def test_prompt_de_l_appel_porte_l_instruction_seulement_si_demandee():
     assert ld.suite_ticket_apres("Base", ta.INSTRUCTION_APPEL).endswith(ta.INSTRUCTION_APPEL)
     assert ld.suite_ticket_apres("Base", "") == "Base"
     assert "@ticket" in ta.INSTRUCTION_APPEL
+
+
+def test_lot569_le_texte_complet_avec_le_numero_entier_est_ecrit_a_l_appelant():
+    async def essai():
+        db = _db()
+        envois = []
+
+        async def envoyeur(tel, texte):
+            envois.append(texte)
+            return {"ok": True}
+        await db.wa_appels.insert_one({"id": "a6", "telephone": TEL, "client_id": ""})
+        dit = await ta.remplacer_dans_appel(db, "Nous sommes occupés. Votre numéro de ticket est @ticket, gardez-le.", "x" + ta.INSTRUCTION_APPEL, "a6")
+        await ta.ecrire_a_l_appelant(db, "a6", envoyeur)
+        return dit, envois
+    dit, envois = _go(essai())
+    assert envois == ["🎫 " + dit] and re.search(r"#LLV-SAWALI-\d{6,}", envois[0])
+
+
+def test_lot569_envoi_refuse_note_en_echec():
+    async def essai():
+        db = _db()
+
+        async def refus(tel, texte):
+            raise RuntimeError("fenêtre de 24 h fermée")
+        await db.wa_appels.insert_one({"id": "a7", "telephone": TEL, "ticket_attente": "#LLV-SAWALI-202603"})
+        return await ta.ecrire_a_l_appelant(db, "a7", refus), (await db.wa_appels.find_one({"id": "a7"}))["ticket_attente_envoi"]
+    assert _go(essai()) == ("echec", "echec")

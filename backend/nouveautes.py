@@ -18,6 +18,13 @@
 
 NOUVEAUTES = [
     {
+        "lot": "574",
+        "date": "2026-12-15",
+        "titre": "Configurateur de coûts : export et import",
+        "description": "Boutons « Exporter » et « Importer » : catégories, éléments et coûts s'échangent par fichier, y compris avec ALBARKA ; à l'import, une ligne dont l'intitulé existe déjà est conservée.",
+        "rubrique": "🧮 Configurateur de coûts",
+    },
+    {
         "lot": "573",
         "date": "2026-12-15",
         "titre": "Configurateur de coûts : choix du client destinataire",

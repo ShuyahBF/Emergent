@@ -288,3 +288,64 @@ def test_refuse_aux_autres_comptes(client):
         assert client.post(f"{BASE}/ensembles", json={}).status_code == 403
     for route in cc.router.routes:
         assert cc.acces in [d.call for d in route.dependant.dependencies], route.path
+
+
+# ───────────────────────── Lot 574 — export et import ─────────────────────────
+
+# Fichier tel qu'ALBARKA l'exporte (même format) : 1 scénario, 2 éléments, 2 catégories
+FICHIER_ALBARKA = {"format": "configurateur-couts", "version": 1, "origine": "ALBARKA", "categories": ["Connexion", "Matériel de terrain"],
+                   "scenarios": [{"numero": 1, "nom": "Scénario 1", "marge": 25, "mois": 24, "agents": 3, "clients": 60, "pieces": 3000, "lignes": [
+                       {"categorie": "Matériel de terrain", "intitule": "Scanner", "quantite": 9, "prix_revient": 1, "periodicite": "unique", "base": "agent"},
+                       {"categorie": "Connexion", "intitule": "Forfait Internet mobile", "quantite": 1, "prix_revient": 15000, "periodicite": "mensuel", "base": "agent"}]}]}
+
+
+def test_export_puis_import_d_une_plateforme_a_l_autre(client):
+    """L'export donne catégories, éléments et coûts ; à l'import, un intitulé déjà présent est conservé tel quel,
+    un élément nouveau est ajouté ; un scénario vide reprend aussi la marge et la durée du fichier."""
+    ens = _nouvel(client)
+    client.put(BASE, params={"ensemble": ens, "scenario": 1}, json=CORPS)
+    export = client.get(f"{BASE}/export", params={"ensemble": ens})
+    assert export.status_code == 200 and "attachment" in export.headers["content-disposition"]
+    fichier = export.json()
+    assert fichier["format"] == "configurateur-couts" and fichier["origine"] == "SAWALI" and len(fichier["scenarios"]) == 3
+    assert set(fichier["scenarios"][0]["lignes"][0]) == {"categorie", "intitule", "quantite", "prix_revient", "periodicite", "base"}
+    assert fichier["categories"] == ["Hébergement", "Matériel"]
+    # Import du fichier d'ALBARKA dans le scénario A déjà rempli : « Scanner » existe → conservé ; le forfait est ajouté
+    r = client.post(f"{BASE}/import", params={"ensemble": ens}, json=FICHIER_ALBARKA)
+    assert r.status_code == 200, r.text
+    assert r.json()["import"] == {"ajoutees": 1, "conservees": 1, "categories": 2}
+    config = r.json()["configuration"]
+    scanner = next(x for x in config["lignes"] if x["intitule"] == "Scanner")
+    assert (scanner["categorie"], scanner["quantite"], scanner["prix_revient"]) == ("Matériel", 1, 300000)
+    assert len(config["lignes"]) == len(LIGNES) + 1 and config["marge"] == 20 and config["mois"] == 12     # réglages conservés
+    assert {"Connexion", "Matériel de terrain"} <= {c["nom"] for c in r.json()["categories"]}
+    # Second import identique : plus rien à ajouter
+    assert client.post(f"{BASE}/import", params={"ensemble": ens}, json=FICHIER_ALBARKA).json()["import"] == {"ajoutees": 0, "conservees": 2, "categories": 0}
+    # Ensemble neuf (3 scénarios vides) : le scénario A reprend lignes, marge, durée et hypothèses du fichier
+    neuf = _nouvel(client)
+    config = client.post(f"{BASE}/import", params={"ensemble": neuf}, json=FICHIER_ALBARKA).json()["configuration"]
+    assert (len(config["lignes"]), config["marge"], config["mois"], config["agents"], config["pieces"]) == (2, 25, 24, 3, 3000)
+    # Le fichier exporté de SAWALI se réimporte tel quel dans un autre ensemble
+    autre = _nouvel(client)
+    assert client.post(f"{BASE}/import", params={"ensemble": autre}, json=client.get(f"{BASE}/export", params={"ensemble": ens}).json()).json()["import"]["ajoutees"] == len(LIGNES) + 1
+
+
+def test_import_refuse_ensemble_valide_fichier_etranger_et_autre_societe(client):
+    """Un devis validé ne reçoit plus rien (409) mais s'exporte ; fichier inconnu refusé (422) ; le superviseur
+    n'exporte ni n'importe dans un ensemble émis par une autre société (404)."""
+    ens = _nouvel(client)
+    client.put(BASE, params={"ensemble": ens, "scenario": 1}, json=CORPS)
+    assert client.post(f"{BASE}/import", params={"ensemble": ens}, json={"format": "autre"}).status_code == 422
+    mauvais = {**FICHIER_ALBARKA, "scenarios": [{"numero": 1, "lignes": [{"categorie": "X", "intitule": "Y", "periodicite": "annuel"}]}]}
+    assert client.post(f"{BASE}/import", params={"ensemble": ens}, json=mauvais).status_code == 422
+    client.post(f"{BASE}/ensembles/{ens}/valider")
+    assert client.post(f"{BASE}/import", params={"ensemble": ens}, json=FICHIER_ALBARKA).status_code == 409
+    assert client.get(f"{BASE}/export", params={"ensemble": ens}).status_code == 200
+    client.qui["compte"] = SUPERVISEUR
+    assert client.get(f"{BASE}/export", params={"ensemble": ens}).status_code == 404
+    assert client.post(f"{BASE}/import", params={"ensemble": ens}, json=FICHIER_ALBARKA).status_code == 404
+    # Dans SON ensemble, l'import alimente les catégories de SA société seulement
+    sien = client.post(f"{BASE}/ensembles", json={"client_id": "c2"}).json()["ensemble"]["id"]
+    assert client.post(f"{BASE}/import", params={"ensemble": sien}, json=FICHIER_ALBARKA).json()["import"]["ajoutees"] == 2
+    client.qui["compte"] = ADMIN
+    assert "Connexion" not in [c["nom"] for c in client.get(BASE, params={"ensemble": ens}).json()["categories"]]

@@ -287,20 +287,20 @@ export default function ConfigurateurCouts({ parametrage = false }) {
   };
 
   // Lot 574 — Import : le fichier choisi est lu puis envoyé au serveur, qui AJOUTE les éléments nouveaux à l'ensemble ouvert.
-  // Un élément dont l'intitulé existe déjà dans le scénario est conservé tel quel (rien n'est écrasé).
+  // Un élément dont l'intitulé existe déjà dans le scénario est MIS À JOUR : intitulé gardé, autres champs repris du fichier.
   const importer = async (fichier) => {
     if (!fichier) return;
     let contenu;
     try { contenu = JSON.parse(await fichier.text()); } catch { toast.error("Ce fichier n'est pas un export du configurateur"); return; }
     const nb = (contenu.scenarios || []).reduce((n, x) => n + (x.lignes || []).length, 0);
-    if (!window.confirm(`Importer « ${fichier.name} » (origine : ${contenu.origine || "inconnue"}, ${nb} ligne(s)) dans cet ensemble ? Les lignes dont l'intitulé existe déjà sont conservées telles quelles ; seules les lignes nouvelles sont ajoutées.`)) return;
+    if (!window.confirm(`Importer « ${fichier.name} » (origine : ${contenu.origine || "inconnue"}, ${nb} ligne(s)) dans cet ensemble ? Les lignes dont l'intitulé existe déjà sont MISES À JOUR (catégorie, quantité, prix de revient… repris du fichier) ; les lignes nouvelles sont ajoutées.`)) return;
     setOccupe(true);
     const attente = toast.loading("Import en cours…");
     try {
       const { data } = await apiClient.post("/admin/configurateur-couts/import", contenu, { params: { ...base, scenario } });
       setCalculServeur(data.calcul); setConfig(data.configuration); recevoir(data); setModifie(false);
       const r = data.import || {};
-      toast.success(`Import terminé : ${r.ajoutees || 0} ligne(s) ajoutée(s), ${r.conservees || 0} conservée(s), ${r.categories || 0} catégorie(s) nouvelle(s)`, { id: attente });
+      toast.success(`Import terminé : ${r.ajoutees || 0} ligne(s) ajoutée(s), ${r.mises_a_jour || 0} mise(s) à jour, ${r.inchangees || 0} inchangée(s), ${r.categories || 0} catégorie(s) nouvelle(s)`, { id: attente });
     } catch (e) { toast.error(extractError(e, "Import impossible"), { id: attente }); } finally { setOccupe(false); }
   };
 
@@ -364,7 +364,7 @@ export default function ConfigurateurCouts({ parametrage = false }) {
           <Button size="sm" variant="outline" disabled={modifie || occupe} title={modifie ? "Enregistrez d'abord : l'export reprend le chiffrage enregistré" : "Télécharger les catégories, éléments et coûts des 3 scénarios"} onClick={exporter} data-testid="configurateur-exporter"><Download className="w-4 h-4 mr-1" /> Exporter</Button>
           )}
           {editable && (
-          <label className={`inline-flex items-center rounded-md border border-slate-300 bg-white px-3 h-9 text-sm font-medium ${modifie || occupe ? "opacity-50 pointer-events-none" : "cursor-pointer hover:bg-slate-50"}`} title={modifie ? "Enregistrez d'abord vos changements" : "Importer un fichier exporté de SAWALI ou d'ALBARKA : les intitulés déjà présents sont conservés"}>
+          <label className={`inline-flex items-center rounded-md border border-slate-300 bg-white px-3 h-9 text-sm font-medium ${modifie || occupe ? "opacity-50 pointer-events-none" : "cursor-pointer hover:bg-slate-50"}`} title={modifie ? "Enregistrez d'abord vos changements" : "Importer un fichier exporté de SAWALI ou d'ALBARKA : les lignes dont l'intitulé existe déjà sont mises à jour"}>
             <Upload className="w-4 h-4 mr-1" /> Importer
             <input type="file" accept="application/json,.json" className="hidden" disabled={modifie || occupe} onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; importer(f); }} data-testid="configurateur-importer" />
           </label>

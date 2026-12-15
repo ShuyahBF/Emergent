@@ -118,14 +118,16 @@ def test_valider_numerote_et_verrouille(client):
     assert client.get(BASE, params={"ensemble": ens, "scenario": 1}).json()["configuration"]["nom"] == "Essentiel"
 
 
-def test_compteur_par_client_et_par_annee(client):
-    """Le deuxième ensemble validé du même client prend 002 ; un autre client repart de 001 avec son code."""
-    numeros = []
-    for client_id in ("interne", "interne", "c1", "c2"):
+def test_numero_au_code_de_la_societe_emettrice(client):
+    """Lot 573 : le numéro porte le code de la société ÉMETTRICE, quel que soit le client destinataire ; le compteur
+    suit ce code. L'administrateur émet pour SAWALI (SAWALI2S), le superviseur pour son entreprise (YENNENGA)."""
+    def valider_pour(client_id):
         ens = _nouvel(client, client_id)
         client.put(BASE, params={"ensemble": ens, "scenario": 3}, json=CORPS)
-        numeros.append(client.post(f"{BASE}/ensembles/{ens}/valider").json()["ensemble"]["numero"])
-    assert numeros == [f"{ANNEE}SCNR-SAWALI2S-001", f"{ANNEE}SCNR-SAWALI2S-002", f"{ANNEE}SCNR-YENNENGA-001", f"{ANNEE}SCNR-PHARMACIEDUC-001"]
+        return client.post(f"{BASE}/ensembles/{ens}/valider").json()["ensemble"]["numero"]
+    assert [valider_pour(c) for c in ("interne", "c1", "c2")] == [f"{ANNEE}SCNR-SAWALI2S-00{n}" for n in (1, 2, 3)]
+    client.qui["compte"] = SUPERVISEUR
+    assert [valider_pour(c) for c in ("c2", "c1")] == [f"{ANNEE}SCNR-YENNENGA-001", f"{ANNEE}SCNR-YENNENGA-002"]
 
 
 def test_liste_des_ensembles_et_suppression_d_un_brouillon(client):
@@ -196,7 +198,7 @@ def test_categories_communes(client):
     ens = _nouvel(client)
     client.put(BASE, params={"ensemble": ens, "scenario": 1}, json=CORPS)
     assert client.post(f"{BASE}/categories", json={"nom": "Formation"}).status_code == 200
-    assert client.post(f"{BASE}/categories", params={"client_id": "c2"}, json={"nom": "Autre client"}).status_code == 200   # liste d'un AUTRE client
+    assert client.post(f"{BASE}/categories", params={"societe": "c2"}, json={"nom": "Autre société"}).status_code == 200   # liste d'une AUTRE société
     assert client.post(f"{BASE}/categories", json={"nom": "formation "}).status_code == 409
     noms = {c["nom"]: c["lignes"] for c in client.get(BASE, params={"ensemble": ens}).json()["categories"]}
     assert noms == {"Formation": 0, "Hébergement": 1, "Matériel": 1}
@@ -242,33 +244,38 @@ def test_page_a_imprimer(client):
     assert client.get(f"{BASE}/page", params={"ensemble": ens, "version": "x"}).status_code == 400
 
 
-def test_superviseur_cloisonne_a_son_entreprise(client):
-    """Le superviseur ne voit que SON entreprise : clients, ensembles, catégories ; il ne peut pas ouvrir ceux des autres."""
-    interne, autre = _nouvel(client), _nouvel(client, "c2")
-    client.put(BASE, params={"ensemble": autre, "scenario": 1}, json=CORPS)
+def test_superviseur_choisit_le_client_mais_ne_voit_que_sa_societe(client):
+    """Lot 573 : le superviseur choisit le client DESTINATAIRE dans toute la liste, mais ne voit que les ensembles,
+    prix de revient, marges et catégories émis par SA société."""
+    interne, admin_c2 = _nouvel(client), _nouvel(client, "c2")                # émis par SAWALI (administrateur)
+    client.put(BASE, params={"ensemble": admin_c2, "scenario": 1}, json=CORPS)
     client.qui["compte"] = SUPERVISEUR
-    assert [c["id"] for c in client.get(f"{BASE}/clients").json()["clients"]] == ["c1"]
-    # « Nouvel Ensemble » : toujours pour son entreprise, même s'il demande un autre client
-    r = client.post(f"{BASE}/ensembles", json={"client_id": "c2"}).json()
-    assert r["ensemble"]["client_id"] == "c1" and r["ensemble"]["client_nom"] == "Clinique Yennenga"
-    sien = r["ensemble"]["id"]
+    # Même liste de clients que les Suivis, sans « SAWALI (interne) »
+    assert [c["id"] for c in client.get(f"{BASE}/clients").json()["clients"]] == ["c1", "c2"]
+    assert client.post(f"{BASE}/ensembles", json={}).status_code == 400       # il doit choisir un client
+    # Il crée un ensemble DESTINÉ à c2, émis par sa société (c1)
+    r = client.post(f"{BASE}/ensembles", json={"client_id": "c2"}).json()["ensemble"]
+    assert (r["client_id"], r["client_nom"], r["societe_id"]) == ("c2", "Pharmacie du Centre-Ville & Fils", "c1")
+    sien = r["id"]
+    # Pour le client c2, il ne voit que le sien — pas celui que l'administrateur a émis pour le même client
     assert [e["id"] for e in client.get(f"{BASE}/ensembles", params={"client_id": "c2"}).json()["ensembles"]] == [sien]
-    # Les ensembles des autres sont introuvables pour lui (lecture, écriture, validation, graphique, impression, suppression)
-    for ens in (interne, autre):
+    for ens in (interne, admin_c2):
         assert client.get(BASE, params={"ensemble": ens}).status_code == 404
         assert client.put(BASE, params={"ensemble": ens}, json=CORPS).status_code == 404
         assert client.post(f"{BASE}/ensembles/{ens}/valider").status_code == 404
         assert client.get(f"{BASE}/graphique", params={"ensemble": ens}).status_code == 404
         assert client.get(f"{BASE}/page", params={"ensemble": ens}).status_code == 404
         assert client.delete(f"{BASE}/ensembles/{ens}").status_code == 404
-    # Ses catégories ne contiennent pas celles des autres clients, et il numérote avec SON code
+    # Ses catégories sont celles de SA société, même s'il en demande une autre
     assert client.get(BASE, params={"ensemble": sien}).json()["categories"] == []
     client.put(BASE, params={"ensemble": sien, "scenario": 1}, json=CORPS)
-    assert client.post(f"{BASE}/categories", params={"client_id": "c2"}, json={"nom": "Transport"}).status_code == 200
+    assert client.post(f"{BASE}/categories", params={"societe": "interne"}, json={"nom": "Transport"}).status_code == 200
     assert [c["nom"] for c in client.get(BASE, params={"ensemble": sien}).json()["categories"]] == ["Hébergement", "Matériel", "Transport"]
-    assert client.post(f"{BASE}/ensembles/{sien}/valider").json()["ensemble"]["numero"] == f"{ANNEE}SCNR-YENNENGA-001"
+    # L'administrateur voit tout : les deux ensembles destinés à c2, et ses catégories n'ont pas reçu « Transport »
     client.qui["compte"] = ADMIN
-    assert "Transport" not in [c["nom"] for c in client.get(BASE, params={"ensemble": autre}).json()["categories"]]
+    assert {e["id"] for e in client.get(f"{BASE}/ensembles", params={"client_id": "c2"}).json()["ensembles"]} == {sien, admin_c2}
+    assert "Transport" not in [c["nom"] for c in client.get(BASE, params={"ensemble": admin_c2}).json()["categories"]]
+    assert "Transport" in [c["nom"] for c in client.get(BASE, params={"ensemble": sien}).json()["categories"]]
 
 
 def test_refuse_aux_autres_comptes(client):

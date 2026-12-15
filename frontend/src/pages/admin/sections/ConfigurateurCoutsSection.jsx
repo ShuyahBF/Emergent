@@ -9,11 +9,11 @@ export default function ConfigurateurCoutsSection() {
   return (
     <div className="space-y-3" data-testid="section-configurateur-couts">
       <p className="text-sm text-slate-600">
-        Trois scénarios de devis (A, B, C) par client. « Nouvel Ensemble » crée 3 scénarios vides ; « Valider Scénarios » les
+        Trois scénarios de devis (A, B, C) par client destinataire, choisi dans la liste des clients. « Nouvel Ensemble » crée 3 scénarios vides ; « Valider Scénarios » les
         enregistre et les numérote (ex. 2026SCNR-SAWALI2S-001A, 001B, 001C) : ils ne sont alors plus modifiables.
       </p>
       <p className="text-sm text-slate-600">
-        Accès : administrateur et superviseur, depuis la barre latérale. Le superviseur ne voit que les scénarios de son entreprise.
+        Accès : administrateur et superviseur, depuis la barre latérale. Le superviseur ne voit que les scénarios émis par son entreprise ; le numéro porte le code de l'entreprise émettrice.
       </p>
       <Link to="/portal/configurateur-couts" className="inline-flex items-center gap-2 rounded-md bg-[#0E1F3D] px-3 py-2 text-sm font-semibold text-white hover:bg-[#16305c]">
         <Calculator className="h-4 w-4" /> Ouvrir le configurateur de coûts

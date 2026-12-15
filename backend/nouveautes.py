@@ -18,6 +18,13 @@
 
 NOUVEAUTES = [
     {
+        "lot": "573",
+        "date": "2026-12-15",
+        "titre": "Configurateur de coûts : choix du client destinataire",
+        "description": "Le superviseur choisit le client à qui s'adresse le devis (même liste que les Suivis) ; il ne voit que les devis émis par son entreprise, numérotés au code de celle-ci.",
+        "rubrique": "🧮 Configurateur de coûts",
+    },
+    {
         "lot": "572",
         "date": "2026-12-15",
         "titre": "Configurateur de coûts : superviseur limité à son entreprise",

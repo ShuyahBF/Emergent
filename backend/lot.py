@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "573"
-LOT_LIBELLE = "Configurateur de coûts : le superviseur choisit le client destinataire du devis dans la liste des clients ; il ne voit que les devis émis par son entreprise, numérotés à son code."
+LOT = "574"
+LOT_LIBELLE = "Configurateur de coûts : export et import des catégories, éléments et coûts (fichier commun avec ALBARKA) ; à l'import, un intitulé déjà présent est conservé."

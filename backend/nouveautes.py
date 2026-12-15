@@ -18,6 +18,13 @@
 
 NOUVEAUTES = [
     {
+        "lot": "571",
+        "date": "2026-12-15",
+        "titre": "Configurateur de coûts : tous les clients pour le superviseur",
+        "description": "Le superviseur choisit désormais le client dans la liste et gère les scénarios de tous les clients, comme l'administrateur.",
+        "rubrique": "🧮 Configurateur de coûts",
+    },
+    {
         "lot": "570",
         "date": "2026-12-15",
         "titre": "Configurateur de coûts : scénarios de devis par client",

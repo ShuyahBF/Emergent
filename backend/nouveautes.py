@@ -18,6 +18,13 @@
 
 NOUVEAUTES = [
     {
+        "lot": "575",
+        "date": "2026-12-15",
+        "titre": "Configurateur de coûts : l'import met à jour les lignes",
+        "description": "À l'import, une ligne dont l'intitulé existe déjà est mise à jour : son intitulé est gardé, ses autres champs (catégorie, quantité, prix de revient…) prennent les valeurs du fichier.",
+        "rubrique": "🧮 Configurateur de coûts",
+    },
+    {
         "lot": "574",
         "date": "2026-12-15",
         "titre": "Configurateur de coûts : export et import",

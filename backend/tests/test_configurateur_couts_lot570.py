@@ -300,8 +300,8 @@ FICHIER_ALBARKA = {"format": "configurateur-couts", "version": 1, "origine": "AL
 
 
 def test_export_puis_import_d_une_plateforme_a_l_autre(client):
-    """L'export donne catégories, éléments et coûts ; à l'import, un intitulé déjà présent est conservé tel quel,
-    un élément nouveau est ajouté ; un scénario vide reprend aussi la marge et la durée du fichier."""
+    """L'export donne catégories, éléments et coûts ; à l'import, un intitulé déjà présent est MIS À JOUR (intitulé gardé,
+    autres champs repris du fichier), un élément nouveau est ajouté ; un scénario vide reprend aussi marge et durée du fichier."""
     ens = _nouvel(client)
     client.put(BASE, params={"ensemble": ens, "scenario": 1}, json=CORPS)
     export = client.get(f"{BASE}/export", params={"ensemble": ens})
@@ -310,17 +310,17 @@ def test_export_puis_import_d_une_plateforme_a_l_autre(client):
     assert fichier["format"] == "configurateur-couts" and fichier["origine"] == "SAWALI" and len(fichier["scenarios"]) == 3
     assert set(fichier["scenarios"][0]["lignes"][0]) == {"categorie", "intitule", "quantite", "prix_revient", "periodicite", "base"}
     assert fichier["categories"] == ["Hébergement", "Matériel"]
-    # Import du fichier d'ALBARKA dans le scénario A déjà rempli : « Scanner » existe → conservé ; le forfait est ajouté
+    # Import du fichier d'ALBARKA dans le scénario A déjà rempli : « Scanner » existe → mis à jour ; le forfait est ajouté
     r = client.post(f"{BASE}/import", params={"ensemble": ens}, json=FICHIER_ALBARKA)
     assert r.status_code == 200, r.text
-    assert r.json()["import"] == {"ajoutees": 1, "conservees": 1, "categories": 2}
+    assert r.json()["import"] == {"ajoutees": 1, "mises_a_jour": 1, "inchangees": 0, "categories": 2}
     config = r.json()["configuration"]
     scanner = next(x for x in config["lignes"] if x["intitule"] == "Scanner")
-    assert (scanner["categorie"], scanner["quantite"], scanner["prix_revient"]) == ("Matériel", 1, 300000)
+    assert (scanner["categorie"], scanner["quantite"], scanner["prix_revient"]) == ("Matériel de terrain", 9, 1)
     assert len(config["lignes"]) == len(LIGNES) + 1 and config["marge"] == 20 and config["mois"] == 12     # réglages conservés
     assert {"Connexion", "Matériel de terrain"} <= {c["nom"] for c in r.json()["categories"]}
     # Second import identique : plus rien à ajouter
-    assert client.post(f"{BASE}/import", params={"ensemble": ens}, json=FICHIER_ALBARKA).json()["import"] == {"ajoutees": 0, "conservees": 2, "categories": 0}
+    assert client.post(f"{BASE}/import", params={"ensemble": ens}, json=FICHIER_ALBARKA).json()["import"] == {"ajoutees": 0, "mises_a_jour": 0, "inchangees": 2, "categories": 0}
     # Ensemble neuf (3 scénarios vides) : le scénario A reprend lignes, marge, durée et hypothèses du fichier
     neuf = _nouvel(client)
     config = client.post(f"{BASE}/import", params={"ensemble": neuf}, json=FICHIER_ALBARKA).json()["configuration"]

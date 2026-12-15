@@ -18,6 +18,13 @@
 
 NOUVEAUTES = [
     {
+        "lot": "577",
+        "date": "2026-12-16",
+        "titre": "Configurateur de coûts : importer sans ensemble ouvert",
+        "description": "Bouton « Importer » à côté de « Nouvel Ensemble » : il crée un ensemble pour le client choisi et y importe le fichier exporté (SAWALI ou ALBARKA) en un seul geste.",
+        "rubrique": "🧮 Configurateur de coûts",
+    },
+    {
         "lot": "576",
         "date": "2026-12-15",
         "titre": "Configurateur de coûts : pictogrammes Exporter / Importer",

@@ -304,6 +304,32 @@ export default function ConfigurateurCouts({ parametrage = false }) {
     } catch (e) { toast.error(extractError(e, "Import impossible"), { id: attente }); } finally { setOccupe(false); }
   };
 
+  // Lot 577 — Import SANS ensemble ouvert (ou sur un devis validé) : un seul geste crée un nouvel ensemble pour le client
+  // choisi puis y importe le fichier. Les deux appels se suivent forcément : l'import a besoin de l'ensemble créé.
+  const importerNouvel = async (fichier) => {
+    if (!fichier || !quitter()) return;
+    let contenu;
+    try { contenu = JSON.parse(await fichier.text()); } catch { toast.error("Ce fichier n'est pas un export du configurateur"); return; }
+    const nb = (contenu.scenarios || []).reduce((n, x) => n + (x.lignes || []).length, 0);
+    if (!window.confirm(`Créer un nouvel ensemble et y importer « ${fichier.name} » (origine : ${contenu.origine || "inconnue"}, ${nb} ligne(s)) ?`)) return;
+    setOccupe(true);
+    const attente = toast.loading("Import en cours…");
+    let cree = "";
+    try {
+      const { data: nouveau } = await apiClient.post("/admin/configurateur-couts/ensembles", { client_id: clientId });
+      cree = nouveau.ensemble.id;
+      const { data } = await apiClient.post("/admin/configurateur-couts/import", contenu, { params: { ensemble: cree, scenario: 1 } });
+      setModifie(false);
+      await lireEnsembles(clientId, cree);
+      const r = data.import || {};
+      toast.success(`Nouvel ensemble créé et import terminé : ${r.ajoutees || 0} ligne(s) ajoutée(s), ${r.categories || 0} catégorie(s) nouvelle(s)`, { id: attente });
+    } catch (e) {
+      // Fichier refusé après la création : l'ensemble vide créé reste affiché (il se supprime par la corbeille)
+      if (cree) await lireEnsembles(clientId, cree).catch(() => {});
+      toast.error(extractError(e, "Import impossible"), { id: attente });
+    } finally { setOccupe(false); }
+  };
+
   // Impression : la page HTML vient du serveur (donc du chiffrage ENREGISTRÉ) et s'ouvre dans un nouvel onglet
   const imprimer = async (version) => {
     const attente = toast.loading("Préparation de la page à imprimer en cours…");
@@ -393,6 +419,13 @@ export default function ConfigurateurCouts({ parametrage = false }) {
         </label>
         <div className="boutons-distincts flex flex-wrap items-center gap-2">
           {parametrage && <Button size="sm" className="bg-[#0E1F3D] hover:bg-[#16305c] text-white" disabled={occupe} onClick={nouvelEnsemble} title="Créer 3 scénarios vides (A, B, C) pour ce client" data-testid="configurateur-nouvel-ensemble"><FolderPlus className="w-4 h-4 mr-1" /> Nouvel Ensemble</Button>}
+          {/* Lot 577 — sans ensemble ouvert (ou devis validé) : importer crée un nouvel ensemble et y charge le fichier */}
+          {parametrage && (!ensemble || verrouille) && (
+          <label className={`inline-flex items-center rounded-md border border-slate-300 bg-white px-3 h-9 text-sm font-medium ${occupe ? "opacity-50 pointer-events-none" : "cursor-pointer hover:bg-slate-50"}`} title="Créer un nouvel ensemble et y importer un fichier exporté de SAWALI ou d'ALBARKA">
+            <Download className="w-4 h-4 mr-1" /> Importer
+            <input type="file" accept="application/json,.json" className="hidden" disabled={occupe} onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; importerNouvel(f); }} data-testid="configurateur-importer-nouvel" />
+          </label>
+          )}
           {parametrage && ensemble && !verrouille && <Button size="sm" className="bg-[#1E90FF] hover:bg-[#1877d6] text-white" disabled={occupe || modifie} onClick={validerEnsemble} title={modifie ? "Enregistrez d'abord le scénario en cours" : "Enregistrer et numéroter les 3 scénarios (ils ne seront plus modifiables)"} data-testid="configurateur-valider"><BadgeCheck className="w-4 h-4 mr-1" /> Valider Scénarios</Button>}
           {parametrage && ensemble && !verrouille && <button type="button" className="p-2 rounded hover:bg-red-50 text-red-700 disabled:opacity-40" disabled={occupe} onClick={supprimerEnsemble} title="Supprimer cet ensemble en brouillon" aria-label="Supprimer cet ensemble en brouillon" data-testid="configurateur-supprimer-ensemble"><Trash2 className="w-4 h-4" /></button>}
         </div>
@@ -408,7 +441,7 @@ export default function ConfigurateurCouts({ parametrage = false }) {
       {/* Aucun ensemble pour ce client : on invite à en créer un */}
       {ensembles && !ensembles.length && (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-muted-foreground" data-testid="configurateur-vide">
-          Aucun ensemble de scénarios pour ce client.{parametrage ? " « Nouvel Ensemble » crée 3 scénarios vides." : ""}
+          Aucun ensemble de scénarios pour ce client.{parametrage ? " « Nouvel Ensemble » crée 3 scénarios vides ; « Importer » crée un ensemble à partir d'un fichier exporté (SAWALI ou ALBARKA)." : ""}
         </div>
       )}
       {ensembleId && !config && <div className="p-6 text-sm text-muted-foreground">Patientez…</div>}

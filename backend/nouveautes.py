@@ -18,6 +18,13 @@
 
 NOUVEAUTES = [
     {
+        "lot": "572",
+        "date": "2026-12-15",
+        "titre": "Configurateur de coûts : superviseur limité à son entreprise",
+        "description": "Le superviseur ne voit que les scénarios, marges et prix de revient de sa propre entreprise ; l'administrateur garde tous les clients.",
+        "rubrique": "🧮 Configurateur de coûts",
+    },
+    {
         "lot": "571",
         "date": "2026-12-15",
         "titre": "Configurateur de coûts : tous les clients pour le superviseur",

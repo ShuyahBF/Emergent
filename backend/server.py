@@ -1280,7 +1280,7 @@ from routes.pispi import router as _pispi_router  # noqa: E402
 api.include_router(_pispi_router)
 
 # Lot 570 — Configurateur de coûts : ensembles de 3 scénarios de devis par client, numérotés à la validation
-# (2026SCNR-<code client>-001A / B / C), graphiques comparés ; administrateur et superviseur, sur tous les clients (lot 571) : routes/configurateur_couts.py.
+# (2026SCNR-<code client>-001A / B / C), graphiques comparés ; administrateur et superviseur (celui-ci cloisonné à son entreprise) : routes/configurateur_couts.py.
 from routes.configurateur_couts import router as _configurateur_couts_router  # noqa: E402
 api.include_router(_configurateur_couts_router)
 

@@ -1,5 +1,5 @@
 """Lot 570 — configurateur de coûts de SAWALI : ensembles de 3 scénarios par client, numérotation à la validation,
-verrouillage, copie, catégories, graphiques, consultation sans prix de revient, droits (administrateur et superviseur). MongoDB simulé (mongomock_motor).
+verrouillage, copie, catégories, graphiques, consultation sans prix de revient, droits (administrateur et superviseur cloisonné). MongoDB simulé (mongomock_motor).
 Lancer : cd backend && MONGO_URL=mongodb://localhost:1 DB_NAME=test python -m pytest tests/test_configurateur_couts_lot570.py -q
 """
 from __future__ import annotations
@@ -242,22 +242,33 @@ def test_page_a_imprimer(client):
     assert client.get(f"{BASE}/page", params={"ensemble": ens, "version": "x"}).status_code == 400
 
 
-def test_superviseur_voit_tous_les_clients(client):
-    """Lot 571 : le superviseur a le même accès que l'administrateur, sur tous les clients."""
+def test_superviseur_cloisonne_a_son_entreprise(client):
+    """Le superviseur ne voit que SON entreprise : clients, ensembles, catégories ; il ne peut pas ouvrir ceux des autres."""
     interne, autre = _nouvel(client), _nouvel(client, "c2")
     client.put(BASE, params={"ensemble": autre, "scenario": 1}, json=CORPS)
-    liste_admin = client.get(f"{BASE}/clients").json()
     client.qui["compte"] = SUPERVISEUR
-    assert client.get(f"{BASE}/clients").json() == liste_admin
-    assert [e["id"] for e in client.get(f"{BASE}/ensembles", params={"client_id": "c2"}).json()["ensembles"]] == [autre]
-    assert client.get(BASE, params={"ensemble": interne}).status_code == 200
-    assert client.get(BASE, params={"ensemble": autre}).json()["calcul"]["global"]["total"] == 1_368_000
-    # Il crée et valide pour le client qu'il choisit, avec le code de CE client
-    nouveau = client.post(f"{BASE}/ensembles", json={"client_id": "c2"}).json()["ensemble"]
-    assert nouveau["client_id"] == "c2"
-    assert client.post(f"{BASE}/ensembles/{autre}/valider").json()["ensemble"]["numero"] == f"{ANNEE}SCNR-PHARMACIEDUC-001"
+    assert [c["id"] for c in client.get(f"{BASE}/clients").json()["clients"]] == ["c1"]
+    # « Nouvel Ensemble » : toujours pour son entreprise, même s'il demande un autre client
+    r = client.post(f"{BASE}/ensembles", json={"client_id": "c2"}).json()
+    assert r["ensemble"]["client_id"] == "c1" and r["ensemble"]["client_nom"] == "Clinique Yennenga"
+    sien = r["ensemble"]["id"]
+    assert [e["id"] for e in client.get(f"{BASE}/ensembles", params={"client_id": "c2"}).json()["ensembles"]] == [sien]
+    # Les ensembles des autres sont introuvables pour lui (lecture, écriture, validation, graphique, impression, suppression)
+    for ens in (interne, autre):
+        assert client.get(BASE, params={"ensemble": ens}).status_code == 404
+        assert client.put(BASE, params={"ensemble": ens}, json=CORPS).status_code == 404
+        assert client.post(f"{BASE}/ensembles/{ens}/valider").status_code == 404
+        assert client.get(f"{BASE}/graphique", params={"ensemble": ens}).status_code == 404
+        assert client.get(f"{BASE}/page", params={"ensemble": ens}).status_code == 404
+        assert client.delete(f"{BASE}/ensembles/{ens}").status_code == 404
+    # Ses catégories ne contiennent pas celles des autres clients, et il numérote avec SON code
+    assert client.get(BASE, params={"ensemble": sien}).json()["categories"] == []
+    client.put(BASE, params={"ensemble": sien, "scenario": 1}, json=CORPS)
     assert client.post(f"{BASE}/categories", params={"client_id": "c2"}, json={"nom": "Transport"}).status_code == 200
-    assert "Transport" in [c["nom"] for c in client.get(BASE, params={"ensemble": nouveau["id"]}).json()["categories"]]
+    assert [c["nom"] for c in client.get(BASE, params={"ensemble": sien}).json()["categories"]] == ["Hébergement", "Matériel", "Transport"]
+    assert client.post(f"{BASE}/ensembles/{sien}/valider").json()["ensemble"]["numero"] == f"{ANNEE}SCNR-YENNENGA-001"
+    client.qui["compte"] = ADMIN
+    assert "Transport" not in [c["nom"] for c in client.get(BASE, params={"ensemble": autre}).json()["categories"]]
 
 
 def test_refuse_aux_autres_comptes(client):

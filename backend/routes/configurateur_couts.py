@@ -16,11 +16,15 @@ FORMULE (donnée par le propriétaire) :  Coût = Prix de revient × (1 + marge 
 Une ligne est « unique » (investissement de départ) ou « mensuelle » (récurrent). Sa quantité est comptée telle quelle
 (« fixe »), PAR agent, PAR client ou POUR 1 000 pièces par mois (hypothèses du scénario).
 
-DROITS (décisions du propriétaire, 15/12/2026) : ADMINISTRATEUR et SUPERVISEUR ont le même accès, sur TOUS les
-clients (« Ouvrir tous les clients », lot 571) ; tout autre compte est refusé (403).
+DROITS (consignes du propriétaire, 15/12/2026 : « accessible pour le moment à l'administrateur et au superviseur » ;
+« il ne doit voir que les scénarios, marges, prix de revient de sa propre entreprise » — lot 572, après le lot 571 qui
+avait ouvert tous les clients au superviseur par erreur de lecture) :
+  - ADMINISTRATEUR de SAWALI : choisit le client (ou « SAWALI (interne) ») et gère tous les ensembles ;
+  - SUPERVISEUR (compte principal d'un client) : seulement les ensembles et les catégories de SON entreprise ;
+  - tout autre compte : refusé (403).
 
 ROUTES (toutes sous /api/admin/configurateur-couts) :
-  GET    /clients                         clients proposés dans la liste déroulante (+ SAWALI interne)
+  GET    /clients                         clients proposés dans la liste déroulante (+ SAWALI interne) ; superviseur : le sien seulement
   GET    /ensembles?client_id=            ensembles d'un client (brouillons et validés)
   POST   /ensembles                       « Nouvel Ensemble » : 3 scénarios vides            {client_id}
   POST   /ensembles/{id}/valider          « Valider Scénarios » : numérote et verrouille
@@ -248,9 +252,11 @@ async def acces(user: dict = Depends(get_current_user)) -> dict:
 
 
 def perimetre(user: dict, client_id: Optional[str]) -> str:
-    """Client sur lequel le compte travaille : celui demandé, « interne » par défaut. Lot 571 : administrateur et
-    superviseur choisissent tous deux parmi TOUS les clients."""
-    return client_id or CLIENT_INTERNE
+    """Client sur lequel le compte travaille. L'administrateur prend le client demandé (« interne » par défaut) ;
+    le superviseur est TOUJOURS ramené à sa propre entreprise, quoi qu'il demande."""
+    if user.get("role") == "admin":
+        return client_id or CLIENT_INTERNE
+    return user.get("parent_client_id") or user.get("id") or ""
 
 
 # ───────────────────────── Accès aux données ─────────────────────────
@@ -290,8 +296,11 @@ def _nom_client(fiche: Optional[Dict[str, Any]]) -> str:
 
 
 async def lire_ensemble(ensemble: str, user: dict) -> Dict[str, Any]:
-    """Un ensemble par son identifiant ; 404 s'il n'existe pas."""
+    """Un ensemble par son identifiant ; 404 s'il n'existe pas OU s'il appartient à un autre client que celui du
+    superviseur (même réponse : on ne révèle pas qu'il existe)."""
     doc = await db.configurateur_couts_ensembles.find_one({"id": ensemble}, {"_id": 0})
+    if doc and user.get("role") != "admin" and doc.get("client_id") != perimetre(user, None):
+        doc = None
     if not doc:
         raise HTTPException(status_code=404, detail="Ensemble de scénarios introuvable")
     return doc
@@ -429,8 +438,11 @@ IdClient = Query(default=CLIENT_INTERNE, max_length=80)
 
 @router.get("/clients")
 async def clients(user: dict = Depends(acces)):
-    """Clients proposés dans la liste déroulante : comptes PRINCIPAUX (pas les comptes rattachés), triés par nom,
-    précédés de « SAWALI (interne) ». Même liste pour l'administrateur et le superviseur (lot 571)."""
+    """Clients proposés dans la liste déroulante. Administrateur : comptes PRINCIPAUX (pas les comptes rattachés),
+    triés par nom, précédés de « SAWALI (interne) ». Superviseur : sa propre entreprise seulement."""
+    if user.get("role") != "admin":
+        fiche = await _client(perimetre(user, None))
+        return {"clients": [{"id": fiche["id"], "nom": _nom_client(fiche), "code": code_du_client(fiche)}]}
     fiches = await db.users.find({"role": {"$in": ["client", "superviseur"]}},
                                  {"_id": 0, "id": 1, "email": 1, "company": 1, "full_name": 1, "client_code": 1, "parent_client_id": 1}).to_list(5000)
     liste = [{"id": u["id"], "nom": _nom_client(u), "code": code_du_client(u)} for u in fiches

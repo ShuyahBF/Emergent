@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "575"
-LOT_LIBELLE = "Configurateur de coûts — import : une ligne dont l'intitulé existe déjà est mise à jour (intitulé gardé, autres champs repris du fichier)."
+LOT = "576"
+LOT_LIBELLE = "Configurateur de coûts : pictogrammes des boutons Exporter (flèche qui sort) et Importer (flèche qui entre) remis dans le bon sens."

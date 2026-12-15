@@ -18,6 +18,13 @@
 
 NOUVEAUTES = [
     {
+        "lot": "576",
+        "date": "2026-12-15",
+        "titre": "Configurateur de coûts : pictogrammes Exporter / Importer",
+        "description": "Les pictogrammes des boutons « Exporter » (flèche qui sort) et « Importer » (flèche qui entre) sont remis dans le bon sens.",
+        "rubrique": "🧮 Configurateur de coûts",
+    },
+    {
         "lot": "575",
         "date": "2026-12-15",
         "titre": "Configurateur de coûts : l'import met à jour les lignes",

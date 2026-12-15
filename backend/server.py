@@ -1279,6 +1279,11 @@ api.include_router(_connexions_ip_router)
 from routes.pispi import router as _pispi_router  # noqa: E402
 api.include_router(_pispi_router)
 
+# Lot 570 — Configurateur de coûts : ensembles de 3 scénarios de devis par client, numérotés à la validation
+# (2026SCNR-<code client>-001A / B / C), graphiques comparés ; administrateur et superviseur (celui-ci cloisonné à son entreprise) : routes/configurateur_couts.py.
+from routes.configurateur_couts import router as _configurateur_couts_router  # noqa: E402
+api.include_router(_configurateur_couts_router)
+
 
 @app.on_event("startup")
 async def _index_connexions_ip():

@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "569"
-LOT_LIBELLE = "Ticket d'attente par appel : Liluvine ne dit que le nombre final et écrit aussitôt à l'appelant, sur WhatsApp, le texte complet avec le numéro entier."
+LOT = "570"
+LOT_LIBELLE = "Configurateur de coûts : 3 scénarios de devis par client, numérotés à la validation (2026SCNR-SAWALI2S-001A / B / C), graphiques comparés, pour l'administrateur et le superviseur (barre latérale) ; onglet actif mis en valeur partout."

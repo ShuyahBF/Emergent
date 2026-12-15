@@ -387,3 +387,35 @@ table thead td {
 :root:not([data-carte-filet="aucun"]) :is(div, section, article, aside, details, figure, form, fieldset, label):is([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"], [class*="rounded-3xl"], [class*="rounded-md"])[class*="ring-sawali-blue-light/"] { --tw-ring-color: var(--brand-primary-light, #2BA4FF) !important; }
 :root:not([data-carte-filet="aucun"]) :is(div, section, article, aside, details, figure, form, fieldset, label):is([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"], [class*="rounded-3xl"], [class*="rounded-md"])[class*="border-brand/"] { border-color: var(--brand-primary, #1E90FF) !important; }
 :root:not([data-carte-filet="aucun"]) :is(div, section, article, aside, details, figure, form, fieldset, label):is([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"], [class*="rounded-3xl"], [class*="rounded-md"])[class*="ring-brand/"] { --tw-ring-color: var(--brand-primary, #1E90FF) !important; }
+
+
+/* ───────── Onglets : onglet ACTIF mis en valeur (règle du propriétaire, 15/12/2026, lot 570) ─────────
+   Sur TOUS les onglets de SAWALI (composant Tabs et tout bouton role="tab") : l'onglet actif SEUL a un fond
+   bleu marine, un texte blanc en gras et un petit trait de couleur sous son texte ; les autres restent sobres.
+   Un onglet est actif s'il porte aria-selected="true" ou data-state="active". */
+[role="tab"][aria-selected="true"],
+[role="tab"][data-state="active"] {
+  position: relative;
+  background-color: #0A1E3D !important;      /* bleu marine */
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  border-color: transparent !important;       /* plus de filet sur toute la largeur : seul le trait sous le texte reste */
+  border-radius: 6px 6px 0 0;
+}
+/* Texte et pictogrammes de l'onglet actif : blancs, même s'ils portaient une couleur */
+[role="tab"][aria-selected="true"] :is(span, svg, strong, small),
+[role="tab"][data-state="active"] :is(span, svg, strong, small) {
+  color: #ffffff !important;
+}
+/* Le petit trait de couleur, sous le texte de l'onglet actif seulement */
+[role="tab"][aria-selected="true"]::after,
+[role="tab"][data-state="active"]::after {
+  content: "";
+  position: absolute;
+  left: 0.85rem;
+  right: 0.85rem;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 1px;
+  background-color: #f6a35b;                  /* orange clair (ligne sélectionnée des tableaux) */
+}

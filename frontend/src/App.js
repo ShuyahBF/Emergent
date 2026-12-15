@@ -139,6 +139,7 @@ const AdminAccessLogs = paresseux(() => import("@/pages/admin/AdminAccessLogs"))
 const AdminApiTraces = paresseux(() => import("@/pages/admin/AdminApiTraces"));
 const AdminSmsDashboard = paresseux(() => import("@/pages/admin/AdminSmsDashboard"));
 const AdminHealthDashboard = paresseux(() => import("@/pages/admin/AdminHealthDashboard"));
+const ConfigurateurCouts = paresseux(() => import("@/pages/admin/ConfigurateurCouts"));   // Lot 570 : scénarios de devis par client (administrateur et superviseur)
 const AdminDbExplorer = paresseux(() => import("@/pages/admin/AdminDbExplorer"));
 const AdminFormations = paresseux(() => import("@/pages/admin/AdminFormations"));
 const AdminIntegrationLinks = paresseux(() => import("@/pages/admin/AdminIntegrationLinks"));
@@ -487,6 +488,8 @@ export default function App() {
             <Route path="planning" element={<Planning />} />
             <Route path="reponses-rdv" element={<ReponsesRdv />} />
             <Route path="meta" element={<MetaIntegration />} />
+            {/* Lot 570 — configurateur de coûts : sous /portal pour être atteint par le superviseur comme par l'administrateur */}
+            <Route path="configurateur-couts" element={<ConfigurateurCouts parametrage />} />
             <Route path="inbox" element={<UnifiedInbox />} />
             <Route path="catalog-stats" element={<CatalogStats />} />
             <Route path="payments/return" element={<PaymentReturn />} />

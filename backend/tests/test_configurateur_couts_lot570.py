@@ -1,0 +1,283 @@
+"""Lot 570 — configurateur de coûts de SAWALI : ensembles de 3 scénarios par client, numérotation à la validation,
+verrouillage, copie, catégories, graphiques, consultation sans prix de revient, droits (administrateur et superviseur cloisonné). MongoDB simulé (mongomock_motor).
+Lancer : cd backend && MONGO_URL=mongodb://localhost:1 DB_NAME=test python -m pytest tests/test_configurateur_couts_lot570.py -q
+"""
+from __future__ import annotations
+
+import os
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+mongomock_motor = pytest.importorskip("mongomock_motor")
+
+os.environ.setdefault("MONGO_URL", "mongodb://localhost:1")
+os.environ.setdefault("DB_NAME", "sawali_test_lot570")
+
+from fastapi import FastAPI  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+import auth  # noqa: E402
+from routes import configurateur_couts as cc  # noqa: E402
+
+ADMIN = {"id": "u-admin", "email": "admin@sawalismartsystems.com", "role": "admin"}
+SUPERVISEUR = {"id": "c1", "email": "c1@test.bf", "role": "superviseur"}        # compte principal de la Clinique Yennenga
+BASE = "/api/admin/configurateur-couts"
+ANNEE = datetime.now(timezone.utc).year
+# Deux lignes : un investissement compté par agent, un abonnement mensuel fixe
+LIGNES = [{"categorie": "Matériel", "intitule": "Scanner", "quantite": 1, "prix_revient": 300000, "periodicite": "unique", "base": "agent"},
+          {"categorie": "Hébergement", "intitule": "Serveur", "quantite": 2, "prix_revient": 10000, "periodicite": "mensuel", "base": "fixe"}]
+CORPS = {"nom": "Essentiel", "marge": 20, "mois": 12, "agents": 3, "clients": 60, "pieces": 3000, "lignes": LIGNES}
+
+
+@pytest.fixture()
+def base(monkeypatch):
+    """Base vide à chaque test, avec deux clients (dont un compte rattaché, qui ne doit pas être proposé)."""
+    b = mongomock_motor.AsyncMongoMockClient()[f"lot570_{time.time_ns()}"]
+    monkeypatch.setattr(cc, "db", b)
+    monkeypatch.setattr(cc, "_index_prets", True)
+    import asyncio
+    asyncio.get_event_loop_policy().new_event_loop().run_until_complete(b.users.insert_many([
+        {"id": "c1", "email": "c1@test.bf", "role": "superviseur", "company": "Clinique Yennenga", "client_code": "YENNENGA"},
+        {"id": "c2", "email": "c2@test.bf", "role": "client", "company": "Pharmacie du Centre-Ville & Fils"},
+        {"id": "c3", "email": "c3@test.bf", "role": "client", "company": "Rattaché", "parent_client_id": "c1"},
+        {**ADMIN, "company": "SAWALI"}]))
+    return b
+
+
+@pytest.fixture()
+def client(base):
+    app = FastAPI()
+    app.include_router(cc.router, prefix="/api")
+    qui = {"compte": ADMIN}                                  # compte connecté, changé par un test avec client.qui
+    app.dependency_overrides[auth.get_current_user] = lambda: qui["compte"]
+    c = TestClient(app)
+    c.qui = qui
+    return c
+
+
+def _nouvel(client, client_id="interne"):
+    r = client.post(f"{BASE}/ensembles", json={"client_id": client_id})
+    assert r.status_code == 200, r.text
+    return r.json()["ensemble"]["id"]
+
+
+# ───────────────────────── Fonctions pures ─────────────────────────
+
+def test_formule_du_proprietaire():
+    """Coût = Prix de revient × (1 + marge / 100), arrondi au franc."""
+    assert cc.cout(300000, 20) == 360000 and cc.cout(15, 10) == 17 and cc.cout(None, None) == 0
+
+
+def test_numerotation_demandee_par_le_proprietaire():
+    """2026SCNR-SAWALI2S-001A / B / C ; le code d'un client vient de son code, sinon de sa raison sociale."""
+    ens = {"numero": cc.numero_ensemble(2026, cc.code_du_client(None), 1)}
+    assert [cc.numero_scenario(ens, n) for n in (1, 2, 3)] == ["2026SCNR-SAWALI2S-001A", "2026SCNR-SAWALI2S-001B", "2026SCNR-SAWALI2S-001C"]
+    assert cc.numero_scenario({"numero": ""}, 1) == ""                                   # brouillon : pas de numéro
+    assert cc.code_du_client({"client_code": "yen-nenga"}) == "YENNENGA"
+    assert cc.code_du_client({"company": "Pharmacie du Centre-Ville & Fils"}) == "PHARMACIEDUC"
+    assert cc.code_du_client({"company": "***"}) == "CLIENT"
+
+
+def test_calcul_quantites_par_agent_et_totaux():
+    r = cc.calculer({**CORPS})
+    assert r["sections"][0]["lignes"][0]["total"] == 3 * 360000                           # 1 scanner PAR agent × 3 agents
+    assert r["global"] == {"initial": 1_080_000, "mensuel": 24_000, "recurrent": 288_000, "total": 1_368_000, "total_revient": 1_140_000}
+
+
+# ───────────────────────── Ensembles ─────────────────────────
+
+def test_nouvel_ensemble_cree_toujours_trois_scenarios_vides(client):
+    r = client.post(f"{BASE}/ensembles", json={"client_id": "c1"}).json()
+    assert r["ensemble"]["statut"] == "brouillon" and r["ensemble"]["numero"] == "" and r["ensemble"]["client_nom"] == "Clinique Yennenga"
+    assert [s["nom"] for s in r["scenarios"]] == ["Scénario A", "Scénario B", "Scénario C"]
+    for n in (1, 2, 3):
+        vue = client.get(BASE, params={"ensemble": r["ensemble"]["id"], "scenario": n}).json()
+        assert vue["configuration"]["lignes"] == [] and vue["calcul"]["global"]["total"] == 0
+    assert client.post(f"{BASE}/ensembles", json={"client_id": "inconnu"}).status_code == 404
+
+
+def test_valider_numerote_et_verrouille(client):
+    ens = _nouvel(client)
+    assert client.post(f"{BASE}/ensembles/{ens}/valider").status_code == 400             # trois scénarios vides : refus
+    assert client.put(BASE, params={"ensemble": ens, "scenario": 1}, json=CORPS).status_code == 200
+    r = client.post(f"{BASE}/ensembles/{ens}/valider").json()
+    assert r["ensemble"]["statut"] == "valide" and r["ensemble"]["numero"] == f"{ANNEE}SCNR-SAWALI2S-001"
+    assert [s["numero_devis"] for s in r["scenarios"]] == [f"{ANNEE}SCNR-SAWALI2S-001{x}" for x in "ABC"]
+    # Verrouillé : plus aucune écriture, ni seconde validation, ni suppression
+    assert client.post(f"{BASE}/ensembles/{ens}/valider").status_code == 409
+    assert client.put(BASE, params={"ensemble": ens, "scenario": 2}, json=CORPS).status_code == 409
+    assert client.put(f"{BASE}/hypotheses", params={"ensemble": ens}, json={"mois": 6, "agents": 1, "clients": 0, "pieces": 0}).status_code == 409
+    assert client.post(f"{BASE}/copier", params={"ensemble": ens, "source": 1, "cible": 2}).status_code == 409
+    assert client.post(f"{BASE}/reinitialiser", params={"ensemble": ens, "scenario": 1}).status_code == 409
+    assert client.delete(f"{BASE}/ensembles/{ens}").status_code == 409
+    assert client.get(BASE, params={"ensemble": ens, "scenario": 1}).json()["configuration"]["nom"] == "Essentiel"
+
+
+def test_compteur_par_client_et_par_annee(client):
+    """Le deuxième ensemble validé du même client prend 002 ; un autre client repart de 001 avec son code."""
+    numeros = []
+    for client_id in ("interne", "interne", "c1", "c2"):
+        ens = _nouvel(client, client_id)
+        client.put(BASE, params={"ensemble": ens, "scenario": 3}, json=CORPS)
+        numeros.append(client.post(f"{BASE}/ensembles/{ens}/valider").json()["ensemble"]["numero"])
+    assert numeros == [f"{ANNEE}SCNR-SAWALI2S-001", f"{ANNEE}SCNR-SAWALI2S-002", f"{ANNEE}SCNR-YENNENGA-001", f"{ANNEE}SCNR-PHARMACIEDUC-001"]
+
+
+def test_liste_des_ensembles_et_suppression_d_un_brouillon(client):
+    a, b = _nouvel(client, "c1"), _nouvel(client, "c1")
+    _nouvel(client)                                                                       # ensemble d'un autre « client »
+    assert {e["id"] for e in client.get(f"{BASE}/ensembles", params={"client_id": "c1"}).json()["ensembles"]} == {a, b}
+    assert client.delete(f"{BASE}/ensembles/{a}").json() == {"ok": True}
+    assert [e["id"] for e in client.get(f"{BASE}/ensembles", params={"client_id": "c1"}).json()["ensembles"]] == [b]
+    assert client.get(BASE, params={"ensemble": a}).status_code == 404
+
+
+def test_liste_des_clients(client):
+    """SAWALI (interne) d'abord, puis les comptes principaux par nom ; ni compte rattaché ni super-administrateur."""
+    liste = client.get(f"{BASE}/clients").json()["clients"]
+    assert [c["id"] for c in liste] == ["interne", "c1", "c2"]
+    assert liste[0]["code"] == "SAWALI2S" and liste[1]["code"] == "YENNENGA"
+
+
+# ───────────────────────── Scénarios ─────────────────────────
+
+def test_enregistrer_un_scenario_ne_touche_pas_les_autres(client):
+    ens = _nouvel(client)
+    r = client.put(BASE, params={"ensemble": ens, "scenario": 2}, json=CORPS).json()
+    assert r["calcul"]["global"]["total"] == 1_368_000 and r["scenarios"][1]["nom"] == "Essentiel"
+    assert all(x["id"] for x in r["configuration"]["lignes"])
+    assert client.get(BASE, params={"ensemble": ens, "scenario": 1}).json()["configuration"]["lignes"] == []
+    mauvais = {**CORPS, "lignes": [{**LIGNES[0], "periodicite": "annuel"}]}
+    assert client.put(BASE, params={"ensemble": ens, "scenario": 2}, json=mauvais).status_code == 400
+    assert client.get(BASE, params={"ensemble": ens, "scenario": 4}).status_code == 422
+
+
+def test_copier_entre_scenarios(client):
+    """A vers C : marge, durée, hypothèses et lignes recopiées ; la cible garde son nom ; la source ne bouge pas."""
+    ens = _nouvel(client)
+    client.put(BASE, params={"ensemble": ens, "scenario": 1}, json=CORPS)
+    assert client.post(f"{BASE}/copier", params={"ensemble": ens, "source": 1, "cible": 1}).status_code == 400
+    r = client.post(f"{BASE}/copier", params={"ensemble": ens, "source": 1, "cible": 3})
+    assert r.status_code == 200 and [s["nom"] for s in r.json()["scenarios"]] == ["Essentiel", "Scénario B", "Scénario C"]
+    a, c = (client.get(BASE, params={"ensemble": ens, "scenario": n}).json() for n in (1, 3))
+    assert c["calcul"] == a["calcul"] and c["configuration"]["lignes"] == a["configuration"]["lignes"]
+
+
+def test_vider_un_scenario_garde_son_nom(client):
+    ens = _nouvel(client)
+    client.put(BASE, params={"ensemble": ens, "scenario": 1}, json=CORPS)
+    r = client.post(f"{BASE}/reinitialiser", params={"ensemble": ens, "scenario": 1}).json()
+    assert r["configuration"]["lignes"] == [] and r["configuration"]["nom"] == "Essentiel" and r["configuration"]["marge"] == 0
+
+
+def test_consultation_sans_prix_de_revient_ni_marge(client):
+    """La vue de consultation ne transporte ni prix de revient, ni marge, ni coût unitaire ; la simulation n'enregistre rien."""
+    ens = _nouvel(client)
+    client.put(BASE, params={"ensemble": ens, "scenario": 1}, json=CORPS)
+    r = client.get(BASE, params={"ensemble": ens, "scenario": 1, "vue": "consultation", "agents": 5})
+    texte = r.text
+    assert r.json()["acces"] == "consultation" and r.json()["calcul"]["global"]["initial"] == 5 * 360000
+    for interdit in ("prix_revient", "marge", "total_revient", '"cout"'):
+        assert interdit not in texte
+    assert client.get(BASE, params={"ensemble": ens, "scenario": 1}).json()["configuration"]["agents"] == 3
+    h = client.put(f"{BASE}/hypotheses", params={"ensemble": ens, "scenario": 1}, json={"mois": 6, "agents": 2, "clients": 10, "pieces": 500})
+    assert h.status_code == 200 and h.json()["calcul"]["global"]["total"] == 2 * 360000 + 6 * 24000
+    assert len(client.get(BASE, params={"ensemble": ens, "scenario": 1}).json()["configuration"]["lignes"]) == 2
+
+
+# ───────────────────────── Catégories, graphiques, impression ─────────────────────────
+
+def test_categories_communes(client):
+    ens = _nouvel(client)
+    client.put(BASE, params={"ensemble": ens, "scenario": 1}, json=CORPS)
+    assert client.post(f"{BASE}/categories", json={"nom": "Formation"}).status_code == 200
+    assert client.post(f"{BASE}/categories", params={"client_id": "c2"}, json={"nom": "Autre client"}).status_code == 200   # liste d'un AUTRE client
+    assert client.post(f"{BASE}/categories", json={"nom": "formation "}).status_code == 409
+    noms = {c["nom"]: c["lignes"] for c in client.get(BASE, params={"ensemble": ens}).json()["categories"]}
+    assert noms == {"Formation": 0, "Hébergement": 1, "Matériel": 1}
+    assert client.delete(f"{BASE}/categories", params={"nom": "Matériel"}).status_code == 409       # portée par une ligne
+    assert client.delete(f"{BASE}/categories", params={"nom": "Formation"}).status_code == 200
+    r = client.put(f"{BASE}/categories", json={"ancien": "Matériel", "nom": "Équipement"})
+    assert r.status_code == 200 and "Équipement" in [c["nom"] for c in r.json()["categories"]]
+    lignes = client.get(BASE, params={"ensemble": ens, "scenario": 1}).json()["configuration"]["lignes"]
+    assert sorted(x["categorie"] for x in lignes) == ["Hébergement", "Équipement"]
+    assert client.put(f"{BASE}/categories", json={"ancien": "Inconnue", "nom": "X"}).status_code == 404
+
+
+def test_renommer_une_categorie_ne_touche_pas_un_devis_valide(client):
+    ens = _nouvel(client)
+    client.put(BASE, params={"ensemble": ens, "scenario": 1}, json=CORPS)
+    client.post(f"{BASE}/ensembles/{ens}/valider")
+    client.put(f"{BASE}/categories", json={"ancien": "Matériel", "nom": "Équipement"})
+    lignes = client.get(BASE, params={"ensemble": ens, "scenario": 1}).json()["configuration"]["lignes"]
+    assert "Matériel" in [x["categorie"] for x in lignes]
+
+
+def test_graphique_des_trois_scenarios(client):
+    ens = _nouvel(client)
+    client.put(BASE, params={"ensemble": ens, "scenario": 2}, json=CORPS)
+    r = client.get(f"{BASE}/graphique", params={"ensemble": ens})
+    s = r.json()["scenarios"]
+    assert [x["numero"] for x in s] == [1, 2, 3] and s[0]["total"] == 0
+    assert {k: s[1][k] for k in ("initial", "mensuel", "recurrent", "total", "mois")} == {"initial": 1_080_000, "mensuel": 24_000, "recurrent": 288_000, "total": 1_368_000, "mois": 12}
+    assert "prix_revient" not in r.text and "marge" not in r.text
+
+
+def test_page_a_imprimer(client):
+    ens = _nouvel(client)
+    client.put(BASE, params={"ensemble": ens, "scenario": 1}, json=CORPS)
+    brouillon = client.get(f"{BASE}/page", params={"ensemble": ens, "scenario": 1}).text
+    assert "Brouillon (non numéroté)" in brouillon and "Prix de revient" in brouillon
+    client.post(f"{BASE}/ensembles/{ens}/valider")
+    page = client.get(f"{BASE}/page", params={"ensemble": ens, "scenario": 1, "version": "client"})
+    assert page.headers["content-type"].startswith("text/html")
+    assert f"{ANNEE}SCNR-SAWALI2S-001A" in page.text and "Prix de revient" not in page.text and "1 368 000" in page.text
+    total = client.get(f"{BASE}/page", params={"ensemble": ens, "scenario": 1, "version": "total"}).text
+    assert "<th class='n'>Coût</th>" not in total
+    assert client.get(f"{BASE}/page", params={"ensemble": ens, "version": "x"}).status_code == 400
+
+
+def test_superviseur_cloisonne_a_son_entreprise(client):
+    """Le superviseur ne voit que SON entreprise : clients, ensembles, catégories ; il ne peut pas ouvrir ceux des autres."""
+    interne, autre = _nouvel(client), _nouvel(client, "c2")
+    client.put(BASE, params={"ensemble": autre, "scenario": 1}, json=CORPS)
+    client.qui["compte"] = SUPERVISEUR
+    assert [c["id"] for c in client.get(f"{BASE}/clients").json()["clients"]] == ["c1"]
+    # « Nouvel Ensemble » : toujours pour son entreprise, même s'il demande un autre client
+    r = client.post(f"{BASE}/ensembles", json={"client_id": "c2"}).json()
+    assert r["ensemble"]["client_id"] == "c1" and r["ensemble"]["client_nom"] == "Clinique Yennenga"
+    sien = r["ensemble"]["id"]
+    assert [e["id"] for e in client.get(f"{BASE}/ensembles", params={"client_id": "c2"}).json()["ensembles"]] == [sien]
+    # Les ensembles des autres sont introuvables pour lui (lecture, écriture, validation, graphique, impression, suppression)
+    for ens in (interne, autre):
+        assert client.get(BASE, params={"ensemble": ens}).status_code == 404
+        assert client.put(BASE, params={"ensemble": ens}, json=CORPS).status_code == 404
+        assert client.post(f"{BASE}/ensembles/{ens}/valider").status_code == 404
+        assert client.get(f"{BASE}/graphique", params={"ensemble": ens}).status_code == 404
+        assert client.get(f"{BASE}/page", params={"ensemble": ens}).status_code == 404
+        assert client.delete(f"{BASE}/ensembles/{ens}").status_code == 404
+    # Ses catégories ne contiennent pas celles des autres clients, et il numérote avec SON code
+    assert client.get(BASE, params={"ensemble": sien}).json()["categories"] == []
+    client.put(BASE, params={"ensemble": sien, "scenario": 1}, json=CORPS)
+    assert client.post(f"{BASE}/categories", params={"client_id": "c2"}, json={"nom": "Transport"}).status_code == 200
+    assert [c["nom"] for c in client.get(BASE, params={"ensemble": sien}).json()["categories"]] == ["Hébergement", "Matériel", "Transport"]
+    assert client.post(f"{BASE}/ensembles/{sien}/valider").json()["ensemble"]["numero"] == f"{ANNEE}SCNR-YENNENGA-001"
+    client.qui["compte"] = ADMIN
+    assert "Transport" not in [c["nom"] for c in client.get(BASE, params={"ensemble": autre}).json()["categories"]]
+
+
+def test_refuse_aux_autres_comptes(client):
+    """Administrateur et superviseur seulement : un client simple ou un modérateur reçoit 403 sur chaque route."""
+    ens = _nouvel(client)
+    for role in ("client", "moderateur", "apprenant"):
+        client.qui["compte"] = {"id": "x", "email": "x@test.bf", "role": role}
+        assert client.get(f"{BASE}/clients").status_code == 403
+        assert client.get(BASE, params={"ensemble": ens}).status_code == 403
+        assert client.post(f"{BASE}/ensembles", json={}).status_code == 403
+    for route in cc.router.routes:
+        assert cc.acces in [d.call for d in route.dependant.dependencies], route.path

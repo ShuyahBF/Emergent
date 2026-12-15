@@ -7,6 +7,7 @@ import CadreCartesSection from "@/pages/admin/sections/CadreCartesSection";
 import { useSearchParams, Link } from "react-router-dom";
 import { Save, ShieldCheck, Calendar, Mail, ExternalLink, AlertCircle, CheckCircle2, Globe, Webhook, Video, Upload, MessageCircle, ClipboardList, Activity, RotateCcw, Mic, Tag, Sparkles, Smartphone, CreditCard, KeyRound, Headphones, Copy, Database, RefreshCw, Wrench, Search, ChevronDown, X, Download, FileArchive, Trash2, Pencil, Cloud, Inbox, UserCog, Check, MessageSquare, Lock, Ticket, Link2, Megaphone, Brain, Bell, Clock, Bot, Package, Building2, MapPin, ArrowUp, ArrowDown, Camera } from "lucide-react";
 import PasswordInput from "@/components/PasswordInput";
+import ConfigurateurCoutsSection from "@/pages/admin/sections/ConfigurateurCoutsSection";   // Lot 570
 import HistoriqueIncidentsSection from "@/pages/admin/sections/HistoriqueIncidentsSection";   // Lot 115
 import ListeNoireWaAdminSection from "@/pages/admin/sections/ListeNoireWaAdminSection";   // Lot 453
 import ConsignesLiluvineAccesSection from "@/pages/admin/sections/ConsignesLiluvineAccesSection";   // Lot 454
@@ -1123,6 +1124,13 @@ export default function AdminSettings() {
       <CartesNouveautes />
       {/* Lot 79.8 — jauge du nombre de collections du cluster Atlas (limite 500 sur Flex / M0) —
           lot 79.8.1 : affichée juste sous la carte « Nouveautés », en haut de la page */}
+      {/* Lot 570 — configurateur de coûts : présentation et lien ; l'écran est dans la barre latérale (administrateur et superviseur) */}
+      <Filterable title="🧮 Configurateur de coûts" anchorId="s-configurateur-couts" category="modules">
+        <Cadre title="🧮 Configurateur de coûts">
+          <ConfigurateurCoutsSection />
+        </Cadre>
+      </Filterable>
+
       {/* Lot 504 — centre de formations, démonstrations et présentations : portail d'accès direct /centre */}
       <Filterable title="🎓 Centre de formations, démonstrations et présentations" anchorId="s-centre-formations" category="modules">
         <Cadre title="🎓 Centre de formations, démonstrations et présentations">

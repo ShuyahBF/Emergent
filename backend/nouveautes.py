@@ -18,6 +18,13 @@
 
 NOUVEAUTES = [
     {
+        "lot": "570",
+        "date": "2026-12-15",
+        "titre": "Configurateur de coûts : scénarios de devis par client",
+        "description": "Trois scénarios de devis (A, B, C) par client : « Nouvel Ensemble » en crée 3 vides, « Valider Scénarios » les numérote (2026SCNR-SAWALI2S-001A…) ; copie, graphiques comparés, impression. Barre latérale, administrateur et superviseur.",
+        "rubrique": "🧮 Configurateur de coûts",
+    },
+    {
         "lot": "569", "date": "2026-12-14",
         "titre": "🎫 Ticket d'attente par appel : énoncé court",
         "description": "Pendant un appel, Liluvine ne dit plus que le nombre final du ticket (« 3 » pour #LLV-SAWALI-202603) et écrit aussitôt à l'appelant, sur WhatsApp, le texte complet avec le numéro entier.",

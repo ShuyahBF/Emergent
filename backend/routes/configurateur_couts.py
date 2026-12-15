@@ -6,9 +6,9 @@ ensemble de scénarios est créé par le bouton "Nouvel Ensemble" qui créera to
 Même module que celui d'ALBARKA (lots 124 à 134), avec en plus les ENSEMBLES :
   - un ENSEMBLE = 3 scénarios de devis (A, B, C) pour UN client (ou « SAWALI (interne) » quand aucun client n'est choisi) ;
   - « Nouvel Ensemble » crée toujours 3 scénarios VIDES (brouillon, sans numéro) ;
-  - « Valider Scénarios » enregistre l'ensemble pour de bon et le NUMÉROTE : <année>SCNR-<code du client>-<n° sur 3 chiffres>
+  - « Valider Scénarios » enregistre l'ensemble pour de bon et le NUMÉROTE : <année>SCNR-<code de la société émettrice>-<n° sur 3 chiffres>
     suivi de la lettre du scénario, ex. 2026SCNR-SAWALI2S-001A, 2026SCNR-SAWALI2S-001B, 2026SCNR-SAWALI2S-001C.
-    Le n° repart de 001 chaque année, par client. Un ensemble validé ne se modifie plus (c'est un devis numéroté) :
+    Le n° repart de 001 chaque année, par société émettrice. Un ensemble validé ne se modifie plus (c'est un devis numéroté) :
     pour changer quelque chose, on crée un nouvel ensemble.
 
 RUBRIQUES d'une ligne : catégorie, intitulé, quantité, prix de revient (unitaire), coût.
@@ -16,16 +16,17 @@ FORMULE (donnée par le propriétaire) :  Coût = Prix de revient × (1 + marge 
 Une ligne est « unique » (investissement de départ) ou « mensuelle » (récurrent). Sa quantité est comptée telle quelle
 (« fixe »), PAR agent, PAR client ou POUR 1 000 pièces par mois (hypothèses du scénario).
 
-DROITS (consignes du propriétaire, 15/12/2026 : « accessible pour le moment à l'administrateur et au superviseur » ;
-« il ne doit voir que les scénarios, marges, prix de revient de sa propre entreprise » — lot 572, après le lot 571 qui
-avait ouvert tous les clients au superviseur par erreur de lecture) :
-  - ADMINISTRATEUR de SAWALI : choisit le client (ou « SAWALI (interne) ») et gère tous les ensembles ;
-  - SUPERVISEUR (compte principal d'un client) : seulement les ensembles et les catégories de SON entreprise ;
-  - tout autre compte : refusé (403).
+DROITS ET PÉRIMÈTRE (consignes du propriétaire, 15/12/2026) :
+  - accès : ADMINISTRATEUR et SUPERVISEUR seulement (403 pour tout autre compte) ;
+  - deux notions distinctes (lot 573) : la SOCIÉTÉ ÉMETTRICE du devis (l'entreprise du compte qui le crée) et le
+    CLIENT DESTINATAIRE (choisi dans la liste, la même que « Client concerné » des Suivis) ;
+  - le superviseur choisit n'importe quel client destinataire, mais ne voit que les ensembles, marges, prix de
+    revient et catégories émis par SA société ; l'administrateur voit tout ;
+  - le numéro porte le code de la société ÉMETTRICE (ex. SAWALI-2S → 2026SCNR-SAWALI2S-001A), compteur par code et par an.
 
 ROUTES (toutes sous /api/admin/configurateur-couts) :
-  GET    /clients                         clients proposés dans la liste déroulante (+ SAWALI interne) ; superviseur : le sien seulement
-  GET    /ensembles?client_id=            ensembles d'un client (brouillons et validés)
+  GET    /clients                         clients DESTINATAIRES proposés dans la liste déroulante (+ SAWALI interne pour l'administrateur)
+  GET    /ensembles?client_id=            ensembles destinés à un client (brouillons et validés), émis par la société du compte
   POST   /ensembles                       « Nouvel Ensemble » : 3 scénarios vides            {client_id}
   POST   /ensembles/{id}/valider          « Valider Scénarios » : numérote et verrouille
   DELETE /ensembles/{id}                  supprime un BROUILLON (jamais un ensemble validé)
@@ -35,7 +36,7 @@ ROUTES (toutes sous /api/admin/configurateur-couts) :
   PUT    /hypotheses?ensemble=&scenario=  enregistrer seulement durée, agents, clients, pièces
   POST   /copier?ensemble=&source=&cible= recopier un scénario dans un autre du même ensemble
   POST   /reinitialiser?ensemble=&scenario=  vider un scénario
-  POST / PUT / DELETE /categories?client_id=   catégories (une liste par client, commune à ses ensembles)
+  POST / PUT / DELETE /categories?societe=     catégories (une liste par société émettrice, commune à ses ensembles)
   GET    /graphique?ensemble=             coûts des 3 scénarios (onglet « Graphiques »)
   GET    /page?ensemble=&scenario=&version=   page HTML à imprimer (interne | client | total)
 
@@ -251,12 +252,17 @@ async def acces(user: dict = Depends(get_current_user)) -> dict:
     return user
 
 
-def perimetre(user: dict, client_id: Optional[str]) -> str:
-    """Client sur lequel le compte travaille. L'administrateur prend le client demandé (« interne » par défaut) ;
-    le superviseur est TOUJOURS ramené à sa propre entreprise, quoi qu'il demande."""
+def societe_de(user: dict, demandee: Optional[str] = None) -> str:
+    """Société ÉMETTRICE pour ce compte. Superviseur : TOUJOURS sa propre entreprise, quoi qu'il demande.
+    Administrateur : celle demandée (pour gérer les catégories d'un ensemble ouvert), sinon « interne » (SAWALI)."""
     if user.get("role") == "admin":
-        return client_id or CLIENT_INTERNE
+        return demandee or CLIENT_INTERNE
     return user.get("parent_client_id") or user.get("id") or ""
+
+
+def societe_du_doc(doc: Dict[str, Any]) -> str:
+    """Société émettrice d'un ensemble (les ensembles d'avant le lot 573 n'avaient que le client)."""
+    return doc.get("societe_id") or doc.get("client_id") or CLIENT_INTERNE
 
 
 # ───────────────────────── Accès aux données ─────────────────────────
@@ -296,10 +302,10 @@ def _nom_client(fiche: Optional[Dict[str, Any]]) -> str:
 
 
 async def lire_ensemble(ensemble: str, user: dict) -> Dict[str, Any]:
-    """Un ensemble par son identifiant ; 404 s'il n'existe pas OU s'il appartient à un autre client que celui du
+    """Un ensemble par son identifiant ; 404 s'il n'existe pas OU s'il a été émis par une autre société que celle du
     superviseur (même réponse : on ne révèle pas qu'il existe)."""
     doc = await db.configurateur_couts_ensembles.find_one({"id": ensemble}, {"_id": 0})
-    if doc and user.get("role") != "admin" and doc.get("client_id") != perimetre(user, None):
+    if doc and user.get("role") != "admin" and societe_du_doc(doc) != societe_de(user):
         doc = None
     if not doc:
         raise HTTPException(status_code=404, detail="Ensemble de scénarios introuvable")
@@ -321,8 +327,8 @@ async def ecrire_scenario(ensemble: Dict[str, Any], scenario: int, config: Dict[
 
 
 def _resume(ensemble: Dict[str, Any]) -> Dict[str, Any]:
-    """Ce que la page sait d'un ensemble : statut, numéro, dates, client."""
-    return {"id": ensemble["id"], "client_id": ensemble.get("client_id") or CLIENT_INTERNE, "client_nom": ensemble.get("client_nom") or "",
+    """Ce que la page sait d'un ensemble : statut, numéro, dates, client destinataire, société émettrice."""
+    return {"id": ensemble["id"], "societe_id": societe_du_doc(ensemble), "client_id": ensemble.get("client_id") or CLIENT_INTERNE, "client_nom": ensemble.get("client_nom") or "",
             "statut": ensemble.get("statut") or "brouillon", "numero": ensemble.get("numero") or "",
             "cree_le": ensemble.get("cree_le"), "valide_le": ensemble.get("valide_le")}
 
@@ -353,7 +359,7 @@ def _vue_consultation(config: Dict[str, Any]) -> Dict[str, Any]:
                        "global": {"initial": g["initial"], "mensuel": g["mensuel"], "recurrent": g["recurrent"], "total": g["total"]}}}
 
 
-# ───────────────────────── Catégories (une liste par client, commune à ses ensembles) ─────────────────────────
+# ───────────────────────── Catégories (une liste par société émettrice, commune à ses ensembles) ─────────────────────────
 
 def _cle(nom: Any) -> str:
     """Clé de comparaison d'une catégorie : sans espaces autour, sans tenir compte des majuscules."""
@@ -361,7 +367,7 @@ def _cle(nom: Any) -> str:
 
 
 def _id_categories(client_id: str) -> str:
-    """Identifiant de la fiche des catégories d'un client."""
+    """Identifiant de la fiche des catégories d'une société émettrice."""
     return f"categories:{client_id}"
 
 
@@ -371,9 +377,9 @@ async def _categories_enregistrees(client_id: str) -> List[str]:
 
 
 async def _comptes_par_categorie(client_id: str) -> Dict[str, Dict[str, Any]]:
-    """Nombre de lignes par catégorie, dans tous les ensembles du client (une seule lecture, regroupée en mémoire)."""
+    """Nombre de lignes par catégorie, dans tous les ensembles émis par la société (une seule lecture, regroupée en mémoire)."""
     comptes: Dict[str, Dict[str, Any]] = {}
-    async for doc in db.configurateur_couts_ensembles.find({"client_id": client_id}, {"_id": 0, "scenarios.lignes.categorie": 1}):
+    async for doc in db.configurateur_couts_ensembles.find({"societe_id": client_id}, {"_id": 0, "scenarios.lignes.categorie": 1}):
         for s in doc.get("scenarios") or []:
             for x in s.get("lignes") or []:
                 nom = str(x.get("categorie") or "").strip()
@@ -383,7 +389,7 @@ async def _comptes_par_categorie(client_id: str) -> Dict[str, Dict[str, Any]]:
 
 
 async def lire_categories(client_id: str) -> List[Dict[str, Any]]:
-    """Catégories d'un client = enregistrées ∪ portées par une ligne, avec le nombre de lignes qui les portent."""
+    """Catégories d'une société émettrice = enregistrées ∪ portées par une ligne, avec le nombre de lignes qui les portent."""
     enregistrees, comptes = await asyncio.gather(_categories_enregistrees(client_id), _comptes_par_categorie(client_id))
     for nom in enregistrees:
         comptes.setdefault(_cle(nom), {"nom": nom, "lignes": 0})
@@ -431,43 +437,51 @@ class EnsembleCorps(BaseModel):
 
 NumeroScenario = Query(default=1, ge=1, le=SCENARIOS_MAX)
 IdEnsemble = Query(min_length=1, max_length=80)
-IdClient = Query(default=CLIENT_INTERNE, max_length=80)
+IdSociete = Query(default=None, max_length=80)
 
 
 # ───────────────────────── Clients et ensembles ─────────────────────────
 
 @router.get("/clients")
 async def clients(user: dict = Depends(acces)):
-    """Clients proposés dans la liste déroulante. Administrateur : comptes PRINCIPAUX (pas les comptes rattachés),
-    triés par nom, précédés de « SAWALI (interne) ». Superviseur : sa propre entreprise seulement."""
-    if user.get("role") != "admin":
-        fiche = await _client(perimetre(user, None))
-        return {"clients": [{"id": fiche["id"], "nom": _nom_client(fiche), "code": code_du_client(fiche)}]}
+    """Clients DESTINATAIRES proposés dans la liste déroulante : comptes PRINCIPAUX (pas les comptes rattachés), triés
+    par nom — la même liste que « Client concerné » des Suivis. L'administrateur a en plus « SAWALI (interne) »."""
     fiches = await db.users.find({"role": {"$in": ["client", "superviseur"]}},
                                  {"_id": 0, "id": 1, "email": 1, "company": 1, "full_name": 1, "client_code": 1, "parent_client_id": 1}).to_list(5000)
     liste = [{"id": u["id"], "nom": _nom_client(u), "code": code_du_client(u)} for u in fiches
              if u.get("id") and (not u.get("parent_client_id") or u.get("parent_client_id") == u.get("id"))]
     liste.sort(key=lambda c: c["nom"].lower())
-    return {"clients": [{"id": CLIENT_INTERNE, "nom": "SAWALI (interne)", "code": CODE_INTERNE}] + liste}
+    if user.get("role") == "admin":
+        liste = [{"id": CLIENT_INTERNE, "nom": "SAWALI (interne)", "code": CODE_INTERNE}] + liste
+    return {"clients": liste}
 
 
 @router.get("/ensembles")
 async def ensembles(client_id: str = Query(default=CLIENT_INTERNE, max_length=80), user: dict = Depends(acces)):
-    """Ensembles de scénarios d'un client, le plus récent d'abord (brouillons et validés)."""
+    """Ensembles destinés à un client, le plus récent d'abord (brouillons et validés). Le superviseur ne reçoit que
+    ceux émis par sa société ; l'administrateur les reçoit tous."""
     await _index()
     docs = await db.configurateur_couts_ensembles.find(
-        {"client_id": perimetre(user, client_id)}, {"_id": 0, "scenarios": 0}).sort("cree_le", -1).to_list(ENSEMBLES_MAX_PAR_CLIENT)
+        {"client_id": client_id or CLIENT_INTERNE}, {"_id": 0, "scenarios": 0}).sort("cree_le", -1).to_list(ENSEMBLES_MAX_PAR_CLIENT)
+    if user.get("role") != "admin":
+        docs = [d for d in docs if societe_du_doc(d) == societe_de(user)]
     return {"ensembles": [_resume(d) for d in docs]}
 
 
 @router.post("/ensembles")
 async def nouvel_ensemble(payload: EnsembleCorps, user: dict = Depends(acces)):
-    """« Nouvel Ensemble » : crée TOUJOURS 3 scénarios vides (A, B, C) pour le client, en brouillon, sans numéro."""
+    """« Nouvel Ensemble » : crée TOUJOURS 3 scénarios vides (A, B, C) destinés au client choisi, en brouillon, sans
+    numéro. L'ensemble est émis par la société du compte (son code servira au numéro)."""
     await _index()
-    fiche = await _client(perimetre(user, payload.client_id))
+    societe = societe_de(user)
+    # Fiche du destinataire et fiche de la société émettrice : deux lectures indépendantes, lancées ensemble
+    fiche, emettrice = await asyncio.gather(_client(payload.client_id), _client(societe))
+    if not fiche and user.get("role") != "admin":
+        raise HTTPException(status_code=400, detail="Choisissez le client à qui s'adresse le devis")
     client_id = fiche["id"] if fiche else CLIENT_INTERNE
     nom = _nom_client(fiche)
-    doc = {"id": uuid.uuid4().hex, "client_id": client_id, "client_nom": nom, "statut": "brouillon", "numero": "",
+    doc = {"id": uuid.uuid4().hex, "client_id": client_id, "client_nom": nom, "societe_id": societe,
+           "societe_code": code_du_client(emettrice), "statut": "brouillon", "numero": "",
            "cree_le": _maintenant(), "cree_par": user.get("email") or "",
            "scenarios": [scenario_vide(n, f"Devis — {nom}") for n in range(1, SCENARIOS_MAX + 1)]}
     await db.configurateur_couts_ensembles.insert_one(dict(doc))
@@ -476,19 +490,21 @@ async def nouvel_ensemble(payload: EnsembleCorps, user: dict = Depends(acces)):
 
 @router.post("/ensembles/{ensemble}/valider")
 async def valider(ensemble: str, user: dict = Depends(acces)):
-    """« Valider Scénarios » : numérote l'ensemble (<année>SCNR-<code client>-<n°>) et le verrouille. Les scénarios
-    portent ce numéro suivi de A, B, C. Le n° vient d'un compteur atomique par client et par année."""
+    """« Valider Scénarios » : numérote l'ensemble (<année>SCNR-<code de la société émettrice>-<n°>) et le verrouille.
+    Les scénarios portent ce numéro suivi de A, B, C. Le n° vient d'un compteur atomique par code et par année."""
     doc = await lire_ensemble(ensemble, user)
     if doc.get("statut") == "valide":
         raise HTTPException(status_code=409, detail=f"Ensemble déjà validé sous le numéro {doc.get('numero')}")
     if not any(s.get("lignes") for s in doc["scenarios"]):
         raise HTTPException(status_code=400, detail="Les trois scénarios sont vides : ajoutez au moins une ligne avant de valider")
-    fiche = await _client(doc.get("client_id") or CLIENT_INTERNE)
+    # Code de la société émettrice, noté à la création (ensemble d'avant le lot 573 : on le relit sur sa fiche)
+    code = doc.get("societe_code") or code_du_client(await _client(societe_du_doc(doc)))
     annee = datetime.now(timezone.utc).year
+    # Compteur PAR CODE : deux sociétés qui porteraient le même code ne peuvent pas produire deux fois le même numéro
     compteur = await db.counters.find_one_and_update(
-        {"_id": f"scnr:{doc.get('client_id') or CLIENT_INTERNE}:{annee}"}, {"$inc": {"seq": 1}}, upsert=True, return_document=True)
+        {"_id": f"scnr:{code}:{annee}"}, {"$inc": {"seq": 1}}, upsert=True, return_document=True)
     sequence = int((compteur or {}).get("seq") or 1)
-    numero = numero_ensemble(annee, code_du_client(fiche), sequence)
+    numero = numero_ensemble(annee, code, sequence)
     # Le filtre sur le statut évite qu'un double clic numérote deux fois le même ensemble
     ecrit = await db.configurateur_couts_ensembles.update_one(
         {"id": ensemble, "statut": {"$ne": "valide"}},
@@ -524,7 +540,7 @@ async def obtenir(ensemble: str = IdEnsemble, vue: str = "", scenario: int = Num
     commun = {"scenario": scenario, "scenarios": _onglets(doc), "ensemble": _resume(doc)}
     if vue == "consultation":
         return {**_vue_consultation(simuler(config, agents, pieces, mois, clients)), **commun}
-    return {**_vue(config), "categories": await lire_categories(doc["client_id"]), **commun}
+    return {**_vue(config), "categories": await lire_categories(societe_du_doc(doc)), **commun}
 
 
 @router.put("")
@@ -549,7 +565,7 @@ async def enregistrer(payload: ConfigurationCorps, ensemble: str = IdEnsemble, s
                     "quantite": x.quantite, "prix_revient": x.prix_revient, "periodicite": x.periodicite, "base": x.base} for x in payload.lignes],
     }
     doc = await ecrire_scenario(doc, scenario, config)
-    return {**_vue(config), "categories": await lire_categories(doc["client_id"]), "scenario": scenario, "scenarios": _onglets(doc), "ensemble": _resume(doc)}
+    return {**_vue(config), "categories": await lire_categories(societe_du_doc(doc)), "scenario": scenario, "scenarios": _onglets(doc), "ensemble": _resume(doc)}
 
 
 @router.put("/hypotheses")
@@ -578,7 +594,7 @@ async def copier(ensemble: str = IdEnsemble, source: int = Query(ge=1, le=SCENAR
     copie = {**origine, "lignes": [dict(x) for x in origine.get("lignes") or []],
              "nom": doc["scenarios"][cible - 1].get("nom") or f"Scénario {LETTRES[cible - 1]}"}
     doc = await ecrire_scenario(doc, cible, copie)
-    return {"source": source, "cible": cible, "scenarios": _onglets(doc), "categories": await lire_categories(doc["client_id"])}
+    return {"source": source, "cible": cible, "scenarios": _onglets(doc), "categories": await lire_categories(societe_du_doc(doc))}
 
 
 @router.post("/reinitialiser")
@@ -589,15 +605,15 @@ async def reinitialiser(ensemble: str = IdEnsemble, scenario: int = NumeroScenar
     actuel = doc["scenarios"][scenario - 1]
     config = {**scenario_vide(scenario, actuel.get("titre") or ""), "nom": actuel.get("nom") or f"Scénario {LETTRES[scenario - 1]}"}
     doc = await ecrire_scenario(doc, scenario, config)
-    return {**_vue(config), "categories": await lire_categories(doc["client_id"]), "scenario": scenario, "scenarios": _onglets(doc), "ensemble": _resume(doc)}
+    return {**_vue(config), "categories": await lire_categories(societe_du_doc(doc)), "scenario": scenario, "scenarios": _onglets(doc), "ensemble": _resume(doc)}
 
 
 # ───────────────────────── Catégories ─────────────────────────
 
 @router.post("/categories")
-async def creer_categorie(payload: CategorieCorps, client_id: str = IdClient, user: dict = Depends(acces)):
-    """Ajoute une catégorie à la liste du client (409 si elle existe déjà)."""
-    client = perimetre(user, client_id)
+async def creer_categorie(payload: CategorieCorps, societe: Optional[str] = IdSociete, user: dict = Depends(acces)):
+    """Ajoute une catégorie à la liste de la société émettrice (409 si elle existe déjà)."""
+    client = societe_de(user, societe)
     nom = payload.nom.strip()
     if not nom:
         raise HTTPException(status_code=400, detail="Le nom de la catégorie est obligatoire")
@@ -608,9 +624,9 @@ async def creer_categorie(payload: CategorieCorps, client_id: str = IdClient, us
 
 
 @router.put("/categories")
-async def renommer_categorie(payload: CategorieCorps, client_id: str = IdClient, user: dict = Depends(acces)):
+async def renommer_categorie(payload: CategorieCorps, societe: Optional[str] = IdSociete, user: dict = Depends(acces)):
     """Renomme une catégorie : les lignes des ensembles en BROUILLON suivent ; les devis validés gardent l'ancien nom."""
-    client = perimetre(user, client_id)
+    client = societe_de(user, societe)
     ancien, nom = (payload.ancien or "").strip(), payload.nom.strip()
     existantes = await lire_categories(client)
     if not ancien or not any(_cle(c["nom"]) == _cle(ancien) for c in existantes):
@@ -620,7 +636,7 @@ async def renommer_categorie(payload: CategorieCorps, client_id: str = IdClient,
     if _cle(nom) != _cle(ancien) and any(_cle(c["nom"]) == _cle(nom) for c in existantes):
         raise HTTPException(status_code=409, detail="Une autre catégorie porte déjà ce nom")
     # Lignes des brouillons : lecture en bloc, puis une écriture par ensemble réellement touché
-    async for doc in db.configurateur_couts_ensembles.find({"client_id": client, "statut": {"$ne": "valide"}}, {"_id": 0, "id": 1, "scenarios": 1}):
+    async for doc in db.configurateur_couts_ensembles.find({"societe_id": client, "statut": {"$ne": "valide"}}, {"_id": 0, "id": 1, "scenarios": 1}):
         touche = False
         for s in doc.get("scenarios") or []:
             for x in s.get("lignes") or []:
@@ -634,9 +650,9 @@ async def renommer_categorie(payload: CategorieCorps, client_id: str = IdClient,
 
 
 @router.delete("/categories")
-async def supprimer_categorie(nom: str = Query(min_length=1, max_length=60), client_id: str = IdClient, user: dict = Depends(acces)):
-    """Supprime une catégorie LIBRE (409 tant qu'une ligne d'un ensemble du client la porte)."""
-    client = perimetre(user, client_id)
+async def supprimer_categorie(nom: str = Query(min_length=1, max_length=60), societe: Optional[str] = IdSociete, user: dict = Depends(acces)):
+    """Supprime une catégorie LIBRE (409 tant qu'une ligne d'un ensemble de la société la porte)."""
+    client = societe_de(user, societe)
     trouvee = next((c for c in await lire_categories(client) if _cle(c["nom"]) == _cle(nom)), None)
     if not trouvee:
         raise HTTPException(status_code=404, detail="Catégorie introuvable")

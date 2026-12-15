@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "572"
-LOT_LIBELLE = "Configurateur de coûts : le superviseur ne voit que les scénarios, marges et prix de revient de sa propre entreprise ; l'administrateur garde tous les clients."
+LOT = "573"
+LOT_LIBELLE = "Configurateur de coûts : le superviseur choisit le client destinataire du devis dans la liste des clients ; il ne voit que les devis émis par son entreprise, numérotés à son code."

@@ -7,8 +7,9 @@
       Un ensemble validé ne se modifie plus (lecture seule) ;
     - chaque scénario : catégorie, intitulé, quantité, prix de revient, coût.  Coût = Prix de revient × (1 + marge / 100) ;
     - copie d'un scénario vers un autre, catégories, impression, 4e onglet « Graphiques ».
-  Accès : barre latérale → « Configurateur de coûts », pour l'administrateur et le superviseur. L'administrateur choisit
-  le client ; le superviseur ne voit que son entreprise (le serveur l'y ramène toujours).
+  Accès : barre latérale → « Configurateur de coûts », pour l'administrateur et le superviseur. Le client choisi est le
+  DESTINATAIRE du devis (même liste que « Client concerné » des Suivis). Le superviseur ne voit que les ensembles émis par
+  SA société (le serveur y veille) ; le numéro porte le code de la société émettrice.
   `parametrage` = saisie complète (c'est ce qu'ouvre le menu) ; sans lui, simple consultation du prix total.
   API : /admin/configurateur-couts (backend/routes/configurateur_couts.py). Calculs : lib/configurateurCouts.js.
 */
@@ -72,7 +73,7 @@ export default function ConfigurateurCouts({ parametrage = false }) {
     apiClient.get("/admin/configurateur-couts/clients").then(({ data }) => {
       const liste = data.clients || [];
       setClients(liste);
-      // Superviseur : un seul client (le sien) ; on s'y place d'office
+      // Client affiché absent de la liste reçue (ex. « interne » pour un superviseur) : on se place sur le premier
       if (liste.length && !liste.some((c) => c.id === clientId)) setClientId(liste[0].id);
     }).catch((e) => setErreur(extractError(e, "Accès refusé")));
   }, []);
@@ -167,13 +168,13 @@ export default function ConfigurateurCouts({ parametrage = false }) {
   const creerCategorie = async () => {
     const nom = nouvelleCat.trim();
     if (!nom) { toast.error("Saisissez le nom de la catégorie"); return; }
-    if (await actionCategorie(() => apiClient.post("/admin/configurateur-couts/categories", { nom }, { params: { client_id: clientId } }), "Ajout de la catégorie en cours…", "Catégorie ajoutée")) setNouvelleCat("");
+    if (await actionCategorie(() => apiClient.post("/admin/configurateur-couts/categories", { nom }, { params: { societe: ensemble?.societe_id } }), "Ajout de la catégorie en cours…", "Catégorie ajoutée")) setNouvelleCat("");
   };
   const renommerCategorie = async () => {
     const { ancien } = renommage; const nom = renommage.nom.trim();
     if (!nom) { toast.error("Saisissez le nouveau nom"); return; }
     if (nom === ancien) { setRenommage(null); return; }
-    if (await actionCategorie(() => apiClient.put("/admin/configurateur-couts/categories", { ancien, nom }, { params: { client_id: clientId } }), "Renommage de la catégorie en cours…", "Catégorie renommée dans les ensembles en brouillon")) {
+    if (await actionCategorie(() => apiClient.put("/admin/configurateur-couts/categories", { ancien, nom }, { params: { societe: ensemble?.societe_id } }), "Renommage de la catégorie en cours…", "Catégorie renommée dans les ensembles en brouillon")) {
       // Les lignes affichées suivent aussi (le serveur a déjà renommé celles des 3 scénarios enregistrés)
       setConfig((c) => ({ ...c, lignes: c.lignes.map((l) => (String(l.categorie).trim().toLowerCase() === ancien.trim().toLowerCase() ? { ...l, categorie: nom } : l)) }));
       setRenommage(null);
@@ -181,7 +182,7 @@ export default function ConfigurateurCouts({ parametrage = false }) {
   };
   const supprimerCategorie = async (c) => {
     if (!window.confirm(`Supprimer la catégorie « ${c.nom} » ?`)) return;
-    await actionCategorie(() => apiClient.delete("/admin/configurateur-couts/categories", { params: { nom: c.nom, client_id: clientId } }), "Suppression de la catégorie en cours…", "Catégorie supprimée");
+    await actionCategorie(() => apiClient.delete("/admin/configurateur-couts/categories", { params: { nom: c.nom, societe: ensemble?.societe_id } }), "Suppression de la catégorie en cours…", "Catégorie supprimée");
   };
 
   const changer = (cle, valeur) => { setConfig((c) => ({ ...c, [cle]: valeur })); setModifie(true); };
@@ -334,9 +335,9 @@ export default function ConfigurateurCouts({ parametrage = false }) {
       {/* Client, ensemble de scénarios, « Nouvel Ensemble » et « Valider Scénarios » */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 border-l-4 border-l-[#1E90FF] flex flex-wrap items-end gap-3" data-testid="configurateur-ensembles">
         <label className="block min-w-[14rem] flex-1">
-          <span className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700"><Building2 className="h-3.5 w-3.5 text-[#1E90FF]" /> Client</span>
-          <select className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1E90FF] disabled:bg-slate-100" value={clientId} disabled={clients.length < 2} onChange={(e) => choisirClient(e.target.value)} data-testid="configurateur-client">
-            {clients.map((c) => <option key={c.id} value={c.id}>{c.nom} — {c.code}</option>)}
+          <span className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700"><Building2 className="h-3.5 w-3.5 text-[#1E90FF]" /> Client (destinataire du devis)</span>
+          <select className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1E90FF]" value={clientId} onChange={(e) => choisirClient(e.target.value)} data-testid="configurateur-client">
+            {clients.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
           </select>
         </label>
         <label className="block min-w-[16rem] flex-1">
@@ -585,7 +586,7 @@ export default function ConfigurateurCouts({ parametrage = false }) {
           </DialogHeader>
           <div className="px-5 py-4 space-y-4">
             <div className="border-l-4 border-l-[#1E90FF] pl-3">
-              <Champ libelle="Nouvelle catégorie" icone={Tag} aide="Commune à tous les ensembles de ce client ; proposée dans la fenêtre d'une ligne">
+              <Champ libelle="Nouvelle catégorie" icone={Tag} aide="Commune à tous vos ensembles ; proposée dans la fenêtre d'une ligne">
                 <input className={champ} value={nouvelleCat} maxLength={60} placeholder="Déplacements" onChange={(e) => setNouvelleCat(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") creerCategorie(); }} data-testid="categorie-nouvelle" />
               </Champ>
               <div className="mt-2 flex justify-end">
@@ -624,7 +625,7 @@ export default function ConfigurateurCouts({ parametrage = false }) {
                 </tfoot>
               </table>
             </div>
-            <p className="text-xs text-muted-foreground">« Lignes » compte les lignes enregistrées de tous les ensembles de ce client. Une catégorie utilisée ne peut pas être supprimée. Les devis validés gardent leurs catégories.</p>
+            <p className="text-xs text-muted-foreground">« Lignes » compte les lignes enregistrées de tous les ensembles de la société émettrice. Une catégorie utilisée ne peut pas être supprimée. Les devis validés gardent leurs catégories.</p>
           </div>
           <div className="flex items-center justify-end gap-2 border-t bg-slate-50 px-5 py-3">
             <Button variant="outline" size="sm" onClick={() => { setGestionCats(false); setRenommage(null); }}>Fermer</Button>

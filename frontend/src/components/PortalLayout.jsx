@@ -112,7 +112,7 @@ const clientLinks = [
   { to: "/portal/tickets", label: "Tickets", tKey: "nav.tickets", icon: Ticket, badgeKey: "tickets_pending" },
   // Lot 86 — requêtes du client (dysfonctionnements, remarques, logiciels, équipements ; écrites ou vocales)
   { to: "/portal/requetes", label: "Mes requêtes", icon: MessageSquareWarning },
-  // Lot 570 — scénarios de devis (administrateur et superviseur ; le superviseur ne voit que son entreprise)
+  // Lot 570 — scénarios de devis (administrateur et superviseur ; le superviseur ne voit que les devis émis par son entreprise)
   { to: "/portal/configurateur-couts", label: "Configurateur de coûts", icon: Calculator, adminOrSup: true },
   { to: "/portal/media-library", label: "Bibliothèque de médias", icon: FolderOpen },
   { to: "/portal/media-generator", label: "Générateur d'Images et Vidéos", icon: Wand2 },

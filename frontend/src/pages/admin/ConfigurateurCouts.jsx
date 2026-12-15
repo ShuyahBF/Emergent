@@ -7,8 +7,8 @@
       Un ensemble validé ne se modifie plus (lecture seule) ;
     - chaque scénario : catégorie, intitulé, quantité, prix de revient, coût.  Coût = Prix de revient × (1 + marge / 100) ;
     - copie d'un scénario vers un autre, catégories, impression, 4e onglet « Graphiques ».
-  Accès : barre latérale → « Configurateur de coûts », pour l'administrateur et le superviseur. Tous deux choisissent
-  le client dans la liste (lot 571 : le superviseur voit tous les clients, comme l'administrateur).
+  Accès : barre latérale → « Configurateur de coûts », pour l'administrateur et le superviseur. L'administrateur choisit
+  le client ; le superviseur ne voit que son entreprise (le serveur l'y ramène toujours).
   `parametrage` = saisie complète (c'est ce qu'ouvre le menu) ; sans lui, simple consultation du prix total.
   API : /admin/configurateur-couts (backend/routes/configurateur_couts.py). Calculs : lib/configurateurCouts.js.
 */
@@ -72,7 +72,7 @@ export default function ConfigurateurCouts({ parametrage = false }) {
     apiClient.get("/admin/configurateur-couts/clients").then(({ data }) => {
       const liste = data.clients || [];
       setClients(liste);
-      // Client affiché absent de la liste reçue : on se place sur le premier
+      // Superviseur : un seul client (le sien) ; on s'y place d'office
       if (liste.length && !liste.some((c) => c.id === clientId)) setClientId(liste[0].id);
     }).catch((e) => setErreur(extractError(e, "Accès refusé")));
   }, []);

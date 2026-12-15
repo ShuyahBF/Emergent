@@ -13,7 +13,7 @@ export default function ConfigurateurCoutsSection() {
         enregistre et les numérote (ex. 2026SCNR-SAWALI2S-001A, 001B, 001C) : ils ne sont alors plus modifiables.
       </p>
       <p className="text-sm text-slate-600">
-        Accès : administrateur et superviseur, depuis la barre latérale, sur tous les clients.
+        Accès : administrateur et superviseur, depuis la barre latérale. Le superviseur ne voit que les scénarios de son entreprise.
       </p>
       <Link to="/portal/configurateur-couts" className="inline-flex items-center gap-2 rounded-md bg-[#0E1F3D] px-3 py-2 text-sm font-semibold text-white hover:bg-[#16305c]">
         <Calculator className="h-4 w-4" /> Ouvrir le configurateur de coûts

@@ -1709,3 +1709,6 @@ _setup_pointage_telephone(db=db, api=api, get_current_user=get_current_user)
 # Lot 504 — centre de formations, démonstrations et présentations (portail d'accès direct /centre, rôle « apprenant »)
 from routes.centre_formation import setup_centre_formation_routes as _setup_centre_formation  # noqa: E402
 _setup_centre_formation(db=db, api=api, get_current_user=get_current_user)
+# Lot 580 — ressaisie des reçus et factures perdus (lien signé /ressaisie/<jeton>, code WhatsApp, numéros autorisés)
+from routes.ressaisie_recus import setup_ressaisie_recus_routes as _setup_ressaisie_recus  # noqa: E402
+_setup_ressaisie_recus(db=db, api=api, get_current_user=get_current_user)

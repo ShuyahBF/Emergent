@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "579"
-LOT_LIBELLE = "Liluvine WhatsApp : réponses courtes et sur le sujet (prompt WhatsApp dédié, une seule question, contexte ciblé) et messages en rafale regroupés en une seule réponse."
+LOT = "580"
+LOT_LIBELLE = "Ressaisie des reçus et factures perdus : campagnes par client, lien sécurisé avec code WhatsApp et numéros autorisés, saisie jour par jour des en-têtes de pièces."

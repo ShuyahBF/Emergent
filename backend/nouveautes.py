@@ -18,6 +18,14 @@
 
 NOUVEAUTES = [
     {
+        "lot": "580", "date": "2026-12-17",
+        "titre": "🧾 Ressaisie des reçus et factures perdus",
+        "description": "Après une perte de données chez un client (panne de disque), l'administrateur crée une campagne : jours à ressaisir, numéros WhatsApp autorisés. "
+                       "Les personnes qui reçoivent le lien sécurisé s'identifient par un code WhatsApp puis ressaisissent, jour par jour, l'en-tête de chaque reçu ou facture "
+                       "(mêmes colonnes que l'historique de Loois). Suivi de l'avancement, totaux, export Excel, journal.",
+        "rubrique": "🧾 Ressaisie des reçus et factures perdus",
+    },
+    {
         "lot": "579",
         "date": "2026-12-17",
         "titre": "Liluvine WhatsApp : réponses plus courtes, sur le sujet, une seule question",

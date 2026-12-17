@@ -6,7 +6,7 @@ import {
   Settings, LogOut, Menu, X, Inbox, Mail, ShieldCheck, Boxes, FileEdit, Star, Briefcase, Newspaper, Send, Activity, Globe2, ShieldAlert, History, GraduationCap, Bug, HeartPulse, Database, Link2, MessageCircle, MessageSquare, Zap, Shield, Wand2, FolderOpen, BarChart3, Wallet, Receipt, ShoppingBag, Banknote, Ticket, Tag, Bell, BellOff, Volume2, VolumeX, Bot, Megaphone, ClipboardList, ScrollText, Languages, AlertOctagon, AlertTriangle, Sparkles, CircleDollarSign, Factory, Moon, Sun, StickyNote, Pill, Stethoscope, ScanText, Monitor, PhoneCall,
 } from "lucide-react";
 import { ChevronDown, SlidersHorizontal, Search as IconeRecherche, X as IconeEffacer } from "lucide-react";   // lot 73 : flèche du groupe « Liluvine » dépliable
-import { Radar, Server, Cpu, Calculator } from "lucide-react";   // lot 80 : menu « Équipements »
+import { Radar, Server, Cpu, Calculator, ReceiptText } from "lucide-react";   // lot 80 : menu « Équipements »
 import { MessageSquareWarning, MessageSquareText } from "lucide-react";   // lot 86 : requêtes des clients ; lot 454 : consignes à Liluvine
 import { LifeBuoy, MapPin as IconeLieu } from "lucide-react";   // lot 92 : synthèse du support ; lot 388 : lieux (balises)
 import { MonitorSmartphone } from "lucide-react";   // lot 135.1 : Plateformes → Contrôle à distance
@@ -160,6 +160,7 @@ const adminLinks = [
   { to: "/admin/clients", label: "Clients", icon: Users, module: "admin_clients" },
   { to: "/admin/smart-communications", label: "Outils+", icon: ShieldCheck },   // lot 34 (renommé « Outils+ » au lot 41)
   { to: "/admin/usage", label: "Usage & Facturation", icon: BarChart3 },
+  { to: "/admin/ressaisie-recus", label: "Ressaisie des reçus", icon: ReceiptText },   // lot 580 : reçus et factures perdus, ressaisis par lien sécurisé
   { to: "/portal/configurateur-couts", label: "Configurateur de coûts", icon: Calculator, adminOrSup: true },   // lot 570 : scénarios de devis par client
   { to: "/admin/appointments", label: "Rendez-vous", icon: Calendar, module: "admin_appointments" },
   { to: "/admin/interventions", label: "Interventions", icon: Wrench, module: "admin_interventions", badgeKey: "tickets_pending" },

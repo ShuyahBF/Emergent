@@ -31,6 +31,7 @@ when a key has no entry for the chosen lang.
 """
 from __future__ import annotations
 
+from ia_client import modele_actuel  # lot 578 : remplace un modèle Anthropic retiré
 import csv
 import io
 import logging
@@ -101,7 +102,7 @@ COUNTRY_LANG_MAP: Dict[str, str] = {
 # All routed through ia_client.LlmChat (lot 53 : clé de chaque fournisseur).
 # Tuple format: (provider, model_id).
 _TRANSLATE_MODELS: Dict[str, tuple] = {
-    "claude-sonnet-4-5-20250929": ("anthropic", "claude-sonnet-4-5-20250929"),
+    "claude-sonnet-5": ("anthropic", "claude-sonnet-5"),
     "claude-haiku-4-5-20251001": ("anthropic", "claude-haiku-4-5-20251001"),
     "gpt-4o": ("openai", "gpt-4o"),
     "gpt-4o-mini": ("openai", "gpt-4o-mini"),
@@ -113,7 +114,7 @@ _ALLOWED_TRANSLATE_MODELS = set(_TRANSLATE_MODELS.keys())
 
 def _resolve_model_provider(model_id: str) -> tuple:
     """Iter40-i18n-model — Map a public model_id to (provider, model_id) tuple."""
-    return _TRANSLATE_MODELS.get(model_id, ("anthropic", "claude-sonnet-4-5-20250929"))
+    return _TRANSLATE_MODELS.get(model_id, ("anthropic", "claude-sonnet-5"))
 
 
 
@@ -794,8 +795,8 @@ def attach_i18n_routes(api: APIRouter, *, db: Any, get_current_user: Any) -> Non
         source_fr = (payload.get("fr") or "").strip()
         target_lang = (payload.get("target_lang") or "").strip().lower()
         context = (payload.get("context") or "").strip()
-        # Iter40-i18n-model — Optional model override. Defaults to Claude Sonnet 4.5.
-        model = (payload.get("model") or "claude-sonnet-4-5-20250929").strip()
+        # Iter40-i18n-model — Optional model override. Defaults to Claude Sonnet 5.
+        model = modele_actuel(payload.get("model") or "claude-sonnet-5")   # lot 578 : modèle retiré remplacé
         if not source_fr:
             raise HTTPException(status_code=400, detail="Le texte FR source est requis.")
         if target_lang not in {"en", "ar", "lg1", "lg2"}:
@@ -870,14 +871,14 @@ def attach_i18n_routes(api: APIRouter, *, db: Any, get_current_user: Any) -> Non
             raise HTTPException(status_code=403, detail="Réservé admin/superviseur")
         return {
             "items": [
-                {"id": "claude-sonnet-4-5-20250929", "label": "Claude Sonnet 4.5 (recommandé)", "provider": "anthropic"},
+                {"id": "claude-sonnet-5", "label": "Claude Sonnet 5 (recommandé)", "provider": "anthropic"},
                 {"id": "claude-haiku-4-5-20251001", "label": "Claude Haiku 4.5 (rapide & économique)", "provider": "anthropic"},
                 {"id": "gpt-4o", "label": "GPT-4o (équilibré)", "provider": "openai"},
                 {"id": "gpt-4o-mini", "label": "GPT-4o mini (très économique)", "provider": "openai"},
                 {"id": "gemini-2.5-pro", "label": "Gemini 2.5 Pro (créatif)", "provider": "gemini"},
                 {"id": "gemini-2.5-flash", "label": "Gemini 2.5 Flash (rapide)", "provider": "gemini"},
             ],
-            "default": "claude-sonnet-4-5-20250929",
+            "default": "claude-sonnet-5",
         }
 
     # Iter40-i18n-batch — Translate ALL empty cells for a given target_lang
@@ -890,7 +891,7 @@ def attach_i18n_routes(api: APIRouter, *, db: Any, get_current_user: Any) -> Non
         if not _is_admin_or_sup(user):
             raise HTTPException(status_code=403, detail="Réservé admin/superviseur")
         target_lang = (payload.get("target_lang") or "").strip().lower()
-        model = (payload.get("model") or "claude-sonnet-4-5-20250929").strip()
+        model = modele_actuel(payload.get("model") or "claude-sonnet-5")   # lot 578 : modèle retiré remplacé
         if target_lang not in {"en", "ar", "lg1", "lg2"}:
             raise HTTPException(status_code=400, detail="Langue cible non supportée.")
         if model not in _ALLOWED_TRANSLATE_MODELS:

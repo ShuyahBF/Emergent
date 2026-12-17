@@ -43,7 +43,7 @@ STATUTS_EN_COURS = ("attente", "active")
 LILUVINE_ID = "liluvine"
 LILUVINE_NOM = "🤖 Liluvine"
 MODELE_REPONSE = "claude-haiku-4-5-20251001"   # rapide : réponses dans le chat (même modèle que Liluvine PRO)
-MODELE_RESUME = "claude-sonnet-4-5-20250929"    # plus soigné : résumé « Détails du Support »
+MODELE_RESUME = "claude-sonnet-5"    # plus soigné : résumé « Détails du Support »
 
 
 # =====================================================================
@@ -415,7 +415,7 @@ SYSTEME_ASSISTANCE = (
     "générales du logiciel et de l'informatique, uniquement sur le plan technique. Si tu n'es pas certain, dis "
     "simplement qu'un agent du support va prendre le relais. N'invente aucune fonction ; ne demande jamais de mot "
     "de passe ni de clé. Français." + _REGLES)
-MODELE_ASSISTANCE = "claude-sonnet-4-5-20250929"
+MODELE_ASSISTANCE = "claude-sonnet-5"
 SYSTEME_RESUME = (
     "Tu es Liluvine, l'assistante du support SAWALI. On te donne la conversation d'une session d'assistance "
     "entre un utilisateur du logiciel Loois (école) et le support. Rédige les « Détails du Support » en français, "

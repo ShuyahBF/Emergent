@@ -18,6 +18,13 @@
 
 NOUVEAUTES = [
     {
+        "lot": "578",
+        "date": "2026-12-17",
+        "titre": "IA : modèle Claude retiré remplacé (erreur 404 de la synthèse)",
+        "description": "Claude Sonnet 4.5, retiré par Anthropic le 30/11/2026, est remplacé par Claude Sonnet 5 : synthèse, traductions, LinkedIn, coach, support Loois et avis refonctionnent ; un modèle retiré est désormais remplacé automatiquement.",
+        "rubrique": "🧮 Consommation de l'IA (requêtes à Claude)",
+    },
+    {
         "lot": "577",
         "date": "2026-12-16",
         "titre": "Configurateur de coûts : importer sans ensemble ouvert",

@@ -28,7 +28,7 @@ export default function AdminI18n() {
   const [aiLoading, setAiLoading] = useState(null); // field code being translated
   // Iter40-i18n-model — Available translation models + currently selected
   const [aiModels, setAiModels] = useState([]);
-  const [aiModelId, setAiModelId] = useState("claude-sonnet-4-5-20250929");
+  const [aiModelId, setAiModelId] = useState("claude-sonnet-5");
   // Iter40-i18n-batch — Bulk-translate-empty state
   const [bulkTargetLang, setBulkTargetLang] = useState("en");
   const [bulkRunning, setBulkRunning] = useState(false);

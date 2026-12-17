@@ -221,7 +221,7 @@ def setup_liluvine_wa_requests_routes(*, db, api, get_user_with_roles):
                 api_key=api_key,
                 session_id=f"handler-gen:{cmd_lower}",
                 system_message=sys_prompt,
-            ).with_model("anthropic", "claude-sonnet-4-5-20250929")
+            ).with_model("anthropic", "claude-sonnet-5")
             code = await chat.send_message(UserMessage(text=user_prompt))
         except Exception as exc:  # noqa: BLE001
             logger.exception("[handler-gen] LLM error")
@@ -234,7 +234,7 @@ def setup_liluvine_wa_requests_routes(*, db, api, get_user_with_roles):
                 "command": cmd_lower,
                 "samples_count": len(samples),
                 "generated_code": code,
-                "model": "claude-sonnet-4-5-20250929",
+                "model": "claude-sonnet-5",
                 "generated_by": user.get("email"),
                 "generated_at": _now_iso(),
                 "applied": False,
@@ -247,7 +247,7 @@ def setup_liluvine_wa_requests_routes(*, db, api, get_user_with_roles):
             "command": cmd_lower,
             "samples_count": len(samples),
             "generated_code": code,
-            "model": "claude-sonnet-4-5-20250929",
+            "model": "claude-sonnet-5",
         }
 
     # Iter43-fix24f — CRUD light pour l'historique des suggestions de handlers IA

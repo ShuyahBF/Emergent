@@ -841,12 +841,14 @@ async def admin_delete_content(slug: str, _: dict = Depends(get_current_admin)):
 @api.post("/admin/content/{slug}/translate", tags=["Admin"])
 async def admin_translate_content(slug: str, payload: dict = Body(...), user: dict = Depends(get_current_admin)):
     target_lang = (payload.get("target_lang") or "").strip().lower()
-    model_id = (payload.get("model") or "claude-sonnet-4-5-20250929").strip()
+    # lot 578 : une ancienne page peut encore envoyer un modèle retiré -> remplacé avant le contrôle
+    from ia_client import modele_actuel as _modele_actuel
+    model_id = _modele_actuel(payload.get("model") or "claude-sonnet-5")
     if target_lang not in {"en", "ar", "lg1", "lg2"}:
         raise HTTPException(status_code=400, detail="Langue cible non supportée.")
     # Whitelist of allowed models (same set as i18n)
     _ALLOWED = {
-        "claude-sonnet-4-5-20250929": ("anthropic", "claude-sonnet-4-5-20250929"),
+        "claude-sonnet-5": ("anthropic", "claude-sonnet-5"),
         "claude-haiku-4-5-20251001": ("anthropic", "claude-haiku-4-5-20251001"),
         "gpt-4o": ("openai", "gpt-4o"),
         "gpt-4o-mini": ("openai", "gpt-4o-mini"),

@@ -310,7 +310,7 @@ function HandlerGenerationModal({ command, loading, code, onClose }) {
           {loading ? (
             <div className="text-center py-12 text-slate-500">
               <Sparkles className="h-8 w-8 mx-auto animate-pulse text-amber-500" />
-              <p className="mt-3 text-sm">Claude Sonnet 4.5 génère le handler…</p>
+              <p className="mt-3 text-sm">Claude Sonnet 5 génère le handler…</p>
               <p className="text-xs text-slate-400 mt-1">(~5-10 secondes)</p>
             </div>
           ) : (

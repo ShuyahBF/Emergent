@@ -61,9 +61,9 @@ def test_translate_models_endpoint_lists_models(admin):
     assert r.status_code == 200, r.text
     body = r.json()
     assert "items" in body and len(body["items"]) >= 4
-    assert body["default"] == "claude-sonnet-4-5-20250929"
+    assert body["default"] == "claude-sonnet-5"
     ids = {it["id"] for it in body["items"]}
-    assert "claude-sonnet-4-5-20250929" in ids
+    assert "claude-sonnet-5" in ids
     assert "gpt-4o-mini" in ids
     assert "gemini-2.5-flash" in ids
 

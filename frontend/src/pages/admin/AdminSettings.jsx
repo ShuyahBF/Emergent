@@ -1131,6 +1131,18 @@ export default function AdminSettings() {
         </Cadre>
       </Filterable>
 
+      {/* Lot 580 — ressaisie des reçus et factures perdus : présentation et lien ; l'écran est dans la barre latérale de l'administrateur */}
+      <Filterable title="🧾 Ressaisie des reçus et factures perdus" anchorId="s-ressaisie-recus" category="modules">
+        <Cadre title="🧾 Ressaisie des reçus et factures perdus">
+          <p className="text-sm text-muted-foreground">
+            Après une perte de données chez un client (panne de disque), créez une campagne : jours à ressaisir, numéros WhatsApp autorisés.
+            Les personnes qui reçoivent le lien sécurisé s'identifient par un code WhatsApp, puis ressaisissent jour par jour l'en-tête de chaque reçu ou facture.
+            Rien n'est écrit dans la base du client.
+          </p>
+          <a href="/admin/ressaisie-recus" className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-[#1E90FF] underline" data-testid="lien-ressaisie-recus">Ouvrir « Ressaisie Des Reçus »</a>
+        </Cadre>
+      </Filterable>
+
       {/* Lot 504 — centre de formations, démonstrations et présentations : portail d'accès direct /centre */}
       <Filterable title="🎓 Centre de formations, démonstrations et présentations" anchorId="s-centre-formations" category="modules">
         <Cadre title="🎓 Centre de formations, démonstrations et présentations">

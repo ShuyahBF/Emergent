@@ -28,7 +28,7 @@ export default function AdminContents() {
   const [loading, setLoading] = useState(false);
   // Iter40-content-i18n — Model selector for the "Translate this content" feature
   const [aiModels, setAiModels] = useState([]);
-  const [aiModelId, setAiModelId] = useState("claude-sonnet-4-5-20250929");
+  const [aiModelId, setAiModelId] = useState("claude-sonnet-5");
   const [aiTranslating, setAiTranslating] = useState(false);
 
   const reload = () => apiClient.get("/content").then((r) => setList(r.data));

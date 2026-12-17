@@ -2,7 +2,7 @@
 
 Allows SAWALI to publish a weekly LinkedIn post automatically. Each week at
 the configured day/time, the scheduler :
-  1. Calls Claude Sonnet 4.5 (via Emergent LLM key) with the user's prompt
+  1. Calls Claude Sonnet 5 (via Emergent LLM key) with the user's prompt
      seed + recent SAWALI context (latest officines, last Iter, etc.)
   2. Stores the generated draft in `db.settings.linkedin_autopost_pending_draft`
   3. If `validation_mode == "auto"` → publishes immediately
@@ -99,10 +99,10 @@ class AutopostConfigPayload(BaseModel):
 
 
 # --------------------------------------------------------------------------- #
-# Draft generation (Claude Sonnet 4.5 via Emergent LLM key)
+# Draft generation (Claude Sonnet 5 via Emergent LLM key)
 # --------------------------------------------------------------------------- #
 async def _generate_draft(db, topic_prompt: str, session_id: str) -> str:
-    """Generate a LinkedIn post draft using Claude Sonnet 4.5.
+    """Generate a LinkedIn post draft using Claude Sonnet 5.
 
     Returns the draft text. Raises HTTPException on failure.
     """
@@ -144,7 +144,7 @@ async def _generate_draft(db, topic_prompt: str, session_id: str) -> str:
             api_key=emergent_key,
             session_id=session_id,
             system_message=sys_msg,
-        ).with_model("anthropic", "claude-sonnet-4-5-20250929")
+        ).with_model("anthropic", "claude-sonnet-5")
         raw = (await chat.send_message(UserMessage(text=user_msg))) or ""
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Génération IA échouée : {str(exc)[:200]}") from exc

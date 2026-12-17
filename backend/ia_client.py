@@ -80,6 +80,44 @@ def variable_cle(provider: str = FOURNISSEUR_DEFAUT) -> str:
     return noms[0]
 
 
+# ---------------------------------------------------------------------------
+# Modèles Anthropic RETIRÉS (lot 578)
+# ---------------------------------------------------------------------------
+# Anthropic retire régulièrement ses anciens modèles : l'API répond alors « 404 : model … was not found.
+# It was retired on … » (cas du 17/12/2026 : claude-sonnet-4-5-20250929, retiré le 30/11/2026, qui cassait
+# la synthèse, les traductions, LinkedIn, le coach, le support Loois…).
+# Source UNIQUE : un modèle retiré est remplacé ICI, juste avant l'appel, quel que soit l'endroit d'où il
+# vient (constante d'une route, réglage enregistré en base, ancienne page restée ouverte dans un navigateur).
+# Quand Anthropic annonce un nouveau retrait : ajouter une ligne « ancien » -> « remplaçant », rien d'autre.
+MODELE_SONNET = "claude-sonnet-5"                 # Sonnet en service (déjà utilisé par l'OCR, les stocks…)
+SEUIL_REPONSE_COURTE = 4000                       # sous ce plafond de jetons, Sonnet 5 répond sans réflexion préalable
+MODELES_RETIRES: Dict[str, str] = {
+    "claude-sonnet-4-5-20250929": MODELE_SONNET,  # retiré le 30/11/2026
+    "claude-sonnet-4-5": MODELE_SONNET,           # alias du même modèle
+}
+
+# Familles de modèles qui REFUSENT (erreur 400) les réglages d'échantillonnage temperature / top_p / top_k
+_SANS_ECHANTILLONNAGE = ("claude-sonnet-5", "claude-opus-5", "claude-opus-4-7", "claude-opus-4-8",
+                         "claude-haiku-5", "claude-fable", "claude-mythos")
+
+
+def modele_actuel(modele: Optional[str]) -> str:
+    """Rend le modèle à appeler : le remplaçant si `modele` est retiré, sinon `modele` tel quel."""
+    nom = (modele or "").strip()
+    return MODELES_RETIRES.get(nom, nom)
+
+
+def corps_compatible(corps: Dict[str, Any]) -> Dict[str, Any]:
+    """Copie de la requête Anthropic rendue acceptable par l'API : modèle retiré remplacé, et réglages
+    d'échantillonnage retirés pour les modèles qui les refusent. La requête d'origine n'est pas modifiée."""
+    propre = dict(corps)
+    propre["model"] = modele_actuel(propre.get("model"))
+    if propre["model"].startswith(_SANS_ECHANTILLONNAGE):
+        for nom in ("temperature", "top_p", "top_k"):
+            propre.pop(nom, None)
+    return propre
+
+
 class ChatError(Exception):
     """Erreur d'un appel IA (même nom que dans emergentintegrations)."""
 
@@ -221,7 +259,7 @@ class LlmChat:
         self.session_id = session_id
         self.system_message = system_message or ""
         self.provider = FOURNISSEUR_DEFAUT
-        self.model = "claude-sonnet-4-5-20250929"
+        self.model = MODELE_SONNET                # lot 578 : l'ancien Sonnet 4.5 est retiré
         self.extra_params: Dict[str, Any] = {}
         self.custom_headers = custom_headers or {}
         self.messages: List[Dict[str, Any]] = []
@@ -237,7 +275,8 @@ class LlmChat:
     # --- configuration -------------------------------------------------------
     def with_model(self, provider: str, model: str) -> "LlmChat":
         self.provider = _fournisseur(provider)
-        self.model = model
+        # lot 578 : un modèle Anthropic retiré est remplacé tout de suite (le journal de consommation note le vrai)
+        self.model = modele_actuel(model) if self.provider == "anthropic" else model
         return self
 
     def with_params(self, **params: Any) -> "LlmChat":
@@ -474,6 +513,7 @@ async def requete_anthropic(cle: str, corps: Dict[str, Any], flux: bool = False)
     Avec `flux=True`, la réponse arrive en évènements SSE (indispensable pour les très longues réponses)
     et le même dict est reconstitué. Les erreurs passagères sont retentées REESSAIS_ANTHROPIC fois."""
     import httpx
+    corps = corps_compatible(corps)               # lot 578 : modèle retiré remplacé, réglages refusés ôtés
     requete = dict(corps, stream=True) if flux else corps
     client = _nouveau_client_anthropic(cle)
     try:
@@ -550,6 +590,11 @@ async def _appel_anthropic(cle: str, modele: str, systeme: str, messages: List[D
     if params.get("stop"):
         stop = params["stop"]
         requete["stop_sequences"] = [stop] if isinstance(stop, str) else list(stop)
+    # Lot 578 : Sonnet 5 « réfléchit » par défaut et cette réflexion compte dans max_tokens. Pour une réponse
+    # COURTE (plafond sous SEUIL_REPONSE_COURTE : aide du support, coach, classement…), on coupe la réflexion,
+    # comme le faisait l'ancien Sonnet 4.5 : sinon la réponse pourrait arriver tronquée, voire vide.
+    if modele_actuel(modele) == MODELE_SONNET and max_tokens < SEUIL_REPONSE_COURTE:
+        requete["thinking"] = {"type": "disabled"}
     # Lot 527 : appel HTTP direct (plus d'import du SDK) ; flux SSE pour les très longues réponses
     reponse = await requete_anthropic(cle, requete, flux=max_tokens > SEUIL_FLUX_TOKENS)
     stop_reason = reponse.get("stop_reason")

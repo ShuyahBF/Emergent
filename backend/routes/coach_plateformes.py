@@ -37,7 +37,7 @@ COACH_PAR_JOUR_DEFAUT = 40        # messages par jour et par utilisateur (régla
 COACH_ESSAIS_DEFAUT = 5           # échanges offerts avant l'abonnement (réglable : settings.global.coach_essais_gratuits)
 MESSAGE_MAX = 2000                # caractères d'un message
 HISTORIQUE_MAX = 16               # derniers échanges envoyés à l'IA
-MODELE = ("anthropic", "claude-sonnet-4-5-20250929")
+MODELE = ("anthropic", "claude-sonnet-5")
 _repondre_remplace: Optional[Callable] = None     # tests : async (systeme, historique) → texte ; None = IA réelle (ia_client)
 
 # ------------------------------------------------------------------ garde-fous

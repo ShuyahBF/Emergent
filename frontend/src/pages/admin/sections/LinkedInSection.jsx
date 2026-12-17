@@ -739,7 +739,7 @@ const LinkedInSection = () => {
           <div className="flex items-center justify-between flex-wrap gap-2">
             <h3 className="text-xs uppercase tracking-wider text-fuchsia-700 font-bold inline-flex items-center gap-2">
               <Bot className="h-4 w-4" /> 5. Auto-post hebdomadaire (Liluvine)
-              <span className="text-[10px] font-normal text-fuchsia-500 italic">— powered by Claude Sonnet 4.5</span>
+              <span className="text-[10px] font-normal text-fuchsia-500 italic">— powered by Claude Sonnet 5</span>
             </h3>
             {autopost && (
               <label className="inline-flex items-center gap-2 text-xs cursor-pointer">

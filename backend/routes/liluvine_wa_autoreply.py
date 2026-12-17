@@ -137,6 +137,62 @@ def retirer_signatures_fin(texte: str, signatures: Any = ()) -> str:
     return "\n".join(lignes).rstrip()
 
 
+
+# Lot 579 — RÉPONSES COURTES ET SUR LE SUJET (constat des utilisateurs : « Liluvine parle trop, pose trop de questions, répond à côté »).
+# 1) message_sans_contexte : un simple salut / remerciement n'a besoin d'AUCUNE donnée métier ; lui en injecter (base de connaissances,
+#    mémoire, contexte du compte) faisait dériver la réponse vers un autre sujet.
+# 2) une_seule_question : filet de sécurité APRÈS le modèle : une réponse ne garde qu'UNE question (les autres phrases interrogatives
+#    sont retirées) ; les options numérotées / à puces ne sont jamais touchées.
+_MOTS_SANS_CONTEXTE = {
+    "bonjour", "bonsoir", "salut", "hello", "coucou", "merci", "ok", "okay", "daccord", "dac", "super", "parfait", "top", "cool",
+    "genial", "bien", "recu", "note", "compris", "entendu", "beaucoup", "infiniment", "encore", "vous", "tous", "toutes", "tout", "le",
+    "monde", "madame", "monsieur", "svp", "a", "et", "bonne", "journee", "soiree", "reception", "c", "est", "d", "accord", "bien recu",
+}
+
+
+def message_sans_contexte(texte: str) -> bool:
+    """Lot 579 — vrai si le message n'est qu'un salut ou un remerciement (aucun mot d'une vraie demande) : pas de contexte métier.
+    Fonction pure."""
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(texte or "").lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    if "?" in t:
+        return False
+    mots = re.findall(r"[a-z]+", t)
+    return 0 < len(mots) <= 6 and all(m in _MOTS_SANS_CONTEXTE for m in mots)
+
+
+_FIN_PHRASE = re.compile(r"(?<=[.!?…])\s+")
+_LIGNE_OPTION = re.compile(r"\s*(?:\d{1,2}\s*(?:\ufe0f?\u20e3|[.)\-–:])|[-•*])\s")
+
+
+def _une_question_segment(segment: str) -> str:
+    vues, sortie = 0, []
+    for ligne in segment.split("\n"):
+        if _LIGNE_OPTION.match(ligne) or not ligne.strip():
+            sortie.append(ligne)                       # options numérotées / puces / lignes vides : jamais touchées
+            continue
+        gardees = []
+        for phrase in _FIN_PHRASE.split(ligne):
+            if phrase.rstrip().endswith("?"):
+                vues += 1
+                if vues > 1:
+                    continue                           # deuxième question et suivantes : retirées
+            gardees.append(phrase)
+        if gardees:
+            sortie.append(" ".join(gardees))
+    return "\n".join(sortie).strip()
+
+
+def une_seule_question(texte: str) -> str:
+    """Lot 579 — ne garde qu'UNE phrase interrogative par message (chaque message d'une réponse en plusieurs messages, séparés par
+    ===MESSAGE===, est traité à part). Un texte sans plusieurs questions est rendu tel quel. Fonction pure."""
+    morceaux = str(texte or "").split("===MESSAGE===")
+    if sum(m.count("?") for m in morceaux) <= len(morceaux):
+        return str(texte or "")                        # au plus une question par message : rien à retirer
+    return "===MESSAGE===".join(_une_question_segment(m) for m in morceaux)
+
+
 HISTORIQUE_MAX_MESSAGES = 12      # derniers échanges rejoués au modèle
 HISTORIQUE_HEURES = 12            # au-delà, on repart d'une conversation neuve
 HISTORIQUE_MAX_CARACTERES = 1200  # par message rejoué
@@ -1290,7 +1346,9 @@ async def autoreply_to_inbound(
         _deja_precoce = False
     if _deja_precoce:
         logger.info("[wa_autoreply] consigne déjà envoyée : chemin rapide (contexte lourd non chargé)")
-    if is_prospect or _deja_precoce:
+    # Lot 579 — un simple salut / remerciement ne reçoit aucune donnée métier (elle faisait dériver la réponse)
+    _sans_ctx = message_sans_contexte(text)
+    if is_prospect or _deja_precoce or _sans_ctx:
         ctx, biz_ctx = "", ""
     else:
         # Lot 189 — sur la ligne de la plateforme, seuls les membres de l'équipe reçoivent les données du compte (contacts,
@@ -1330,11 +1388,11 @@ async def autoreply_to_inbound(
     # Lot 555 — base de connaissances ET mémoire Qdrant sont indépendantes : lancées EN PARALLÈLE (le temps d'attente est celui de la plus lente, plus la somme des deux)
     async def _lire_kb() -> str:
         try:
-            if _deja_precoce:
-                return ""                          # lot 549 : pas de base de connaissances pour un simple remerciement
+            if _deja_precoce or _sans_ctx:
+                return ""                          # lots 549 / 579 : pas de base de connaissances pour un simple remerciement ou salut
             from routes.liluvine_kb import build_kb_context
             # Lot 23 — un prospect ne reçoit que les entrées « tous » et « prospects » de la base.
-            return await build_kb_context(db, max_chars=4000, query=requete_recherche(text_modele, historique),
+            return await build_kb_context(db, max_chars=2500, query=requete_recherche(text_modele, historique),
                                           audience="prospects" if is_prospect else "clients")  # smaller budget for WA
         except Exception:
             return ""
@@ -1342,8 +1400,8 @@ async def autoreply_to_inbound(
     # Lot 344 — mémoire des conversations (Qdrant) : extraits pertinents des anciens échanges de CE numéro (jamais d'un autre client)
     async def _lire_memoire() -> str:
         try:
-            if _deja_precoce:
-                return ""                          # lot 549 : pas de mémoire Qdrant pour un simple remerciement
+            if _deja_precoce or _sans_ctx:
+                return ""                          # lots 549 / 579 : pas de mémoire Qdrant pour un simple remerciement ou salut
             from routes.wa_memoire_qdrant import contexte_pour_ia
             return await contexte_pour_ia(db, phone_digits=phone_digits, client_id=scope_uid,
                                           requete=requete_recherche(text_modele, historique))
@@ -1374,7 +1432,7 @@ async def autoreply_to_inbound(
         from consignes_liluvine import pour_prompt as _consignes_du_moment
         base_prompt += await _consignes_du_moment(db, scope_uid)
     else:
-        base_prompt = await _resolve_base_system_prompt(db, scope_uid)
+        base_prompt = await _resolve_base_system_prompt(db, scope_uid, pour_whatsapp=True)   # lot 579 : prompt WhatsApp court (pas celui du chat web)
         # Lot 183 — prompt propre aux clients à jour / en retard (vide = prompt du compte, comme avant)
         base_prompt = prompt_selon_contrat(settings_doc, etat_contrat_cl) or base_prompt
     # Lot 21 — consignes « Mode WhatsApp » modifiables (vide = texte d'origine).
@@ -1598,6 +1656,8 @@ async def autoreply_to_inbound(
     # safe "we'll get back to you" message and still consider it a success.
     if not reply.strip():
         reply = "Merci pour votre message. Un agent humain va vous recontacter rapidement."
+    # Lot 579 — une réponse ne garde qu'UNE question (les consignes le demandent ; ce filet vaut aussi si le modèle les oublie)
+    reply = une_seule_question(reply) or reply
 
     # Lot 181 — marqueur [CLASSE: catégorie | motif] : retiré du texte ; si la conversation n'est pas déjà classée,
     # ticket (client connu) + mise en relation avec l'assistant IA de la catégorie (prénom et fonction).

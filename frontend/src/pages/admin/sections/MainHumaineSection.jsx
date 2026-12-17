@@ -1,5 +1,7 @@
 // MainHumaineSection.jsx — Lot 343 : « laisser la main aux humains » avant toute réponse automatique de l'agent IA.
 //
+// Lot 579 : + option « Regrouper les messages en rafale » (wa_rafale_regroupee, actif par défaut).
+//
 // Règle du propriétaire : Liluvine et les autres agents IA ne répondent qu'au bout de N secondes (15 par défaut), et
 // seulement si aucun humain n'a répondu à ce message. Ils ne se mêlent pas d'une conversation menée par un humain,
 // sauf si plus aucun humain n'est présent dans le centre de messagerie. Les commandes « ! » restent immédiates.
@@ -19,6 +21,7 @@ export default function MainHumaineSection() {
         wa_main_humaine_active: s.wa_main_humaine_active == null ? true : !!s.wa_main_humaine_active,
         wa_main_humaine_delai_s: s.wa_main_humaine_delai_s ?? 15,
         wa_main_humaine_fenetre_min: s.wa_main_humaine_fenetre_min ?? 30,
+        wa_rafale_regroupee: s.wa_rafale_regroupee == null ? true : !!s.wa_rafale_regroupee,   // lot 579 : actif par défaut
       });
     }).catch(() => toast.error("Réglages indisponibles"));
   }, []);
@@ -34,6 +37,7 @@ export default function MainHumaineSection() {
         wa_main_humaine_active: form.wa_main_humaine_active,
         wa_main_humaine_delai_s: Math.max(0, Math.min(120, Number(form.wa_main_humaine_delai_s) || 0)),
         wa_main_humaine_fenetre_min: Math.max(1, Number(form.wa_main_humaine_fenetre_min) || 30),
+        wa_rafale_regroupee: form.wa_rafale_regroupee,
       });
       toast.success("Réglages enregistrés");
     } catch (err) {
@@ -55,6 +59,13 @@ export default function MainHumaineSection() {
         <input type="checkbox" checked={form.wa_main_humaine_active} onChange={(e) => maj("wa_main_humaine_active", e.target.checked)}
           data-testid="main-humaine-active" />
         Laisser la main aux humains
+      </label>
+      {/* Lot 579 : messages en rafale — une seule réponse, au dernier message, qui lit tout ce que le contact a écrit */}
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1" checked={form.wa_rafale_regroupee} onChange={(e) => maj("wa_rafale_regroupee", e.target.checked)}
+          data-testid="rafale-regroupee" />
+        <span><strong>Regrouper les messages en rafale</strong> : si un contact écrit plusieurs messages de suite, l'IA ne répond qu'une fois,
+          au dernier, en tenant compte de tous (évite les réponses à côté).</span>
       </label>
       <div className="flex flex-wrap gap-4 text-sm">
         <label className="flex flex-col gap-1">

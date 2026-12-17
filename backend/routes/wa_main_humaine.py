@@ -133,13 +133,63 @@ async def controler(db, *, chiffres: str, recu_le: Any, scope_uid: Optional[str]
     return decider(humain_a_repondu=a_repondu, conversation_humaine=en_cours, humain_present=present)
 
 
+# Lot 579 — MESSAGES EN RAFALE : un contact qui écrit plusieurs messages de suite (« Bonjour » / « J'ai un souci » / « avec la caisse »)
+# recevait une réponse à CHACUN, ou à un seul sans voir les autres, d'où des réponses à côté. Au bout du délai ci-dessus, seul le message
+# le plus RÉCENT répond ; il reçoit en une seule fois tous les messages du contact restés sans réponse (jamais plus de RAFALE_MAX).
+# Réglage : `wa_rafale_regroupee` (actif par défaut ; faux = comportement d'avant).
+RAFALE_MAX = 6
+RAFALE_MAX_CARACTERES = 900
+
+
+def rafale_active(s: Dict[str, Any]) -> bool:
+    """Lot 579 — regroupement des rafales actif par défaut. Fonction pure."""
+    v = (s or {}).get("wa_rafale_regroupee")
+    return True if v is None else bool(v)
+
+
+def regrouper_rafale(corps: list) -> str:
+    """Lot 579 — texte unique des messages restés sans réponse (du plus ancien au plus récent, un par ligne). Les messages vides et les
+    commandes (« ! », « / ») sont ignorés ; la longueur totale est plafonnée en gardant les PLUS RÉCENTS. Fonction pure."""
+    lignes = [str(c or "").strip() for c in corps or []]
+    lignes = [x for x in lignes if x and not est_commande(x)]
+    texte = "\n".join(lignes[-RAFALE_MAX:])
+    return texte[-RAFALE_MAX_CARACTERES:] if len(texte) > RAFALE_MAX_CARACTERES else texte
+
+
+async def lire_rafale(db, *, chiffres: str, recu_le: Optional[str]) -> Dict[str, Any]:
+    """Lot 579 — messages texte entrants de ce numéro reçus depuis la dernière réponse sortante. Rend
+    {"plus_recent": bool (ce message est le dernier reçu), "corps": [textes, du plus ancien au plus récent]}. Ne lève jamais d'exception."""
+    try:
+        dernier = await db.whatsapp_messages.find_one({"phone_digits": chiffres, "direction": "outbound"}, {"_id": 0, "created_at": 1},
+                                                      sort=[("created_at", -1)]) or {}
+        filtre: Dict[str, Any] = {"phone_digits": chiffres, "direction": "inbound"}
+        if dernier.get("created_at"):
+            filtre["created_at"] = {"$gt": dernier["created_at"]}
+        docs = await db.whatsapp_messages.find(filtre, {"_id": 0, "body": 1, "created_at": 1, "message_type": 1}).sort("created_at", 1).to_list(50)
+        plus_recent = not any(str(d.get("created_at") or "") > str(recu_le or "") for d in docs)
+        corps = [d.get("body") or "" for d in docs if (d.get("message_type") or "text") == "text"]
+        return {"plus_recent": plus_recent, "corps": corps}
+    except Exception:  # noqa: BLE001 — sans lecture, on répond comme avant (au message reçu)
+        logger.warning("[main_humaine] lecture de la rafale impossible", exc_info=True)
+        return {"plus_recent": True, "corps": []}
+
+
 async def _apres_delai(db, *, delai: int, inbound_doc: Dict[str, Any], scope_uid: Optional[str], fenetre_min: int,
-                       executer: Callable[[], Awaitable[Dict[str, Any]]]) -> None:
+                       executer: Callable[[], Awaitable[Dict[str, Any]]], rafale: bool = False) -> None:
     """Tâche d'arrière-plan : attend, contrôle, répond ou s'abstient, puis journalise le résultat final."""
     chiffres = inbound_doc.get("phone_digits") or inbound_doc.get("from") or ""
     try:
         await asyncio.sleep(delai)
         verdict = await controler(db, chiffres=chiffres, recu_le=inbound_doc.get("created_at"), scope_uid=scope_uid, fenetre_min=fenetre_min)
+        if verdict["ok"] and rafale:
+            # Lot 579 : seul le message le plus récent d'une rafale répond, avec tous les messages restés sans réponse
+            lue = await lire_rafale(db, chiffres=chiffres, recu_le=inbound_doc.get("created_at"))
+            if not lue["plus_recent"]:
+                verdict = {"ok": False, "reason": "rafale_regroupee"}
+            else:
+                texte = regrouper_rafale(lue["corps"])
+                if len(lue["corps"]) > 1 and texte:
+                    inbound_doc["body"] = texte          # le message transmis à l'IA = toute la rafale (en mémoire seulement)
         resultat = await executer() if verdict["ok"] else verdict
     except Exception as exc:  # noqa: BLE001 — jamais d'exception non rattrapée dans une tâche d'arrière-plan
         logger.warning("[main_humaine] réponse différée échouée : %s", exc, exc_info=True)
@@ -164,7 +214,7 @@ async def appliquer(db, *, inbound_doc: Dict[str, Any], settings_doc: Dict[str, 
     if not r["actif"] or r["delai"] <= 0 or est_commande(inbound_doc.get("body") or ""):
         return await executer()
     tache = asyncio.create_task(_apres_delai(db, delai=r["delai"], inbound_doc=inbound_doc, scope_uid=scope_uid,
-                                             fenetre_min=r["fenetre_min"], executer=executer))
+                                             fenetre_min=r["fenetre_min"], executer=executer, rafale=rafale_active(settings_doc or {})))
     _TACHES.add(tache)
     tache.add_done_callback(_TACHES.discard)
     return {"ok": False, "reason": f"differe_{r['delai']}s"}

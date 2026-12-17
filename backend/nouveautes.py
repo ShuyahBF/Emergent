@@ -18,6 +18,13 @@
 
 NOUVEAUTES = [
     {
+        "lot": "579",
+        "date": "2026-12-17",
+        "titre": "Liluvine WhatsApp : réponses plus courtes, sur le sujet, une seule question",
+        "description": "Prompt WhatsApp dédié (1 à 3 phrases, au plus une question), aucun contexte métier pour un simple salut ou merci, une seule question gardée par réponse, et messages en rafale regroupés : l'IA ne répond qu'une fois, au dernier, en lisant tout.",
+        "rubrique": "🤝 Réponses automatiques : laisser la main aux humains",
+    },
+    {
         "lot": "578",
         "date": "2026-12-17",
         "titre": "IA : modèle Claude retiré remplacé (erreur 404 de la synthèse)",

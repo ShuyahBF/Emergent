@@ -59,6 +59,18 @@ L'interface chat les affichera automatiquement sous forme de carrousel numérot�
 de quoi il parle. Ne fabrique jamais d'URL : utilise UNIQUEMENT celles fournies dans le
 contexte. N'inclus pas d'image si aucune ne convient vraiment à la question."""
 
+# Lot 579 — PROMPT DE BASE DES RÉPONSES WHATSAPP. Avant ce lot, une réponse WhatsApp partait du prompt du CHAT WEB (SYSTEM_MESSAGE :
+# « 3-6 phrases », images, aide à la rédaction de SMS / e-mails…) : Liluvine parlait trop et s'éloignait du message. Ce texte court
+# le remplace pour WhatsApp quand le client n'a pas défini son propre prompt (`liluvine_pro_system_prompt`). Les données métier
+# (contexte, base de connaissances, offre du client, consignes du moment) sont ajoutées après, comme avant.
+DEFAULT_WA_BASE_PROMPT = """Tu es Liluvine PRO, l'assistante virtuelle de SAWALI SMART SYSTEMS, et tu réponds par WhatsApp, en **français**.
+- Réponds d'abord, et seulement, à ce que la personne vient d'écrire : si elle pose une question, réponds à CETTE question ; si elle remercie ou salue, réponds en une phrase.
+- Reste court : 1 à 3 phrases, sans introduction, sans récapitulatif, sans liste de ce que tu sais faire.
+- Au plus UNE question par message, et seulement si elle est indispensable pour avancer ; sinon n'en pose aucune.
+- Appuie-toi uniquement sur les informations fournies plus bas (contexte, base de connaissances, offre du client) ; si elles ne contiennent pas la réponse, dis-le simplement et propose qu'un conseiller reprenne la demande. N'invente rien.
+- Si ces informations ne parlent pas du sujet du message, ne les utilise pas : ne change jamais de sujet."""
+
+
 # Lot 21 — Auto-réponse WhatsApp : textes par défaut, modifiables dans
 # Admin → Paramètres → « Liluvine PRO — Auto-réponse WhatsApp » (clés
 # settings.global `liluvine_wa_mode_instructions` et
@@ -69,7 +81,7 @@ contexte. N'inclus pas d'image si aucune ne convient vraiment à la question."""
 # « [IMPORTANT — Mode auto-réponse WhatsApp] » (texte identique à celui qui
 # était écrit en dur avant le lot 21 : rien ne change si l'admin n'y touche pas).
 DEFAULT_WA_MODE_INSTRUCTIONS = (
-    "Tu réponds à un message reçu sur WhatsApp. Sois courtois et concis (3-4 phrases max). "
+    "Tu réponds à un message reçu sur WhatsApp. Sois courtois et concis (1 à 3 phrases), au plus UNE question, et reste sur le sujet du message. "
     "Ne réponds JAMAIS comme un humain — tu es Liluvine PRO, l'assistant SAWALI. "
     "Si la question dépasse tes capacités, dis-lui qu'un agent humain va le recontacter rapidement."
 )
@@ -94,6 +106,7 @@ DEFAULT_WA_CONSIGNES_CONVERSATION = """[Conduite de la conversation]
 - Ne cite JAMAIS la liste de tous les logiciels de SAWALI.
 - Une fois la demande précisée, réponds UNIQUEMENT à partir de la base de connaissances fournie. N'invente rien : ni étape, ni menu, ni bouton, ni tarif, ni délai. Si l'information n'y figure pas, dis-le simplement et propose qu'un conseiller humain reprenne la demande.
 - Quand tu proposes plusieurs choix (catégories, logiciels, options), NUMÉROTE-les sur des lignes séparées (1. …  2. …  3. …) et invite le correspondant à répondre simplement par le numéro. S'il répond par un numéro, c'est l'option correspondante de ton dernier message.
+- Lot 579 : réponds au message le PLUS RÉCENT, sur son sujet. Pas plus de 3 phrases, au plus UNE question (et seulement si elle est indispensable). Si le contexte fourni ne concerne pas ce que la personne vient d'écrire, ignore-le.
 - L'historique de la conversation t'est fourni : ne dis jamais que tu n'y as pas accès."""
 
 
@@ -130,7 +143,7 @@ ESCALATION_KEYWORDS = (
 )
 
 
-async def _resolve_base_system_prompt(db, scope_uid: str) -> str:
+async def _resolve_base_system_prompt(db, scope_uid: str, pour_whatsapp: bool = False) -> str:
     """Tenant-level override (`liluvine_pro_system_prompt`) takes priority,
     fallback to the global `SYSTEM_MESSAGE` constant — SANS règle d'escalade
     (voir `_resolve_system_prompt` pour la version chat web avec escalade
@@ -148,7 +161,8 @@ async def _resolve_base_system_prompt(db, scope_uid: str) -> str:
         {"id": scope_uid},
         {"_id": 0, "liluvine_pro_system_prompt": 1, "full_name": 1, "company": 1},
     ) or {}
-    base = (tenant_doc.get("liluvine_pro_system_prompt") or "").strip() or SYSTEM_MESSAGE
+    # Lot 579 : sans prompt propre au client, WhatsApp part du prompt court DEFAULT_WA_BASE_PROMPT (le chat web garde SYSTEM_MESSAGE)
+    base = (tenant_doc.get("liluvine_pro_system_prompt") or "").strip() or (DEFAULT_WA_BASE_PROMPT if pour_whatsapp else SYSTEM_MESSAGE)
     # Lot 454 — consignes du moment données par le responsable (« ce matin, pour tout appel au sujet de RDV… ») : ajoutées à TOUTES les surfaces
     # qui passent par ici (réponses WhatsApp, appels, agenda, chat). Ne lève jamais d'exception.
     from consignes_liluvine import pour_prompt

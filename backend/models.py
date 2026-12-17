@@ -1026,6 +1026,8 @@ class SettingsUpdate(BaseModel):
     wa_main_humaine_active: Optional[bool] = None
     wa_main_humaine_delai_s: Optional[int] = None
     wa_main_humaine_fenetre_min: Optional[int] = None
+    # Lot 579 — messages en rafale regroupés : seul le dernier répond, avec tout le texte (voir routes/wa_main_humaine.py)
+    wa_rafale_regroupee: Optional[bool] = None
     # Lot 63 — barrière anti-rafale (voir routes/barriere_wa.py)
     wa_barriere_active: Optional[bool] = None
     wa_barriere_seuil: Optional[int] = None

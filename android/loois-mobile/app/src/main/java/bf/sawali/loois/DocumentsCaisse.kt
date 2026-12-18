@@ -73,11 +73,14 @@ data class DocumentsUi(
     val dernier: FichierGenere? = null,
     val avertissement: String = "",
     val procedureVue: Boolean = false,                 // la procédure de mise à jour des jours sans reçus est montrée à la fin d'une génération
+    val maxHistorique: Int = JOURS_PAR_DEFAUT,         // lot M17.1 : durée maximale d'un historique, réglée dans les Paramètres de l'application
+    val maxSansFacture: Int = JOURS_PAR_DEFAUT,        // durée maximale des jours sans facture
 )
 
 // ---------------------------------------------------------------------------------------------------------------- logique pure (testée)
-const val JOURS_MAX_HISTORIQUE = 31          // période maximale d'un historique (lecture par tranches de 7 jours)
-const val JOURS_MAX_SANS_FACTURE = 92        // période maximale des jours sans facture (lecture par tranches de 15 jours, une requête par jour)
+const val JOURS_PAR_DEFAUT = 366             // période maximale par défaut (un an) : réglable dans Paramètres → Documents de caisse
+const val JOURS_MIN_REGLABLE = 7             // plancher du réglage
+const val JOURS_MAX_REGLABLE = 366           // plafond du réglage (une année entière : au-delà, plusieurs documents)
 const val TRANCHE_PIECES = 7
 const val TRANCHE_COMPTES = 15
 
@@ -480,13 +483,14 @@ fun EcranDocuments(e: UiEtat, vm: AppViewModel) {
                 }
             }
             BoutonAction("Générer l'historique des pièces", Icons.Filled.Download, !e.enCours) { vm.genererDocument(false) }
-            Text("Reçus de caisse et factures d'hospitalisation, ${JOURS_MAX_HISTORIQUE} jours au plus.", color = Couleurs.Gris, fontSize = 12.sp)
+            Text("Reçus de caisse et factures d'hospitalisation, ${d.maxHistorique} jours au plus (réglable dans Paramètres).", color = Couleurs.Gris, fontSize = 12.sp)
             if (admin) {
                 BoutonAction("Générer les jours sans facture", Icons.Filled.EventBusy, !e.enCours, plein = false) { vm.genererDocument(true) }
-                Text("Jours de la période sans aucun reçu ni facture, ${JOURS_MAX_SANS_FACTURE} jours au plus (réservé à l'administrateur).", color = Couleurs.Gris, fontSize = 12.sp)
+                Text("Jours de la période sans aucun reçu ni facture, ${d.maxSansFacture} jours au plus (réservé à l'administrateur).", color = Couleurs.Gris, fontSize = 12.sp)
             }
             if (d.progression.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Couleurs.Orange); Spacer(Modifier.width(8.dp)); Text(d.progression, fontSize = 13.sp)
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Couleurs.Orange); Spacer(Modifier.width(8.dp)); Text(d.progression, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                IconButton(onClick = { vm.annulerDocument() }) { Icon(Icons.Filled.Cancel, "Annuler la génération", tint = Couleurs.Rouge) }
             }
             if (d.avertissement.isNotBlank()) Text("⚠ ${d.avertissement}", color = Couleurs.Rouge, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             d.dernier?.let { f ->

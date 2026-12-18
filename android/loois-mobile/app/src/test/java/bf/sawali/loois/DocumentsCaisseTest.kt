@@ -25,10 +25,13 @@ class DocumentsCaisseTest {
     }
 
     @Test fun `les periodes fausses ou trop longues sont refusees avec un message`() {
-        assertNull(refusPeriode("2026-03-01", "2026-03-31", JOURS_MAX_HISTORIQUE))
-        assertNotNull(refusPeriode("2026-03-01", "2026-04-15", JOURS_MAX_HISTORIQUE))
-        assertNotNull(refusPeriode("2026-03-10", "2026-03-01", JOURS_MAX_HISTORIQUE))
-        assertNotNull(refusPeriode("n'importe quoi", "2026-03-01", JOURS_MAX_HISTORIQUE))
+        assertNull(refusPeriode("2026-03-01", "2026-03-31", 31))
+        assertNotNull(refusPeriode("2026-03-01", "2026-04-15", 31))
+        assertNotNull(refusPeriode("2026-03-10", "2026-03-01", 31))
+        assertNotNull(refusPeriode("n'importe quoi", "2026-03-01", 31))
+        // lot M17.1 : une année entière (1er janvier → 18 décembre = 352 jours) passe avec la limite par défaut de 366 jours, pas avec 31
+        assertNull(refusPeriode("2026-01-01", "2026-12-18", JOURS_PAR_DEFAUT)); assertNotNull(refusPeriode("2026-01-01", "2026-12-18", 31))
+        assertEquals(366, JOURS_MAX_REGLABLE); assertEquals(7, JOURS_MIN_REGLABLE)
     }
 
     @Test fun `jours sans piece comme Loois - trou, longueur, jours voisins, jamais le futur ni un jour non lu`() {

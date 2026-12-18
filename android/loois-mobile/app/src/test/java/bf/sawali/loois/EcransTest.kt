@@ -167,7 +167,9 @@ class EcransTest {
         // Lot M11 : lecture seule, réglages décidés par le super-administrateur dans SAWALI (plus de bouton « Enregistrer »)
         rule.onNodeWithText("Réglés par le super-administrateur dans SAWALI").assertIsDisplayed()
         rule.onNodeWithText("http://192.168.1.10:8750").assertIsDisplayed()
-        assertEquals(0, rule.onAllNodesWithTextCount("Enregistrer"))
+        // Lot M17.1 : un SEUL « Enregistrer » existe, celui de la durée maximale des documents de caisse (demande du propriétaire du 18/12/2026) ; les réglages de connexion restent en lecture seule
+        assertEquals(1, rule.onAllNodesWithTextCount("Enregistrer"))
+        rule.onNodeWithText("Documents de caisse : durée maximale").assertExists()
     }
 
     /** Lot M10 : écran « Choisir la zone » d'un téléphone de super-administrateur. */

@@ -574,6 +574,20 @@ fun EcranParametres(e: UiEtat, vm: AppViewModel) {
                     else "Identifiant : ${e.profil.login.ifBlank { "—" }} · connexion rapide : ${if (e.profil.methodes.isEmpty()) "aucune" else e.profil.methodes.joinToString(", ") { libelleMethode(it) }}. Le mot de passe n'est jamais enregistré.", color = Couleurs.Gris, fontSize = 12.sp)
                 if (e.profil != ProfilZone()) BoutonAction("Oublier Cette Zone", Icons.Filled.DeleteSweep, plein = false) { vm.oublierProfil() }
             }
+            // Lot M17.1 : durées maximales des documents de caisse (préférence de l'appareil, modifiable ici sans passer par SAWALI ni Render)
+            Text("Documents de caisse : durée maximale", fontWeight = FontWeight.SemiBold)
+            var champH by remember(e.documents.maxHistorique) { mutableStateOf(e.documents.maxHistorique.toString()) }
+            var champS by remember(e.documents.maxSansFacture) { mutableStateOf(e.documents.maxSansFacture.toString()) }
+            val h = champH.toIntOrNull(); val sf = champS.toIntOrNull()
+            val valide = h != null && sf != null && h in JOURS_MIN_REGLABLE..JOURS_MAX_REGLABLE && sf in JOURS_MIN_REGLABLE..JOURS_MAX_REGLABLE
+            val modifie = champH != e.documents.maxHistorique.toString() || champS != e.documents.maxSansFacture.toString()
+            OutlinedTextField(champH, { champH = it.filter(Char::isDigit).take(3) }, label = { Text("Historique des pièces (jours au plus)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), leadingIcon = { Icon(Icons.Filled.Receipt, null) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(champS, { champS = it.filter(Char::isDigit).take(3) }, label = { Text("Jours sans facture (jours au plus)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), leadingIcon = { Icon(Icons.Filled.EventBusy, null) }, modifier = Modifier.fillMaxWidth())
+            Text("De $JOURS_MIN_REGLABLE à $JOURS_MAX_REGLABLE jours. Plus la période est longue, plus la génération prend de temps (une lecture par jour) ; on peut l'annuler à tout moment.", color = Couleurs.Gris, fontSize = 12.sp)
+            if (modifie) Text("Modifié, non enregistré", color = Couleurs.OrangeFonce, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            BoutonAction("Enregistrer", Icons.Filled.Save, modifie && valide) { vm.enregistrerLimitesDocuments(h ?: JOURS_PAR_DEFAUT, sf ?: JOURS_PAR_DEFAUT) }
             if (e.appareilId.isNotBlank()) Text("Identifiant de l'appareil : ${e.appareilId}", color = Couleurs.BleuCiel, fontSize = 12.sp)
         }
         PiedVersion()

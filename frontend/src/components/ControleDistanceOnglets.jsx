@@ -12,7 +12,7 @@
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { apiClient } from "@/lib/api";
-import { Plus, Minus, X, Monitor, ServerCog, MonitorSmartphone, Search } from "lucide-react";
+import { Plus, Minus, X, Monitor, ServerCog, MonitorSmartphone, Search, Radio } from "lucide-react";
 import ControleDistance from "@/components/ControleDistance";
 
 // ---------------------------------------------------------------------
@@ -75,8 +75,9 @@ const COULEUR_ETAT = {
 function ChoixPoste({ onChoisir, onFermer }) {
   const [postes, setPostes] = useState([]);
   const [filtre, setFiltre] = useState("");
+  const [derniere, setDerniere] = useState(null);   // lot 581 : dernière machine contrôlée par ce technicien
   useEffect(() => {
-    apiClient.get("/controle-distance/postes").then((r) => setPostes(r.data.postes || [])).catch(() => setPostes([]));
+    apiClient.get("/controle-distance/postes").then((r) => { setPostes(r.data.postes || []); setDerniere(r.data.derniere_prise_en_main || null); }).catch(() => setPostes([]));
   }, []);
   const visibles = postes.filter((p) => !filtre || `${p.nom} ${p.cle_client_libelle || ""}`.toLowerCase().includes(filtre.toLowerCase()));
   return (
@@ -93,7 +94,8 @@ function ChoixPoste({ onChoisir, onFermer }) {
           const enLigne = signal && Date.now() - new Date(signal).getTime() < 2 * 60 * 1000;
           return (
             <button key={p.id} type="button" onClick={() => onChoisir(p)}
-                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-slate-100 hover:bg-white/10">
+                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-white/10 ${derniere?.poste_id === p.id ? "bg-[#f6a35b] font-semibold text-[#0A1E3D] hover:bg-[#f6a35b]" : "text-slate-100"}`}>
+              {derniere?.poste_id === p.id && <Radio className="h-3.5 w-3.5 shrink-0 animate-pulse" aria-label="Dernière machine contrôlée" />}
               <span className={`h-2 w-2 shrink-0 rounded-full ${enLigne ? "bg-emerald-400" : "bg-slate-500"}`} />
               {p.agent_service ? <ServerCog className="h-3.5 w-3.5 shrink-0 text-sky-300" /> : <Monitor className="h-3.5 w-3.5 shrink-0 text-slate-300" />}
               <span className="min-w-0 flex-1 break-words" title={p.nom}>{p.nom}</span>

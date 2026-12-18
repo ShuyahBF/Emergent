@@ -30,7 +30,7 @@ import {
   X, Maximize, Minimize, Monitor, Eye, EyeOff, MousePointer2, ClipboardPaste, RefreshCw, Keyboard, Activity, Gauge,
   Timer, Film, ArrowDownToLine, PenLine, Send, Handshake, Plug, TimerOff, ShieldX, CheckCircle2, WifiOff,
   RotateCcw, Lock, UserX, Power, KeyRound, Ban, PanelRightOpen, PanelRightClose, Scaling, Upload, ServerCog,
-  Ticket, Circle, ShieldAlert, Cpu, Loader2, ZoomIn, PanelTop, PanelLeft, ClipboardCopy,
+  Ticket, Circle, ShieldAlert, Building2, Cpu, Loader2, ZoomIn, PanelTop, PanelLeft, ClipboardCopy,
 } from "lucide-react";
 import ClavierVirtuel from "@/components/controleDistance/ClavierVirtuel";
 import VoletPoste from "@/components/controleDistance/VoletPoste";
@@ -136,6 +136,9 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
   const [confirmation, setConfirmation] = useState(null);   // action système à confirmer
   // Lot 282 : fenêtre « Modifier le ticket » (motif + note de rappel) et rappel laissé à la dernière intervention sur ce poste
   const [ticketEdition, setTicketEdition] = useState(null);   // {motif, note} pendant la saisie
+  // Lot 581 — client / tenant de la prise en main, modifiable à tout moment (la vraie identité n'apparaît souvent qu'une fois connecté)
+  const [clientSession, setClientSession] = useState(null);   // {id, nom} du client actuel de la session
+  const [clientEdition, setClientEdition] = useState(null);   // {id} choisi dans la fenêtre, pas encore enregistré
   const [rappelMasque, setRappelMasque] = useState(false);
   // Lot 140 : maintenance du disque (outils Windows) — confirmation {action, volume} et avancement des tâches {id, action, libelle, volume, etat, resume}
   const [confirmationMaint, setConfirmationMaint] = useState(null);
@@ -154,9 +157,9 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       const r = await apiClient.get(`/controle-distance/postes/${encodeURIComponent(posteId)}`);
       setFiche(r.data);
       setSansSurveillance(Boolean(r.data?.sans_surveillance));
-      if (!r.data?.client_id) {
-        apiClient.get("/support-loois/clients").then((c) => setClients(c.data || [])).catch(() => {});
-      }
+      // Lot 581 : la liste des clients est toujours lue (changement de client possible pendant le contrôle)
+      apiClient.get("/support-loois/clients").then((c) => setClients(c.data || [])).catch(() => {});
+      if (r.data?.client_id) setClientSession((c) => c || { id: r.data.client_id, nom: r.data.client_nom || "" });
     } catch { /* fiche indisponible : la prise en main reste possible */ }
   }, [posteId]);
   useEffect(() => {
@@ -500,6 +503,9 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       });
       sessionRef.current = r.data.session_id;
       setNumero(r.data.numero || "");
+      // Lot 581 : client de la session = celui choisi ici, sinon celui du poste
+      const choisi = clients.find((c) => c.id === clientChoisi);
+      setClientSession(choisi ? { id: choisi.id, nom: choisi.nom } : (fiche?.client_id ? { id: fiche.client_id, nom: fiche.client_nom || "" } : null));
     } catch (e) {
       toast.dismiss(attente);
       signalerEchec(e?.response?.data?.detail || "Demande impossible");
@@ -757,6 +763,20 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       toast.success(ticketEdition.note.trim() ? "Ticket modifié — la note sera rappelée à la prochaine prise en main de ce poste" : "Ticket modifié");
     } catch (e) { toast.error(e?.response?.data?.detail || "Ticket non modifié"); }
   };
+  // ---- Lot 581 : changer le client / tenant de la prise en main (session, poste et ticket suivent) ----
+  const ouvrirChangementClient = () => setClientEdition({ id: clientSession?.id || "" });
+  const enregistrerClient = async () => {
+    const sid = sessionRef.current;
+    if (!sid || !clientEdition?.id) return;
+    const attente = toast.loading("Changement de client en cours…");
+    try {
+      const r = await apiClient.put(`/controle-distance/sessions/${sid}/client`, { client_id: clientEdition.id });
+      setClientSession({ id: r.data.client_id, nom: r.data.client_nom });
+      setFiche((f) => (f ? { ...f, client_id: r.data.client_id, client_nom: r.data.client_nom } : f));
+      setClientEdition(null);
+      toast.success(r.data.inchange ? "Client inchangé" : `Prise en main rattachée à ${r.data.client_nom}`, { id: attente });
+    } catch (e) { toast.error(e?.response?.data?.detail || "Client non modifié", { id: attente }); }
+  };
   const supprimerRappel = async () => {
     try {
       await apiClient.delete(`/controle-distance/postes/${encodeURIComponent(posteId)}/rappel`);
@@ -974,7 +994,15 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
             <Ticket className="h-3 w-3" />{ticket}<PenLine className="h-3 w-3 opacity-70" />
           </button>
         )}
-        {fiche?.client_nom && <span className="text-[11px] text-slate-400">{fiche.client_nom}</span>}
+        {/* Lot 581 : client / tenant bien visible, modifiable à tout moment pendant la prise en main */}
+        {(etat === "active" || etat === "attente_poste" || etat === "terminee") && (
+          <button type="button" onClick={ouvrirChangementClient} data-testid="client-modifier"
+                  className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2 py-0.5 text-[11px] font-semibold text-sky-100 ring-1 ring-sky-400/40 hover:bg-sky-500/30"
+                  title="Client / tenant de cette prise en main — cliquer pour le changer">
+            <Building2 className="h-3 w-3" />{clientSession?.nom || fiche?.client_nom || "Client à préciser"}<PenLine className="h-3 w-3 opacity-70" />
+          </button>
+        )}
+        {etat !== "active" && etat !== "attente_poste" && etat !== "terminee" && fiche?.client_nom && <span className="text-[11px] text-slate-400">{fiche.client_nom}</span>}
         {sansSurveillance && (
           <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/20 px-2.5 py-1 text-xs font-semibold text-indigo-200 ring-1 ring-indigo-400/40"
                 title="Poste sans surveillance : accord automatique, aucun bandeau sur le poste (notification discrète seulement)">
@@ -1192,6 +1220,29 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => setTicketEdition(null)} className="rounded-lg bg-white/10 px-3 py-1.5 text-xs hover:bg-white/20"><Ico15X className="inline-block h-4 w-4 shrink-0 mr-1" aria-hidden="true" />Annuler</button>
               <button type="button" onClick={enregistrerTicket} className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-500" data-testid="ticket-enregistrer"><Ico15Save className="inline-block h-4 w-4 shrink-0 mr-1" aria-hidden="true" />Enregistrer</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ---- Lot 581 : changer le client / tenant de la prise en main ---- */}
+      {clientEdition && (
+        <div className="absolute inset-0 z-20 grid place-items-center bg-black/60 p-4" data-testid="client-fenetre">
+          <div className="w-full max-w-md rounded-2xl bg-slate-900 p-5 shadow-2xl ring-1 ring-white/15">
+            <h4 className="flex items-center gap-2 text-sm font-bold text-slate-100"><Building2 className="h-4 w-4 text-sky-300" />Client de la prise en main</h4>
+            <p className="mt-1 text-[11px] text-slate-400">Le client choisi est aussi retenu pour ce poste et pour le ticket de cette prise en main.</p>
+            <label className="mt-3 block text-[11px] font-semibold text-slate-300">Client / tenant
+              <select value={clientEdition.id} onChange={(e) => setClientEdition({ id: e.target.value })} data-testid="client-liste"
+                      className="mt-1 w-full rounded-lg bg-white/10 p-2 text-xs text-slate-100 outline-none ring-1 ring-white/10 focus:ring-sky-400">
+                <option value="" className="text-slate-900">— Choisir un client —</option>
+                {clients.map((c) => <option key={c.id} value={c.id} className="text-slate-900">{c.nom}</option>)}
+              </select>
+            </label>
+            {clientEdition.id !== (clientSession?.id || "") && <p className="mt-2 text-[10px] font-semibold text-amber-300">Modifié, non enregistré</p>}
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setClientEdition(null)} className="rounded-lg bg-white/10 px-3 py-1.5 text-xs hover:bg-white/20"><Ico15X className="inline-block h-4 w-4 shrink-0 mr-1" aria-hidden="true" />Annuler</button>
+              <button type="button" onClick={enregistrerClient} disabled={!clientEdition.id || clientEdition.id === (clientSession?.id || "")}
+                      className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-40" data-testid="client-enregistrer"><Ico15Save className="inline-block h-4 w-4 shrink-0 mr-1" aria-hidden="true" />Enregistrer</button>
             </div>
           </div>
         </div>

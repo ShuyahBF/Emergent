@@ -313,6 +313,11 @@ class TicketModif(BaseModel):
     note: Optional[str] = Field(None, max_length=1000)
 
 
+class ClientSession(BaseModel):
+    """Lot 581 — changement du client / tenant d'une prise en main, à tout moment (même en cours de contrôle)."""
+    client_id: str = Field(..., min_length=1, max_length=100)
+
+
 class DemandeSession(BaseModel):
     poste_id: str = Field(..., min_length=1, max_length=200)
     mode: str = Field("controler", pattern="^(voir|controler)$")
@@ -764,7 +769,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         reponse = {"session_id": sid, "statut": s["statut"], "mode": s.get("mode"), "poste_nom": s.get("poste_nom"),
                    "motif_fin": s.get("motif_fin"),
                    # Lot 135
-                   "numero": s.get("numero"), "client_nom": s.get("client_nom"), "ticket_number": s.get("ticket_number"),
+                   "numero": s.get("numero"), "client_nom": s.get("client_nom"), "client_id": s.get("client_id"), "ticket_number": s.get("ticket_number"),
                    # Lot 282 : motif et note actuels du ticket (fenêtre « Modifier le ticket »)
                    "ticket_motif": motif_ticket, "note_intervention": s.get("note_intervention") or ""}
         if s["statut"] == "acceptee" and not s.get("jeton_tech_remis"):
@@ -825,6 +830,37 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         await db.controle_distance_dossiers.update_one({"id": _id_machine(p)}, {"$unset": {"rappel": ""}})
         return {"rappel": None}
 
+    # --- Lot 581 : changer le client / tenant À TOUT MOMENT de la prise en main (souvent la vraie identité n'apparaît qu'une fois connecté) ---
+    @router.put("/controle-distance/sessions/{sid}/client")
+    async def changer_client(sid: str, payload: ClientSession, user: Dict[str, Any] = Depends(_technicien)):
+        """Rattache la session (et le poste, et le ticket automatique) au client choisi ; le journal garde l'ancien et le nouveau nom."""
+        s = await db.controle_distance_sessions.find_one({"id": sid}, {"_id": 0})
+        if not s or s.get("technicien_id") != user.get("id"):
+            raise HTTPException(status_code=404, detail="Session introuvable")
+        c = await db.users.find_one({"id": payload.client_id}, {"_id": 0, "id": 1, "company": 1, "full_name": 1})
+        if not c:
+            raise HTTPException(status_code=404, detail="Client introuvable")
+        nom = c.get("company") or c.get("full_name")
+        ancien_id, ancien_nom = s.get("client_id"), s.get("client_nom")
+        if ancien_id == c["id"]:
+            return {"client_id": c["id"], "client_nom": nom, "inchange": True}
+        # la session, le poste (prochaines prises en main) et le ticket de la session suivent le nouveau client
+        await db.controle_distance_sessions.update_one({"id": sid}, {"$set": {"client_id": c["id"], "client_nom": nom}})
+        if s.get("poste_id"):
+            await db.support_loois_postes.update_one({"id": s["poste_id"]}, {"$set": {"client_id": c["id"]}})
+        if s.get("ticket_id"):
+            await db.support_tickets.update_one({"id": s["ticket_id"]}, {"$set": {"client_id": c["id"], "updated_at": iso(maintenant())}})
+        s2 = dict(s, client_id=c["id"], client_nom=nom)
+        await _evenement(c["id"], "controle_distance", "client_change",
+                         f"Prise en main {s.get('numero') or ''} rattachée à ce client (avant : {ancien_nom or 'aucun'})", sid, s2)
+        if ancien_id:
+            await _evenement(ancien_id, "controle_distance", "client_change",
+                             f"Prise en main {s.get('numero') or ''} rattachée finalement à {nom}", sid, s2)
+        # un ticket n'existait pas encore (client inconnu au départ) : on l'ouvre maintenant
+        if not s.get("ticket_id") and s.get("statut") in ("acceptee", "en_cours"):
+            await _ouvrir_ticket(s2)
+        return {"client_id": c["id"], "client_nom": nom, "inchange": False}
+
     @router.post("/controle-distance/sessions/{sid}/arreter")
     async def arreter(sid: str, user: Dict[str, Any] = Depends(_technicien)):
         s = await db.controle_distance_sessions.find_one({"id": sid}, {"_id": 0})
@@ -847,7 +883,13 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
              "signal_controle_distance": 1, "dernier_contact": 1,
              # Lot 135 : agent du service Windows, site, ordinateur, client
              "agent_service": 1, "ecole": 1, "poste": 1, "client_id": 1}).sort("signal_controle_distance", -1).limit(500)
-        return {"postes": [p async for p in curseur], "super_admin": est_super_admin(user)}
+        # Lot 581 : dernière prise en main DU technicien connecté (machine à mettre en évidence dans la liste, même après la fin)
+        derniere = await db.controle_distance_sessions.find(
+            {"technicien_id": user.get("id"), "statut": {"$in": ["acceptee", "en_cours", "terminee"]}},
+            {"_id": 0, "poste_id": 1, "poste_nom": 1, "numero": 1, "statut": 1, "client_nom": 1, "cree_le": 1, "fin_le": 1}
+        ).sort("cree_le", -1).limit(1).to_list(1)
+        return {"postes": [p async for p in curseur], "super_admin": est_super_admin(user),
+                "derniere_prise_en_main": derniere[0] if derniere else None}
 
     # --- Lot 131.1 : le technicien peut-il prendre la main sur ce poste ? ---------------------------------------------
     @router.get("/controle-distance/postes/{poste_id}")

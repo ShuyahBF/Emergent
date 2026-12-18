@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { toast } from "sonner";
-import { RefreshCw, MonitorSmartphone, Search, ChevronDown, ChevronUp, ArrowUp, ArrowDown, UserX, ServerCog, KeyRound, PlayCircle, Ticket, X, Trash2, VideoOff } from "lucide-react";
+import { RefreshCw, MonitorSmartphone, Search, ChevronDown, ChevronUp, ArrowUp, ArrowDown, UserX, ServerCog, KeyRound, PlayCircle, Ticket, X, Trash2, VideoOff, Radio } from "lucide-react";
 // Lot 135 — prise en main dans les onglets (plusieurs postes à la fois)
 import { ouvrirPriseEnMain } from "@/components/ControleDistanceOnglets";
 import { FenetreIdentifiants } from "@/components/ControleDistance";
@@ -59,6 +59,10 @@ export default function ControleDistanceSection({ lienPage = true }) {
   const [identifiantsDe, setIdentifiantsDe] = useState(null);
   const [video, setVideo] = useState(null);
   const [detail, setDetail] = useState(null);
+  // Lot 581 — dernière machine contrôlée par ce technicien (ligne mise en évidence ; pictogramme clignotant 1 min après la fin)
+  const [derniere, setDerniere] = useState(null);
+  const [maintenantMs, setMaintenantMs] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setMaintenantMs(Date.now()), 5000); return () => clearInterval(t); }, []);
 
   // ---- Lecture du journal, des postes et des réglages (réservé au support SAWALI) ----
   const lire = useCallback(async () => {
@@ -72,6 +76,7 @@ export default function ControleDistanceSection({ lienPage = true }) {
       setSessions(r.data.sessions || []);
       setPostes(p.data.postes || []);
       setSuperAdmin(Boolean(p.data.super_admin));
+      setDerniere(p.data.derniere_prise_en_main || null);
       setReglages(g.data);
       setErreur("");
     } catch (e) {
@@ -293,8 +298,20 @@ export default function ControleDistanceSection({ lienPage = true }) {
                 const enLigne = signal && Date.now() - new Date(signal).getTime() < 2 * 60 * 1000;   // signal toutes les 5 s
                 const interdit = p.sans_surveillance && !superAdmin;
                 return (
-                  <tr key={p.id} className="border-t border-slate-100">
+                  <tr key={p.id} className={`border-t border-slate-100 ${derniere?.poste_id === p.id ? "ligne-selectionnee" : ""}`}
+                      aria-selected={derniere?.poste_id === p.id ? "true" : undefined}>
                     <td className="px-2 py-1">
+                      {derniere?.poste_id === p.id && (() => {
+                        // pictogramme clignotant pendant 1 minute après la fin (ou tant que la prise en main dure), puis fixe
+                        const fin = derniere.fin_le ? new Date(derniere.fin_le).getTime() : null;
+                        const clignote = !fin || maintenantMs - fin < 60000;
+                        return (
+                          <span className={`mr-1 inline-flex items-center gap-1 rounded-full bg-[#0A1E3D] px-1.5 py-0.5 text-[10px] font-semibold text-white ${clignote ? "animate-pulse" : ""}`}
+                                title={`Dernière machine contrôlée : ${derniere.numero || ""}${derniere.client_nom ? " · " + derniere.client_nom : ""}`}>
+                            <Radio className="h-3 w-3" aria-hidden="true" />Dernière prise en main
+                          </span>
+                        );
+                      })()}
                       <span className={`mr-1 inline-block h-2 w-2 rounded-full ${enLigne ? "bg-emerald-500" : "bg-slate-300"}`} title={enLigne ? "En ligne" : "Hors ligne"} />
                       {p.nom}
                       {p.agent_service && (

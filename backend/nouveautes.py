@@ -18,6 +18,13 @@
 
 NOUVEAUTES = [
     {
+        "lot": "581", "date": "2026-12-18",
+        "titre": "🖥️ Contrôle à distance : dernière machine repérée, client modifiable en cours de prise en main",
+        "description": "Après une prise en main, la machine contrôlée reste en surbrillance dans la liste des postes (pictogramme clignotant pendant 1 minute). "
+                       "Le client / tenant s'affiche dans l'en-tête et se change à tout moment : le poste et le ticket de la prise en main suivent.",
+        "rubrique": "🖥️ Contrôle à distance Loois",
+    },
+    {
         "lot": "580", "date": "2026-12-17",
         "titre": "🧾 Ressaisie des reçus et factures perdus",
         "description": "Après une perte de données chez un client (panne de disque), l'administrateur crée une campagne : jours à ressaisir, numéros WhatsApp autorisés. "

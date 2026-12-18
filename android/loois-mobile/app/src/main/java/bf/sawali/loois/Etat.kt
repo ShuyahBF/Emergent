@@ -435,28 +435,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (refus != null) { dire(refus); return }
         if (_etat.value.enCours) return                                             // une génération déjà en cours n'est jamais relancée par un second clic
         jobDocument = viewModelScope.launch {
-            maj { it.copy(enCours = true, message = "Patientez… génération du document en cours", documents = it.documents.copy(progression = "Préparation…", avertissement = "", procedureVue = false)) }
+            maj { it.copy(enCours = true, message = "Patientez… génération du document en cours", documents = it.documents.copy(progression = "Préparation…", avertissement = "", erreur = "", procedureVue = false)) }
             try {
                 val debut = java.time.LocalDate.parse(d0.debut); val fin = java.time.LocalDate.parse(d0.fin)
                 val zone = codeZone(_etat.value.statut)
                 val document: DocumentCaisse
                 if (!sansFacture) {
                     val tranches = tranchesDePeriode(debut, fin, TRANCHE_PIECES)
-                    val pieces = mutableListOf<PieceCaisse>(); val coupes = mutableListOf<String>()
+                    val pieces = mutableListOf<PieceCaisse>(); val coupes = mutableListOf<String>(); val echecs = mutableListOf<String>()
                     tranches.forEachIndexed { i, (a, b) ->
                         majDocuments { it.copy(progression = "Lecture ${i + 1} / ${tranches.size} (du ${jourFr(a.toString())} au ${jourFr(b.toString())})… ${pieces.size} pièce(s)") }
-                        val (lues, c, _) = lirePiecesTranche(appelSawali { base -> api.appeler(base, "/api/android/caisse/pieces",
-                            JSONObject().put("debut", a.toString()).put("fin", b.toString()).put("nature", d0.nature).put("caissier", _etat.value.caissierFiltre.trim())) })
-                        pieces += lues; coupes += c
+                        // Lot M17.2 : chaque tranche est retentée 3 fois ; si elle échoue encore, on la note et on continue (jamais d'arrêt silencieux)
+                        val lecture = lireAvecReprises("du ${jourFr(a.toString())} au ${jourFr(b.toString())}", echecs) {
+                            lirePiecesTranche(appelSawali { base -> api.appeler(base, "/api/android/caisse/pieces",
+                                JSONObject().put("debut", a.toString()).put("fin", b.toString()).put("nature", d0.nature).put("caissier", _etat.value.caissierFiltre.trim())) })
+                        }
+                        if (lecture != null) { pieces += lecture.first; coupes += lecture.second }
                     }
-                    document = documentHistorique(pieces, d0.debut, d0.fin, d0.nature, zone, coupes)
+                    if (echecs.size == tranches.size) throw IllegalStateException("Aucune période n'a pu être lue. Dernière erreur : ${echecs.last()}")
+                    document = documentHistorique(pieces, d0.debut, d0.fin, d0.nature, zone, coupes + echecs.map { "NON LU : $it" })
                 } else {
                     val tranches = tranchesDePeriode(debut, fin, TRANCHE_COMPTES)
-                    val comptes = mutableMapOf<java.time.LocalDate, Int>()
+                    val comptes = mutableMapOf<java.time.LocalDate, Int>(); val echecs = mutableListOf<String>()
                     tranches.forEachIndexed { i, (a, b) ->
                         majDocuments { it.copy(progression = "Lecture ${i + 1} / ${tranches.size} (du ${jourFr(a.toString())} au ${jourFr(b.toString())})…") }
-                        comptes += lireComptesJours(appelSawali { base -> api.appeler(base, "/api/android/caisse/comptes-jours", JSONObject().put("debut", a.toString()).put("fin", b.toString())) })
+                        val lu = lireAvecReprises("du ${jourFr(a.toString())} au ${jourFr(b.toString())}", echecs) {
+                            lireComptesJours(appelSawali { base -> api.appeler(base, "/api/android/caisse/comptes-jours", JSONObject().put("debut", a.toString()).put("fin", b.toString())) })
+                        }
+                        if (lu != null) comptes += lu
                     }
+                    // Une période non lue ne doit JAMAIS passer pour « jours sans facture » : on arrête et on le dit
+                    if (echecs.isNotEmpty()) throw IllegalStateException("Lecture incomplète, document non généré (une période manquante fausserait les jours sans facture). Périodes en échec : ${echecs.joinToString(" ; ")}")
                     val jours = joursSansPiece(comptes, debut, fin, java.time.LocalDate.now(java.time.ZoneOffset.UTC))
                     val demandes = (java.time.temporal.ChronoUnit.DAYS.between(debut, minOf(fin, java.time.LocalDate.now(java.time.ZoneOffset.UTC))) + 1).toInt().coerceAtLeast(0)
                     document = documentJoursSansFacture(jours, d0.debut, d0.fin, zone, comptes.size.coerceAtMost(demandes), demandes)
@@ -472,8 +481,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 maj { it.copy(documents = it.documents.copy(dernier = fichier, avertissement = document.avertissement, procedureVue = true, progression = ""),
                     message = "Document téléchargé : ${fichier.nom} (${fichier.lignes} ligne(s))") }
             } catch (e: kotlinx.coroutines.CancellationException) { majDocuments { it.copy(progression = "") }; dire("Génération annulée : aucun fichier n'a été écrit.")
-            } catch (e: Exception) { majDocuments { it.copy(progression = "") }; gerer(e) } finally { maj { it.copy(enCours = false) } }
+            } catch (e: Exception) {
+                // Lot M17.2 : le motif reste affiché à l'écran (et pas seulement dans un message passager)
+                majDocuments { it.copy(progression = "", erreur = (e.message ?: e.javaClass.simpleName)) }; gerer(e)
+            } finally { maj { it.copy(enCours = false) } }
         }
+    }
+
+    /** Lot M17.2 — lit une tranche avec 3 essais (pause de 2 s puis 5 s). Annulation : propagée. Échec définitif : noté dans [echecs] et rend null, la génération continue. */
+    private suspend fun <T> lireAvecReprises(libelle: String, echecs: MutableList<String>, lecture: suspend () -> T): T? {
+        var derniere: Exception? = null
+        for (essai in 1..3) {
+            try { return lecture() }
+            catch (c: kotlinx.coroutines.CancellationException) { throw c }
+            catch (e: ErreurApi) { if (e.code == 401 || e.code == 403) throw e; derniere = e }      // session expirée / interdit : inutile de réessayer
+            catch (e: Exception) { derniere = e }
+            if (essai < 3) kotlinx.coroutines.delay(if (essai == 1) 2000L else 5000L)
+        }
+        echecs += "$libelle (${derniere?.message ?: "erreur"})"
+        return null
     }
 
     private var jobDocument: kotlinx.coroutines.Job? = null

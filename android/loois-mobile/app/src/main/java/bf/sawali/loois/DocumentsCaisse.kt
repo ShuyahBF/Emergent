@@ -72,6 +72,7 @@ data class DocumentsUi(
     val progression: String = "",                      // « Lecture 2 / 5… »
     val dernier: FichierGenere? = null,
     val avertissement: String = "",
+    val erreur: String = "",                           // lot M17.2 : motif PERSISTANT d'un arrêt (le message passager disparaissait en quelques secondes)
     val procedureVue: Boolean = false,                 // la procédure de mise à jour des jours sans reçus est montrée à la fin d'une génération
     val maxHistorique: Int = JOURS_PAR_DEFAUT,         // lot M17.1 : durée maximale d'un historique, réglée dans les Paramètres de l'application
     val maxSansFacture: Int = JOURS_PAR_DEFAUT,        // durée maximale des jours sans facture
@@ -493,6 +494,19 @@ fun EcranDocuments(e: UiEtat, vm: AppViewModel) {
                 IconButton(onClick = { vm.annulerDocument() }) { Icon(Icons.Filled.Cancel, "Annuler la génération", tint = Couleurs.Rouge) }
             }
             if (d.avertissement.isNotBlank()) Text("⚠ ${d.avertissement}", color = Couleurs.Rouge, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            // Lot M17.2 : motif de l'arrêt, gardé à l'écran jusqu'à la prochaine génération (plus de message qui disparaît)
+            if (d.erreur.isNotBlank()) Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF2F2)), border = BorderStroke(1.5.dp, Couleurs.Rouge)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Filled.ErrorOutline, null, tint = Couleurs.Rouge); Spacer(Modifier.width(6.dp)); Text("Génération interrompue", fontWeight = FontWeight.Bold, color = Couleurs.Rouge) }
+                    Text(d.erreur, fontSize = 13.sp)
+                }
+            }
+            // Écran gardé allumé pendant une génération : la mise en veille coupait la connexion (constaté sur les longues périodes)
+            val vue = androidx.compose.ui.platform.LocalView.current
+            androidx.compose.runtime.DisposableEffect(d.progression.isNotBlank()) {
+                vue.keepScreenOn = d.progression.isNotBlank()
+                onDispose { vue.keepScreenOn = false }
+            }
             d.dernier?.let { f ->
                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFECFDF5)), border = BorderStroke(1.5.dp, Couleurs.Vert)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

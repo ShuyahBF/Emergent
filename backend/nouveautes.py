@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "584", "date": "2026-12-18",
+        "titre": "📱 Loois Mobile : recherche de reçus et de factures d'hospitalisation par patient",
+        "description": "La recherche par patient, n° de pièce ou dossier est filtrée directement par HFSQL et couvre toute la période en une requête ; elle alimente la liste des pièces du Registre des Prestations de Loois Mobile.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "583", "date": "2026-12-18",
         "titre": "📱 Loois Mobile : documents de caisse préparés par SAWALI en arrière-plan",
         "description": "Les longues périodes ne dépendent plus du téléphone : SAWALI lit toute la période (jours de plus de 200 pièces coupés par plages horaires, reprises automatiques), le téléphone récupère le résultat à la fin et fabrique le fichier Excel ou PDF.",

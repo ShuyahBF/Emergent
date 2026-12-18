@@ -77,6 +77,7 @@ class DemandeDocument(BaseModel):
     fin: str = Field(min_length=10, max_length=10)
     nature: str = Field(default="tous", max_length=10)
     caissier: str = Field(default="", max_length=40)
+    critere: str = Field(default="", max_length=60)           # lot 584 : n° de pièce, patient ou dossier (mots), filtré par HFSQL
 
 
 class DemandeTravail(BaseModel):
@@ -476,9 +477,9 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
                 await asyncio.sleep(2 if essai == 0 else 5)
         raise derniere  # type: ignore[misc]
 
-    async def _lire_plage(a: Dict[str, Any], debut: datetime, fin: datetime, caissier: Optional[str], nature: str, coupes: List[str]) -> List[Dict[str, Any]]:
+    async def _lire_plage(a: Dict[str, Any], debut: datetime, fin: datetime, caissier: Optional[str], nature: str, coupes: List[str], critere: str = "") -> List[Dict[str, Any]]:
         """Pièces d'une plage horaire ; plus de 200 pièces = la plage est COUPÉE EN DEUX et relue, jusqu'à l'heure ronde (au-delà, l'heure est notée « coupée »)."""
-        vue = await _avec_reprises(lambda: _executer(a, al.sql_pieces_plage(debut, fin, caissier, nature)))
+        vue = await _avec_reprises(lambda: _executer(a, al.sql_pieces_plage(debut, fin, caissier, nature, critere)))
         lues = al.lire_pieces(vue.get("lignes") or [])
         if len(lues) <= al.MAX_RECUS and not vue.get("tronque"):
             return lues
@@ -486,8 +487,8 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         if milieu is None:
             coupes.append(debut.strftime("%d/%m/%Y %Hh"))
             return lues[:al.MAX_RECUS]
-        premiere = await _lire_plage(a, debut, milieu, caissier, nature, coupes)
-        seconde = await _lire_plage(a, milieu, fin, caissier, nature, coupes)
+        premiere = await _lire_plage(a, debut, milieu, caissier, nature, coupes, critere)
+        seconde = await _lire_plage(a, milieu, fin, caissier, nature, coupes, critere)
         return premiere + seconde
 
     async def _maj_travail(tid: str, champs: Dict[str, Any]) -> None:
@@ -524,7 +525,15 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
             preneurs = await _toutes_les_fiches(a, "preneur", pages_max=6, tolerant=True)
             noms = {str(f.get("id") or ""): str(f.get("nom") or "") for f in preneurs}
             pieces: List[Dict[str, Any]] = []
-
+            if corps.critere.strip():
+                # Recherche CIBLÉE (lot 584) : le filtre est fait par HFSQL, une seule requête couvre toute la période (coupée en deux seulement si plus de 200 pièces répondent)
+                d0 = datetime(debut.year, debut.month, debut.day)
+                try:
+                    pieces = await _lire_plage(a, d0, datetime(fin.year, fin.month, fin.day) + timedelta(days=1), caissier, corps.nature, coupes, corps.critere)
+                except HTTPException as e:
+                    await _maj_travail(tid, {"etat": "echec", "erreur": f"Recherche impossible : {e.detail}"})
+                    return
+                total = fait = 1
             async def un_jour(j: Any) -> List[Dict[str, Any]]:
                 d0 = datetime(j.year, j.month, j.day)
                 try:
@@ -532,12 +541,13 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
                 except HTTPException as e:
                     echecs.append(f"{j.strftime('%d/%m/%Y')} ({e.detail})")
                     return []
-            for i in range(0, total, 6):
-                for lot in await asyncio.gather(*[un_jour(j) for j in jours[i:i + 6]]):
-                    pieces.extend(lot)
-                fait = min(total, i + 6)
-                await _maj_travail(tid, {"fait": fait, "nombre": len(pieces)})
-            if len(echecs) == total:
+            if not corps.critere.strip():
+                for i in range(0, total, 6):
+                    for lot in await asyncio.gather(*[un_jour(j) for j in jours[i:i + 6]]):
+                        pieces.extend(lot)
+                    fait = min(total, i + 6)
+                    await _maj_travail(tid, {"fait": fait, "nombre": len(pieces)})
+            if echecs and len(echecs) == total:
                 await _maj_travail(tid, {"etat": "echec", "erreur": "Aucun jour n'a pu être lu. Dernière erreur : " + echecs[-1]})
                 return
             for p in pieces:

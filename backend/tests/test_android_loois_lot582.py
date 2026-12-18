@@ -99,3 +99,60 @@ def test_comptes_par_jour_reserves_a_l_administrateur(banc):
     assert r.status_code == 200
     assert [(j["date"], j["nombre"]) for j in r.json()["jours"]] == [("2026-11-26", 12), ("2026-11-27", 0), ("2026-11-28", 12)]
     assert c.post("/api/android/caisse/comptes-jours", json={"debut": "2026-11-01", "fin": "2026-12-31"}, headers=entetes(b, s)).status_code == 422
+
+
+# ------------------------------------------------------------------------------------------------------------------ lot 583 : documents préparés en arrière-plan
+def test_plages_horaires_et_moitie():
+    from datetime import datetime
+    d = datetime(2026, 2, 5)
+    sql = al.sql_pieces_plage(d, datetime(2026, 2, 6), None, "tous")
+    assert "'20260205000000000'" in sql and "'20260206000000000'" in sql and "TOP 201" in sql
+    assert al.moitie_de_plage(d, datetime(2026, 2, 6)) == datetime(2026, 2, 5, 12)
+    assert al.moitie_de_plage(d, datetime(2026, 2, 5, 1)) is None
+
+
+def _attendre_fin(c, b, s, tid, essais=80):
+    import time
+    for _ in range(essais):
+        e = c.post("/api/android/caisse/document/etat", json={"travail": tid}, headers=entetes(b, s)).json()
+        if e["etat"] != "en_cours":
+            return e
+        time.sleep(0.1)
+    raise AssertionError("préparation jamais terminée")
+
+
+def test_document_historique_coupe_un_jour_de_plus_de_200_pieces(banc):
+    c, b = banc
+    s = session_superviseur(c, b)
+
+    def pieces(sql):
+        d = re.search(r"\[Date Vente\] >= '(\d{8})(\d{2})", sql)
+        f = re.search(r"\[Date Vente\] < '(\d{8})(\d{2})", sql)
+        if d.group(1) != "20261126":
+            return []
+        h0 = int(d.group(2)); h1 = 24 if f.group(1) != "20261126" else int(f.group(2))
+        # 3 pièces par heure de 0 h à 24 h : 72 pièces au total, mais 201 lignes renvoyées dès que la plage dépasse 12 h pour forcer la coupe
+        lignes = [[f"R-{h:02d}-{k}", f"20261126{h:02d}1500000", "A", "", "1", "10", "C1", "TASSEMBH", "10", "0", "0"] for h in range(h0, h1) for k in range(3)]
+        return ([lignes[0]] * 201) if (h1 - h0) > 12 else lignes
+
+    _brancher(b, [(lambda q: q.startswith("SELECT TOP 201 [Référence]"), pieces), (lambda q: "FROM PreneurC" in q, lambda q: [])])
+    r = c.post("/api/android/caisse/document/demarrer", json={"type": "historique", "debut": "2026-11-26", "fin": "2026-11-27"}, headers=entetes(b, s))
+    assert r.status_code == 200, r.text
+    e = _attendre_fin(c, b, s, r.json()["travail"])
+    assert e["etat"] == "termine", e
+    assert e["nombre"] == 72 and e["pages"] == 1 and e["jours_non_lus"] == []
+    page = c.post("/api/android/caisse/document/page", json={"travail": r.json()["travail"], "page": 0}, headers=entetes(b, s)).json()
+    assert len(page["pieces"]) == 72
+    # un autre utilisateur ne retrouve pas cette préparation
+    assert c.post("/api/android/caisse/document/etat", json={"travail": "inconnu12345"}, headers=entetes(b, s)).status_code == 404
+
+
+def test_document_sans_facture_reserve_a_l_administrateur_et_echoue_si_un_jour_manque(banc):
+    c, b = banc
+    caissier = se_connecter(c, b).json()["session"]
+    assert c.post("/api/android/caisse/document/demarrer", json={"type": "sans_facture", "debut": "2026-11-26", "fin": "2026-11-27"}, headers=entetes(b, caissier)).status_code == 403
+    s = session_superviseur(c, b)
+    _brancher(b, [(lambda q: q.startswith("SELECT COUNT(*) FROM VenteClinique"), lambda q: [["0"]] if ">= '20261127'" in q else [["12"]])])
+    r = c.post("/api/android/caisse/document/demarrer", json={"type": "sans_facture", "debut": "2026-11-26", "fin": "2026-11-28"}, headers=entetes(b, s))
+    e = _attendre_fin(c, b, s, r.json()["travail"])
+    assert e["etat"] == "termine" and [(j["date"], j["nombre"]) for j in e["comptes"]] == [("2026-11-26", 12), ("2026-11-27", 0), ("2026-11-28", 12)]

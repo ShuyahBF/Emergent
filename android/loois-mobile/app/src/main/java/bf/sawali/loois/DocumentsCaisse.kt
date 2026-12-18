@@ -641,15 +641,15 @@ fun TableauPiecesTrouvees(e: UiEtat, vm: AppViewModel) {
     val d = e.documents
     var colonne by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(1) }     // 0 n°, 1 date/heure, 2 patient, 3 montant
     var croissant by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-    val tri = compareBy<PieceCaisse> { p -> when (colonne) { 0 -> sansAccents(p.reference); 2 -> sansAccents(p.patient); 3 -> p.montant; else -> p.dateHeure } as Comparable<Any> }
+    val tri = compareBy<PieceCaisse> { p -> when (colonne) { 0 -> sansAccents(p.reference); 2 -> sansAccents(p.dossier); 3 -> sansAccents(p.patient); 4 -> p.montant; else -> p.dateHeure } as Comparable<Any> }
     val lignes = d.trouvees.sortedWith(if (croissant) tri else tri.reversed()).take(200)
     val choisie = d.trouvees.firstOrNull { it.reference == d.selectionPiece }
     Text("${d.trouvees.size} pièce(s) trouvée(s)${if (d.trouvees.size > 200) " — les 200 premières sont affichées, précisez le critère" else ""}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
     Text("Touchez une ligne pour la sélectionner ; double toucher ou appui long : ouvrir le détail.", color = Couleurs.Gris, fontSize = 12.sp)
     Column(Modifier.fillMaxWidth().border(1.dp, Color(0xFFCBD5E1))) {
         Row(Modifier.fillMaxWidth().background(Couleurs.BleuNuit).padding(horizontal = 6.dp, vertical = 8.dp)) {
-            listOf("N° de pièce" to 1.25f, "Date/heure" to 1.1f, "Patient" to 1.4f, "Montant" to 0.9f).forEachIndexed { i, (titre, poids) ->
-                Row(Modifier.weight(poids).clickable { if (colonne == i) croissant = !croissant else { colonne = i; croissant = true } }, horizontalArrangement = if (i == 3) Arrangement.End else Arrangement.Start) {
+            listOf("N° de pièce" to 1.2f, "Date/heure" to 1.0f, "Dossier" to 0.9f, "Patient" to 1.3f, "Montant" to 0.9f).forEachIndexed { i, (titre, poids) ->
+                Row(Modifier.weight(poids).clickable { if (colonne == i) croissant = !croissant else { colonne = i; croissant = true } }, horizontalArrangement = if (i == 4) Arrangement.End else Arrangement.Start) {
                     Text(titre + if (colonne == i) (if (croissant) " ▲" else " ▼") else " ⇅", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
                 }
             }
@@ -661,9 +661,10 @@ fun TableauPiecesTrouvees(e: UiEtat, vm: AppViewModel) {
                 Row(Modifier.fillMaxWidth().background(if (sel) Couleurs.Orange else Color.Transparent)
                     .combinedClickable(enabled = !e.enCours, onClick = { vm.selectionnerPiece(pc.reference) }, onDoubleClick = { vm.afficherRecu(pc) }, onLongClick = { vm.afficherRecu(pc) })
                     .padding(horizontal = 6.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(pc.reference, Modifier.weight(1.25f), color = if (sel) encre else Couleurs.BleuCiel, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    Text("${jourFr(pc.dateHeure.take(10)).take(5)} ${pc.dateHeure.drop(11).take(5)}", Modifier.weight(1.1f), color = encre, fontSize = 12.sp)
-                    Text(pc.patient.ifBlank { "—" }, Modifier.weight(1.4f), color = encre, fontSize = 12.sp, maxLines = 2)
+                    Text(pc.reference, Modifier.weight(1.2f), color = if (sel) encre else Couleurs.BleuCiel, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("${jourFr(pc.dateHeure.take(10)).take(5)} ${pc.dateHeure.drop(11).take(5)}", Modifier.weight(1.0f), color = encre, fontSize = 12.sp)
+                    Text(pc.dossier.ifBlank { "—" }, Modifier.weight(0.9f), color = encre, fontSize = 12.sp, maxLines = 1)
+                    Text(pc.patient.ifBlank { "—" }, Modifier.weight(1.3f), color = encre, fontSize = 12.sp, maxLines = 2)
                     Text(formaterMontantCourt(pc.montant), Modifier.weight(0.9f), color = if (sel) encre else Couleurs.Vert, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
                 }
                 HorizontalDivider(color = Color(0xFFE2E8F0))
@@ -671,7 +672,7 @@ fun TableauPiecesTrouvees(e: UiEtat, vm: AppViewModel) {
         }
         // totaux collés sous le tableau : nombre de lignes affichées et somme des montants
         Row(Modifier.fillMaxWidth().background(Color(0xFFE0F2FE)).padding(horizontal = 6.dp, vertical = 8.dp)) {
-            Text("${lignes.size} ligne(s)", Modifier.weight(3.75f), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("${lignes.size} ligne(s)", Modifier.weight(4.4f), fontWeight = FontWeight.Bold, fontSize = 12.sp)
             Text(formaterMontantCourt(lignes.sumOf { it.montant }), Modifier.weight(0.9f), fontWeight = FontWeight.Bold, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
         }
     }

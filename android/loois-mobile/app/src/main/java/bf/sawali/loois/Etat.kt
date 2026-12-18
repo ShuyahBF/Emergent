@@ -41,6 +41,7 @@ data class UiEtat(
     val editPartAssure: String? = null,               // lot M7 : part assuré saisie (texte), non enregistrée ; la part assureur en est DÉDUITE (total − part)
     val editPartAssureur: String? = null,
     val confirmerModif: Boolean = false,              // fenêtre de confirmation avant d'écrire dans la base du client
+    val retourReimpression: Ecran = Ecran.REGISTRE,    // lot M19.3 : écran d'où l'on est venu dans « Réimprimer un reçu » (Registre ou Historique)
     val recherche: String = "",                       // numéro de reçu tapé (lot M5)
     val resultatsRecherche: List<Recu>? = null,       // plusieurs reçus finissent par ces chiffres : on les propose
     val tableau: TableauJour? = null,                 // tableau de bord du jour
@@ -489,9 +490,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Lot M19.1 — ouvre la recherche de reçu à réimprimer depuis le Registre des prestations : reprend la période et le patient déjà saisis dans ses critères. */
     fun ouvrirReimpressionDepuisRegistre() {
         val r = _etat.value.registre
-        majDocuments { it.copy(debut = r?.debut?.takeIf { x -> x.length == 10 } ?: it.debut, fin = r?.fin?.takeIf { x -> x.length == 10 } ?: it.fin, nature = "tous", critere = r?.patient ?: it.critere,
-            trouvees = emptyList(), apercu = null, apercuPiece = null, recuImprime = null, erreur = "", avertissement = "") }
-        maj { it.copy(ecran = Ecran.REIMPRESSION) }
+        // Critères du registre repris tels quels : période, patient et n° de reçu (mots réunis : tous doivent se retrouver) ; la recherche part tout de suite et aboutit à la LISTE
+        val critere = listOf(r?.patient.orEmpty(), r?.recu.orEmpty()).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
+        majDocuments { it.copy(debut = r?.debut?.takeIf { x -> x.length == 10 } ?: it.debut, fin = r?.fin?.takeIf { x -> x.length == 10 } ?: it.fin, nature = "tous", critere = critere,
+            trouvees = emptyList(), selectionPiece = "", apercu = null, apercuPiece = null, recuImprime = null, erreur = "", avertissement = "") }
+        maj { it.copy(ecran = Ecran.REIMPRESSION, retourReimpression = Ecran.REGISTRE) }
+        rechercherRecus()
+    }
+
+    /**
+     * Lot M19.3 — depuis l'Historique de caisse : la saisie (n° de pièce, patient ou dossier) ne s'ouvre PLUS directement sur le détail ; elle lance la recherche sur les 31 jours qui se terminent
+     * au jour affiché (reçus ET factures d'hospitalisation) et montre d'abord la LISTE. La période se modifie ensuite sur l'écran de recherche.
+     */
+    fun ouvrirReimpressionDepuisHistorique() {
+        val e = _etat.value
+        val fin = e.jour.takeIf { it.length == 10 } ?: aujourdhui()
+        majDocuments { it.copy(debut = decalerJour(fin, -30), fin = fin, nature = "tous", critere = e.recherche.trim(), trouvees = emptyList(), selectionPiece = "", apercu = null, apercuPiece = null, recuImprime = null, erreur = "", avertissement = "") }
+        maj { it.copy(ecran = Ecran.REIMPRESSION, retourReimpression = Ecran.HISTORIQUE) }
+        rechercherRecus()
     }
 
     /** Lot M19 — AFFICHE le reçu / la facture choisi(e) dans la liste (fenêtre), sans rien imprimer : l'impression se décide ensuite depuis la fenêtre. */
@@ -650,7 +666,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Lot M9 : ouvre le pointage d'inventaire depuis n'importe quel écran (aucune connexion Loois nécessaire) et retient où revenir. */
     fun allerPointage() = maj { it.copy(retourPointage = it.ecran, ecran = Ecran.POINTAGE) }
     fun retour() = maj {
-        it.copy(ecran = when (it.ecran) { Ecran.DETAIL -> it.retourDetail; Ecran.POINTAGE -> it.retourPointage; Ecran.HISTORIQUE, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS, Ecran.REGISTRE, Ecran.JOURNAL_SQL, Ecran.DOCUMENTS -> if (it.utilisateur != null) Ecran.MENU else Ecran.CONNEXION; Ecran.REIMPRESSION -> Ecran.REGISTRE; else -> it.ecran })
+        it.copy(ecran = when (it.ecran) { Ecran.DETAIL -> it.retourDetail; Ecran.POINTAGE -> it.retourPointage; Ecran.HISTORIQUE, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS, Ecran.REGISTRE, Ecran.JOURNAL_SQL, Ecran.DOCUMENTS -> if (it.utilisateur != null) Ecran.MENU else Ecran.CONNEXION; Ecran.REIMPRESSION -> it.retourReimpression; else -> it.ecran })
     }
     fun changerJour(jour: String) = maj { it.copy(jour = jour) }
     fun changerCaissier(c: String) = maj { it.copy(caissierFiltre = c) }

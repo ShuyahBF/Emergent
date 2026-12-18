@@ -477,7 +477,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         jobDocument = viewModelScope.launch {
             maj { it.copy(enCours = true, message = "Patientez… recherche des reçus en cours", documents = it.documents.copy(progression = "Préparation…", erreur = "", trouvees = emptyList(), recuImprime = null)) }
             try {
-                val (pieces, manques) = lirePiecesPeriode(d0, java.time.LocalDate.parse(d0.debut), java.time.LocalDate.parse(d0.fin))
+                val (pieces, manques) = lirePiecesPeriode(d0, java.time.LocalDate.parse(d0.debut), java.time.LocalDate.parse(d0.fin), avecCritere = true)
                 val trouvees = filtrerPieces(pieces, d0.critere)
                 majDocuments { it.copy(trouvees = trouvees, progression = "", avertissement = if (manques.isEmpty()) "" else "Lecture incomplète : ${manques.joinToString(" ; ")}.") }
                 dire(if (trouvees.isEmpty()) "Aucun reçu ne répond à ce critère sur la période." else "${trouvees.size} reçu(s) trouvé(s) sur ${pieces.size} lu(s).")
@@ -565,9 +565,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Lot M18 — travail préparé par SAWALI « quand terminé » : démarre, suit la progression (2,5 s), rend l'état final ; l'annulation est transmise à SAWALI. */
-    private suspend fun travailSawali(d0: DocumentsUi, sansFacture: Boolean): Pair<String, JSONObject> {
+    private suspend fun travailSawali(d0: DocumentsUi, sansFacture: Boolean, avecCritere: Boolean = false): Pair<String, JSONObject> {
                 val demarrage = appelSawali { base -> api.appeler(base, "/api/android/caisse/document/demarrer",
-                    JSONObject().put("type", if (sansFacture) "sans_facture" else "historique").put("debut", d0.debut).put("fin", d0.fin).put("nature", d0.nature).put("caissier", _etat.value.caissierFiltre.trim())) }
+                    JSONObject().put("type", if (sansFacture) "sans_facture" else "historique").put("debut", d0.debut).put("fin", d0.fin).put("nature", d0.nature).put("caissier", _etat.value.caissierFiltre.trim()).put("critere", if (avecCritere) d0.critere.trim() else "")) }
                 val travail = demarrage.getString("travail")
                 var etat: JSONObject
                 var echecsReseau = 0
@@ -593,7 +593,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Pièces de la période selon la méthode choisie : « fin » = SAWALI prépare tout puis le téléphone récupère ; « page » = le téléphone lit tranche par tranche (7 jours) avec reprises. Rend (pièces, mentions de lecture incomplète). */
-    private suspend fun lirePiecesPeriode(d0: DocumentsUi, debut: java.time.LocalDate, fin: java.time.LocalDate): Pair<List<PieceCaisse>, List<String>> {
+    private suspend fun lirePiecesPeriode(d0: DocumentsUi, debut: java.time.LocalDate, fin: java.time.LocalDate, avecCritere: Boolean = false): Pair<List<PieceCaisse>, List<String>> {
         val pieces = mutableListOf<PieceCaisse>()
         if (d0.methode == "page") {
             val tranches = tranchesDePeriode(debut, fin, TRANCHE_PIECES); val coupes = mutableListOf<String>(); val echecs = mutableListOf<String>()
@@ -608,7 +608,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (echecs.size == tranches.size) throw IllegalStateException("Aucune période n'a pu être lue. Dernière erreur : ${echecs.last()}")
             return pieces to (coupes + echecs.map { "NON LU : $it" })
         }
-        val (travail, etat) = travailSawali(d0, false)
+        val (travail, etat) = travailSawali(d0, false, avecCritere)
         val nonLus = etat.optJSONArray("jours_non_lus")?.let { x -> (0 until x.length()).map { x.getString(it) } } ?: emptyList()
         val heures = etat.optJSONArray("heures_coupees")?.let { x -> (0 until x.length()).map { x.getString(it) } } ?: emptyList()
         for (page in 0 until etat.optInt("pages")) {
@@ -993,8 +993,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 dire("${_etat.value.registre?.lignes?.size ?: 0} ligne(s) lue(s)${if (p.aSuite) " : d'autres reçus suivent (Charger la suite)" else ""}")
             } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
+            if (!suite) chercherPiecesRegistre()        // lot M20 : la loupe alimente AUSSI la liste des reçus et factures d'hospitalisation
         }
     }
+
+    /**
+     * Lot M20 — liste des PIÈCES (reçus et factures d'hospitalisation) répondant aux critères du registre (période, patient, n° de reçu) : une ligne par pièce, SANS détail tant qu'on ne l'ouvre pas.
+     * Les filtres médecin, catégorie et souscripteur ne concernent que les lignes de prestations. Sans patient ni n° de reçu, la liste n'est pas lue (trop de pièces) : on le dit.
+     */
+    fun chercherPiecesRegistre() {
+        val r = _etat.value.registre ?: return
+        val critere = listOf(r.patient, r.recu).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
+        majDocuments { it.copy(debut = r.debut.trim(), fin = r.fin.trim(), nature = "tous", critere = critere, trouvees = emptyList(), selectionPiece = "", apercu = null, apercuPiece = null, recuImprime = null, erreur = "", avertissement = "") }
+        if (critere.isEmpty()) return
+        rechercherRecus()
+    }
+
+    fun basculerVueRegistre(vue: String) = majRegistre { it.copy(vue = vue) }
 
     /** Corrige le prestataire des lignes SÉLECTIONNÉES (code vide = aucun prestataire) ; SAWALI écrit, relit et répond ligne par ligne ; les lignes confirmées sont mises à jour sur place. */
     fun corrigerRegistre(codeMedecin: String) {

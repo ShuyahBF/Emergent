@@ -398,7 +398,8 @@ data class RegistreUi(
     val lignes: List<LigneRegistre> = emptyList(), val suivant: Int = 0, val aSuite: Boolean = false, val lu: Boolean = false,
     val medecins: List<MedecinChoix> = emptyList(), val domaines: List<Specialite> = emptyList(), val souscripteurs: List<Specialite> = emptyList(),
     val criteresOuverts: Boolean = true,            // bloc des critères : replié dès que la recherche est lancée (plus de place pour les résultats)
-    val selection: Set<String> = emptySet(), val correction: Boolean = false)
+    val selection: Set<String> = emptySet(), val correction: Boolean = false,
+    val vue: String = "pieces")                       // lot M20 : « pieces » = une ligne par reçu / facture (n° de pièce, date, dossier, patient, montant) ; « lignes » = prestations (corrections)
 
 /** Dates « AAAA-MM-JJ » valides, fin après début, 31 jours au plus (limite du serveur). Rend le message d'erreur ou null. */
 fun erreurPeriodeRegistre(debut: String, fin: String): String? {

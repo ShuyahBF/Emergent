@@ -36,7 +36,6 @@ fun EcranRegistre(e: UiEtat, vm: AppViewModel) {
     val choisies = r.lignes.filter { it.cle in r.selection }
     Column(Modifier.fillMaxSize()) {
         BarreHaut(titreAvecZone("Registre des Prestations", e.statut), { vm.retour() }) {
-            IconButton(onClick = { vm.ouvrirReimpressionDepuisRegistre() }, enabled = !e.enCours) { Icon(Icons.Filled.Print, "Réimprimer un reçu ou une facture", tint = Color.White) }
             IconButton(onClick = { vm.chargerRegistre() }, enabled = !e.enCours) { Icon(Icons.Filled.Refresh, "Actualiser le registre", tint = Color.White) }
         }
         // --- critères : bloc qui SE REPLIE dès que la recherche est lancée (plus de place pour les résultats) ---
@@ -67,13 +66,33 @@ fun EcranRegistre(e: UiEtat, vm: AppViewModel) {
             ListeChoix("Souscripteur (Code Client)", r.client, listOf(Specialite("", "(Tous les souscripteurs)")) + r.souscripteurs, Modifier.fillMaxWidth()) { vm.filtresRegistre(client = it.code) }
         }
         // --- liste ---
-        if (!r.lu) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Text(if (e.enCours) "Patientez…" else "Choisissez les critères puis touchez la loupe.", color = Couleurs.Gris) }
+        if (r.lu) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = r.vue == "pieces", onClick = { vm.basculerVueRegistre("pieces") }, leadingIcon = { Icon(Icons.Filled.Receipt, null, Modifier.size(16.dp)) }, label = { Text("Reçus et factures", fontSize = 12.sp) })
+            FilterChip(selected = r.vue == "lignes", onClick = { vm.basculerVueRegistre("lignes") }, leadingIcon = { Icon(Icons.Filled.ViewList, null, Modifier.size(16.dp)) }, label = { Text("Lignes de prestations", fontSize = 12.sp) })
+        }
+        if (r.lu && r.vue == "pieces") {
+            // Lot M20 : une ligne par reçu ou facture d'hospitalisation ; le détail ne s'ouvre que sur demande (double toucher, appui long ou « Ouvrir »)
+            val d = e.documents
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (d.critere.isBlank()) Text("Saisissez un patient ou un n° de reçu puis touchez la loupe : la liste des reçus et des factures d'hospitalisation s'affichera ici.", color = Couleurs.Gris)
+                if (d.progression.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Couleurs.Orange); Spacer(Modifier.width(8.dp)); Text(d.progression, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { vm.annulerDocument() }) { Icon(Icons.Filled.Cancel, "Annuler la recherche", tint = Couleurs.Rouge) }
+                }
+                if (d.erreur.isNotBlank()) Text("Recherche interrompue : ${d.erreur}", color = Couleurs.Rouge, fontSize = 13.sp)
+                if (d.avertissement.isNotBlank()) Text("⚠ ${d.avertissement}", color = Couleurs.Rouge, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                if (d.trouvees.isNotEmpty()) TableauPiecesTrouvees(e, vm)
+                else if (d.critere.isNotBlank() && d.progression.isBlank() && d.erreur.isBlank()) Text("Aucun reçu ni aucune facture d'hospitalisation ne répond à « ${d.critere} » sur la période.", color = Couleurs.Gris)
+                if (r.medecin.isNotBlank() || r.domaine.isNotBlank() || r.client.isNotBlank()) Text("Les filtres médecin, catégorie et souscripteur ne s'appliquent qu'aux lignes de prestations.", color = Couleurs.Gris, fontSize = 11.sp)
+            }
+            FenetreApercuRecu(e, vm)
+        } else if (!r.lu) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Text(if (e.enCours) "Patientez…" else "Choisissez les critères puis touchez la loupe.", color = Couleurs.Gris) }
         else LazyColumn(Modifier.weight(1f)) {
             items(r.lignes, key = { it.cle }) { l -> LigneRegistreUi(l, l.cle in r.selection) { vm.basculerLigneRegistre(l.cle) } }
             if (r.lignes.isEmpty()) item { Text("Aucune ligne ne correspond.", Modifier.padding(16.dp), color = Couleurs.Gris) }
         }
         // --- total toujours visible (règle 25) : lignes, quantités et montant des lignes (parts assuré / assureur : par reçu, jamais additionnées ligne à ligne) ---
-        if (r.lu) Row(Modifier.fillMaxWidth().background(Color(0xFFE0F2FE)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (r.lu && r.vue == "lignes") Row(Modifier.fillMaxWidth().background(Color(0xFFE0F2FE)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${r.lignes.size} ligne(s) · Qté ${formaterNombreSaisi(r.lignes.sumOf { it.quantite })} · ${milliers(r.lignes.sumOf { it.montant })} F", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
             if (r.aSuite) TextButton(onClick = { vm.chargerRegistre(suite = true) }, enabled = !e.enCours) { Icon(Icons.Filled.ExpandMore, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Charger la suite") }
         }

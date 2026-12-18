@@ -579,34 +579,7 @@ fun BlocReimpression(e: UiEtat, vm: AppViewModel, avecPeriode: Boolean) {
                 if (d.trouvees.isNotEmpty()) TableauPiecesTrouvees(e, vm)
             }
         }
-        d.apercu?.let { det ->
-            val pc = d.apercuPiece
-            AlertDialog(onDismissRequest = { vm.fermerApercuRecu() },
-                icon = { Icon(Icons.Filled.Receipt, null, tint = Couleurs.BleuCiel) },
-                title = { Text("N° ${det.recu.reference}", fontWeight = FontWeight.Bold, color = Couleurs.BleuCiel) },
-                text = {
-                    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Date : ${jourFr(det.recu.dateVente)} ${det.recu.heure}".trim(), fontWeight = FontWeight.SemiBold)
-                        Text("Dossier : ${pc?.dossier?.ifBlank { "—" } ?: "—"}", fontWeight = FontWeight.SemiBold)
-                        Text("Patient : ${det.recu.patient.ifBlank { "—" }}", fontSize = 13.sp)
-                        if (det.recu.caissier.isNotBlank()) Text("Caissier : ${det.recu.caissier}", fontSize = 13.sp, color = Couleurs.Gris)
-                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                        det.lignes.forEach { l -> Row { Text("${formaterMontantCourt(l.quantite)} × ${l.designation}", Modifier.weight(1f), fontSize = 12.sp); Text(formaterMontantCourt(l.montant), fontSize = 12.sp, fontWeight = FontWeight.SemiBold) } }
-                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                        Text("Total : ${formaterMontant(det.total.takeIf { it > 0 } ?: det.recu.montant)}", fontWeight = FontWeight.Bold, color = Couleurs.BleuNuit)
-                        if (det.recu.partAssure > 0 || det.recu.partAssureur > 0) Text("Part assuré ${formaterMontant(det.recu.partAssure)} · part assureur ${formaterMontant(det.recu.partAssureur)}", fontSize = 12.sp, color = Couleurs.Gris)
-                        d.recuImprime?.let { f -> Text("PDF prêt : ${f.nom}", color = Couleurs.Vert, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
-                    }
-                },
-                confirmButton = {
-                    if (d.recuImprime == null) Button(onClick = { vm.imprimerApercu() }, enabled = !e.enCours) { Icon(Icons.Filled.Print, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Imprimer (PDF)") }
-                    else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(onClick = { d.recuImprime?.let { f -> if (!PartageRecu.partager(ctx, d.recuCache, f.nom)) vm.dire("Partage impossible : ouvrez le fichier depuis ${f.endroit}.") } }) { Icon(Icons.Filled.Share, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Partager") }
-                        d.recuImprime?.takeIf { it.uri != null }?.let { f -> OutlinedButton(onClick = { if (!FichiersTelechargement.ouvrir(ctx, f)) vm.dire("Aucune application pour ouvrir ce fichier : ouvrez-le depuis Fichiers.") }) { Icon(Icons.Filled.OpenInNew, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Ouvrir") } }
-                    }
-                },
-                dismissButton = { TextButton(onClick = { vm.fermerApercuRecu() }) { Icon(Icons.Filled.Close, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Fermer") } })
-        }
+        FenetreApercuRecu(e, vm)
     }
 }
 
@@ -692,5 +665,40 @@ fun TableauPiecesTrouvees(e: UiEtat, vm: AppViewModel) {
                 }
             }
         }
+    }
+}
+
+/** Lot M19 — fenêtre d'affichage d'un reçu ou d'une facture (n° de pièce, date, dossier, patient, lignes, total) avec « Imprimer (PDF) », puis « Partager » / « Ouvrir ». */
+@Composable
+fun FenetreApercuRecu(e: UiEtat, vm: AppViewModel) {
+    val d = e.documents
+    val ctx = LocalContext.current
+    d.apercu?.let { det ->
+        val pc = d.apercuPiece
+        AlertDialog(onDismissRequest = { vm.fermerApercuRecu() },
+            icon = { Icon(Icons.Filled.Receipt, null, tint = Couleurs.BleuCiel) },
+            title = { Text("N° ${det.recu.reference}", fontWeight = FontWeight.Bold, color = Couleurs.BleuCiel) },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Date : ${jourFr(det.recu.dateVente)} ${det.recu.heure}".trim(), fontWeight = FontWeight.SemiBold)
+                    Text("Dossier : ${pc?.dossier?.ifBlank { "—" } ?: "—"}", fontWeight = FontWeight.SemiBold)
+                    Text("Patient : ${det.recu.patient.ifBlank { "—" }}", fontSize = 13.sp)
+                    if (det.recu.caissier.isNotBlank()) Text("Caissier : ${det.recu.caissier}", fontSize = 13.sp, color = Couleurs.Gris)
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    det.lignes.forEach { l -> Row { Text("${formaterMontantCourt(l.quantite)} × ${l.designation}", Modifier.weight(1f), fontSize = 12.sp); Text(formaterMontantCourt(l.montant), fontSize = 12.sp, fontWeight = FontWeight.SemiBold) } }
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    Text("Total : ${formaterMontant(det.total.takeIf { it > 0 } ?: det.recu.montant)}", fontWeight = FontWeight.Bold, color = Couleurs.BleuNuit)
+                    if (det.recu.partAssure > 0 || det.recu.partAssureur > 0) Text("Part assuré ${formaterMontant(det.recu.partAssure)} · part assureur ${formaterMontant(det.recu.partAssureur)}", fontSize = 12.sp, color = Couleurs.Gris)
+                    d.recuImprime?.let { f -> Text("PDF prêt : ${f.nom}", color = Couleurs.Vert, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
+                }
+            },
+            confirmButton = {
+                if (d.recuImprime == null) Button(onClick = { vm.imprimerApercu() }, enabled = !e.enCours) { Icon(Icons.Filled.Print, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Imprimer (PDF)") }
+                else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = { d.recuImprime?.let { f -> if (!PartageRecu.partager(ctx, d.recuCache, f.nom)) vm.dire("Partage impossible : ouvrez le fichier depuis ${f.endroit}.") } }) { Icon(Icons.Filled.Share, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Partager") }
+                    d.recuImprime?.takeIf { it.uri != null }?.let { f -> OutlinedButton(onClick = { if (!FichiersTelechargement.ouvrir(ctx, f)) vm.dire("Aucune application pour ouvrir ce fichier : ouvrez-le depuis Fichiers.") }) { Icon(Icons.Filled.OpenInNew, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Ouvrir") } }
+                }
+            },
+            dismissButton = { TextButton(onClick = { vm.fermerApercuRecu() }) { Icon(Icons.Filled.Close, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Fermer") } })
     }
 }

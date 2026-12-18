@@ -421,8 +421,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun aller(e: Ecran) = maj { it.copy(ecran = e) }
     // ------------------------------------------------------------------------------------------------------------ lot M17 : documents de caisse sur une période (SAWALI lot 582)
     private fun majDocuments(f: (DocumentsUi) -> DocumentsUi) = maj { it.copy(documents = f(it.documents)) }
-    fun documentsChoix(debut: String? = null, fin: String? = null, nature: String? = null, format: String? = null) =
-        majDocuments { it.copy(debut = debut ?: it.debut, fin = fin ?: it.fin, nature = nature ?: it.nature, format = format ?: it.format) }
+    fun documentsChoix(debut: String? = null, fin: String? = null, nature: String? = null, format: String? = null, methode: String? = null, critere: String? = null) =
+        majDocuments { it.copy(debut = debut ?: it.debut, fin = fin ?: it.fin, nature = nature ?: it.nature, format = format ?: it.format, methode = methode ?: it.methode, critere = critere ?: it.critere) }
 
     /**
      * Génère le document (historique des pièces, ou jours sans facture) : la période est lue par TRANCHES (7 jours de pièces, 15 jours de comptes) pour qu'aucune réponse ne soit trop longue,
@@ -440,7 +440,87 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val debut = java.time.LocalDate.parse(d0.debut); val fin = java.time.LocalDate.parse(d0.fin)
                 val zone = codeZone(_etat.value.statut)
                 val document: DocumentCaisse
-                // Lot M18 : SAWALI prépare TOUTE la période en arrière-plan (jours de plus de 200 pièces coupés par plages horaires, reprises) ; le téléphone suit la progression puis récupère le résultat
+                if (!sansFacture) {
+                    val (pieces, manques) = lirePiecesPeriode(d0, debut, fin)
+                    document = documentHistorique(pieces, d0.debut, d0.fin, d0.nature, zone, manques)
+                } else {
+                    val comptes = lireComptesPeriode(d0, debut, fin)
+                    val jours = joursSansPiece(comptes, debut, fin, java.time.LocalDate.now(java.time.ZoneOffset.UTC))
+                    val demandes = (java.time.temporal.ChronoUnit.DAYS.between(debut, minOf(fin, java.time.LocalDate.now(java.time.ZoneOffset.UTC))) + 1).toInt().coerceAtLeast(0)
+                    document = documentJoursSansFacture(jours, d0.debut, d0.fin, zone, comptes.size.coerceAtMost(demandes), demandes)
+                }
+                majDocuments { it.copy(progression = "Fabrication du fichier ${if (d0.format == "pdf") "PDF" else "Excel"}…") }
+                val extension = if (d0.format == "pdf") "pdf" else "xlsx"
+                val nom = nomFichierDocument(if (sansFacture) "JoursSansFacture" else "Historique", zone, d0.debut, d0.fin, extension)
+                val fichier = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val octets = if (d0.format == "pdf") ExportPdf.construire(document, "Loois mobile · ${zone.ifBlank { "zone" }} · généré le ${jourFr(aujourdhui())}")
+                                 else ExportXlsx.construire(document, if (sansFacture) "Jours sans facture" else "Historique")
+                    FichiersTelechargement.enregistrer(getApplication(), nom, if (d0.format == "pdf") MIME_PDF else MIME_XLSX, octets).copy(lignes = document.lignes.size)
+                }
+                maj { it.copy(documents = it.documents.copy(dernier = fichier, avertissement = document.avertissement, procedureVue = true, progression = ""),
+                    message = "Document téléchargé : ${fichier.nom} (${fichier.lignes} ligne(s))") }
+            } catch (e: kotlinx.coroutines.CancellationException) { majDocuments { it.copy(progression = "") }; dire("Génération annulée : aucun fichier n'a été écrit.")
+            } catch (e: Exception) {
+                // Lot M17.2 : le motif reste affiché à l'écran (et pas seulement dans un message passager)
+                majDocuments { it.copy(progression = "", erreur = (e.message ?: e.javaClass.simpleName)) }; gerer(e)
+            } finally { maj { it.copy(enCours = false) } }
+        }
+    }
+
+    /** Lot M19 — cherche les pièces de la période (méthode choisie) qui répondent au critère (n° de reçu, patient, dossier, preneur) ; le tableau de résultats montre les 50 premières. */
+    fun rechercherRecus() {
+        val d0 = _etat.value.documents
+        val refus = refusPeriode(d0.debut, d0.fin, d0.maxHistorique)
+        if (refus != null) { dire(refus); return }
+        if (_etat.value.enCours) return
+        jobDocument = viewModelScope.launch {
+            maj { it.copy(enCours = true, message = "Patientez… recherche des reçus en cours", documents = it.documents.copy(progression = "Préparation…", erreur = "", trouvees = emptyList(), recuImprime = null)) }
+            try {
+                val (pieces, manques) = lirePiecesPeriode(d0, java.time.LocalDate.parse(d0.debut), java.time.LocalDate.parse(d0.fin))
+                val trouvees = filtrerPieces(pieces, d0.critere)
+                majDocuments { it.copy(trouvees = trouvees, progression = "", avertissement = if (manques.isEmpty()) "" else "Lecture incomplète : ${manques.joinToString(" ; ")}.") }
+                dire(if (trouvees.isEmpty()) "Aucun reçu ne répond à ce critère sur la période." else "${trouvees.size} reçu(s) trouvé(s) sur ${pieces.size} lu(s).")
+            } catch (e: kotlinx.coroutines.CancellationException) { majDocuments { it.copy(progression = "") }; dire("Recherche annulée.")
+            } catch (e: Exception) { majDocuments { it.copy(progression = "", erreur = (e.message ?: e.javaClass.simpleName)) }; gerer(e)
+            } finally { maj { it.copy(enCours = false) } }
+        }
+    }
+
+    /** Lot M19 — AFFICHE le reçu / la facture choisi(e) dans la liste (fenêtre), sans rien imprimer : l'impression se décide ensuite depuis la fenêtre. */
+    fun afficherRecu(piece: PieceCaisse) {
+        if (_etat.value.enCours) return
+        viewModelScope.launch {
+            maj { it.copy(enCours = true, message = "Patientez… lecture du reçu ${piece.reference}") }
+            try {
+                val detail = lireDetail(appelSawali { base -> api.appeler(base, "/api/android/caisse/recu", JSONObject().put("reference", piece.reference)) })
+                majDocuments { it.copy(apercu = detail, apercuPiece = piece, recuImprime = null, recuCache = "") }
+                maj { it.copy(message = null) }
+            } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
+        }
+    }
+
+    fun fermerApercuRecu() = majDocuments { it.copy(apercu = null, apercuPiece = null, recuImprime = null, recuCache = "") }
+
+    /** Lot M19 — imprime le reçu affiché : PDF simple enregistré dans Téléchargements / Loois, avec une copie partageable (WhatsApp, e-mail…). */
+    fun imprimerApercu() {
+        val d = _etat.value.documents; val detail = d.apercu ?: return; val piece = d.apercuPiece ?: return
+        if (_etat.value.enCours) return
+        viewModelScope.launch {
+            maj { it.copy(enCours = true, message = "Patientez… fabrication du PDF") }
+            try {
+                val zone = codeZone(_etat.value.statut)
+                val nom = nomFichierRecu(piece.reference, piece.dateHeure)
+                val octets = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { RecuPdf.construire(detail, piece.dossier, zone, jourFr(aujourdhui())) }
+                val fichier = FichiersTelechargement.enregistrer(getApplication(), nom, MIME_PDF, octets).copy(lignes = detail.lignes.size)
+                val cache = PartageRecu.copierDansCache(getApplication(), nom, octets)
+                majDocuments { it.copy(recuImprime = fichier, recuCache = cache) }
+                dire("Reçu ${piece.reference} imprimé (PDF) : partagez-le ou ouvrez-le.")
+            } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
+        }
+    }
+
+    /** Lot M18 — travail préparé par SAWALI « quand terminé » : démarre, suit la progression (2,5 s), rend l'état final ; l'annulation est transmise à SAWALI. */
+    private suspend fun travailSawali(d0: DocumentsUi, sansFacture: Boolean): Pair<String, JSONObject> {
                 val demarrage = appelSawali { base -> api.appeler(base, "/api/android/caisse/document/demarrer",
                     JSONObject().put("type", if (sansFacture) "sans_facture" else "historique").put("debut", d0.debut).put("fin", d0.fin).put("nature", d0.nature).put("caissier", _etat.value.caissierFiltre.trim())) }
                 val travail = demarrage.getString("travail")
@@ -464,38 +544,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     try { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { api.appeler(stockage.urlSawali, "/api/android/caisse/document/annuler", JSONObject().put("travail", travail)) } } catch (_: Exception) { }
                     throw c
                 }
-                val nonLus = etat.optJSONArray("jours_non_lus")?.let { x -> (0 until x.length()).map { x.getString(it) } } ?: emptyList()
-                val heures = etat.optJSONArray("heures_coupees")?.let { x -> (0 until x.length()).map { x.getString(it) } } ?: emptyList()
-                if (!sansFacture) {
-                    val pieces = mutableListOf<PieceCaisse>()
-                    for (page in 0 until etat.optInt("pages")) {
-                        majDocuments { it.copy(progression = "Téléchargement du résultat… page ${page + 1} / ${etat.optInt("pages")}") }
-                        pieces += lirePiecesTranche(appelSawali { base -> api.appeler(base, "/api/android/caisse/document/page", JSONObject().put("travail", travail).put("page", page)) }).first
-                    }
-                    val manques = nonLus.map { "NON LU : $it" } + (if (heures.isEmpty()) emptyList() else listOf("plus de 200 pièces dans une même heure : ${heures.joinToString(", ")}"))
-                    document = documentHistorique(pieces, d0.debut, d0.fin, d0.nature, zone, manques)
-                } else {
-                    val comptes = lireComptesJours(JSONObject().put("jours", etat.optJSONArray("comptes") ?: org.json.JSONArray()))
-                    val jours = joursSansPiece(comptes, debut, fin, java.time.LocalDate.now(java.time.ZoneOffset.UTC))
-                    val demandes = (java.time.temporal.ChronoUnit.DAYS.between(debut, minOf(fin, java.time.LocalDate.now(java.time.ZoneOffset.UTC))) + 1).toInt().coerceAtLeast(0)
-                    document = documentJoursSansFacture(jours, d0.debut, d0.fin, zone, comptes.size.coerceAtMost(demandes), demandes)
+                return travail to etat
+    }
+
+    /** Pièces de la période selon la méthode choisie : « fin » = SAWALI prépare tout puis le téléphone récupère ; « page » = le téléphone lit tranche par tranche (7 jours) avec reprises. Rend (pièces, mentions de lecture incomplète). */
+    private suspend fun lirePiecesPeriode(d0: DocumentsUi, debut: java.time.LocalDate, fin: java.time.LocalDate): Pair<List<PieceCaisse>, List<String>> {
+        val pieces = mutableListOf<PieceCaisse>()
+        if (d0.methode == "page") {
+            val tranches = tranchesDePeriode(debut, fin, TRANCHE_PIECES); val coupes = mutableListOf<String>(); val echecs = mutableListOf<String>()
+            tranches.forEachIndexed { i, (a, b) ->
+                majDocuments { it.copy(progression = "Page ${i + 1} / ${tranches.size} (du ${jourFr(a.toString())} au ${jourFr(b.toString())})… ${pieces.size} pièce(s)") }
+                val lecture = lireAvecReprises("du ${jourFr(a.toString())} au ${jourFr(b.toString())}", echecs) {
+                    lirePiecesTranche(appelSawali { base -> api.appeler(base, "/api/android/caisse/pieces",
+                        JSONObject().put("debut", a.toString()).put("fin", b.toString()).put("nature", d0.nature).put("caissier", _etat.value.caissierFiltre.trim())) })
                 }
-                majDocuments { it.copy(progression = "Fabrication du fichier ${if (d0.format == "pdf") "PDF" else "Excel"}…") }
-                val extension = if (d0.format == "pdf") "pdf" else "xlsx"
-                val nom = nomFichierDocument(if (sansFacture) "JoursSansFacture" else "Historique", zone, d0.debut, d0.fin, extension)
-                val fichier = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    val octets = if (d0.format == "pdf") ExportPdf.construire(document, "Loois mobile · ${zone.ifBlank { "zone" }} · généré le ${jourFr(aujourdhui())}")
-                                 else ExportXlsx.construire(document, if (sansFacture) "Jours sans facture" else "Historique")
-                    FichiersTelechargement.enregistrer(getApplication(), nom, if (d0.format == "pdf") MIME_PDF else MIME_XLSX, octets).copy(lignes = document.lignes.size)
-                }
-                maj { it.copy(documents = it.documents.copy(dernier = fichier, avertissement = document.avertissement, procedureVue = true, progression = ""),
-                    message = "Document téléchargé : ${fichier.nom} (${fichier.lignes} ligne(s))") }
-            } catch (e: kotlinx.coroutines.CancellationException) { majDocuments { it.copy(progression = "") }; dire("Génération annulée : aucun fichier n'a été écrit.")
-            } catch (e: Exception) {
-                // Lot M17.2 : le motif reste affiché à l'écran (et pas seulement dans un message passager)
-                majDocuments { it.copy(progression = "", erreur = (e.message ?: e.javaClass.simpleName)) }; gerer(e)
-            } finally { maj { it.copy(enCours = false) } }
+                if (lecture != null) { pieces += lecture.first; coupes += lecture.second.map { "plus de 200 pièces le ${jourFr(it)} (non lues au-delà)" } }
+            }
+            if (echecs.size == tranches.size) throw IllegalStateException("Aucune période n'a pu être lue. Dernière erreur : ${echecs.last()}")
+            return pieces to (coupes + echecs.map { "NON LU : $it" })
         }
+        val (travail, etat) = travailSawali(d0, false)
+        val nonLus = etat.optJSONArray("jours_non_lus")?.let { x -> (0 until x.length()).map { x.getString(it) } } ?: emptyList()
+        val heures = etat.optJSONArray("heures_coupees")?.let { x -> (0 until x.length()).map { x.getString(it) } } ?: emptyList()
+        for (page in 0 until etat.optInt("pages")) {
+            majDocuments { it.copy(progression = "Téléchargement du résultat… page ${page + 1} / ${etat.optInt("pages")}") }
+            pieces += lirePiecesTranche(appelSawali { base -> api.appeler(base, "/api/android/caisse/document/page", JSONObject().put("travail", travail).put("page", page)) }).first
+        }
+        return pieces to (nonLus.map { "NON LU : $it" } + (if (heures.isEmpty()) emptyList() else listOf("plus de 200 pièces dans une même heure : ${heures.joinToString(", ")}")))
+    }
+
+    /** Comptes par jour de la période (jours sans facture), selon la méthode choisie ; un jour non lu = arrêt (il fausserait le résultat). */
+    private suspend fun lireComptesPeriode(d0: DocumentsUi, debut: java.time.LocalDate, fin: java.time.LocalDate): Map<java.time.LocalDate, Int> {
+        if (d0.methode == "page") {
+            val tranches = tranchesDePeriode(debut, fin, TRANCHE_COMPTES)
+            val comptes = mutableMapOf<java.time.LocalDate, Int>(); val echecs = mutableListOf<String>()
+            tranches.forEachIndexed { i, (a, b) ->
+                majDocuments { it.copy(progression = "Page ${i + 1} / ${tranches.size} (du ${jourFr(a.toString())} au ${jourFr(b.toString())})…") }
+                val lu = lireAvecReprises("du ${jourFr(a.toString())} au ${jourFr(b.toString())}", echecs) {
+                    lireComptesJours(appelSawali { base -> api.appeler(base, "/api/android/caisse/comptes-jours", JSONObject().put("debut", a.toString()).put("fin", b.toString())) })
+                }
+                if (lu != null) comptes += lu
+            }
+            if (echecs.isNotEmpty()) throw IllegalStateException("Lecture incomplète, document non généré (une période manquante fausserait les jours sans facture). Périodes en échec : ${echecs.joinToString(" ; ")}")
+            return comptes
+        }
+        val (_, etat) = travailSawali(d0, true)
+        return lireComptesJours(JSONObject().put("jours", etat.optJSONArray("comptes") ?: org.json.JSONArray()))
     }
 
     /** Lot M17.2 — lit une tranche avec 3 essais (pause de 2 s puis 5 s). Annulation : propagée. Échec définitif : noté dans [echecs] et rend null, la génération continue. */

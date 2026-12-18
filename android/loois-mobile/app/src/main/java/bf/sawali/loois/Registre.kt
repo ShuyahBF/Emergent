@@ -36,6 +36,7 @@ fun EcranRegistre(e: UiEtat, vm: AppViewModel) {
     val choisies = r.lignes.filter { it.cle in r.selection }
     Column(Modifier.fillMaxSize()) {
         BarreHaut(titreAvecZone("Registre des Prestations", e.statut), { vm.retour() }) {
+            IconButton(onClick = { vm.reinitialiserRegistre() }) { Icon(Icons.Filled.RestartAlt, "Réinitialiser les filtres et la fenêtre", tint = Color.White) }
             IconButton(onClick = { vm.chargerRegistre() }, enabled = !e.enCours) { Icon(Icons.Filled.Refresh, "Actualiser le registre", tint = Color.White) }
         }
         // --- critères : bloc qui SE REPLIE dès que la recherche est lancée (plus de place pour les résultats) ---
@@ -64,6 +65,7 @@ fun EcranRegistre(e: UiEtat, vm: AppViewModel) {
             ListeChoix("Catégorie / Domaine", r.domaine, listOf(Specialite("", "(Toutes les catégories)")) + r.domaines, Modifier.fillMaxWidth()) { vm.filtresRegistre(domaine = it.code) }
             // souscripteur = colonne « Code Client » de VenteClinique (liste PreneurC lue par SAWALI à la première recherche)
             ListeChoix("Souscripteur (Code Client)", r.client, listOf(Specialite("", "(Tous les souscripteurs)")) + r.souscripteurs, Modifier.fillMaxWidth()) { vm.filtresRegistre(client = it.code) }
+            BoutonAction("Réinitialiser les filtres et la fenêtre", Icons.Filled.RestartAlt, true, plein = false) { vm.reinitialiserRegistre() }
         }
         // --- liste ---
         if (r.lu) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

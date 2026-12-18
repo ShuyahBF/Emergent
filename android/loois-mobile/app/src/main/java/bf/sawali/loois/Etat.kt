@@ -1009,6 +1009,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         rechercherRecus()
     }
 
+    /**
+     * Lot M20.1 — « Réinitialiser » : remet TOUTE la fenêtre du Registre à zéro (période du jour, patient, n° de reçu, médecin, catégorie, souscripteur, lignes lues, sélection, vue, liste des pièces,
+     * fenêtre de détail, recherche en cours annulée). Les listes de choix déjà lues (médecins, catégories, souscripteurs) sont gardées : inutile de les relire.
+     */
+    fun reinitialiserRegistre() {
+        jobDocument?.cancel()
+        val r = _etat.value.registre
+        majRegistre { RegistreUi(medecins = r?.medecins.orEmpty(), domaines = r?.domaines.orEmpty(), souscripteurs = r?.souscripteurs.orEmpty()) }
+        majDocuments { it.copy(trouvees = emptyList(), selectionPiece = "", critere = "", apercu = null, apercuPiece = null, recuImprime = null, recuCache = "", progression = "", erreur = "", avertissement = "") }
+        maj { it.copy(enCours = false, message = "Registre réinitialisé : critères, résultats et sélection remis à zéro.") }
+    }
+
     fun basculerVueRegistre(vue: String) = majRegistre { it.copy(vue = vue) }
 
     /** Corrige le prestataire des lignes SÉLECTIONNÉES (code vide = aucun prestataire) ; SAWALI écrit, relit et répond ligne par ligne ; les lignes confirmées sont mises à jour sur place. */

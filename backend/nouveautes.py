@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "583", "date": "2026-12-18",
+        "titre": "📱 Loois Mobile : documents de caisse préparés par SAWALI en arrière-plan",
+        "description": "Les longues périodes ne dépendent plus du téléphone : SAWALI lit toute la période (jours de plus de 200 pièces coupés par plages horaires, reprises automatiques), le téléphone récupère le résultat à la fin et fabrique le fichier Excel ou PDF.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "582", "date": "2026-12-18",
         "titre": "📱 Loois Mobile : documents de caisse en Excel ou PDF sur une période",
         "description": "Nouvelle tuile « Documents de Caisse » dans Loois Mobile (version 1.20.0) : historique des reçus ET des factures d'hospitalisation d'une période, et jours sans facture (administrateur), "

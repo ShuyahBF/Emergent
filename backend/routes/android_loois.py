@@ -70,6 +70,20 @@ class DemandePieces(BaseModel):
     caissier: str = Field(default="", max_length=40)         # administrateur / laboratoire seulement
 
 
+class DemandeDocument(BaseModel):
+    """Lot 583 — document complet sur une période, préparé par SAWALI en arrière-plan (le téléphone n'a plus qu'à le récupérer)."""
+    type: str = Field(default="historique", max_length=12)    # historique / sans_facture
+    debut: str = Field(min_length=10, max_length=10)
+    fin: str = Field(min_length=10, max_length=10)
+    nature: str = Field(default="tous", max_length=10)
+    caissier: str = Field(default="", max_length=40)
+
+
+class DemandeTravail(BaseModel):
+    travail: str = Field(min_length=8, max_length=40)
+    page: int = Field(default=0, ge=0, le=10000)
+
+
 class DemandeComptes(BaseModel):
     """Lot 582 — nombre de pièces par jour d'une tranche de période (jours sans facture)."""
     debut: str = Field(min_length=10, max_length=10)
@@ -444,6 +458,173 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         comptes = [{"date": j.isoformat(), "nombre": al.lire_nombre_pieces(v.get("lignes") or [])} for j, v in zip(jours, vues)]
         await _journal(a, s["login"], "caisse_comptes_jours", f"{debut}→{fin}", "ok")
         return {"debut": debut.isoformat(), "fin": fin.isoformat(), "jours": comptes}
+
+    # ------------------------------------------------------------------------------------------------------------------ lot 583 : documents complets préparés en arrière-plan par SAWALI
+    _travaux: Dict[str, "asyncio.Task[Any]"] = {}
+
+    async def _avec_reprises(fabrique) -> Dict[str, Any]:
+        """3 essais (pauses de 2 s puis 5 s) pour une lecture chez le client : une erreur passagère (502 / 503 / 504) ne perd plus rien."""
+        derniere: Optional[Exception] = None
+        for essai in range(3):
+            try:
+                return await fabrique()
+            except HTTPException as e:
+                derniere = e
+                if e.status_code not in (502, 503, 504):
+                    raise
+            if essai < 2:
+                await asyncio.sleep(2 if essai == 0 else 5)
+        raise derniere  # type: ignore[misc]
+
+    async def _lire_plage(a: Dict[str, Any], debut: datetime, fin: datetime, caissier: Optional[str], nature: str, coupes: List[str]) -> List[Dict[str, Any]]:
+        """Pièces d'une plage horaire ; plus de 200 pièces = la plage est COUPÉE EN DEUX et relue, jusqu'à l'heure ronde (au-delà, l'heure est notée « coupée »)."""
+        vue = await _avec_reprises(lambda: _executer(a, al.sql_pieces_plage(debut, fin, caissier, nature)))
+        lues = al.lire_pieces(vue.get("lignes") or [])
+        if len(lues) <= al.MAX_RECUS and not vue.get("tronque"):
+            return lues
+        milieu = al.moitie_de_plage(debut, fin)
+        if milieu is None:
+            coupes.append(debut.strftime("%d/%m/%Y %Hh"))
+            return lues[:al.MAX_RECUS]
+        premiere = await _lire_plage(a, debut, milieu, caissier, nature, coupes)
+        seconde = await _lire_plage(a, milieu, fin, caissier, nature, coupes)
+        return premiere + seconde
+
+    async def _maj_travail(tid: str, champs: Dict[str, Any]) -> None:
+        await db.android_docs.update_one({"_id": tid}, {"$set": {**champs, "maj": datetime.now(timezone.utc).isoformat()}})
+
+    async def _executer_travail(tid: str, a: Dict[str, Any], corps: DemandeDocument, debut: Any, fin: Any, caissier: Optional[str]) -> None:
+        """Lit TOUTE la période (jours par groupes de 6 en parallèle), range le résultat par morceaux, met à jour la progression. Jamais d'arrêt silencieux : tout échec est écrit dans la fiche."""
+        try:
+            jours = [debut + timedelta(days=i) for i in range((fin - debut).days + 1)]
+            total, fait = len(jours), 0
+            echecs: List[str] = []
+            coupes: List[str] = []
+            await _maj_travail(tid, {"total": total, "fait": 0})
+            if corps.type == "sans_facture":
+                comptes: List[Dict[str, Any]] = []
+
+                async def un_compte(j: Any) -> None:
+                    try:
+                        v = await _avec_reprises(lambda: _executer(a, al.sql_nombre_pieces_du_jour(j)))
+                        comptes.append({"date": j.isoformat(), "nombre": al.lire_nombre_pieces(v.get("lignes") or [])})
+                    except HTTPException as e:
+                        echecs.append(f"{j.strftime('%d/%m/%Y')} ({e.detail})")
+                for i in range(0, total, 8):
+                    await asyncio.gather(*[un_compte(j) for j in jours[i:i + 8]])
+                    fait = min(total, i + 8)
+                    await _maj_travail(tid, {"fait": fait})
+                if echecs:
+                    await _maj_travail(tid, {"etat": "echec", "erreur": "Lecture incomplète, document non généré (un jour non lu fausserait les jours sans facture) : " + " ; ".join(echecs[:8])})
+                    return
+                comptes.sort(key=lambda c: c["date"])
+                await _maj_travail(tid, {"etat": "termine", "fait": total, "comptes": comptes, "nombre": len(comptes)})
+                return
+            # historique : noms des preneurs lus UNE seule fois pour toute la période
+            preneurs = await _toutes_les_fiches(a, "preneur", pages_max=6, tolerant=True)
+            noms = {str(f.get("id") or ""): str(f.get("nom") or "") for f in preneurs}
+            pieces: List[Dict[str, Any]] = []
+
+            async def un_jour(j: Any) -> List[Dict[str, Any]]:
+                d0 = datetime(j.year, j.month, j.day)
+                try:
+                    return await _lire_plage(a, d0, d0 + timedelta(days=1), caissier, corps.nature, coupes)
+                except HTTPException as e:
+                    echecs.append(f"{j.strftime('%d/%m/%Y')} ({e.detail})")
+                    return []
+            for i in range(0, total, 6):
+                for lot in await asyncio.gather(*[un_jour(j) for j in jours[i:i + 6]]):
+                    pieces.extend(lot)
+                fait = min(total, i + 6)
+                await _maj_travail(tid, {"fait": fait, "nombre": len(pieces)})
+            if len(echecs) == total:
+                await _maj_travail(tid, {"etat": "echec", "erreur": "Aucun jour n'a pu être lu. Dernière erreur : " + echecs[-1]})
+                return
+            for p in pieces:
+                p["preneur"] = noms.get(p["code_client"], "")
+            pieces.sort(key=lambda p: (p["date_heure"], p["reference"]))
+            await db.android_docs_pieces.delete_many({"travail": tid})
+            for n in range(0, len(pieces), al.PIECES_PAR_PAGE):
+                await db.android_docs_pieces.insert_one({"travail": tid, "page": n // al.PIECES_PAR_PAGE, "pieces": pieces[n:n + al.PIECES_PAR_PAGE]})
+            await _maj_travail(tid, {"etat": "termine", "fait": total, "nombre": len(pieces), "pages": (len(pieces) + al.PIECES_PAR_PAGE - 1) // al.PIECES_PAR_PAGE,
+                                     "jours_non_lus": echecs[:30], "heures_coupees": coupes[:30]})
+        except asyncio.CancelledError:
+            await _maj_travail(tid, {"etat": "annule", "erreur": "Annulé."})
+            raise
+        except Exception as e:  # noqa: BLE001
+            logger.warning("[android] document %s en échec", tid, exc_info=True)
+            await _maj_travail(tid, {"etat": "echec", "erreur": f"Erreur inattendue : {str(e)[:200]}"})
+        finally:
+            _travaux.pop(tid, None)
+
+    @api.post("/android/caisse/document/demarrer", tags=["Loois mobile (Android)"])
+    async def document_demarrer(corps: DemandeDocument, s: Dict[str, Any] = Depends(_session)):
+        """Lance la lecture complète d'une période EN ARRIÈRE-PLAN sur SAWALI (le téléphone peut se mettre en veille) ; le téléphone interroge ensuite l'état puis récupère le résultat."""
+        if corps.type not in ("historique", "sans_facture"):
+            raise HTTPException(status_code=422, detail="Type inconnu : historique ou sans_facture.")
+        if corps.nature not in al.NATURES_PIECES:
+            raise HTTPException(status_code=422, detail="Nature inconnue : tous, recus ou factures.")
+        if corps.type == "sans_facture":
+            if not s["d"].get("caisse"):
+                raise HTTPException(status_code=403, detail="La caisse n'est pas disponible pour cette zone.")
+            if not s["d"].get("administrateur"):
+                raise HTTPException(status_code=403, detail="Les jours sans facture sont réservés à l'administrateur.")
+            caissier = None
+        else:
+            caissier = _caissier(s, DemandeJour(caissier=corps.caissier))
+        try:
+            debut, fin = al.periode_valide(corps.debut, corps.fin, al.PERIODE_DOCUMENT_JOURS_MAX)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        a = s["appareil"]
+        await _client_en_ligne(a)
+        limite = (datetime.now(timezone.utc) - timedelta(hours=al.DUREE_DOCUMENT_H)).isoformat()
+        anciens = await db.android_docs.find({"cree": {"$lt": limite}}, {"_id": 1}).to_list(200)
+        for an in anciens:                                                      # ménage : résultats de plus de 24 h
+            await db.android_docs_pieces.delete_many({"travail": an["_id"]})
+            await db.android_docs.delete_one({"_id": an["_id"]})
+        if await db.android_docs.find_one({"appareil": a["id"], "etat": "en_cours"}):
+            raise HTTPException(status_code=409, detail="Une préparation est déjà en cours pour cet appareil : attendez sa fin ou annulez-la.")
+        tid = hashlib.sha256(f"{a['id']}{time.time_ns()}".encode()).hexdigest()[:24]
+        await db.android_docs.insert_one({"_id": tid, "appareil": a["id"], "login": s["login"], "type": corps.type, "debut": debut.isoformat(), "fin": fin.isoformat(), "nature": corps.nature,
+                                          "etat": "en_cours", "fait": 0, "total": (fin - debut).days + 1, "nombre": 0, "cree": datetime.now(timezone.utc).isoformat()})
+        _travaux[tid] = asyncio.get_event_loop().create_task(_executer_travail(tid, a, corps, debut, fin, caissier))
+        await _journal(a, s["login"], "document_demarrer", f"{corps.type} {debut}→{fin} {corps.nature}", "ok")
+        return {"travail": tid}
+
+    async def _travail_du_demandeur(corps: DemandeTravail, s: Dict[str, Any]) -> Dict[str, Any]:
+        t = await db.android_docs.find_one({"_id": corps.travail})
+        if not t or t.get("appareil") != s["appareil"]["id"] or t.get("login") != s["login"]:
+            raise HTTPException(status_code=404, detail="Préparation introuvable (peut-être effacée après 24 h).")
+        if t.get("etat") == "en_cours" and corps.travail not in _travaux:        # le serveur a redémarré pendant la lecture
+            await _maj_travail(corps.travail, {"etat": "echec", "erreur": "Préparation interrompue par un redémarrage du serveur SAWALI. Relancez-la."})
+            t = await db.android_docs.find_one({"_id": corps.travail})
+        return t
+
+    @api.post("/android/caisse/document/etat", tags=["Loois mobile (Android)"])
+    async def document_etat(corps: DemandeTravail, s: Dict[str, Any] = Depends(_session)):
+        t = await _travail_du_demandeur(corps, s)
+        return {"etat": t["etat"], "fait": t.get("fait", 0), "total": t.get("total", 0), "nombre": t.get("nombre", 0), "pages": t.get("pages", 0), "type": t["type"],
+                "erreur": t.get("erreur", ""), "jours_non_lus": t.get("jours_non_lus", []), "heures_coupees": t.get("heures_coupees", []), "comptes": t.get("comptes", [])}
+
+    @api.post("/android/caisse/document/page", tags=["Loois mobile (Android)"])
+    async def document_page(corps: DemandeTravail, s: Dict[str, Any] = Depends(_session)):
+        """Une page (1000 pièces) du résultat d'un historique terminé."""
+        t = await _travail_du_demandeur(corps, s)
+        if t.get("etat") != "termine":
+            raise HTTPException(status_code=409, detail="La préparation n'est pas terminée.")
+        morceau = await db.android_docs_pieces.find_one({"travail": corps.travail, "page": corps.page}, {"_id": 0})
+        return {"page": corps.page, "pieces": (morceau or {}).get("pieces", [])}
+
+    @api.post("/android/caisse/document/annuler", tags=["Loois mobile (Android)"])
+    async def document_annuler(corps: DemandeTravail, s: Dict[str, Any] = Depends(_session)):
+        t = await _travail_du_demandeur(corps, s)
+        tache = _travaux.get(corps.travail)
+        if tache:
+            tache.cancel()
+        elif t.get("etat") == "en_cours":
+            await _maj_travail(corps.travail, {"etat": "annule", "erreur": "Annulé."})
+        return {"ok": True}
 
     @api.post("/android/caisse/recu", tags=["Loois mobile (Android)"])
     async def detail_recu(corps: DemandeRecu, s: Dict[str, Any] = Depends(_session)):

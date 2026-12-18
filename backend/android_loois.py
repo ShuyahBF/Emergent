@@ -686,6 +686,25 @@ def sql_pieces_du_jour(jour: date, caissier: Optional[str], nature: str) -> str:
             f"AND [Date Vente] >= '{debut}' AND [Date Vente] < '{fin}' ORDER BY [Date Vente], Référence")
 
 
+PERIODE_DOCUMENT_JOURS_MAX = 366       # lot 583 : un document complet (travail en arrière-plan sur SAWALI) couvre un an au plus
+DUREE_DOCUMENT_H = 24                  # le résultat d'un document reste téléchargeable 24 h puis est effacé
+PIECES_PAR_PAGE = 1000                 # pièces renvoyées au téléphone par page de téléchargement
+
+
+def sql_pieces_plage(debut: datetime, fin: datetime, caissier: Optional[str], nature: str) -> str:
+    """Lot 583 — pièces d'une PLAGE horaire [début, fin[ (heures rondes), `MAX_RECUS + 1` au plus : un jour de plus de 200 pièces est relu par plages de plus en plus courtes."""
+    d, f = debut.strftime("%Y%m%d%H") + "0000000", fin.strftime("%Y%m%d%H") + "0000000"       # même format que la base : AAAAMMJJHHMMSSmmm
+    filtre_caissier = f"AND Machine = '{echapper(caissier.upper())}' " if caissier else ""
+    return (f"SELECT TOP {MAX_RECUS + 1} {COLONNES_PIECE} FROM VenteClinique WHERE {_filtre_nature(nature)} {filtre_caissier}"
+            f"AND [Date Vente] >= '{d}' AND [Date Vente] < '{f}' ORDER BY [Date Vente], Référence")
+
+
+def moitie_de_plage(debut: datetime, fin: datetime) -> Optional[datetime]:
+    """Milieu (à l'heure ronde) d'une plage à couper en deux ; None quand la plage ne fait plus qu'UNE heure (on ne peut plus la couper)."""
+    heures = int((fin - debut).total_seconds() // 3600)
+    return None if heures <= 1 else debut + timedelta(hours=heures // 2)
+
+
 def lire_pieces(lignes: List[List[Any]]) -> List[Dict[str, Any]]:
     """Lignes de `sql_pieces_du_jour` → pièces (lecture PAR POSITION). `nature` vient de la référence : « recu » ou « facture »."""
     sortie = []

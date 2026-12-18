@@ -15,7 +15,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Écrans de l'application. */
-enum class Ecran { DEMARRAGE, ATTENTE_AUTORISATION, CHOIX_ZONE, CONNEXION, MENU, HISTORIQUE, DETAIL, CORRECTIONS, TABLEAU, RAPIDE, PARAMETRES, POINTAGE, MEDECINS, TIERS, REGISTRE, JOURNAL_SQL, DOCUMENTS }   // MEDECINS : lot M14 ; POINTAGE : lot M9 ; CHOIX_ZONE : lot M10
+enum class Ecran { DEMARRAGE, ATTENTE_AUTORISATION, CHOIX_ZONE, CONNEXION, MENU, HISTORIQUE, DETAIL, CORRECTIONS, TABLEAU, RAPIDE, PARAMETRES, POINTAGE, MEDECINS, TIERS, REGISTRE, JOURNAL_SQL, DOCUMENTS, REIMPRESSION }   // MEDECINS : lot M14 ; POINTAGE : lot M9 ; CHOIX_ZONE : lot M10
 
 /** Tout ce que l'interface affiche (un seul objet : l'écran se redessine quand il change). */
 data class UiEtat(
@@ -486,6 +486,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Lot M19.1 — ouvre la recherche de reçu à réimprimer depuis le Registre des prestations : reprend la période et le patient déjà saisis dans ses critères. */
+    fun ouvrirReimpressionDepuisRegistre() {
+        val r = _etat.value.registre
+        majDocuments { it.copy(debut = r?.debut?.takeIf { x -> x.length == 10 } ?: it.debut, fin = r?.fin?.takeIf { x -> x.length == 10 } ?: it.fin, nature = "tous", critere = r?.patient ?: it.critere,
+            trouvees = emptyList(), apercu = null, apercuPiece = null, recuImprime = null, erreur = "", avertissement = "") }
+        maj { it.copy(ecran = Ecran.REIMPRESSION) }
+    }
+
     /** Lot M19 — AFFICHE le reçu / la facture choisi(e) dans la liste (fenêtre), sans rien imprimer : l'impression se décide ensuite depuis la fenêtre. */
     fun afficherRecu(piece: PieceCaisse) {
         if (_etat.value.enCours) return
@@ -621,7 +629,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Lot M9 : ouvre le pointage d'inventaire depuis n'importe quel écran (aucune connexion Loois nécessaire) et retient où revenir. */
     fun allerPointage() = maj { it.copy(retourPointage = it.ecran, ecran = Ecran.POINTAGE) }
     fun retour() = maj {
-        it.copy(ecran = when (it.ecran) { Ecran.DETAIL -> it.retourDetail; Ecran.POINTAGE -> it.retourPointage; Ecran.HISTORIQUE, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS, Ecran.REGISTRE, Ecran.JOURNAL_SQL, Ecran.DOCUMENTS -> if (it.utilisateur != null) Ecran.MENU else Ecran.CONNEXION; else -> it.ecran })
+        it.copy(ecran = when (it.ecran) { Ecran.DETAIL -> it.retourDetail; Ecran.POINTAGE -> it.retourPointage; Ecran.HISTORIQUE, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS, Ecran.REGISTRE, Ecran.JOURNAL_SQL, Ecran.DOCUMENTS -> if (it.utilisateur != null) Ecran.MENU else Ecran.CONNEXION; Ecran.REIMPRESSION -> Ecran.REGISTRE; else -> it.ecran })
     }
     fun changerJour(jour: String) = maj { it.copy(jour = jour) }
     fun changerCaissier(c: String) = maj { it.copy(caissierFiltre = c) }

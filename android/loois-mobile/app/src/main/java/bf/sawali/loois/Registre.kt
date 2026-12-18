@@ -36,6 +36,7 @@ fun EcranRegistre(e: UiEtat, vm: AppViewModel) {
     val choisies = r.lignes.filter { it.cle in r.selection }
     Column(Modifier.fillMaxSize()) {
         BarreHaut(titreAvecZone("Registre des Prestations", e.statut), { vm.retour() }) {
+            IconButton(onClick = { vm.ouvrirReimpressionDepuisRegistre() }, enabled = !e.enCours) { Icon(Icons.Filled.Print, "Réimprimer un reçu ou une facture", tint = Color.White) }
             IconButton(onClick = { vm.chargerRegistre() }, enabled = !e.enCours) { Icon(Icons.Filled.Refresh, "Actualiser le registre", tint = Color.White) }
         }
         // --- critères : bloc qui SE REPLIE dès que la recherche est lancée (plus de place pour les résultats) ---

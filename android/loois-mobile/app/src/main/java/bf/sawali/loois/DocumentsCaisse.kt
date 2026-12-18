@@ -521,59 +521,7 @@ fun EcranDocuments(e: UiEtat, vm: AppViewModel) {
                 vue.keepScreenOn = d.progression.isNotBlank()
                 onDispose { vue.keepScreenOn = false }
             }
-            // Lot M19 : réimprimer le reçu d'un patient retrouvé selon des critères (période et nature choisies plus haut + texte)
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, Color(0xFFCBD5E1))) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Filled.Print, null, tint = Couleurs.BleuCiel); Spacer(Modifier.width(6.dp)); Text("Réimprimer un reçu", fontWeight = FontWeight.Bold, color = Couleurs.BleuNuit) }
-                    Text("Cherche dans la période et la nature choisies ci-dessus (reçus ET factures d'hospitalisation). Tapez un n° de reçu, un nom de patient, un dossier (ou plusieurs mots), puis touchez le reçu voulu dans la liste : il s'affiche avant d'être imprimé.", color = Couleurs.Gris, fontSize = 12.sp)
-                    OutlinedTextField(value = d.critere, onValueChange = { vm.documentsChoix(critere = it) }, label = { Text("N° de reçu, patient ou dossier") }, singleLine = true,
-                        leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth())
-                    BoutonAction("Rechercher les reçus", Icons.Filled.Search, !e.enCours, plein = false) { vm.rechercherRecus() }
-                    if (d.trouvees.isNotEmpty()) {
-                        Text("${d.trouvees.size} reçu(s) trouvé(s)${if (d.trouvees.size > 50) " — les 50 premiers sont affichés, précisez le critère" else ""}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        d.trouvees.take(50).forEach { pc ->
-                            Card(onClick = { vm.afficherRecu(pc) }, enabled = !e.enCours, colors = CardDefaults.cardColors(containerColor = Color(0xFFF8FAFC)), border = BorderStroke(1.dp, Color(0xFFE2E8F0))) {
-                                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text("N° ${pc.reference}", fontWeight = FontWeight.Bold, color = Couleurs.BleuCiel, fontSize = 14.sp)
-                                        Text("${jourFr(pc.dateHeure.take(10))} ${pc.dateHeure.drop(11).take(5)} · Dossier ${pc.dossier.ifBlank { "—" }}", fontSize = 12.sp)
-                                        Text("${pc.patient.ifBlank { "—" }} · ${formaterMontant(pc.montant)}", fontSize = 12.sp, color = Couleurs.Gris)
-                                    }
-                                    Icon(Icons.Filled.Visibility, "Afficher le reçu ${pc.reference}", tint = Couleurs.BleuCiel)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            d.apercu?.let { det ->
-                val pc = d.apercuPiece
-                AlertDialog(onDismissRequest = { vm.fermerApercuRecu() },
-                    icon = { Icon(Icons.Filled.Receipt, null, tint = Couleurs.BleuCiel) },
-                    title = { Text("N° ${det.recu.reference}", fontWeight = FontWeight.Bold, color = Couleurs.BleuCiel) },
-                    text = {
-                        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Date : ${jourFr(det.recu.dateVente)} ${det.recu.heure}".trim(), fontWeight = FontWeight.SemiBold)
-                            Text("Dossier : ${pc?.dossier?.ifBlank { "—" } ?: "—"}", fontWeight = FontWeight.SemiBold)
-                            Text("Patient : ${det.recu.patient.ifBlank { "—" }}", fontSize = 13.sp)
-                            if (det.recu.caissier.isNotBlank()) Text("Caissier : ${det.recu.caissier}", fontSize = 13.sp, color = Couleurs.Gris)
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            det.lignes.forEach { l -> Row { Text("${formaterMontantCourt(l.quantite)} × ${l.designation}", Modifier.weight(1f), fontSize = 12.sp); Text(formaterMontantCourt(l.montant), fontSize = 12.sp, fontWeight = FontWeight.SemiBold) } }
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            Text("Total : ${formaterMontant(det.total.takeIf { it > 0 } ?: det.recu.montant)}", fontWeight = FontWeight.Bold, color = Couleurs.BleuNuit)
-                            if (det.recu.partAssure > 0 || det.recu.partAssureur > 0) Text("Part assuré ${formaterMontant(det.recu.partAssure)} · part assureur ${formaterMontant(det.recu.partAssureur)}", fontSize = 12.sp, color = Couleurs.Gris)
-                            d.recuImprime?.let { f -> Text("PDF prêt : ${f.nom}", color = Couleurs.Vert, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
-                        }
-                    },
-                    confirmButton = {
-                        if (d.recuImprime == null) Button(onClick = { vm.imprimerApercu() }, enabled = !e.enCours) { Icon(Icons.Filled.Print, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Imprimer (PDF)") }
-                        else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Button(onClick = { d.recuImprime?.let { f -> if (!PartageRecu.partager(ctx, d.recuCache, f.nom)) vm.dire("Partage impossible : ouvrez le fichier depuis ${f.endroit}.") } }) { Icon(Icons.Filled.Share, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Partager") }
-                            d.recuImprime?.takeIf { it.uri != null }?.let { f -> OutlinedButton(onClick = { if (!FichiersTelechargement.ouvrir(ctx, f)) vm.dire("Aucune application pour ouvrir ce fichier : ouvrez-le depuis Fichiers.") }) { Icon(Icons.Filled.OpenInNew, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Ouvrir") } }
-                        }
-                    },
-                    dismissButton = { TextButton(onClick = { vm.fermerApercuRecu() }) { Icon(Icons.Filled.Close, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Fermer") } })
-            }
+            BlocReimpression(e, vm, avecPeriode = false)
             d.dernier?.let { f ->
                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFECFDF5)), border = BorderStroke(1.5.dp, Couleurs.Vert)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -593,6 +541,98 @@ fun EcranDocuments(e: UiEtat, vm: AppViewModel) {
                     PROCEDURE_JOURS_SANS_RECUS.forEachIndexed { i, t -> Row { Text("${i + 1}.", fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp)); Text(t, fontSize = 13.sp) } }
                 }
             }
+        }
+        PiedVersion()
+    }
+}
+
+/** Lot M19.1 — recherche et réimpression d'un reçu / d'une facture d'hospitalisation : liste, clic, affichage (fenêtre), impression PDF partageable. Utilisé dans « Documents de caisse » et depuis le « Registre des prestations ». */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BlocReimpression(e: UiEtat, vm: AppViewModel, avecPeriode: Boolean) {
+    val d = e.documents
+    val ctx = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // Lot M19 : réimprimer le reçu d'un patient retrouvé selon des critères (période et nature choisies plus haut + texte)
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, Color(0xFFCBD5E1))) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Filled.Print, null, tint = Couleurs.BleuCiel); Spacer(Modifier.width(6.dp)); Text("Réimprimer un reçu", fontWeight = FontWeight.Bold, color = Couleurs.BleuNuit) }
+                Text("Cherche dans la période et la nature choisies ci-dessus (reçus ET factures d'hospitalisation). Tapez un n° de reçu, un nom de patient, un dossier (ou plusieurs mots), puis touchez le reçu voulu dans la liste : il s'affiche avant d'être imprimé.", color = Couleurs.Gris, fontSize = 12.sp)
+                if (avecPeriode) {
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("Du", Modifier.width(30.dp)); SelecteurJour(d.debut) { vm.documentsChoix(debut = it) } }
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("Au", Modifier.width(30.dp)); SelecteurJour(d.fin) { vm.documentsChoix(fin = it) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("tous" to "Tous", "recus" to "Reçus de caisse", "factures" to "Factures d'hospitalisation").forEach { (cle, lib) ->
+                    FilterChip(selected = d.nature == cle, onClick = { vm.documentsChoix(nature = cle) }, label = { Text(lib, fontSize = 12.sp) })
+                }
+            }
+        }
+        OutlinedTextField(value = d.critere, onValueChange = { vm.documentsChoix(critere = it) }, label = { Text("N° de reçu, patient ou dossier") }, singleLine = true,
+                    leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth())
+                BoutonAction("Rechercher les reçus", Icons.Filled.Search, !e.enCours, plein = false) { vm.rechercherRecus() }
+                if (d.trouvees.isNotEmpty()) {
+                    Text("${d.trouvees.size} reçu(s) trouvé(s)${if (d.trouvees.size > 50) " — les 50 premiers sont affichés, précisez le critère" else ""}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    d.trouvees.take(50).forEach { pc ->
+                        Card(onClick = { vm.afficherRecu(pc) }, enabled = !e.enCours, colors = CardDefaults.cardColors(containerColor = Color(0xFFF8FAFC)), border = BorderStroke(1.dp, Color(0xFFE2E8F0))) {
+                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("N° ${pc.reference}", fontWeight = FontWeight.Bold, color = Couleurs.BleuCiel, fontSize = 14.sp)
+                                    Text("${jourFr(pc.dateHeure.take(10))} ${pc.dateHeure.drop(11).take(5)} · Dossier ${pc.dossier.ifBlank { "—" }}", fontSize = 12.sp)
+                                    Text("${pc.patient.ifBlank { "—" }} · ${formaterMontant(pc.montant)}", fontSize = 12.sp, color = Couleurs.Gris)
+                                }
+                                Icon(Icons.Filled.Visibility, "Afficher le reçu ${pc.reference}", tint = Couleurs.BleuCiel)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        d.apercu?.let { det ->
+            val pc = d.apercuPiece
+            AlertDialog(onDismissRequest = { vm.fermerApercuRecu() },
+                icon = { Icon(Icons.Filled.Receipt, null, tint = Couleurs.BleuCiel) },
+                title = { Text("N° ${det.recu.reference}", fontWeight = FontWeight.Bold, color = Couleurs.BleuCiel) },
+                text = {
+                    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Date : ${jourFr(det.recu.dateVente)} ${det.recu.heure}".trim(), fontWeight = FontWeight.SemiBold)
+                        Text("Dossier : ${pc?.dossier?.ifBlank { "—" } ?: "—"}", fontWeight = FontWeight.SemiBold)
+                        Text("Patient : ${det.recu.patient.ifBlank { "—" }}", fontSize = 13.sp)
+                        if (det.recu.caissier.isNotBlank()) Text("Caissier : ${det.recu.caissier}", fontSize = 13.sp, color = Couleurs.Gris)
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        det.lignes.forEach { l -> Row { Text("${formaterMontantCourt(l.quantite)} × ${l.designation}", Modifier.weight(1f), fontSize = 12.sp); Text(formaterMontantCourt(l.montant), fontSize = 12.sp, fontWeight = FontWeight.SemiBold) } }
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        Text("Total : ${formaterMontant(det.total.takeIf { it > 0 } ?: det.recu.montant)}", fontWeight = FontWeight.Bold, color = Couleurs.BleuNuit)
+                        if (det.recu.partAssure > 0 || det.recu.partAssureur > 0) Text("Part assuré ${formaterMontant(det.recu.partAssure)} · part assureur ${formaterMontant(det.recu.partAssureur)}", fontSize = 12.sp, color = Couleurs.Gris)
+                        d.recuImprime?.let { f -> Text("PDF prêt : ${f.nom}", color = Couleurs.Vert, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
+                    }
+                },
+                confirmButton = {
+                    if (d.recuImprime == null) Button(onClick = { vm.imprimerApercu() }, enabled = !e.enCours) { Icon(Icons.Filled.Print, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Imprimer (PDF)") }
+                    else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(onClick = { d.recuImprime?.let { f -> if (!PartageRecu.partager(ctx, d.recuCache, f.nom)) vm.dire("Partage impossible : ouvrez le fichier depuis ${f.endroit}.") } }) { Icon(Icons.Filled.Share, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Partager") }
+                        d.recuImprime?.takeIf { it.uri != null }?.let { f -> OutlinedButton(onClick = { if (!FichiersTelechargement.ouvrir(ctx, f)) vm.dire("Aucune application pour ouvrir ce fichier : ouvrez-le depuis Fichiers.") }) { Icon(Icons.Filled.OpenInNew, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Ouvrir") } }
+                    }
+                },
+                dismissButton = { TextButton(onClick = { vm.fermerApercuRecu() }) { Icon(Icons.Filled.Close, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Fermer") } })
+        }
+    }
+}
+
+/** Lot M19.1 — écran « Réimprimer un reçu » ouvert depuis le Registre des prestations (période et patient du registre repris) : recherche → liste → clic → affichage → impression. */
+@Composable
+fun EcranReimpression(e: UiEtat, vm: AppViewModel) {
+    val d = e.documents
+    Column(Modifier.fillMaxSize()) {
+        BarreHaut(titreAvecZone("Réimprimer Un Reçu", e.statut), { vm.retour() })
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Patients hospitalisés compris : la liste montre les reçus ET les factures d'hospitalisation ; touchez celui que vous voulez pour l'afficher, puis imprimez-le.", color = Couleurs.Gris, fontSize = 12.sp)
+            BlocReimpression(e, vm, avecPeriode = true)
+            if (d.progression.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Couleurs.Orange); Spacer(Modifier.width(8.dp)); Text(d.progression, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                IconButton(onClick = { vm.annulerDocument() }) { Icon(Icons.Filled.Cancel, "Annuler la recherche", tint = Couleurs.Rouge) }
+            }
+            if (d.avertissement.isNotBlank()) Text("⚠ ${d.avertissement}", color = Couleurs.Rouge, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            if (d.erreur.isNotBlank()) Text("Recherche interrompue : ${d.erreur}", color = Couleurs.Rouge, fontSize = 13.sp)
         }
         PiedVersion()
     }

@@ -544,6 +544,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Lot M21 — imprime le reçu de caisse AU FORMAT BIOLOG (administrateur seulement : le serveur le refuse aussi). Lit le détail puis les données Biolog (en-tête de la clinique, patient, dossier,
+     * mode de paiement, validité), fabrique le PDF A5 et le range comme les autres reçus (Téléchargements / Loois + copie partageable). Règles de Biolog : un reçu non payé ne s'imprime pas ;
+     * le modèle ne concerne que les reçus de caisse (« R-… »), pas les factures d'hospitalisation.
+     */
+    fun imprimerBiolog(piece: PieceCaisse) {
+        if (_etat.value.enCours) return
+        if (_etat.value.droits?.administrateur != true) { dire("Le format Biolog est réservé à l'administrateur."); return }
+        if (piece.reference.contains("/")) { dire("Le format Biolog est celui du reçu de caisse (R-…) : pour une facture d'hospitalisation, utilisez « Imprimer (PDF) »."); return }
+        viewModelScope.launch {
+            maj { it.copy(enCours = true, message = "Patientez… préparation du reçu au format Biolog") }
+            try {
+                val detail = lireDetail(appelSawali { base -> api.appeler(base, "/api/android/caisse/recu", JSONObject().put("reference", piece.reference)) })
+                val donnees = lireDonneesBiolog(appelSawali { base -> api.appeler(base, "/api/android/caisse/recu/biolog", JSONObject().put("reference", piece.reference)) })
+                if (donnees.regle == false) { dire("Ce reçu n'est pas payé : Biolog ne l'imprime pas."); return@launch }
+                val nom = nomFichierRecuBiolog(piece.reference, piece.dateHeure)
+                val octets = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { RecuBiologPdf.construire(detail, donnees, piece.dossier, java.time.LocalDateTime.now()) }
+                val fichier = FichiersTelechargement.enregistrer(getApplication(), nom, MIME_PDF, octets).copy(lignes = detail.lignes.size)
+                val cache = PartageRecu.copierDansCache(getApplication(), nom, octets)
+                majDocuments { it.copy(recuImprime = fichier, recuCache = cache) }
+                dire("Reçu ${piece.reference} au format Biolog prêt : partagez-le ou ouvrez-le.")
+            } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
+        }
+    }
+
     fun fermerApercuRecu() = majDocuments { it.copy(apercu = null, apercuPiece = null, recuImprime = null, recuCache = "") }
 
     /** Lot M19 — imprime le reçu affiché : PDF simple enregistré dans Téléchargements / Loois, avec une copie partageable (WhatsApp, e-mail…). */

@@ -653,6 +653,8 @@ fun TableauPiecesTrouvees(e: UiEtat, vm: AppViewModel) {
         BoutonAction(if (choisie != null) "Imprimer ${choisie.reference}" else "Imprimer la sélection", Icons.Filled.Print, choisie != null && !e.enCours) { choisie?.let { vm.imprimerPiece(it) } }
         BoutonAction("Ouvrir", Icons.Filled.Visibility, choisie != null && !e.enCours, plein = false) { choisie?.let { vm.afficherRecu(it) } }
     }
+    // Lot M21 : format Biolog, réservé à l'administrateur (reçus de caisse « R-… » payés)
+    if (e.droits?.administrateur == true) BoutonAction(if (choisie != null) "Imprimer ${choisie.reference} au format Biolog" else "Imprimer au format Biolog", Icons.Filled.Print, choisie != null && !e.enCours, plein = false) { choisie?.let { vm.imprimerBiolog(it) } }
     d.recuImprime?.takeIf { d.apercu == null }?.let { f ->
         val ctx = LocalContext.current
         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFECFDF5)), border = BorderStroke(1.5.dp, Couleurs.Vert)) {
@@ -690,6 +692,7 @@ fun FenetreApercuRecu(e: UiEtat, vm: AppViewModel) {
                     Text("Total : ${formaterMontant(det.total.takeIf { it > 0 } ?: det.recu.montant)}", fontWeight = FontWeight.Bold, color = Couleurs.BleuNuit)
                     if (det.recu.partAssure > 0 || det.recu.partAssureur > 0) Text("Part assuré ${formaterMontant(det.recu.partAssure)} · part assureur ${formaterMontant(det.recu.partAssureur)}", fontSize = 12.sp, color = Couleurs.Gris)
                     d.recuImprime?.let { f -> Text("PDF prêt : ${f.nom}", color = Couleurs.Vert, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
+                    if (e.droits?.administrateur == true && d.recuImprime == null && pc != null) BoutonAction("Imprimer au format Biolog", Icons.Filled.Print, !e.enCours, plein = false) { vm.imprimerBiolog(pc) }
                 }
             },
             confirmButton = {

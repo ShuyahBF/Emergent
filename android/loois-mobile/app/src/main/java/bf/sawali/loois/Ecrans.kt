@@ -53,7 +53,7 @@ fun Racine(vm: AppViewModel, pvm: PointageVM? = null) {
     val e by vm.etat.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(e.message) { e.message?.let { snack.showSnackbar(it); vm.messageAffiche() } }
-    BackHandler(enabled = e.ecran in setOf(Ecran.HISTORIQUE, Ecran.DETAIL, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS, Ecran.REGISTRE, Ecran.JOURNAL_SQL)) { vm.retour() }
+    BackHandler(enabled = e.ecran in setOf(Ecran.HISTORIQUE, Ecran.DETAIL, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS, Ecran.REGISTRE, Ecran.JOURNAL_SQL, Ecran.DOCUMENTS)) { vm.retour() }
     Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = Couleurs.Fond) { marge ->
         Box(Modifier.padding(marge).fillMaxSize()) {
             when (e.ecran) {
@@ -69,6 +69,7 @@ fun Racine(vm: AppViewModel, pvm: PointageVM? = null) {
                 Ecran.TIERS -> EcranTiers(e, vm)                // lot M15
                 Ecran.REGISTRE -> EcranRegistre(e, vm)          // lot M16
                 Ecran.JOURNAL_SQL -> EcranJournalSql(e, vm)     // lot M16.1
+                Ecran.DOCUMENTS -> EcranDocuments(e, vm)        // lot M17
                 Ecran.RAPIDE -> EcranRapide(e, vm)
                 Ecran.DETAIL -> EcranDetail(e, vm)
                 Ecran.PARAMETRES -> EcranParametres(e, vm)
@@ -264,6 +265,9 @@ fun EcranMenu(e: UiEtat, vm: AppViewModel) {
             }
             if (e.droits?.caisse == true) {
                 TuileMenu("Historique de Caisse", "Reçus du jour, détail et totaux", Icons.Filled.Receipt, Couleurs.BleuCiel) { vm.aller(Ecran.HISTORIQUE); if (e.historique == null) vm.chargerHistorique() }
+            }
+            if (e.droits?.caisse == true) {      // lot M17 : documents de caisse sur une période (Excel / PDF téléchargés tout seuls)
+                TuileMenu("Documents de Caisse", "Historique des reçus et factures d'une période, jours sans facture : Excel ou PDF", Icons.Filled.Download, Color(0xFF0F766E)) { vm.aller(Ecran.DOCUMENTS) }
             }
             if (e.droits?.corrections == true) {
                 TuileMenu("Corrections de Reçus", "Reçus dont la validité est à corriger", Icons.Filled.FactCheck, Couleurs.OrangeFonce) { vm.aller(Ecran.CORRECTIONS); if (e.corrections == null) vm.chargerCorrections() }

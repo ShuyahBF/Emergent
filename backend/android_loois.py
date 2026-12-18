@@ -658,6 +658,70 @@ def lire_recus(lignes: List[List[Any]]) -> List[Dict[str, Any]]:
     return sortie
 
 
+# ------------------------------------------------------------------------------------------------------------------------ lot 582 : documents de caisse sur une période
+# Historique des reçus ET des factures d'hospitalisation d'une période (Excel / PDF fabriqués sur le téléphone) et « jours sans facture » (même logique que Loois,
+# HistoriqueRecusLogique.NatureDe / JoursSansPiece). Une facture d'hospitalisation a une référence « numéro/année » (Caisse FCT), un reçu de caisse « R-… ».
+NATURES_PIECES = ("tous", "recus", "factures")
+PERIODE_PIECES_JOURS_MAX = 7           # une lecture de pièces = 7 jours au plus (chaque jour = une requête de 200 lignes au plus) ; le téléphone enchaîne les tranches
+PERIODE_COMPTES_JOURS_MAX = 15         # une lecture de comptes = 15 jours au plus (une requête « COUNT » par jour) ; le téléphone enchaîne les tranches
+COLONNES_PIECE = "[Référence], [Date Vente], [Libellé], [Dossier], [Réglé], [Montant], [Code Client], Machine, [PArtAssuré], [PArtAssureur], PPC"
+
+
+def _filtre_nature(nature: str) -> str:
+    """Condition SQL de la nature des pièces : reçus « R-… », factures « …/… » (numéro/année), ou les deux ; jamais une pièce supprimée (Mag = SUP)."""
+    if nature == "recus":
+        base = f"Référence LIKE '{PREFIXE_RECU}%'"
+    elif nature == "factures":
+        base = "Référence LIKE '%/%'"
+    else:
+        base = f"(Référence LIKE '{PREFIXE_RECU}%' OR Référence LIKE '%/%')"
+    return f"{base} AND (Mag <> 'SUP' OR Mag IS NULL)"
+
+
+def sql_pieces_du_jour(jour: date, caissier: Optional[str], nature: str) -> str:
+    """Pièces (reçus et/ou factures) d'une journée, `MAX_RECUS + 1` au plus (la ligne en trop signale un jour coupé), du plus ancien au plus récent."""
+    debut, fin = jour.strftime("%Y%m%d"), (jour + timedelta(days=1)).strftime("%Y%m%d")
+    filtre_caissier = f"AND Machine = '{echapper(caissier.upper())}' " if caissier else ""
+    return (f"SELECT TOP {MAX_RECUS + 1} {COLONNES_PIECE} FROM VenteClinique WHERE {_filtre_nature(nature)} {filtre_caissier}"
+            f"AND [Date Vente] >= '{debut}' AND [Date Vente] < '{fin}' ORDER BY [Date Vente], Référence")
+
+
+def lire_pieces(lignes: List[List[Any]]) -> List[Dict[str, Any]]:
+    """Lignes de `sql_pieces_du_jour` → pièces (lecture PAR POSITION). `nature` vient de la référence : « recu » ou « facture »."""
+    sortie = []
+    for l in lignes:
+        d = date_vente(_cellule(l, 1))
+        ref = _cellule(l, 0)
+        regle = _cellule(l, 4)
+        sortie.append({"reference": ref, "nature": "facture" if est_facture_hospi(ref) else "recu",
+                       "date_heure": d.strftime("%Y-%m-%d %H:%M:%S") if d else "", "patient": _cellule(l, 2), "dossier": _cellule(l, 3),
+                       "regle": vrai(regle) if regle != "" else False, "montant": nombre(_cellule(l, 5)), "code_client": _cellule(l, 6), "caissier": _cellule(l, 7),
+                       "part_assure": nombre(_cellule(l, 8)), "part_assureur": nombre(_cellule(l, 9)), "ppc": nombre(_cellule(l, 10))})
+    return sortie
+
+
+def sql_nombre_pieces_du_jour(jour: date) -> str:
+    """Nombre de pièces (reçus et factures non supprimés) d'une journée : sert à repérer les jours SANS aucune pièce."""
+    debut, fin = jour.strftime("%Y%m%d"), (jour + timedelta(days=1)).strftime("%Y%m%d")
+    return f"SELECT COUNT(*) FROM VenteClinique WHERE {_filtre_nature('tous')} AND [Date Vente] >= '{debut}' AND [Date Vente] < '{fin}'"
+
+
+def lire_nombre_pieces(lignes: List[List[Any]]) -> int:
+    return int(nombre(_cellule(lignes[0], 0))) if lignes else 0
+
+
+def periode_valide(debut: str, fin: str, jours_max: int) -> Tuple[date, date]:
+    """Période « AAAA-MM-JJ » → (début, fin) ; ValueError avec un message clair si la date est fausse, inversée ou trop longue."""
+    d, f = jour_valide(debut), jour_valide(fin)
+    if d is None or f is None:
+        raise ValueError("Dates invalides : AAAA-MM-JJ.")
+    if f < d:
+        raise ValueError("La date de fin précède la date de début.")
+    if (f - d).days + 1 > jours_max:
+        raise ValueError(f"Période trop longue : {jours_max} jours au plus par lecture.")
+    return d, f
+
+
 def lire_prestations(lignes: List[List[Any]]) -> Dict[str, int]:
     """Prestation → jours de validité PROPRES (entiers > 0 seulement)."""
     sortie: Dict[str, int] = {}

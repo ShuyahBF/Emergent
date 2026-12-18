@@ -62,6 +62,20 @@ class DemandeJour(BaseModel):
     caissier: str = Field(default="", max_length=40)  # administrateur / laboratoire seulement
 
 
+class DemandePieces(BaseModel):
+    """Lot 582 — pièces (reçus et/ou factures d'hospitalisation) d'une tranche de période, lue par le téléphone tranche après tranche."""
+    debut: str = Field(min_length=10, max_length=10)
+    fin: str = Field(min_length=10, max_length=10)
+    nature: str = Field(default="tous", max_length=10)       # tous / recus / factures
+    caissier: str = Field(default="", max_length=40)         # administrateur / laboratoire seulement
+
+
+class DemandeComptes(BaseModel):
+    """Lot 582 — nombre de pièces par jour d'une tranche de période (jours sans facture)."""
+    debut: str = Field(min_length=10, max_length=10)
+    fin: str = Field(min_length=10, max_length=10)
+
+
 class DemandeRecu(BaseModel):
     reference: str = Field(min_length=3, max_length=60)
 
@@ -371,6 +385,65 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         await _journal(s["appareil"], s["login"], "historique_caisse", f"{jour} {corps.caissier}".strip(), "ok")
         return {"date": jour.isoformat(), "nombre": len(recus), "total_montant": round(sum(r["montant"] for r in recus), 2), "tronque": tronque, "recus": recus,
                 "portee": "tous les caissiers" if s["d"].get("voir_tous_les_recus") and not corps.caissier.strip() else (corps.caissier.strip().upper() or s["login"].upper())}
+
+    # ------------------------------------------------------------------------------------------------------------------ lot 582 : documents de caisse sur une période
+    async def _par_lots(coroutines_fabrique, jours: List[Any], largeur: int = 6) -> List[Any]:
+        """Lit les jours par groupes de `largeur` (requêtes indépendantes en parallèle, règle du propriétaire) sans noyer la file du client."""
+        resultat: List[Any] = []
+        for i in range(0, len(jours), largeur):
+            resultat.extend(await asyncio.gather(*[coroutines_fabrique(j) for j in jours[i:i + largeur]]))
+        return resultat
+
+    @api.post("/android/caisse/pieces", tags=["Loois mobile (Android)"])
+    async def pieces_periode(corps: DemandePieces, s: Dict[str, Any] = Depends(_session)):
+        """Reçus et factures d'une tranche de 7 jours au plus + noms des preneurs en charge. Un caissier ne reçoit que SES reçus (comme l'historique du jour)."""
+        pseudo = DemandeJour(caissier=corps.caissier)
+        caissier = _caissier(s, pseudo)                      # 403 sans caisse ; caissier simple = toujours le sien
+        if corps.nature not in al.NATURES_PIECES:
+            raise HTTPException(status_code=422, detail="Nature inconnue : tous, recus ou factures.")
+        try:
+            debut, fin = al.periode_valide(corps.debut, corps.fin, al.PERIODE_PIECES_JOURS_MAX)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        a = s["appareil"]
+        await _client_en_ligne(a)
+        jours = [debut + timedelta(days=i) for i in range((fin - debut).days + 1)]
+        # caissier None = tous les caissiers (administrateur / laboratoire) ; un caissier simple ne reçoit que ses propres pièces
+        vues, preneurs = await asyncio.gather(
+            _par_lots(lambda j: _executer(a, al.sql_pieces_du_jour(j, caissier, corps.nature)), jours),
+            _toutes_les_fiches(a, "preneur", pages_max=6, tolerant=True))
+        pieces: List[Dict[str, Any]] = []
+        jours_coupes: List[str] = []
+        for j, vue in zip(jours, vues):
+            lues = al.lire_pieces(vue.get("lignes") or [])
+            if len(lues) > al.MAX_RECUS or vue.get("tronque"):
+                jours_coupes.append(j.isoformat())
+            pieces.extend(lues[:al.MAX_RECUS])
+        noms = {str(f.get("id") or ""): str(f.get("nom") or "") for f in preneurs}
+        for p in pieces:
+            p["preneur"] = noms.get(p["code_client"], "")
+        await _journal(a, s["login"], "caisse_pieces_periode", f"{debut}→{fin} {corps.nature} {len(pieces)}", "ok")
+        return {"debut": debut.isoformat(), "fin": fin.isoformat(), "nature": corps.nature, "nombre": len(pieces), "pieces": pieces, "jours_coupes": jours_coupes,
+                "portee": "tous les caissiers" if caissier is None else caissier}
+
+    @api.post("/android/caisse/comptes-jours", tags=["Loois mobile (Android)"])
+    async def comptes_jours(corps: DemandeComptes, s: Dict[str, Any] = Depends(_session)):
+        """Nombre de pièces (reçus + factures) de chaque jour d'une tranche de 15 jours au plus : le téléphone en déduit les jours SANS facture. Administrateur seulement (comme Loois)."""
+        if not s["d"].get("caisse"):
+            raise HTTPException(status_code=403, detail="La caisse n'est pas disponible pour cette zone.")
+        if not s["d"].get("administrateur"):
+            raise HTTPException(status_code=403, detail="Les jours sans facture sont réservés à l'administrateur.")
+        try:
+            debut, fin = al.periode_valide(corps.debut, corps.fin, al.PERIODE_COMPTES_JOURS_MAX)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        a = s["appareil"]
+        await _client_en_ligne(a)
+        jours = [debut + timedelta(days=i) for i in range((fin - debut).days + 1)]
+        vues = await _par_lots(lambda j: _executer(a, al.sql_nombre_pieces_du_jour(j)), jours, largeur=8)
+        comptes = [{"date": j.isoformat(), "nombre": al.lire_nombre_pieces(v.get("lignes") or [])} for j, v in zip(jours, vues)]
+        await _journal(a, s["login"], "caisse_comptes_jours", f"{debut}→{fin}", "ok")
+        return {"debut": debut.isoformat(), "fin": fin.isoformat(), "jours": comptes}
 
     @api.post("/android/caisse/recu", tags=["Loois mobile (Android)"])
     async def detail_recu(corps: DemandeRecu, s: Dict[str, Any] = Depends(_session)):

@@ -1,0 +1,101 @@
+"""Lot 582 — Loois mobile : documents de caisse sur une période (reçus + factures d'hospitalisation) et jours sans facture.
+
+Lancer : cd backend && python -m pytest tests/test_android_loois_lot582.py -q
+"""
+import re
+from datetime import date
+
+import pytest
+
+import android_loois as al
+from tests.test_android_loois_lot475 import construire_banc, entetes, se_connecter, session_superviseur, RECUS, FACTURES
+
+
+@pytest.fixture()
+def banc():
+    return construire_banc()
+
+
+def _brancher(b, reponses_extra):
+    """Ajoute des réponses pour les requêtes du lot 582 devant la file simulée du lot 475."""
+    import routes.loois_sql_distant as lsd
+    detail_origine = lsd.INTERNE["detail"]
+    envoyees = b["envoyees"]
+
+    async def detail(rid):
+        sql = envoyees[int(rid[1:])][0]
+        for motif, fabrique in reponses_extra:
+            if motif(sql):
+                return {"id": rid, "etat": "terminee", "ok": True, "lignes": fabrique(sql), "colonnes": [], "message": ""}
+        return await detail_origine(rid)
+    lsd.INTERNE["detail"] = detail
+
+
+# ------------------------------------------------------------------------------------------------------------------ logique pure
+def test_requetes_de_pieces_par_nature_sans_pieces_supprimees():
+    j = date(2026, 3, 18)
+    tous = al.sql_pieces_du_jour(j, None, "tous")
+    assert "LIKE 'R-%'" in tous and "LIKE '%/%'" in tous and "(Mag <> 'SUP' OR Mag IS NULL)" in tous and "TOP 201" in tous
+    assert "'20260318'" in tous and "'20260319'" in tous
+    assert "LIKE '%/%'" not in al.sql_pieces_du_jour(j, None, "recus")
+    f = al.sql_pieces_du_jour(j, "tassembh", "factures")
+    assert "LIKE 'R-%'" not in f and "Machine = 'TASSEMBH'" in f
+    assert al.sql_nombre_pieces_du_jour(j).startswith("SELECT COUNT(*) FROM VenteClinique")
+
+
+def test_lecture_des_pieces_nature_et_reglement():
+    ligne = ["0461/2026", "20261126110000000", "Paul KABORE", "D-12", "1", "40 000", "C9", "ASI2020", "8000", "32000", "80"]
+    p = al.lire_pieces([ligne])[0]
+    assert p["nature"] == "facture" and p["regle"] is True and p["montant"] == 40000 and p["dossier"] == "D-12" and p["date_heure"] == "2026-11-26 11:00:00"
+    assert al.lire_pieces([["R-1", "20261126", "A", "", "0", "10", "", "", "", "", ""]])[0]["nature"] == "recu"
+
+
+def test_periode_valide_refuse_les_periodes_fausses_ou_trop_longues():
+    assert al.periode_valide("2026-03-01", "2026-03-07", 7)[1] == date(2026, 3, 7)
+    for debut, fin in [("2026-03-08", "2026-03-01"), ("2026-03-01", "2026-03-09"), ("pas", "une date")]:
+        with pytest.raises(ValueError):
+            al.periode_valide(debut, fin, 7)
+
+
+# ------------------------------------------------------------------------------------------------------------------ routes
+def test_pieces_de_la_periode_avec_noms_des_preneurs(banc):
+    c, b = banc
+    s = session_superviseur(c, b)
+
+    def pieces(sql):
+        jour = re.search(r"\[Date Vente\] >= '(\d{8})'", sql).group(1)
+        if jour != "20261126":
+            return []
+        return [["R-0003", "20261126101500000", "Awa BADINI", "D1", "1", "15 000", "C1", "TASSEMBH", "15000", "0", "0"],
+                ["0461/2026", "20261126110000000", "Paul KABORE", "D2", "0", "40 000", "C9", "ASI2020", "8000", "32000", "80"]]
+
+    _brancher(b, [(lambda q: q.startswith("SELECT TOP 201 [Référence], [Date Vente], [Libellé], [Dossier]"), pieces),
+                  (lambda q: "FROM PreneurC" in q, lambda q: [["C9", "ASSURANCE SOLIDARITÉ", "", "", "", "0", "", "", "", "", "", "", "", "", "", "", "", "", "", ""]])])
+    r = c.post("/api/android/caisse/pieces", json={"debut": "2026-11-25", "fin": "2026-11-27", "nature": "tous"}, headers=entetes(b, s))
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["nombre"] == 2 and d["jours_coupes"] == [] and d["portee"] == "tous les caissiers"
+    assert {p["nature"] for p in d["pieces"]} == {"recu", "facture"}
+    # période trop longue / nature inconnue : refus clair
+    assert c.post("/api/android/caisse/pieces", json={"debut": "2026-11-01", "fin": "2026-11-30"}, headers=entetes(b, s)).status_code == 422
+    assert c.post("/api/android/caisse/pieces", json={"debut": "2026-11-25", "fin": "2026-11-26", "nature": "x"}, headers=entetes(b, s)).status_code == 422
+
+
+def test_un_caissier_ne_recoit_que_ses_pieces(banc):
+    c, b = banc
+    s = se_connecter(c, b).json()["session"]            # caissier TASSEMBH
+    _brancher(b, [(lambda q: q.startswith("SELECT TOP 201 [Référence]"), lambda q: [["R-1", "20261126101500000", "A", "", "1", "10", "", "TASSEMBH", "10", "0", "0"]] if "Machine = 'TASSEMBH'" in q else [["x"]])])
+    r = c.post("/api/android/caisse/pieces", json={"debut": "2026-11-26", "fin": "2026-11-26", "caissier": "AUTRE"}, headers=entetes(b, s))
+    assert r.status_code == 200 and r.json()["nombre"] == 1 and r.json()["portee"] == "TASSEMBH"
+
+
+def test_comptes_par_jour_reserves_a_l_administrateur(banc):
+    c, b = banc
+    _brancher(b, [(lambda q: q.startswith("SELECT COUNT(*) FROM VenteClinique"), lambda q: [["0"]] if ">= '20261127'" in q else [["12"]])])
+    caissier = se_connecter(c, b).json()["session"]
+    assert c.post("/api/android/caisse/comptes-jours", json={"debut": "2026-11-26", "fin": "2026-11-28"}, headers=entetes(b, caissier)).status_code == 403
+    s = session_superviseur(c, b)
+    r = c.post("/api/android/caisse/comptes-jours", json={"debut": "2026-11-26", "fin": "2026-11-28"}, headers=entetes(b, s))
+    assert r.status_code == 200
+    assert [(j["date"], j["nombre"]) for j in r.json()["jours"]] == [("2026-11-26", 12), ("2026-11-27", 0), ("2026-11-28", 12)]
+    assert c.post("/api/android/caisse/comptes-jours", json={"debut": "2026-11-01", "fin": "2026-12-31"}, headers=entetes(b, s)).status_code == 422

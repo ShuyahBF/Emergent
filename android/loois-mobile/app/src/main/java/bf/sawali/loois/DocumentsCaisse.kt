@@ -12,6 +12,9 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -75,6 +80,7 @@ data class DocumentsUi(
     val methode: String = "fin",                       // lot M19 : « fin » = SAWALI prépare tout, le téléphone récupère à la fin ; « page » = le téléphone lit page par page (tranches)
     val critere: String = "",                          // lot M19 : recherche d'un reçu à réimprimer (n° de reçu, patient, dossier)
     val trouvees: List<PieceCaisse> = emptyList(),
+    val selectionPiece: String = "",                   // lot M19.2 : référence de la ligne sélectionnée (un toucher sélectionne, un double toucher ou un appui long ouvre)
     val apercu: DetailRecu? = null,                    // reçu / facture affiché (fenêtre) AVANT impression : on choisit dans la liste, on regarde, puis on imprime
     val apercuPiece: PieceCaisse? = null,
     val recuImprime: FichierGenere? = null,            // dernier reçu réimprimé (PDF)
@@ -570,21 +576,7 @@ fun BlocReimpression(e: UiEtat, vm: AppViewModel, avecPeriode: Boolean) {
         OutlinedTextField(value = d.critere, onValueChange = { vm.documentsChoix(critere = it) }, label = { Text("N° de reçu, patient ou dossier") }, singleLine = true,
                     leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth())
                 BoutonAction("Rechercher les reçus", Icons.Filled.Search, !e.enCours, plein = false) { vm.rechercherRecus() }
-                if (d.trouvees.isNotEmpty()) {
-                    Text("${d.trouvees.size} reçu(s) trouvé(s)${if (d.trouvees.size > 50) " — les 50 premiers sont affichés, précisez le critère" else ""}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    d.trouvees.take(50).forEach { pc ->
-                        Card(onClick = { vm.afficherRecu(pc) }, enabled = !e.enCours, colors = CardDefaults.cardColors(containerColor = Color(0xFFF8FAFC)), border = BorderStroke(1.dp, Color(0xFFE2E8F0))) {
-                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("N° ${pc.reference}", fontWeight = FontWeight.Bold, color = Couleurs.BleuCiel, fontSize = 14.sp)
-                                    Text("${jourFr(pc.dateHeure.take(10))} ${pc.dateHeure.drop(11).take(5)} · Dossier ${pc.dossier.ifBlank { "—" }}", fontSize = 12.sp)
-                                    Text("${pc.patient.ifBlank { "—" }} · ${formaterMontant(pc.montant)}", fontSize = 12.sp, color = Couleurs.Gris)
-                                }
-                                Icon(Icons.Filled.Visibility, "Afficher le reçu ${pc.reference}", tint = Couleurs.BleuCiel)
-                            }
-                        }
-                    }
-                }
+                if (d.trouvees.isNotEmpty()) TableauPiecesTrouvees(e, vm)
             }
         }
         d.apercu?.let { det ->
@@ -635,5 +627,69 @@ fun EcranReimpression(e: UiEtat, vm: AppViewModel) {
             if (d.erreur.isNotBlank()) Text("Recherche interrompue : ${d.erreur}", color = Couleurs.Rouge, fontSize = 13.sp)
         }
         PiedVersion()
+    }
+}
+
+/**
+ * Lot M19.2 — liste des reçus / factures trouvés, présentée en TABLEAU (règles du propriétaire) : colonnes N° de pièce, Date/heure, Patient, Montant (à droite), toutes triables d'un toucher
+ * sur l'en-tête (▲ ▼) ; ligne sélectionnée = fond orange à police bleu nuit ; totaux collés sous le tableau. UN toucher sélectionne la ligne, le bouton « Imprimer la sélection » imprime
+ * son détail ; DOUBLE toucher ou APPUI LONG ouvre le détail à l'écran.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun TableauPiecesTrouvees(e: UiEtat, vm: AppViewModel) {
+    val d = e.documents
+    var colonne by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(1) }     // 0 n°, 1 date/heure, 2 patient, 3 montant
+    var croissant by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val tri = compareBy<PieceCaisse> { p -> when (colonne) { 0 -> sansAccents(p.reference); 2 -> sansAccents(p.patient); 3 -> p.montant; else -> p.dateHeure } as Comparable<Any> }
+    val lignes = d.trouvees.sortedWith(if (croissant) tri else tri.reversed()).take(200)
+    val choisie = d.trouvees.firstOrNull { it.reference == d.selectionPiece }
+    Text("${d.trouvees.size} pièce(s) trouvée(s)${if (d.trouvees.size > 200) " — les 200 premières sont affichées, précisez le critère" else ""}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    Text("Touchez une ligne pour la sélectionner ; double toucher ou appui long : ouvrir le détail.", color = Couleurs.Gris, fontSize = 12.sp)
+    Column(Modifier.fillMaxWidth().border(1.dp, Color(0xFFCBD5E1))) {
+        Row(Modifier.fillMaxWidth().background(Couleurs.BleuNuit).padding(horizontal = 6.dp, vertical = 8.dp)) {
+            listOf("N° de pièce" to 1.25f, "Date/heure" to 1.1f, "Patient" to 1.4f, "Montant" to 0.9f).forEachIndexed { i, (titre, poids) ->
+                Row(Modifier.weight(poids).clickable { if (colonne == i) croissant = !croissant else { colonne = i; croissant = true } }, horizontalArrangement = if (i == 3) Arrangement.End else Arrangement.Start) {
+                    Text(titre + if (colonne == i) (if (croissant) " ▲" else " ▼") else " ⇅", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                }
+            }
+        }
+        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+            lignes.forEach { pc ->
+                val sel = pc.reference == d.selectionPiece
+                val encre = if (sel) Couleurs.BleuNuit else Color(0xFF1E293B)
+                Row(Modifier.fillMaxWidth().background(if (sel) Couleurs.Orange else Color.Transparent)
+                    .combinedClickable(enabled = !e.enCours, onClick = { vm.selectionnerPiece(pc.reference) }, onDoubleClick = { vm.afficherRecu(pc) }, onLongClick = { vm.afficherRecu(pc) })
+                    .padding(horizontal = 6.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(pc.reference, Modifier.weight(1.25f), color = if (sel) encre else Couleurs.BleuCiel, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("${jourFr(pc.dateHeure.take(10)).take(5)} ${pc.dateHeure.drop(11).take(5)}", Modifier.weight(1.1f), color = encre, fontSize = 12.sp)
+                    Text(pc.patient.ifBlank { "—" }, Modifier.weight(1.4f), color = encre, fontSize = 12.sp, maxLines = 2)
+                    Text(formaterMontantCourt(pc.montant), Modifier.weight(0.9f), color = if (sel) encre else Couleurs.Vert, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                }
+                HorizontalDivider(color = Color(0xFFE2E8F0))
+            }
+        }
+        // totaux collés sous le tableau : nombre de lignes affichées et somme des montants
+        Row(Modifier.fillMaxWidth().background(Color(0xFFE0F2FE)).padding(horizontal = 6.dp, vertical = 8.dp)) {
+            Text("${lignes.size} ligne(s)", Modifier.weight(3.75f), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text(formaterMontantCourt(lignes.sumOf { it.montant }), Modifier.weight(0.9f), fontWeight = FontWeight.Bold, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BoutonAction(if (choisie != null) "Imprimer ${choisie.reference}" else "Imprimer la sélection", Icons.Filled.Print, choisie != null && !e.enCours) { choisie?.let { vm.imprimerPiece(it) } }
+        BoutonAction("Ouvrir", Icons.Filled.Visibility, choisie != null && !e.enCours, plein = false) { choisie?.let { vm.afficherRecu(it) } }
+    }
+    d.recuImprime?.takeIf { d.apercu == null }?.let { f ->
+        val ctx = LocalContext.current
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFECFDF5)), border = BorderStroke(1.5.dp, Couleurs.Vert)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Filled.CheckCircle, null, tint = Couleurs.Vert); Spacer(Modifier.width(6.dp)); Text("Reçu imprimé (PDF)", fontWeight = FontWeight.Bold, color = Couleurs.Vert) }
+                Text(f.nom, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { if (!PartageRecu.partager(ctx, d.recuCache, f.nom)) vm.dire("Partage impossible : ouvrez le fichier depuis ${f.endroit}.") }) { Icon(Icons.Filled.Share, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Partager") }
+                    if (f.uri != null) OutlinedButton(onClick = { if (!FichiersTelechargement.ouvrir(ctx, f)) vm.dire("Aucune application pour ouvrir ce fichier : ouvrez-le depuis Fichiers.") }) { Icon(Icons.Filled.OpenInNew, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Ouvrir le PDF") }
+                }
+            }
+        }
     }
 }

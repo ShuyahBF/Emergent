@@ -440,32 +440,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val debut = java.time.LocalDate.parse(d0.debut); val fin = java.time.LocalDate.parse(d0.fin)
                 val zone = codeZone(_etat.value.statut)
                 val document: DocumentCaisse
+                // Lot M18 : SAWALI prépare TOUTE la période en arrière-plan (jours de plus de 200 pièces coupés par plages horaires, reprises) ; le téléphone suit la progression puis récupère le résultat
+                val demarrage = appelSawali { base -> api.appeler(base, "/api/android/caisse/document/demarrer",
+                    JSONObject().put("type", if (sansFacture) "sans_facture" else "historique").put("debut", d0.debut).put("fin", d0.fin).put("nature", d0.nature).put("caissier", _etat.value.caissierFiltre.trim())) }
+                val travail = demarrage.getString("travail")
+                var etat: JSONObject
+                var echecsReseau = 0
+                try {
+                    while (true) {
+                        kotlinx.coroutines.delay(2500)
+                        etat = try { appelSawali { base -> api.appeler(base, "/api/android/caisse/document/etat", JSONObject().put("travail", travail)) }.also { echecsReseau = 0 } }
+                               catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                               catch (e: ErreurApi) { if (e.code == 401 || e.code == 403 || e.code == 404) throw e; if (++echecsReseau >= 20) throw e; continue }
+                               catch (e: Exception) { if (++echecsReseau >= 20) throw e; continue }   // coupure passagère du réseau : la préparation continue sur SAWALI, on réessaie (≈ 50 s au plus)
+                        val fait = etat.optInt("fait"); val total = etat.optInt("total")
+                        when (etat.optString("etat")) {
+                            "termine" -> break
+                            "echec", "annule" -> throw IllegalStateException(etat.optString("erreur").ifBlank { "La préparation a échoué." })
+                            else -> majDocuments { it.copy(progression = "SAWALI lit la période : $fait / $total jour(s)… ${etat.optInt("nombre")} pièce(s)") }
+                        }
+                    }
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    try { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { api.appeler(stockage.urlSawali, "/api/android/caisse/document/annuler", JSONObject().put("travail", travail)) } } catch (_: Exception) { }
+                    throw c
+                }
+                val nonLus = etat.optJSONArray("jours_non_lus")?.let { x -> (0 until x.length()).map { x.getString(it) } } ?: emptyList()
+                val heures = etat.optJSONArray("heures_coupees")?.let { x -> (0 until x.length()).map { x.getString(it) } } ?: emptyList()
                 if (!sansFacture) {
-                    val tranches = tranchesDePeriode(debut, fin, TRANCHE_PIECES)
-                    val pieces = mutableListOf<PieceCaisse>(); val coupes = mutableListOf<String>(); val echecs = mutableListOf<String>()
-                    tranches.forEachIndexed { i, (a, b) ->
-                        majDocuments { it.copy(progression = "Lecture ${i + 1} / ${tranches.size} (du ${jourFr(a.toString())} au ${jourFr(b.toString())})… ${pieces.size} pièce(s)") }
-                        // Lot M17.2 : chaque tranche est retentée 3 fois ; si elle échoue encore, on la note et on continue (jamais d'arrêt silencieux)
-                        val lecture = lireAvecReprises("du ${jourFr(a.toString())} au ${jourFr(b.toString())}", echecs) {
-                            lirePiecesTranche(appelSawali { base -> api.appeler(base, "/api/android/caisse/pieces",
-                                JSONObject().put("debut", a.toString()).put("fin", b.toString()).put("nature", d0.nature).put("caissier", _etat.value.caissierFiltre.trim())) })
-                        }
-                        if (lecture != null) { pieces += lecture.first; coupes += lecture.second }
+                    val pieces = mutableListOf<PieceCaisse>()
+                    for (page in 0 until etat.optInt("pages")) {
+                        majDocuments { it.copy(progression = "Téléchargement du résultat… page ${page + 1} / ${etat.optInt("pages")}") }
+                        pieces += lirePiecesTranche(appelSawali { base -> api.appeler(base, "/api/android/caisse/document/page", JSONObject().put("travail", travail).put("page", page)) }).first
                     }
-                    if (echecs.size == tranches.size) throw IllegalStateException("Aucune période n'a pu être lue. Dernière erreur : ${echecs.last()}")
-                    document = documentHistorique(pieces, d0.debut, d0.fin, d0.nature, zone, coupes + echecs.map { "NON LU : $it" })
+                    val manques = nonLus.map { "NON LU : $it" } + (if (heures.isEmpty()) emptyList() else listOf("plus de 200 pièces dans une même heure : ${heures.joinToString(", ")}"))
+                    document = documentHistorique(pieces, d0.debut, d0.fin, d0.nature, zone, manques)
                 } else {
-                    val tranches = tranchesDePeriode(debut, fin, TRANCHE_COMPTES)
-                    val comptes = mutableMapOf<java.time.LocalDate, Int>(); val echecs = mutableListOf<String>()
-                    tranches.forEachIndexed { i, (a, b) ->
-                        majDocuments { it.copy(progression = "Lecture ${i + 1} / ${tranches.size} (du ${jourFr(a.toString())} au ${jourFr(b.toString())})…") }
-                        val lu = lireAvecReprises("du ${jourFr(a.toString())} au ${jourFr(b.toString())}", echecs) {
-                            lireComptesJours(appelSawali { base -> api.appeler(base, "/api/android/caisse/comptes-jours", JSONObject().put("debut", a.toString()).put("fin", b.toString())) })
-                        }
-                        if (lu != null) comptes += lu
-                    }
-                    // Une période non lue ne doit JAMAIS passer pour « jours sans facture » : on arrête et on le dit
-                    if (echecs.isNotEmpty()) throw IllegalStateException("Lecture incomplète, document non généré (une période manquante fausserait les jours sans facture). Périodes en échec : ${echecs.joinToString(" ; ")}")
+                    val comptes = lireComptesJours(JSONObject().put("jours", etat.optJSONArray("comptes") ?: org.json.JSONArray()))
                     val jours = joursSansPiece(comptes, debut, fin, java.time.LocalDate.now(java.time.ZoneOffset.UTC))
                     val demandes = (java.time.temporal.ChronoUnit.DAYS.between(debut, minOf(fin, java.time.LocalDate.now(java.time.ZoneOffset.UTC))) + 1).toInt().coerceAtLeast(0)
                     document = documentJoursSansFacture(jours, d0.debut, d0.fin, zone, comptes.size.coerceAtMost(demandes), demandes)

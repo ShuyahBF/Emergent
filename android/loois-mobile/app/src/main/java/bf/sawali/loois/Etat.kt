@@ -507,6 +507,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Lot M19.2 — un toucher sélectionne la ligne (un second toucher sur la même ligne la désélectionne) ; rien n'est lu ni imprimé. */
+    fun selectionnerPiece(reference: String) = majDocuments { it.copy(selectionPiece = if (it.selectionPiece == reference) "" else reference, recuImprime = null, recuCache = "") }
+
+    /** Lot M19.2 — imprime directement le détail de la pièce sélectionnée (PDF), sans passer par l'affichage. */
+    fun imprimerPiece(piece: PieceCaisse) {
+        if (_etat.value.enCours) return
+        viewModelScope.launch {
+            maj { it.copy(enCours = true, message = "Patientez… impression du reçu ${piece.reference}") }
+            try {
+                val detail = lireDetail(appelSawali { base -> api.appeler(base, "/api/android/caisse/recu", JSONObject().put("reference", piece.reference)) })
+                val zone = codeZone(_etat.value.statut)
+                val nom = nomFichierRecu(piece.reference, piece.dateHeure)
+                val octets = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { RecuPdf.construire(detail, piece.dossier, zone, jourFr(aujourdhui())) }
+                val fichier = FichiersTelechargement.enregistrer(getApplication(), nom, MIME_PDF, octets).copy(lignes = detail.lignes.size)
+                val cache = PartageRecu.copierDansCache(getApplication(), nom, octets)
+                majDocuments { it.copy(recuImprime = fichier, recuCache = cache) }
+                dire("Reçu ${piece.reference} imprimé (PDF) : partagez-le ou ouvrez-le.")
+            } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
+        }
+    }
+
     fun fermerApercuRecu() = majDocuments { it.copy(apercu = null, apercuPiece = null, recuImprime = null, recuCache = "") }
 
     /** Lot M19 — imprime le reçu affiché : PDF simple enregistré dans Téléchargements / Loois, avec une copie partageable (WhatsApp, e-mail…). */

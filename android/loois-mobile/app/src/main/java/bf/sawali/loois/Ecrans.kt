@@ -53,7 +53,7 @@ fun Racine(vm: AppViewModel, pvm: PointageVM? = null) {
     val e by vm.etat.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(e.message) { e.message?.let { snack.showSnackbar(it); vm.messageAffiche() } }
-    BackHandler(enabled = e.ecran in setOf(Ecran.HISTORIQUE, Ecran.DETAIL, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS, Ecran.REGISTRE, Ecran.JOURNAL_SQL, Ecran.DOCUMENTS)) { vm.retour() }
+    BackHandler(enabled = e.ecran in setOf(Ecran.HISTORIQUE, Ecran.DETAIL, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS, Ecran.REGISTRE, Ecran.JOURNAL_SQL, Ecran.DOCUMENTS, Ecran.REIMPRESSION)) { vm.retour() }
     Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = Couleurs.Fond) { marge ->
         Box(Modifier.padding(marge).fillMaxSize()) {
             when (e.ecran) {
@@ -70,6 +70,7 @@ fun Racine(vm: AppViewModel, pvm: PointageVM? = null) {
                 Ecran.REGISTRE -> EcranRegistre(e, vm)          // lot M16
                 Ecran.JOURNAL_SQL -> EcranJournalSql(e, vm)     // lot M16.1
                 Ecran.DOCUMENTS -> EcranDocuments(e, vm)        // lot M17
+                Ecran.REIMPRESSION -> EcranReimpression(e, vm)  // lot M19.1 : depuis le Registre des prestations
                 Ecran.RAPIDE -> EcranRapide(e, vm)
                 Ecran.DETAIL -> EcranDetail(e, vm)
                 Ecran.PARAMETRES -> EcranParametres(e, vm)

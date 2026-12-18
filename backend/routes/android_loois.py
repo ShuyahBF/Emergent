@@ -636,6 +636,31 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
             await _maj_travail(corps.travail, {"etat": "annule", "erreur": "Annulé."})
         return {"ok": True}
 
+    @api.post("/android/caisse/recu/biolog", tags=["Loois mobile (Android)"])
+    async def recu_biolog(corps: DemandeRecu, s: Dict[str, Any] = Depends(_session)):
+        """Lot 585 — données du reçu à imprimer AU FORMAT BIOLOG (administrateur seulement) : en-tête de la clinique, patient, dossier, mode de paiement, validité. Lecture seule, tolérante."""
+        if not s["d"].get("caisse"):
+            raise HTTPException(status_code=403, detail="La caisse n'est pas disponible pour cette zone.")
+        if not s["d"].get("administrateur"):
+            raise HTTPException(status_code=403, detail="L'impression au format Biolog est réservée à l'administrateur.")
+        reference = corps.reference.strip()
+        if not al.reference_valide(reference):
+            raise HTTPException(status_code=422, detail="Référence invalide : « R-… » (reçu) ou « 0461/2026 » (facture d'hospitalisation).")
+        a = s["appareil"]
+        await _client_en_ligne(a)
+        entete, dossier_regle, paiement, validite = await asyncio.gather(
+            _executer(a, al.sql_entete_clinique(), tolerant=True), _executer(a, al.sql_dossier_et_regle(reference), tolerant=True),
+            _executer(a, al.sql_type_paiement(reference), tolerant=True), _executer(a, al.sql_validite_recu(reference), tolerant=True))
+        dr = dossier_regle.get("lignes") or []
+        sql_p = al.sql_patient_du_dossier(str(dr[0][0]) if dr and dr[0] else "")
+        patient_dossier = await _executer(a, sql_p, tolerant=True) if sql_p else {"lignes": []}
+        lignes_pd = patient_dossier.get("lignes") or []
+        sql_pat = al.sql_patient(str(lignes_pd[0][0]) if lignes_pd and lignes_pd[0] else "")
+        patient = await _executer(a, sql_pat, tolerant=True) if sql_pat else {"lignes": []}
+        donnees = al.lire_donnees_biolog(entete.get("lignes") or [], dr, lignes_pd, patient.get("lignes") or [], paiement.get("lignes") or [], validite.get("lignes") or [])
+        await _journal(a, s["login"], "recu_biolog", reference, "ok")
+        return donnees
+
     @api.post("/android/caisse/recu", tags=["Loois mobile (Android)"])
     async def detail_recu(corps: DemandeRecu, s: Dict[str, Any] = Depends(_session)):
         if not s["d"].get("caisse"):

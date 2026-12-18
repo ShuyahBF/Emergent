@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "585", "date": "2026-12-18",
+        "titre": "📱 Loois Mobile : reçu imprimé au format Biolog",
+        "description": "Nouvelle lecture réservée à l'administrateur (en-tête de la clinique, patient, dossier, mode de paiement, validité) qui permet à Loois Mobile d'imprimer le reçu avec la mise en page du modèle Biolog.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "584", "date": "2026-12-18",
         "titre": "📱 Loois Mobile : recherche de reçus et de factures d'hospitalisation par patient",
         "description": "La recherche par patient, n° de pièce ou dossier est filtrée directement par HFSQL et couvre toute la période en une requête ; elle alimente la liste des pièces du Registre des Prestations de Loois Mobile.",

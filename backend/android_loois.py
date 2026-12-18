@@ -712,6 +712,51 @@ def moitie_de_plage(debut: datetime, fin: datetime) -> Optional[datetime]:
     return None if heures <= 1 else debut + timedelta(hours=heures // 2)
 
 
+# ------------------------------------------------------------------------------------------------------------------------ lot 585 : reçu imprimé au format Biolog (administrateur)
+# Données en plus du détail du reçu, lues À PART et en lecture tolérante (une donnée absente laisse un champ vide, jamais une erreur) : en-tête de la clinique (le LOGO est un champ image :
+# le service SQL à distance ne transmet pas les champs mémo / image, il n'est donc pas repris), patient (code et nom), dossier, mode de paiement, durée de validité.
+def sql_entete_clinique() -> str:
+    return "SELECT [Intitulé], [Adresse], [Téléphone], [EMail], [Ville] FROM [Clinique]"
+
+
+def sql_dossier_et_regle(reference: str) -> str:
+    return f"SELECT [Dossier], [Réglé] FROM VenteClinique WHERE Référence = '{echapper(reference)}'"
+
+
+def sql_patient_du_dossier(dossier: str) -> Optional[str]:
+    """Code du patient d'un dossier (DOSSIER EXAMEN.Dos_num → Numéro_Enreg) ; None si le dossier n'est pas un nombre."""
+    t = (dossier or "").strip()
+    return f"SELECT [Numéro_Enreg] FROM [DOSSIER EXAMEN] WHERE [Dos_num] = {int(t)}" if t.isdigit() and 0 < int(t) < 2_000_000_000 else None
+
+
+def sql_patient(code: str) -> Optional[str]:
+    t = (code or "").strip()
+    return f"SELECT [Numéro_Enreg], [Nom], [Prénoms] FROM [Patient] WHERE [Numéro_Enreg] = {int(t)}" if t.isdigit() and 0 < int(t) < 2_000_000_000 else None
+
+
+def sql_type_paiement(reference: str) -> str:
+    return f"SELECT [Type_paiement] FROM [Règlements] WHERE [Référence] = '{echapper(reference)}' ORDER BY [IDRèglements]"
+
+
+def sql_validite_recu(reference: str) -> str:
+    return f"SELECT MAX([JoursValidité]) FROM [A_Acheté] WHERE [Référence] = '{echapper(reference)}'"
+
+
+def lire_donnees_biolog(entete: List[List[Any]], dossier_regle: List[List[Any]], patient_dossier: List[List[Any]], patient: List[List[Any]],
+                        paiement: List[List[Any]], validite: List[List[Any]]) -> Dict[str, Any]:
+    """Assemble les données du reçu au format Biolog à partir des lectures tolérantes (chacune peut être vide)."""
+    e = entete[0] if entete else []
+    p = patient[0] if patient else []
+    dr = dossier_regle[0] if dossier_regle else []
+    return {
+        "entete": {"nom": _cellule(e, 0), "adresse": _cellule(e, 1), "telephone": _cellule(e, 2), "email": _cellule(e, 3), "pays": _cellule(e, 4)},
+        "dossier": _cellule(dr, 0), "regle": vrai(_cellule(dr, 1)) if _cellule(dr, 1) != "" else None,
+        "code_patient": _cellule(p, 0), "nom_patient": " ".join(x for x in (_cellule(p, 1), _cellule(p, 2)) if x),
+        "type_paiement": _cellule(paiement[0], 0) if paiement else "",
+        "validite_jours": int(nombre(_cellule(validite[0], 0))) if validite else 0,
+    }
+
+
 def lire_pieces(lignes: List[List[Any]]) -> List[Dict[str, Any]]:
     """Lignes de `sql_pieces_du_jour` → pièces (lecture PAR POSITION). `nature` vient de la référence : « recu » ou « facture »."""
     sortie = []

@@ -185,3 +185,29 @@ def test_document_avec_critere_lit_toute_la_periode_en_une_requete(banc):
     assert len(vues) == 1                                   # UNE requête pour 18 jours
     page = c.post("/api/android/caisse/document/page", json={"travail": r.json()["travail"], "page": 0}, headers=entetes(b, s)).json()
     assert {p["reference"] for p in page["pieces"]} == {"R-202605679", "0618/2026"} and {p["nature"] for p in page["pieces"]} == {"recu", "facture"}
+
+
+# ------------------------------------------------------------------------------------------------------------------ lot 585 : données du reçu au format Biolog
+def test_donnees_biolog_assemblees_et_tolerantes():
+    d = al.lire_donnees_biolog([["Clinique PHILADELPHIE", "09 BP 863 Ouagadougou 09", "25.33.28.71", "c@gmail.com", "Burkina Faso (+226)"]], [["132413", "1"]], [["77"]],
+                               [["77", "KAFANDO", "W Mathis"]], [["ESP"]], [["15"]])
+    assert d["entete"]["nom"] == "Clinique PHILADELPHIE" and d["dossier"] == "132413" and d["regle"] is True and d["code_patient"] == "77"
+    assert d["nom_patient"] == "KAFANDO W Mathis" and d["type_paiement"] == "ESP" and d["validite_jours"] == 15
+    vide = al.lire_donnees_biolog([], [], [], [], [], [])
+    assert vide["entete"]["nom"] == "" and vide["regle"] is None and vide["validite_jours"] == 0
+    assert al.sql_patient_du_dossier("12; DROP") is None and "Dos_num] = 12" in al.sql_patient_du_dossier("12")
+
+
+def test_recu_biolog_reserve_a_l_administrateur(banc):
+    c, b = banc
+    caissier = se_connecter(c, b).json()["session"]
+    assert c.post("/api/android/caisse/recu/biolog", json={"reference": "R-0003"}, headers=entetes(b, caissier)).status_code == 403
+    s = session_superviseur(c, b)
+    _brancher(b, [(lambda q: "FROM [Clinique]" in q, lambda q: [["Clinique PHILADELPHIE", "09 BP 863", "25.33", "c@gmail.com", "Burkina Faso"]]),
+                  (lambda q: q.startswith("SELECT [Dossier], [Réglé]"), lambda q: [["132413", "1"]]),
+                  (lambda q: "FROM [DOSSIER EXAMEN]" in q, lambda q: [["77"]]), (lambda q: "FROM [Patient]" in q, lambda q: [["77", "KAFANDO", "W Mathis"]]),
+                  (lambda q: "FROM [Règlements]" in q, lambda q: [["ESP"]]), (lambda q: q.startswith("SELECT MAX([JoursValidité])"), lambda q: [["15"]])])
+    r = c.post("/api/android/caisse/recu/biolog", json={"reference": "R-0003"}, headers=entetes(b, s))
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["entete"]["nom"] == "Clinique PHILADELPHIE" and d["dossier"] == "132413" and d["code_patient"] == "77" and d["validite_jours"] == 15

@@ -15,7 +15,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Écrans de l'application. */
-enum class Ecran { DEMARRAGE, ATTENTE_AUTORISATION, CHOIX_ZONE, CONNEXION, MENU, HISTORIQUE, DETAIL, CORRECTIONS, TABLEAU, RAPIDE, PARAMETRES, POINTAGE, MEDECINS, TIERS, REGISTRE, JOURNAL_SQL }   // MEDECINS : lot M14 ; POINTAGE : lot M9 ; CHOIX_ZONE : lot M10
+enum class Ecran { DEMARRAGE, ATTENTE_AUTORISATION, CHOIX_ZONE, CONNEXION, MENU, HISTORIQUE, DETAIL, CORRECTIONS, TABLEAU, RAPIDE, PARAMETRES, POINTAGE, MEDECINS, TIERS, REGISTRE, JOURNAL_SQL, DOCUMENTS }   // MEDECINS : lot M14 ; POINTAGE : lot M9 ; CHOIX_ZONE : lot M10
 
 /** Tout ce que l'interface affiche (un seul objet : l'écran se redessine quand il change). */
 data class UiEtat(
@@ -69,6 +69,7 @@ data class UiEtat(
     val registre: RegistreUi? = null,                 // lot M16 : Registre des prestations (filtres, lignes lues, sélection)
     val journalSql: List<RequeteSqlJournal>? = null,  // lot M16.1 : journal des requêtes SQL (super-administrateur)
     val ficheTiersNouveau: Boolean = false,           // vrai = création (le code est saisi), faux = modification
+    val documents: DocumentsUi = DocumentsUi(),       // lot M17 : documents de caisse sur une période (Excel / PDF), jours sans facture
     val zoneConfirmee: Boolean = false,               // lot M10 : la zone a été choisie pour cette ouverture de l'application (téléphone à plusieurs zones)
 )
 
@@ -417,10 +418,66 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------------------------------------------------ navigation
     fun aller(e: Ecran) = maj { it.copy(ecran = e) }
+    // ------------------------------------------------------------------------------------------------------------ lot M17 : documents de caisse sur une période (SAWALI lot 582)
+    private fun majDocuments(f: (DocumentsUi) -> DocumentsUi) = maj { it.copy(documents = f(it.documents)) }
+    fun documentsChoix(debut: String? = null, fin: String? = null, nature: String? = null, format: String? = null) =
+        majDocuments { it.copy(debut = debut ?: it.debut, fin = fin ?: it.fin, nature = nature ?: it.nature, format = format ?: it.format) }
+
+    /**
+     * Génère le document (historique des pièces, ou jours sans facture) : la période est lue par TRANCHES (7 jours de pièces, 15 jours de comptes) pour qu'aucune réponse ne soit trop longue,
+     * puis le fichier Excel ou PDF est fabriqué sur le téléphone et enregistré tout seul dans Téléchargements / Loois. À la fin, la procédure de mise à jour des jours sans reçus est rappelée.
+     * Ces lectures passent par SAWALI (Internet) : la passerelle locale ne les connaît pas encore.
+     */
+    fun genererDocument(sansFacture: Boolean) {
+        val d0 = _etat.value.documents
+        val refus = refusPeriode(d0.debut, d0.fin, if (sansFacture) JOURS_MAX_SANS_FACTURE else JOURS_MAX_HISTORIQUE)
+        if (refus != null) { dire(refus); return }
+        if (_etat.value.enCours) return                                             // une génération déjà en cours n'est jamais relancée par un second clic
+        viewModelScope.launch {
+            maj { it.copy(enCours = true, message = "Patientez… génération du document en cours", documents = it.documents.copy(progression = "Préparation…", avertissement = "", procedureVue = false)) }
+            try {
+                val debut = java.time.LocalDate.parse(d0.debut); val fin = java.time.LocalDate.parse(d0.fin)
+                val zone = codeZone(_etat.value.statut)
+                val document: DocumentCaisse
+                if (!sansFacture) {
+                    val tranches = tranchesDePeriode(debut, fin, TRANCHE_PIECES)
+                    val pieces = mutableListOf<PieceCaisse>(); val coupes = mutableListOf<String>()
+                    tranches.forEachIndexed { i, (a, b) ->
+                        majDocuments { it.copy(progression = "Lecture ${i + 1} / ${tranches.size} (du ${jourFr(a.toString())} au ${jourFr(b.toString())})… ${pieces.size} pièce(s)") }
+                        val (lues, c, _) = lirePiecesTranche(appelSawali { base -> api.appeler(base, "/api/android/caisse/pieces",
+                            JSONObject().put("debut", a.toString()).put("fin", b.toString()).put("nature", d0.nature).put("caissier", _etat.value.caissierFiltre.trim())) })
+                        pieces += lues; coupes += c
+                    }
+                    document = documentHistorique(pieces, d0.debut, d0.fin, d0.nature, zone, coupes)
+                } else {
+                    val tranches = tranchesDePeriode(debut, fin, TRANCHE_COMPTES)
+                    val comptes = mutableMapOf<java.time.LocalDate, Int>()
+                    tranches.forEachIndexed { i, (a, b) ->
+                        majDocuments { it.copy(progression = "Lecture ${i + 1} / ${tranches.size} (du ${jourFr(a.toString())} au ${jourFr(b.toString())})…") }
+                        comptes += lireComptesJours(appelSawali { base -> api.appeler(base, "/api/android/caisse/comptes-jours", JSONObject().put("debut", a.toString()).put("fin", b.toString())) })
+                    }
+                    val jours = joursSansPiece(comptes, debut, fin, java.time.LocalDate.now(java.time.ZoneOffset.UTC))
+                    val demandes = (java.time.temporal.ChronoUnit.DAYS.between(debut, minOf(fin, java.time.LocalDate.now(java.time.ZoneOffset.UTC))) + 1).toInt().coerceAtLeast(0)
+                    document = documentJoursSansFacture(jours, d0.debut, d0.fin, zone, comptes.size.coerceAtMost(demandes), demandes)
+                }
+                majDocuments { it.copy(progression = "Fabrication du fichier ${if (d0.format == "pdf") "PDF" else "Excel"}…") }
+                val extension = if (d0.format == "pdf") "pdf" else "xlsx"
+                val nom = nomFichierDocument(if (sansFacture) "JoursSansFacture" else "Historique", zone, d0.debut, d0.fin, extension)
+                val fichier = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val octets = if (d0.format == "pdf") ExportPdf.construire(document, "Loois mobile · ${zone.ifBlank { "zone" }} · généré le ${jourFr(aujourdhui())}")
+                                 else ExportXlsx.construire(document, if (sansFacture) "Jours sans facture" else "Historique")
+                    FichiersTelechargement.enregistrer(getApplication(), nom, if (d0.format == "pdf") MIME_PDF else MIME_XLSX, octets).copy(lignes = document.lignes.size)
+                }
+                maj { it.copy(documents = it.documents.copy(dernier = fichier, avertissement = document.avertissement, procedureVue = true, progression = ""),
+                    message = "Document téléchargé : ${fichier.nom} (${fichier.lignes} ligne(s))") }
+            } catch (e: Exception) { majDocuments { it.copy(progression = "") }; gerer(e) } finally { maj { it.copy(enCours = false) } }
+        }
+    }
+
     /** Lot M9 : ouvre le pointage d'inventaire depuis n'importe quel écran (aucune connexion Loois nécessaire) et retient où revenir. */
     fun allerPointage() = maj { it.copy(retourPointage = it.ecran, ecran = Ecran.POINTAGE) }
     fun retour() = maj {
-        it.copy(ecran = when (it.ecran) { Ecran.DETAIL -> it.retourDetail; Ecran.POINTAGE -> it.retourPointage; Ecran.HISTORIQUE, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS, Ecran.REGISTRE, Ecran.JOURNAL_SQL -> if (it.utilisateur != null) Ecran.MENU else Ecran.CONNEXION; else -> it.ecran })
+        it.copy(ecran = when (it.ecran) { Ecran.DETAIL -> it.retourDetail; Ecran.POINTAGE -> it.retourPointage; Ecran.HISTORIQUE, Ecran.CORRECTIONS, Ecran.TABLEAU, Ecran.RAPIDE, Ecran.PARAMETRES, Ecran.MEDECINS, Ecran.TIERS, Ecran.REGISTRE, Ecran.JOURNAL_SQL, Ecran.DOCUMENTS -> if (it.utilisateur != null) Ecran.MENU else Ecran.CONNEXION; else -> it.ecran })
     }
     fun changerJour(jour: String) = maj { it.copy(jour = jour) }
     fun changerCaissier(c: String) = maj { it.copy(caissierFiltre = c) }

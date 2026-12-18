@@ -195,7 +195,7 @@ const NEW_LOTS = {
   "🛰️ Équipements — découverte du réseau": "80",   // lot 80 : menu Équipements et découverte du réseau par Loois
   "📸 Captures d'écran annotées dans les suivis": "465",   // lot 465 : collage, annotation et insertion dans le suivi
   "📊 Volumétrie des tables HFSQL — cache Atlas": "482",   // lot 482 : comptages en lecture seule pour dimensionner le cache Atlas
-  "📱 Appareils Android — Loois mobile": "503",   // lot 468 : registre ; 501 : choix de la zone ; 502 : paramétrage par le super-administrateur ; 503 : liste partagée, 5 adresses locales
+  "📱 Appareils Android — Loois mobile": "582",   // lot 582 : documents de caisse (Excel / PDF) sur une période ; lot 468 : registre ; 501 : choix de la zone ; 502 : paramétrage par le super-administrateur ; 503 : liste partagée, 5 adresses locales
   "⏱️ Performance du serveur — mémoire et appels lents": "463",   // lot 463 : jauge de mémoire, alerte WhatsApp, appels les plus lents
   "📶 Sonde réseau — débit et stabilité de la connexion": "470",   // lot 470 : mesures de latence, perte, débit et vidéo toutes les 15 min, rapport HTML à partager
   "🗄️ Base Atlas — collections du cluster": "122",   // lot 122 : taille du cluster de copie, alerte 90 % ; lots 79.8-85 : jauge, contenu et purge des bases
@@ -280,7 +280,7 @@ const NEW_SECTIONS = {
   "🛰️ Équipements — découverte du réseau": "2026-10-08",   // lot 80
   "📸 Captures d'écran annotées dans les suivis": "2026-11-26",   // lot 465
   "📊 Volumétrie des tables HFSQL — cache Atlas": "2026-11-27",   // lot 482
-  "📱 Appareils Android — Loois mobile": "2026-11-28",   // lot 468, lot 501
+  "📱 Appareils Android — Loois mobile": "2026-12-18",   // lot 582 ; lot 468, lot 501
   "⏱️ Performance du serveur — mémoire et appels lents": "2026-11-26",   // lot 463
   "📶 Sonde réseau — débit et stabilité de la connexion": "2026-11-26",   // lot 470
   "🗄️ Base Atlas — collections du cluster": "2026-10-12",   // lot 122 (créée aux lots 79.8-85)

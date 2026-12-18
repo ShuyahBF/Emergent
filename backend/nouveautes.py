@@ -18,6 +18,13 @@
 
 NOUVEAUTES = [
     {
+        "lot": "582", "date": "2026-12-18",
+        "titre": "📱 Loois Mobile : documents de caisse en Excel ou PDF sur une période",
+        "description": "Nouvelle tuile « Documents de Caisse » dans Loois Mobile (version 1.20.0) : historique des reçus ET des factures d'hospitalisation d'une période, et jours sans facture (administrateur), "
+                       "au format Excel ou PDF téléchargé tout seul dans Téléchargements / Loois ; la procédure de mise à jour des jours sans reçus est rappelée à la fin.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "581", "date": "2026-12-18",
         "titre": "🖥️ Contrôle à distance : dernière machine repérée, client modifiable en cours de prise en main",
         "description": "Après une prise en main, la machine contrôlée reste en surbrillance dans la liste des postes (pictogramme clignotant pendant 1 minute). "

@@ -164,7 +164,7 @@ fun ligneHistorique(p: PieceCaisse): List<Any?> = listOf(p.reference, p.patient,
 fun documentHistorique(pieces: List<PieceCaisse>, debut: String, fin: String, nature: String, zone: String, coupes: List<String>): DocumentCaisse {
     val libelleNature = when (nature) { "recus" -> "Reçus de caisse"; "factures" -> "Factures d'hospitalisation"; else -> "Reçus et factures" }
     val triees = pieces.sortedBy { it.dateHeure }
-    val avert = if (coupes.isEmpty()) "" else "Lecture incomplète : plus de 200 pièces certains jours (${coupes.joinToString(", ") { jourFr(it) }}). Réduisez la période ou filtrez."
+    val avert = if (coupes.isEmpty()) "" else "Lecture incomplète : ${coupes.joinToString(" ; ")}."
     return DocumentCaisse("Historique des pièces — $libelleNature", "${if (zone.isBlank()) "" else "$zone · "}du ${jourFr(debut)} au ${jourFr(fin)} · ${triees.size} pièce(s)",
         COLONNES_HISTORIQUE, triees.map(::ligneHistorique), avert)
 }

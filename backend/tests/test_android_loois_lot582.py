@@ -156,3 +156,32 @@ def test_document_sans_facture_reserve_a_l_administrateur_et_echoue_si_un_jour_m
     r = c.post("/api/android/caisse/document/demarrer", json={"type": "sans_facture", "debut": "2026-11-26", "fin": "2026-11-28"}, headers=entetes(b, s))
     e = _attendre_fin(c, b, s, r.json()["travail"])
     assert e["etat"] == "termine" and [(j["date"], j["nombre"]) for j in e["comptes"]] == [("2026-11-26", 12), ("2026-11-27", 0), ("2026-11-28", 12)]
+
+
+# ------------------------------------------------------------------------------------------------------------------ lot 584 : recherche ciblée par critère (patient, n° de pièce, dossier)
+def test_filtre_critere_dans_la_requete():
+    from datetime import datetime
+    sql = al.sql_pieces_plage(datetime(2026, 12, 1), datetime(2026, 12, 19), None, "tous", "kafando w'; DROP")
+    assert "[Libellé] LIKE '%kafando%'" in sql and "[Libellé] LIKE '%w%'" in sql
+    assert ";" not in sql and "--" not in sql
+    assert "[Libellé] LIKE" not in al.sql_pieces_plage(datetime(2026, 12, 1), datetime(2026, 12, 2), None, "tous")
+
+
+def test_document_avec_critere_lit_toute_la_periode_en_une_requete(banc):
+    c, b = banc
+    s = session_superviseur(c, b)
+    vues = []
+
+    def pieces(sql):
+        vues.append(sql)
+        return [["R-202605679", "20261207101500000", "KAFANDO W MATHIS", "372324", "1", "28500", "C1", "TASSEMBH", "28500", "0", "0"],
+                ["0618/2026", "20261210110000000", "KAFANDO W MATHIS", "372324", "0", "150000", "C9", "ASI2020", "30000", "120000", "80"]] if "'%kafando%'" in sql else []
+
+    _brancher(b, [(lambda q: q.startswith("SELECT TOP 201 [Référence]"), pieces), (lambda q: "FROM PreneurC" in q, lambda q: [])])
+    r = c.post("/api/android/caisse/document/demarrer", json={"type": "historique", "debut": "2026-12-01", "fin": "2026-12-18", "critere": "kafando w"}, headers=entetes(b, s))
+    assert r.status_code == 200, r.text
+    e = _attendre_fin(c, b, s, r.json()["travail"])
+    assert e["etat"] == "termine" and e["nombre"] == 2, e
+    assert len(vues) == 1                                   # UNE requête pour 18 jours
+    page = c.post("/api/android/caisse/document/page", json={"travail": r.json()["travail"], "page": 0}, headers=entetes(b, s)).json()
+    assert {p["reference"] for p in page["pieces"]} == {"R-202605679", "0618/2026"} and {p["nature"] for p in page["pieces"]} == {"recu", "facture"}

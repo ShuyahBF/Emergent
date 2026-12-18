@@ -691,11 +691,18 @@ DUREE_DOCUMENT_H = 24                  # le résultat d'un document reste télé
 PIECES_PAR_PAGE = 1000                 # pièces renvoyées au téléphone par page de téléchargement
 
 
-def sql_pieces_plage(debut: datetime, fin: datetime, caissier: Optional[str], nature: str) -> str:
-    """Lot 583 — pièces d'une PLAGE horaire [début, fin[ (heures rondes), `MAX_RECUS + 1` au plus : un jour de plus de 200 pièces est relu par plages de plus en plus courtes."""
+def filtre_critere_pieces(critere: str) -> str:
+    """Lot 584 — filtre HFSQL d'un critère libre (n° de pièce, patient, dossier) : chaque MOT doit se retrouver dans l'un des trois champs ; texte nettoyé (lettres, chiffres, espace, tiret, point)."""
+    mots = [m for m in _recherche_sql(critere, 60).split() if m][:4]
+    return "".join(f"AND (Référence LIKE '%{m}%' OR [Libellé] LIKE '%{m}%' OR [Dossier] LIKE '%{m}%') " for m in mots)
+
+
+def sql_pieces_plage(debut: datetime, fin: datetime, caissier: Optional[str], nature: str, critere: str = "") -> str:
+    """Lot 583 — pièces d'une PLAGE horaire [début, fin[ (heures rondes), `MAX_RECUS + 1` au plus : un jour de plus de 200 pièces est relu par plages de plus en plus courtes.
+    Lot 584 : `critere` (facultatif) filtre par HFSQL sur le n° de pièce, le patient ou le dossier : une recherche ciblée tient en UNE requête sur toute la période."""
     d, f = debut.strftime("%Y%m%d%H") + "0000000", fin.strftime("%Y%m%d%H") + "0000000"       # même format que la base : AAAAMMJJHHMMSSmmm
     filtre_caissier = f"AND Machine = '{echapper(caissier.upper())}' " if caissier else ""
-    return (f"SELECT TOP {MAX_RECUS + 1} {COLONNES_PIECE} FROM VenteClinique WHERE {_filtre_nature(nature)} {filtre_caissier}"
+    return (f"SELECT TOP {MAX_RECUS + 1} {COLONNES_PIECE} FROM VenteClinique WHERE {_filtre_nature(nature)} {filtre_caissier}{filtre_critere_pieces(critere)}"
             f"AND [Date Vente] >= '{d}' AND [Date Vente] < '{f}' ORDER BY [Date Vente], Référence")
 
 

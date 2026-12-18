@@ -81,7 +81,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val stockage = Stockage(app)
     private val api = ClientApi(stockage)
     private val _etat = MutableStateFlow(UiEtat(urlSawali = stockage.urlSawali, urlLocale = stockage.urlLocale, mode = stockage.mode, appareilId = stockage.appareilId,
-        serveursLocaux = stockage.serveursLocaux, ticketExpire = expirationTicket(stockage.ticketLocal)?.let { dateHeureDepuisSecondes(it) } ?: ""))
+        serveursLocaux = stockage.serveursLocaux, ticketExpire = expirationTicket(stockage.ticketLocal)?.let { dateHeureDepuisSecondes(it) } ?: "",
+        documents = DocumentsUi(maxHistorique = stockage.joursMaxHistorique, maxSansFacture = stockage.joursMaxSansFacture)))
     val etat: StateFlow<UiEtat> = _etat.asStateFlow()
 
     companion object {
@@ -430,10 +431,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun genererDocument(sansFacture: Boolean) {
         val d0 = _etat.value.documents
-        val refus = refusPeriode(d0.debut, d0.fin, if (sansFacture) JOURS_MAX_SANS_FACTURE else JOURS_MAX_HISTORIQUE)
+        val refus = refusPeriode(d0.debut, d0.fin, if (sansFacture) d0.maxSansFacture else d0.maxHistorique)
         if (refus != null) { dire(refus); return }
         if (_etat.value.enCours) return                                             // une génération déjà en cours n'est jamais relancée par un second clic
-        viewModelScope.launch {
+        jobDocument = viewModelScope.launch {
             maj { it.copy(enCours = true, message = "Patientez… génération du document en cours", documents = it.documents.copy(progression = "Préparation…", avertissement = "", procedureVue = false)) }
             try {
                 val debut = java.time.LocalDate.parse(d0.debut); val fin = java.time.LocalDate.parse(d0.fin)
@@ -470,8 +471,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 maj { it.copy(documents = it.documents.copy(dernier = fichier, avertissement = document.avertissement, procedureVue = true, progression = ""),
                     message = "Document téléchargé : ${fichier.nom} (${fichier.lignes} ligne(s))") }
+            } catch (e: kotlinx.coroutines.CancellationException) { majDocuments { it.copy(progression = "") }; dire("Génération annulée : aucun fichier n'a été écrit.")
             } catch (e: Exception) { majDocuments { it.copy(progression = "") }; gerer(e) } finally { maj { it.copy(enCours = false) } }
         }
+    }
+
+    private var jobDocument: kotlinx.coroutines.Job? = null
+    /** Annule la génération en cours (lecture par tranches) : le fichier n'est écrit qu'à la fin, donc rien de partiel n'est laissé dans Téléchargements. */
+    fun annulerDocument() { jobDocument?.cancel() }
+
+    /** Lot M17.1 — durées maximales réglées dans Paramètres → Documents de caisse (de 7 à 366 jours) ; préférence de l'appareil, sans effet sur le serveur. */
+    fun enregistrerLimitesDocuments(historique: Int, sansFacture: Int) {
+        val h = historique.coerceIn(JOURS_MIN_REGLABLE, JOURS_MAX_REGLABLE); val s = sansFacture.coerceIn(JOURS_MIN_REGLABLE, JOURS_MAX_REGLABLE)
+        stockage.joursMaxHistorique = h; stockage.joursMaxSansFacture = s
+        majDocuments { it.copy(maxHistorique = h, maxSansFacture = s) }
+        dire("Enregistré : historique $h jours au plus, jours sans facture $s jours au plus.")
     }
 
     /** Lot M9 : ouvre le pointage d'inventaire depuis n'importe quel écran (aucune connexion Loois nécessaire) et retient où revenir. */

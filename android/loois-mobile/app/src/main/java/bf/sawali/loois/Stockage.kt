@@ -34,6 +34,14 @@ class Stockage(contexte: Context) {
         get() = prefs.getString("mode", "auto") ?: "auto"
         set(v) = prefs.edit().putString("mode", v).apply()
 
+    /** Lot M17.1 : durées maximales (en jours) d'un document de caisse, réglées dans Paramètres → Documents de caisse (préférence de l'appareil, sans lien avec le serveur). */
+    var joursMaxHistorique: Int
+        get() = prefs.getInt("jours_max_historique", JOURS_PAR_DEFAUT).coerceIn(JOURS_MIN_REGLABLE, JOURS_MAX_REGLABLE)
+        set(v) = prefs.edit().putInt("jours_max_historique", v.coerceIn(JOURS_MIN_REGLABLE, JOURS_MAX_REGLABLE)).apply()
+    var joursMaxSansFacture: Int
+        get() = prefs.getInt("jours_max_sans_facture", JOURS_PAR_DEFAUT).coerceIn(JOURS_MIN_REGLABLE, JOURS_MAX_REGLABLE)
+        set(v) = prefs.edit().putInt("jours_max_sans_facture", v.coerceIn(JOURS_MIN_REGLABLE, JOURS_MAX_REGLABLE)).apply()
+
     var appareilId: String
         get() = prefs.getString("appareil_id", "") ?: ""
         set(v) = prefs.edit().putString("appareil_id", v).apply()

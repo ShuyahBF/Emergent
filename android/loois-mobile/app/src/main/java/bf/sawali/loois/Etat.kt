@@ -558,13 +558,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val detail = lireDetail(appelSawali { base -> api.appeler(base, "/api/android/caisse/recu", JSONObject().put("reference", piece.reference)) })
                 val donnees = lireDonneesBiolog(appelSawali { base -> api.appeler(base, "/api/android/caisse/recu/biolog", JSONObject().put("reference", piece.reference)) })
-                if (donnees.regle == false) { dire("Ce reçu n'est pas payé : Biolog ne l'imprime pas."); return@launch }
+                // M21.2 : un reçu non payé s'imprime aussi (demande du propriétaire) : on le signale seulement dans le message
+                val avertir = donnees.regle == false
                 val nom = nomFichierRecuBiolog(piece.reference, piece.dateHeure)
                 val octets = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { RecuBiologPdf.construire(detail, donnees, piece.dossier, java.time.LocalDateTime.now()) }
                 val fichier = FichiersTelechargement.enregistrer(getApplication(), nom, MIME_PDF, octets).copy(lignes = detail.lignes.size)
                 val cache = PartageRecu.copierDansCache(getApplication(), nom, octets)
                 majDocuments { it.copy(recuImprime = fichier, recuCache = cache) }
-                dire("Reçu ${piece.reference} au format Biolog prêt : partagez-le ou ouvrez-le.")
+                dire("Reçu ${piece.reference} au format Biolog prêt : partagez-le ou ouvrez-le." + if (avertir) " Attention : ce reçu n'est pas marqué comme payé." else "")
             } catch (e: Exception) { gerer(e) } finally { maj { it.copy(enCours = false) } }
         }
     }

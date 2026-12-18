@@ -104,3 +104,23 @@ class DocumentsCaisseTest {
         assertEquals(5, PROCEDURE_JOURS_SANS_RECUS.size); assertTrue(PROCEDURE_JOURS_SANS_RECUS[1].contains("Ressaisie des reçus"))
     }
 }
+
+class ReimpressionRecuTest {
+    private fun piece(ref: String, patient: String, dossier: String, date: String) = PieceCaisse(ref, if (ref.contains("/")) "facture" else "recu", date, patient, dossier, true, 1000.0, 0.0, 0.0, 0.0, "", "TASSEMBH")
+
+    @org.junit.Test
+    fun filtreSansAccentsNiMajusculesEtTousLesMots() {
+        val l = listOf(piece("R-0003", "Awa BADINI", "D-12", "2026-11-26 10:15:00"), piece("0461/2026", "Paul KABORÉ", "D-99", "2026-11-27 11:00:00"))
+        org.junit.Assert.assertEquals(listOf("R-0003"), filtrerPieces(l, "badini awa").map { it.reference })
+        org.junit.Assert.assertEquals(listOf("0461/2026"), filtrerPieces(l, "kabore").map { it.reference })
+        org.junit.Assert.assertEquals(listOf("0461/2026"), filtrerPieces(l, "D-99").map { it.reference })
+        org.junit.Assert.assertEquals(listOf("0461/2026", "R-0003"), filtrerPieces(l, "").map { it.reference })
+        org.junit.Assert.assertTrue(filtrerPieces(l, "inconnu").isEmpty())
+    }
+
+    @org.junit.Test
+    fun nomDeFichierSansCaracteresInterdits() {
+        org.junit.Assert.assertEquals("Recu_0461-2026_2026-11-27.pdf", nomFichierRecu("0461/2026", "2026-11-27 11:00:00"))
+        org.junit.Assert.assertEquals("Recu_R-0003_2026-11-26.pdf", nomFichierRecu("R-0003", "2026-11-26"))
+    }
+}

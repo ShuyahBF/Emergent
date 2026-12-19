@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 import time
 from collections import defaultdict, deque
 from datetime import date, datetime, timedelta, timezone
@@ -719,6 +720,32 @@ def sql_entete_clinique() -> str:
     return "SELECT [Intitulé], [Adresse], [Téléphone], [EMail], [Ville] FROM [Clinique]"
 
 
+def sql_autres_parametres_doc() -> str:
+    """Lot 586 — table de configuration des documents de Biolog (AutresParamètresDOC) : Logo (mémo binaire : jamais transmis par le service), Ligne1 et Ligne2 (en-tête à droite du logo),
+    SignLABO (signataire des résultats du laboratoire), SignDG (signature du DG sur les factures d'hospitalisation). « SELECT * » : on retrouve les colonnes PAR LEUR NOM (voir `lire_autres_parametres_doc`)."""
+    return "SELECT * FROM [AutresParamètresDOC]"
+
+
+def _nom_colonne(nom: Any) -> str:
+    """Nom de colonne ramené à des minuscules sans accents, espaces ni signes : « Ligne 2 » et « ligne2 » se reconnaissent."""
+    sans = unicodedata.normalize("NFD", str(nom or "")).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]", "", sans.lower())
+
+
+def lire_autres_parametres_doc(colonnes: List[Any], lignes: List[List[Any]]) -> Dict[str, str]:
+    """Première ligne de AutresParamètresDOC → {ligne1, ligne2, sign_labo, sign_dg} (vides si la colonne ou la ligne manque ; le logo n'est jamais lu : champ mémo non transmis)."""
+    cles = {"ligne1": "ligne1", "ligne2": "ligne2", "signlabo": "sign_labo", "signdg": "sign_dg"}
+    sortie = {v: "" for v in cles.values()}
+    if not lignes:
+        return sortie
+    for i, c in enumerate(colonnes or []):
+        cle = cles.get(_nom_colonne(c))
+        if cle and i < len(lignes[0]):
+            valeur = _cellule(lignes[0], i)
+            sortie[cle] = valeur[:200] if "mémo" not in valeur.lower() else ""
+    return sortie
+
+
 def sql_dossier_et_regle(reference: str) -> str:
     return f"SELECT [Dossier], [Réglé] FROM VenteClinique WHERE Référence = '{echapper(reference)}'"
 
@@ -743,7 +770,7 @@ def sql_validite_recu(reference: str) -> str:
 
 
 def lire_donnees_biolog(entete: List[List[Any]], dossier_regle: List[List[Any]], patient_dossier: List[List[Any]], patient: List[List[Any]],
-                        paiement: List[List[Any]], validite: List[List[Any]]) -> Dict[str, Any]:
+                        paiement: List[List[Any]], validite: List[List[Any]], doc: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """Assemble les données du reçu au format Biolog à partir des lectures tolérantes (chacune peut être vide)."""
     e = entete[0] if entete else []
     p = patient[0] if patient else []
@@ -754,6 +781,7 @@ def lire_donnees_biolog(entete: List[List[Any]], dossier_regle: List[List[Any]],
         "code_patient": _cellule(p, 0), "nom_patient": " ".join(x for x in (_cellule(p, 1), _cellule(p, 2)) if x),
         "type_paiement": _cellule(paiement[0], 0) if paiement else "",
         "validite_jours": int(nombre(_cellule(validite[0], 0))) if validite else 0,
+        "doc": doc or {"ligne1": "", "ligne2": "", "sign_labo": "", "sign_dg": ""},     # lot 586 : en-tête et signature configurés dans AutresParamètresDOC
     }
 
 

@@ -648,16 +648,18 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
             raise HTTPException(status_code=422, detail="Référence invalide : « R-… » (reçu) ou « 0461/2026 » (facture d'hospitalisation).")
         a = s["appareil"]
         await _client_en_ligne(a)
-        entete, dossier_regle, paiement, validite = await asyncio.gather(
+        entete, dossier_regle, paiement, validite, doc = await asyncio.gather(
             _executer(a, al.sql_entete_clinique(), tolerant=True), _executer(a, al.sql_dossier_et_regle(reference), tolerant=True),
-            _executer(a, al.sql_type_paiement(reference), tolerant=True), _executer(a, al.sql_validite_recu(reference), tolerant=True))
+            _executer(a, al.sql_type_paiement(reference), tolerant=True), _executer(a, al.sql_validite_recu(reference), tolerant=True),
+            _executer(a, al.sql_autres_parametres_doc(), tolerant=True))             # lot 586 : lignes d'en-tête et signature du DG
         dr = dossier_regle.get("lignes") or []
         sql_p = al.sql_patient_du_dossier(str(dr[0][0]) if dr and dr[0] else "")
         patient_dossier = await _executer(a, sql_p, tolerant=True) if sql_p else {"lignes": []}
         lignes_pd = patient_dossier.get("lignes") or []
         sql_pat = al.sql_patient(str(lignes_pd[0][0]) if lignes_pd and lignes_pd[0] else "")
         patient = await _executer(a, sql_pat, tolerant=True) if sql_pat else {"lignes": []}
-        donnees = al.lire_donnees_biolog(entete.get("lignes") or [], dr, lignes_pd, patient.get("lignes") or [], paiement.get("lignes") or [], validite.get("lignes") or [])
+        donnees = al.lire_donnees_biolog(entete.get("lignes") or [], dr, lignes_pd, patient.get("lignes") or [], paiement.get("lignes") or [], validite.get("lignes") or [],
+                                       al.lire_autres_parametres_doc(doc.get("colonnes") or [], doc.get("lignes") or []))
         await _journal(a, s["login"], "recu_biolog", reference, "ok")
         return donnees
 

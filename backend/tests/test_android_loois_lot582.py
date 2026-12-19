@@ -211,3 +211,13 @@ def test_recu_biolog_reserve_a_l_administrateur(banc):
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["entete"]["nom"] == "Clinique PHILADELPHIE" and d["dossier"] == "132413" and d["code_patient"] == "77" and d["validite_jours"] == 15
+
+
+def test_lot586_autres_parametres_doc_lus_par_nom_de_colonne():
+    """Lot 586 : Ligne1, Ligne2, SignLABO et SignDG sont retrouvés PAR LEUR NOM (espaces, casse et accents ignorés) ; le logo mémo n'est jamais lu."""
+    assert "AutresParamètresDOC" in al.sql_autres_parametres_doc()
+    d = al.lire_autres_parametres_doc(["IdParam", "Logo", "Ligne1", "Ligne 2", "SignLABO", "SignDG"], [["1", "▤ mémo (non transmis)", "CLINIQUE PHILADELPHIE", "Hôpital de jour", "Dr X", "Dr DG"]])
+    assert d == {"ligne1": "CLINIQUE PHILADELPHIE", "ligne2": "Hôpital de jour", "sign_labo": "Dr X", "sign_dg": "Dr DG"}
+    assert al.lire_autres_parametres_doc([], []) == {"ligne1": "", "ligne2": "", "sign_labo": "", "sign_dg": ""}
+    assert al.lire_donnees_biolog([], [], [], [], [], [], d)["doc"]["sign_dg"] == "Dr DG"
+    assert al.lire_donnees_biolog([], [], [], [], [], [])["doc"]["ligne1"] == ""

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "586", "date": "2026-12-19",
+        "titre": "📱 Loois Mobile : en-tête et signature du DG des documents Biolog",
+        "description": "La lecture du reçu au format Biolog reprend les lignes d'en-tête (Ligne1, Ligne2) et la signature du DG de la table AutresParamètresDOC ; le logo (champ binaire) n'est pas transmis par le service.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "585", "date": "2026-12-18",
         "titre": "📱 Loois Mobile : reçu imprimé au format Biolog",
         "description": "Nouvelle lecture réservée à l'administrateur (en-tête de la clinique, patient, dossier, mode de paiement, validité) qui permet à Loois Mobile d'imprimer le reçu avec la mise en page du modèle Biolog.",

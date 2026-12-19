@@ -18,12 +18,16 @@ import java.util.Locale
 
 /** Données du reçu lues par SAWALI en plus du détail (`/api/android/caisse/recu/biolog`) ; tout champ peut être vide. */
 data class DonneesBiolog(val nomClinique: String, val adresse: String, val telephone: String, val email: String, val pays: String,
-                         val dossier: String, val regle: Boolean?, val codePatient: String, val nomPatient: String, val typePaiement: String, val validiteJours: Int)
+                         val dossier: String, val regle: Boolean?, val codePatient: String, val nomPatient: String, val typePaiement: String, val validiteJours: Int,
+                         /** Lot M22 : table AutresParamètresDOC de Biolog (en-tête à droite du logo, signataire du laboratoire, signature du DG des factures d'hospitalisation). */
+                         val ligne1: String = "", val ligne2: String = "", val signLabo: String = "", val signDg: String = "")
 
 fun lireDonneesBiolog(j: JSONObject): DonneesBiolog {
     val e = j.optJSONObject("entete") ?: JSONObject()
     return DonneesBiolog(e.optString("nom"), e.optString("adresse"), e.optString("telephone"), e.optString("email"), e.optString("pays"),
-        j.optString("dossier"), if (j.has("regle") && !j.isNull("regle")) j.optBoolean("regle") else null, j.optString("code_patient"), j.optString("nom_patient"), j.optString("type_paiement"), j.optInt("validite_jours"))
+        j.optString("dossier"), if (j.has("regle") && !j.isNull("regle")) j.optBoolean("regle") else null, j.optString("code_patient"), j.optString("nom_patient"), j.optString("type_paiement"), j.optInt("validite_jours"),
+        (j.optJSONObject("doc") ?: JSONObject()).optString("ligne1"), (j.optJSONObject("doc") ?: JSONObject()).optString("ligne2"),
+        (j.optJSONObject("doc") ?: JSONObject()).optString("sign_labo"), (j.optJSONObject("doc") ?: JSONObject()).optString("sign_dg"))
 }
 
 /** Montant en toutes lettres, en français (portage de ConsultationRecuLogique.EnLettres) : 27000 → « vingt-sept mille », 80 → « quatre-vingts », 5400 → « cinq mille quatre cents ». */
@@ -143,7 +147,9 @@ object RecuBiologPdf {
 
             if (p == 0) {
                 // ---- nom et adresse de la clinique (le logo du modèle n'est pas repris) ----
-                T(tronquer(b.nomClinique.ifBlank { "CLINIQUE" }, G(14f), 190f), G(14f), 119.8f, 18.6f)
+                // M22 : « Ligne1 » (grands caractères) et « Ligne2 » de AutresParamètresDOC remplacent le nom de la clinique quand ils sont renseignés
+                T(tronquer(b.ligne1.ifBlank { b.nomClinique.ifBlank { "CLINIQUE" } }, G(14f), 190f), G(14f), 119.8f, 18.6f)
+                if (b.ligne2.isNotBlank()) T(tronquer(b.ligne2, G(9f), 230f), G(9f), 119.8f, 38.5f)
                 var yAdresse = 52.9f
                 fun ligneAdresse(etiquette: String, valeur: String, italique: Boolean) {
                     if (valeur.isBlank()) return
@@ -211,6 +217,12 @@ object RecuBiologPdf {
                 // Trait pleine largeur sous la DERNIÈRE ligne du groupe (ou de la page)
                 val suivant = plan.getOrNull(plan.indexOf(e) + 1)
                 if (suivant == null || suivant.ligne == null || suivant.page != p) c.drawLine(BORD_G, e.y + 12.8f, BORD_D, e.y + 12.8f, trait)
+            }
+            // M22 : signature du DG sous la dernière ligne des FACTURES d'hospitalisation (n°/année), d'après AutresParamètresDOC (« SignDG »)
+            if (p == nbPages - 1 && r.reference.contains("/") && b.signDg.isNotBlank()) {
+                val ySign = minOf(yCourant + 6f, PAGE_H - 70f)
+                T("Le Directeur Général", N(9f), 260f, ySign)
+                T(tronquer(b.signDg, G(9f), 150f), G(9f), 260f, ySign + 26f)
             }
             doc.finishPage(page)
         }

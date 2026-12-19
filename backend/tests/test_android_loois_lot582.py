@@ -221,3 +221,17 @@ def test_lot586_autres_parametres_doc_lus_par_nom_de_colonne():
     assert al.lire_autres_parametres_doc([], []) == {"ligne1": "", "ligne2": "", "sign_labo": "", "sign_dg": ""}
     assert al.lire_donnees_biolog([], [], [], [], [], [], d)["doc"]["sign_dg"] == "Dr DG"
     assert al.lire_donnees_biolog([], [], [], [], [], [])["doc"]["ligne1"] == ""
+
+
+def test_lot587_logo_recolle_et_controle():
+    """Lot 587 : les lignes de base64 sont recollées ; une image BMP/PNG/JPEG est acceptée, le reste (ou trop gros, ou base64 faux) est écarté."""
+    import base64 as b
+    bmp = b"BM" + bytes(range(256)) * 200                      # ~51 Ko
+    texte = b.b64encode(bmp).decode()
+    lignes = [[texte[i:i + 450]] for i in range(0, len(texte), 450)]
+    assert al.assembler_logo(lignes) == bmp
+    assert al.assembler_logo([]) is None and al.assembler_logo([[""]]) is None
+    assert al.assembler_logo([["pas du base64 !!"]]) is None
+    assert al.assembler_logo([[b.b64encode(b"%PDF-1.4 hello").decode()]]) is None            # pas une image
+    assert al.assembler_logo([[b.b64encode(b"BM" + b"x" * (al.LOGO_OCTETS_MAX + 1)).decode()]]) is None
+    assert al.sql_logo() == "SELECT [Logo] FROM [AutresParamètresDOC]"

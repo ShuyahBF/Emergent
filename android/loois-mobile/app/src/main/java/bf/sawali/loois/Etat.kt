@@ -545,6 +545,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Lot M22.1 — logo de la clinique du client (table AutresParamètresDOC de Biolog), lu chez le client par SAWALI. Gardé SUR LE TÉLÉPHONE par client (fichier + empreinte) : il n'est retéléchargé que
+     * s'il a changé ; sans réseau, ou si la lecture échoue, on se sert de la copie gardée (null = reçu imprimé sans logo). Ne lève jamais d'exception.
+     */
+    private suspend fun lireLogo(): ByteArray? {
+        val client = (_etat.value.statut?.client ?: "").replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "defaut" }
+        val dossier = java.io.File(getApplication<Application>().filesDir, "logos").apply { mkdirs() }
+        val image = java.io.File(dossier, "$client.img"); val empreinte = java.io.File(dossier, "$client.sha")
+        val gardee = try { if (image.exists()) image.readBytes() else null } catch (e: Exception) { null }
+        val shaGardee = try { if (gardee != null && empreinte.exists()) empreinte.readText() else "" } catch (e: Exception) { "" }
+        return try {
+            val j = appelSawali { base -> api.appeler(base, "/api/android/doc/logo", JSONObject().put("sha", shaGardee)) }
+            if (!j.optBoolean("present")) gardee
+            else if (j.isNull("logo")) gardee                                   // inchangé : la copie du téléphone est à jour
+            else {
+                val octets = android.util.Base64.decode(j.getString("logo"), android.util.Base64.DEFAULT)
+                try { image.writeBytes(octets); empreinte.writeText(j.optString("sha")) } catch (e: Exception) { /* cache impossible : on imprime quand même */ }
+                octets
+            }
+        } catch (e: Exception) { gardee }
+    }
+
+    /**
      * Lot M21 — imprime le reçu de caisse AU FORMAT BIOLOG (administrateur seulement : le serveur le refuse aussi). Lit le détail puis les données Biolog (en-tête de la clinique, patient, dossier,
      * mode de paiement, validité), fabrique le PDF A5 et le range comme les autres reçus (Téléchargements / Loois + copie partageable). Règles de Biolog : un reçu non payé ne s'imprime pas ;
      * reçus « R-… » comme factures d'hospitalisation.
@@ -561,8 +583,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // M21.3 : un reçu NON PAYÉ ne s'imprime que pour le compte de login « SUPERVISEU » (demande du propriétaire) ; les autres administrateurs sont refusés
                 val avertir = donnees.regle == false
                 if (avertir && _etat.value.utilisateur?.login?.trim()?.uppercase() != "SUPERVISEU") { dire("Ce reçu n'est pas payé : seul le compte SUPERVISEU peut l'imprimer au format Biolog."); return@launch }
+                val logo = lireLogo()                                                // M22.1 : logo de la clinique (cache du téléphone si déjà lu)
                 val nom = nomFichierRecuBiolog(piece.reference, piece.dateHeure)
-                val octets = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { RecuBiologPdf.construire(detail, donnees, piece.dossier, java.time.LocalDateTime.now()) }
+                val octets = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { RecuBiologPdf.construire(detail, donnees, piece.dossier, java.time.LocalDateTime.now(), logo) }
                 val fichier = FichiersTelechargement.enregistrer(getApplication(), nom, MIME_PDF, octets).copy(lignes = detail.lignes.size)
                 val cache = PartageRecu.copierDansCache(getApplication(), nom, octets)
                 majDocuments { it.copy(recuImprime = fichier, recuCache = cache) }

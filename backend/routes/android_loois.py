@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import logging
 import os
@@ -45,6 +46,8 @@ MAX_JOURNAL = 1000
 MAX_MEDECINS_LISTE = 300           # lot 510 : médecins renvoyés au plus par la liste (recherche pour affiner)
 MAX_TIERS_LISTE = 400              # lot 513 : fiches de tiers renvoyées au plus par la liste
 _cache: Dict[str, Tuple[float, Any]] = {}
+CACHE_LOGO_S = 12 * 3600             # lot 587 : logo de la clinique gardé 12 h par client (un échec de lecture n'est gardé que 60 s)
+_cache_logo: Dict[str, Tuple[float, Optional[bytes], str]] = {}
 
 
 def _secret() -> str:
@@ -662,6 +665,27 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
                                        al.lire_autres_parametres_doc(doc.get("colonnes") or [], doc.get("lignes") or []))
         await _journal(a, s["login"], "recu_biolog", reference, "ok")
         return donnees
+
+    class DemandeLogo(BaseModel):
+        sha: str = Field("", max_length=64)           # empreinte du logo déjà gardé sur le téléphone : si elle est à jour, l'image n'est pas renvoyée
+
+    @api.post("/android/doc/logo", tags=["Loois mobile (Android)"])
+    async def logo_clinique(corps: DemandeLogo, s: Dict[str, Any] = Depends(_session)):
+        """Lot 587 — logo de la clinique (AutresParamètresDOC) du client de l'appareil, lu UNE fois chez le client puis gardé 12 h sur SAWALI (par code client) ; le téléphone le garde aussi et ne le
+        retélécharge que s'il a changé. Administrateur seulement (réservé à l'impression au format Biolog)."""
+        if not s["d"].get("caisse") or not s["d"].get("administrateur"):
+            raise HTTPException(status_code=403, detail="Le logo n'est lu que pour l'impression au format Biolog (administrateur).")
+        a = s["appareil"]
+        cle, t = a["client_code"], time.monotonic()
+        if cle not in _cache_logo or _cache_logo[cle][0] < t:
+            await _client_en_ligne(a)
+            vue = await _executer(a, al.sql_logo(), tolerant=True)
+            octets = al.assembler_logo(vue.get("lignes") or [])
+            _cache_logo[cle] = (t + (CACHE_LOGO_S if octets else 60), octets, hashlib.sha256(octets).hexdigest() if octets else "")
+        _, octets, sha = _cache_logo[cle]
+        if not octets:
+            return {"present": False, "sha": "", "logo": None}
+        return {"present": True, "sha": sha, "logo": None if corps.sha == sha else base64.b64encode(octets).decode()}
 
     @api.post("/android/caisse/recu", tags=["Loois mobile (Android)"])
     async def detail_recu(corps: DemandeRecu, s: Dict[str, Any] = Depends(_session)):

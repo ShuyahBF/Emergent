@@ -99,7 +99,7 @@ object RecuBiologPdf {
 
     private class Element(val page: Int, val y: Float, val groupe: Int, val ligne: LigneRecu?, val numero: Int)
 
-    fun construire(d: DetailRecu, b: DonneesBiolog, dossierListe: String, imprimeLe: LocalDateTime): ByteArray {
+    fun construire(d: DetailRecu, b: DonneesBiolog, dossierListe: String, imprimeLe: LocalDateTime, logo: ByteArray? = null): ByteArray {
         val r = d.recu
         val dateRecu: LocalDate? = try { LocalDate.parse(r.dateVente) } catch (e: Exception) { null }
         val dossier = b.dossier.ifBlank { dossierListe }
@@ -128,6 +128,8 @@ object RecuBiologPdf {
             yCourant += apresGroupe
         }
         val nbPages = pageCourante + 1
+        // M22.1 : logo de la clinique (table AutresParamètresDOC), décodé une seule fois ; illisible = reçu imprimé sans logo
+        val imageLogo = logo?.let { try { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } catch (e: Exception) { null } }
         val doc = PdfDocument()
         val hhmm = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
 
@@ -147,6 +149,11 @@ object RecuBiologPdf {
 
             if (p == 0) {
                 // ---- nom et adresse de la clinique (le logo du modèle n'est pas repris) ----
+                // Logo tenu dans le cadre 98 × 87 du modèle (en haut à gauche), proportions gardées, comme RecuCaissePdf.cs de Loois Windows
+                imageLogo?.let { im ->
+                    val echelle = minOf(98f / im.width, 87f / im.height)
+                    c.drawBitmap(im, null, android.graphics.RectF(15f, 18f, 15f + im.width * echelle, 18f + im.height * echelle), Paint(Paint.FILTER_BITMAP_FLAG))
+                }
                 // M22 : « Ligne1 » (grands caractères) et « Ligne2 » de AutresParamètresDOC remplacent le nom de la clinique quand ils sont renseignés
                 T(tronquer(b.ligne1.ifBlank { b.nomClinique.ifBlank { "CLINIQUE" } }, G(14f), 190f), G(14f), 119.8f, 18.6f)
                 if (b.ligne2.isNotBlank()) T(tronquer(b.ligne2, G(9f), 230f), G(9f), 119.8f, 38.5f)

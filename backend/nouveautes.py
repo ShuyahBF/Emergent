@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "587", "date": "2026-12-19",
+        "titre": "📱 Loois Mobile : logo de la clinique sur les reçus Biolog",
+        "description": "Le logo de la table AutresParamètresDOC est lu chez le client (service Windows à jour), gardé 12 h par client sur SAWALI et sur le téléphone, puis imprimé sur les reçus et factures au format Biolog.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "586", "date": "2026-12-19",
         "titre": "📱 Loois Mobile : en-tête et signature du DG des documents Biolog",
         "description": "La lecture du reçu au format Biolog reprend les lignes d'en-tête (Ligne1, Ligne2) et la signature du DG de la table AutresParamètresDOC ; le logo (champ binaire) n'est pas transmis par le service.",

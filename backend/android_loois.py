@@ -12,6 +12,8 @@
 #   - date d'expiration d'une ligne = date de vente (sans l'heure) + durée effective − 1 seconde.
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 import unicodedata
 import time
@@ -744,6 +746,30 @@ def lire_autres_parametres_doc(colonnes: List[Any], lignes: List[List[Any]]) -> 
             valeur = _cellule(lignes[0], i)
             sortie[cle] = valeur[:200] if "mémo" not in valeur.lower() else ""
     return sortie
+
+
+def sql_logo() -> str:
+    """Lot 587 — logo de la clinique : LA requête exacte que le service Windows de Loois reconnaît (seule exception à « mémo non transmis ») ; il renvoie l'image en base64 découpée en lignes de 450 caractères."""
+    return "SELECT [Logo] FROM [AutresParamètresDOC]"
+
+
+LOGO_OCTETS_MAX = 200_000
+
+
+def assembler_logo(lignes: List[List[Any]]) -> Optional[bytes]:
+    """Recolle les lignes de base64 du logo ; None si rien, illisible, trop gros ou si ce n'est pas une image (BMP, PNG ou JPEG : l'image est affichée par un téléphone)."""
+    morceaux = "".join(_cellule(l, 0) for l in lignes if l)
+    if not morceaux:
+        return None
+    try:
+        octets = base64.b64decode(morceaux, validate=True)
+    except (ValueError, binascii.Error):
+        return None
+    if not octets or len(octets) > LOGO_OCTETS_MAX:
+        return None
+    if not (octets.startswith(b"BM") or octets.startswith(b"\x89PNG\r\n\x1a\n") or octets.startswith(b"\xff\xd8\xff")):
+        return None
+    return octets
 
 
 def sql_dossier_et_regle(reference: str) -> str:

@@ -432,7 +432,11 @@ object FichiersTelechargement {
     fun ouvrir(ctx: Context, f: FichierGenere): Boolean {
         val uri = f.uri?.let { Uri.parse(it) } ?: return false
         return try {
-            ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, f.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)); true
+            // CORRECTIF M22.2 : on ne demande PLUS « nouvelle tâche » : le lecteur s'ouvre DANS la pile de Loois mobile, donc sa flèche de retour ramène à Loois mobile
+            // (avec FLAG_ACTIVITY_NEW_TASK, il s'ouvrait dans une tâche à part et la flèche renvoyait à l'application récente précédente).
+            val intention = Intent(Intent.ACTION_VIEW).setDataAndType(uri, f.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (ctx !is android.app.Activity) intention.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)   // seulement si le contexte n'est pas une fenêtre (sinon Android refuse de lancer)
+            ctx.startActivity(intention); true
         } catch (e: Exception) { false }
     }
 }

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "588", "date": "2026-12-19",
+        "titre": "📱 Loois Mobile 1.25.2 : retour depuis le lecteur PDF",
+        "description": "La flèche de retour du lecteur PDF ou du partage d'un reçu ramène à Loois mobile, et non plus à l'application récente précédente.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "587", "date": "2026-12-19",
         "titre": "📱 Loois Mobile : logo de la clinique sur les reçus Biolog",
         "description": "Le logo de la table AutresParamètresDOC est lu chez le client (service Windows à jour), gardé 12 h par client sur SAWALI et sur le téléphone, puis imprimé sur les reçus et factures au format Biolog.",

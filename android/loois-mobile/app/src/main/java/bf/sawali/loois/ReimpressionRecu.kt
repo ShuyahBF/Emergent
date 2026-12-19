@@ -110,7 +110,10 @@ object PartageRecu {
         return try {
             val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fichiers", f)
             val envoi = Intent(Intent.ACTION_SEND).setType(MIME_PDF).putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_SUBJECT, nom).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            ctx.startActivity(Intent.createChooser(envoi, "Partager le reçu").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+            // CORRECTIF M22.2 : la feuille de partage reste dans la pile de Loois mobile (retour = Loois mobile, pas l'application récente précédente)
+            val feuille = Intent.createChooser(envoi, "Partager le reçu")
+            if (ctx !is android.app.Activity) feuille.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(feuille); true
         } catch (e: Exception) { false }
     }
 }

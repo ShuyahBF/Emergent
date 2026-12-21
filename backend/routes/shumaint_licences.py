@@ -43,6 +43,19 @@ class DemandeRenouvellement(BaseModel):
     version: str = Field(default="", max_length=20)
 
 
+class EtatPoste(BaseModel):
+    """Lot 590 — état du poste transmis par ShuMaint (formule Entreprise) : la preuve signée dit de quelle licence il vient."""
+    preuve: str = Field(max_length=2000)
+    signature: str = Field(max_length=1000)
+    empreinte_poste: str = Field(default="", max_length=64)
+    empreinte_cle: str = Field(default="", max_length=64)
+    machine: str = Field(default="", max_length=80)
+    version: str = Field(default="", max_length=20)
+    disques: List[dict] = Field(default_factory=list, max_length=200)
+    volumes: List[dict] = Field(default_factory=list, max_length=200)
+    sauvegarde: Optional[dict] = None
+
+
 class NouvelleLicence(BaseModel):
     client: str = Field(min_length=1, max_length=100)
     telephone: str = Field(default="", max_length=20)
@@ -61,6 +74,27 @@ class ModificationLicence(BaseModel):
     echeance: Optional[str] = Field(default=None, max_length=10)
     statut: Optional[str] = Field(default=None, pattern="^(active|revoquee)$")
     note: Optional[str] = Field(default=None, max_length=300)
+
+
+async def _envoyer_alerte_whatsapp(db, numero: str, texte: str) -> bool:
+    """Lot 590 — alerte « disque critique » par la ligne WhatsApp de SAWALI, en texte libre (remise seulement si le client a écrit
+    à Liluvine dans les 24 h : sinon l'alerte reste visible dans le tableau des postes). Un numéro en liste noire ne reçoit rien."""
+    import httpx
+    import liste_noire_wa
+    if not numero or await liste_noire_wa.est_bloque(db, numero):
+        return False
+    s = await db.settings.find_one({"_id": "global"}) or {}
+    jeton, ligne = s.get("wa_access_token") or "", s.get("wa_phone_number_id") or ""
+    if not jeton or not ligne:
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            r = await client.post(f"https://graph.facebook.com/v21.0/{ligne}/messages", headers={"Authorization": f"Bearer {jeton}"},
+                                  json={"messaging_product": "whatsapp", "to": numero, "type": "text", "text": {"body": texte}})
+            return r.status_code == 200
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[shumaint] alerte WhatsApp : %s", type(exc).__name__)
+        return False
 
 
 async def _envoyer_code_whatsapp(db, numero: str, code: str, formule: str) -> bool:
@@ -97,10 +131,12 @@ async def _envoyer_code_whatsapp(db, numero: str, code: str, formule: str) -> bo
 
 def setup_shumaint_licences_routes(*, db, api, get_current_user,
                                    envoyer_code: Optional[Callable] = None,
+                                   envoyer_alerte: Optional[Callable] = None,
                                    horloge: Optional[Callable[[], datetime]] = None) -> None:
     """Branche les routes. `envoyer_code` et `horloge` ne servent qu'aux tests (faux envoi WhatsApp, date choisie)."""
     maintenant = horloge or (lambda: datetime.now(timezone.utc))
     envoyer = envoyer_code or (lambda numero, code, formule: _envoyer_code_whatsapp(db, numero, code, formule))
+    alerter = envoyer_alerte or (lambda numero, texte: _envoyer_alerte_whatsapp(db, numero, texte))
     echecs: Dict[str, List[float]] = {}          # codes faux par adresse IP (mémoire du serveur)
     etat = {"cle": None}                          # clé de signature gardée en mémoire après la première lecture
     verrou_cle = asyncio.Lock()
@@ -204,6 +240,71 @@ def setup_shumaint_licences_routes(*, db, api, get_current_user,
             raise HTTPException(status_code=409, detail={"code": etat_l, "message": message})
         await noter_activation(licence, actuelle, d, ip_de(request))
         return await preuve_pour(licence, actuelle)
+
+    # ============================================================ lot 590 : état des postes (formule Entreprise)
+    async def alerter_en_fond(licence_id: str, empreinte: str, telephone: str, texte: str) -> None:
+        """Alerte WhatsApp en arrière-plan (règle 7) : le résultat est rangé sur la fiche du poste."""
+        try:
+            ok = bool(await alerter(telephone, texte))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[shumaint] alerte : %s", type(exc).__name__)
+            ok = False
+        await db.shumaint_postes.update_one({"licence": licence_id, "empreinte": empreinte}, {"$set": {"alerte_envoi": "envoye" if ok else "echec"}})
+
+    @api.post("/shumaint/etat-poste", tags=["ShuMaint"])
+    async def etat_poste(d: EtatPoste, request: Request):
+        """ShuMaint (formule Entreprise) transmet la santé de ses disques, la place libre et sa dernière sauvegarde.
+        Mêmes contrôles que le renouvellement : preuve signée par nous, bon poste, licence active. Rien d'autre n'est accepté."""
+        champs = SL.lire_preuve(d.preuve)
+        if not champs or not SL.signature_valide(d.preuve, d.signature, await cle()):
+            raise HTTPException(status_code=401, detail="Preuve d'abonnement refusée.")
+        actuelle = d.empreinte_cle if champs["mode"] == "cle" else d.empreinte_poste
+        if actuelle != champs["empreinte"]:
+            raise HTTPException(status_code=409, detail={"code": "autre_support", "message": "Cette preuve appartient à un autre poste ou à une autre clé USB."})
+        licence = await db.shumaint_licences.find_one({"id": champs["licence"]}, {"_id": 0})
+        if not licence or not any(a.get("empreinte") == actuelle for a in (licence.get("activations") or [])):
+            raise HTTPException(status_code=409, detail={"code": "liberee", "message": "Ce poste n'est plus rattaché à la licence."})
+        if SL.etat_licence(licence, maintenant().date()) != "active":
+            raise HTTPException(status_code=409, detail={"code": "inactive", "message": "Cette licence n'est plus active."})
+        if licence.get("formule") != "entreprise":
+            raise HTTPException(status_code=403, detail="Le suivi des postes fait partie de la formule Entreprise.")
+        if not etat.get("index_postes"):
+            etat["index_postes"] = True
+            try:
+                await db.shumaint_postes.create_index([("licence", 1), ("empreinte", 1)], unique=True, name="ux_shumaint_poste")
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[shumaint] index des postes : %s", type(exc).__name__)
+        propre = SL.nettoyer_etat(d.disques, d.volumes, d.sauvegarde)
+        # Clé USB : un même support passe de poste en poste ; on garde une fiche par machine (le nom déclaré sert d'indice)
+        machine = SL.nettoyer_texte(d.machine, 60)
+        identite = actuelle if champs["mode"] == "poste" else f"{actuelle}:{machine}"
+        avant = await db.shumaint_postes.find_one({"licence": licence["id"], "empreinte": identite}, {"_id": 0}) or {}
+        critiques = SL.cles_critiques(propre["disques"])
+        nouveaux = [c for c in critiques if c not in (avant.get("critiques") or [])]
+        fiche = {"licence": licence["id"], "empreinte": identite, "machine": machine, "version": SL.nettoyer_texte(d.version, 20),
+                 "ip": ip_de(request), "recu_le": maintenant().isoformat(), "verdict": SL.pire_verdict(propre["disques"]),
+                 "libre_mini": SL.libre_mini(propre["volumes"]), "critiques": critiques, **propre}
+        if nouveaux:
+            fiche["alerte_le"] = maintenant().isoformat()
+            fiche["alerte_envoi"] = "en_cours" if licence.get("telephone") else "sans_numero"
+        await db.shumaint_postes.update_one({"licence": licence["id"], "empreinte": identite}, {"$set": fiche}, upsert=True)
+        if nouveaux and licence.get("telephone"):
+            asyncio.create_task(alerter_en_fond(licence["id"], identite, licence["telephone"],
+                                                SL.texte_alerte(licence.get("client") or "", machine, propre["disques"])))
+        return {"ok": True, "verdict": fiche["verdict"]}
+
+    @api.get("/admin/shumaint-postes", tags=["ShuMaint"])
+    async def lire_postes(user: dict = Depends(get_current_user)):
+        """Tableau de suivi du parc : une ligne par poste. Deux lectures EN PARALLÈLE (postes, licences), regroupées en mémoire (règle 7)."""
+        admin(user)
+        postes, licences = await asyncio.gather(
+            db.shumaint_postes.find({}, {"_id": 0, "ip": 0}).sort("recu_le", -1).to_list(2000),
+            db.shumaint_licences.find({}, {"_id": 0, "id": 1, "client": 1}).to_list(5000))
+        clients = {l["id"]: l.get("client") or "" for l in licences}
+        for p in postes:
+            p["client"] = clients.get(p.get("licence"), "")
+            p.pop("empreinte", None)
+        return {"postes": postes}
 
     # ============================================================ routes de l'écran (administrateur)
     async def envoyer_en_fond(licence_id: str, telephone: str, code: str, formule: str) -> None:

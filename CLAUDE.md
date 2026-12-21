@@ -466,3 +466,8 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - CLÉ DE SIGNATURE : fabriquée par SAWALI au premier besoin, gardée CHIFFRÉE (Fernet dérivé de JWT_SECRET) dans `shumaint_reglages` ; jamais dans le dépôt. Une clé présente mais illisible (JWT_SECRET changé)
   n'est JAMAIS remplacée en silence (503) : les ShuMaint déjà livrés n'auraient plus la bonne clé publique. Changer JWT_SECRET oblige donc à republier ShuMaint avec la nouvelle clé publique.
 - Code : logique pure `backend/shumaint_licences.py`, routes `backend/routes/shumaint_licences.py`, tests `backend/tests/test_shumaint_licences_lot589.py`. Collections `shumaint_licences`, `shumaint_reglages`.
+
+- Lot 590 (21/12/2026) : SUIVI DES POSTES ShuMaint (formule Entreprise). `POST /api/shumaint/etat-poste` (publique, mêmes contrôles que le renouvellement : preuve SIGNÉE, bon poste, licence active ; 403 hors formule Entreprise)
+  reçoit santé des disques, place libre des volumes et dernière sauvegarde planifiée ; tout est NETTOYÉ et borné (`shumaint_licences.nettoyer_etat` : une mesure hors bornes reste absente, jamais zéro) ; collection `shumaint_postes`
+  (index unique licence + empreinte ; licence « clé USB » = une fiche par machine). Un disque qui DEVIENT critique déclenche UNE alerte WhatsApp au numéro de la licence, en arrière-plan (texte libre : remis seulement dans la fenêtre
+  de 24 h, sinon l'alerte reste visible à l'écran). Écran : même rubrique des Paramètres, tableau « Suivi Des Postes » (`ShuMaintPostesSection.jsx`, `GET /api/admin/shumaint-postes`, sans empreinte ni IP). Tests dans `tests/test_shumaint_licences_lot589.py`.

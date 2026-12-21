@@ -43,7 +43,12 @@ def monde(monkeypatch):
         return True
 
     api = APIRouter(prefix="/api")
-    R.setup_shumaint_licences_routes(db=db, api=api, get_current_user=utilisateur, envoyer_code=faux_envoi, horloge=lambda: temps["t"])
+    async def fausse_alerte(numero, texte):
+        envois.append(("alerte", numero, texte))
+        return True
+
+    R.setup_shumaint_licences_routes(db=db, api=api, get_current_user=utilisateur, envoyer_code=faux_envoi, envoyer_alerte=fausse_alerte,
+                                     horloge=lambda: temps["t"])
     app = FastAPI()
     app.include_router(api)
     return TestClient(app), db, temps, envois
@@ -176,3 +181,52 @@ def test_limite_d_essais_et_cle_publique(monde):
     # La clé publique est stable d'un appel à l'autre (fabriquée une seule fois) et ne contient rien de privé
     k1, k2 = c.get("/api/shumaint/cle-publique").json(), c.get("/api/shumaint/cle-publique").json()
     assert k1 == k2 and k1["e"] == 65537 and k1["bits"] == 2048 and set(k1) == {"n", "e", "bits"}
+
+
+# ============================================================ lot 590 : état des postes (formule Entreprise)
+def test_etat_nettoye_et_regles_pures():
+    propre = SL.nettoyer_etat(
+        [{"numero": 0, "modele": "SSD\nA", "type": "SSD", "taille": 500, "verdict": "critique", "raisons": "3 secteurs illisibles", "temperature": 999, "heures": 100, "usure": "x"},
+         {"numero": 1, "modele": "HDD", "verdict": "n'importe quoi"}, "pas un disque"],
+        [{"lettre": "c", "taille": 100, "libre": 400}, {"lettre": "1", "taille": 5}, {"lettre": "D", "taille": 200, "libre": 20}],
+        {"date": "2026-12-21T22:00:05", "nom": "Compta", "reussie": True})
+    d0, d1 = propre["disques"]
+    assert d0["modele"] == "SSD A" and d0["temperature"] is None and d0["usure"] is None and d0["heures"] == 100   # valeur hors bornes = absente, jamais zéro
+    assert d1["verdict"] == "inconnu" and len(propre["disques"]) == 2
+    assert [v["lettre"] for v in propre["volumes"]] == ["C", "D"] and propre["volumes"][0]["libre"] == 100           # libre borné à la taille
+    assert propre["sauvegarde"]["reussie"] is True and SL.nettoyer_etat([], [], {"date": "hier"})["sauvegarde"] is None
+    assert SL.pire_verdict(propre["disques"]) == "critique" and SL.pire_verdict([]) == "inconnu"
+    assert SL.libre_mini(propre["volumes"]) == 10 and SL.libre_mini([]) is None
+    assert SL.cles_critiques(propre["disques"]) == ["0:SSD A"]
+    texte = SL.texte_alerte("Clinique Test", "PC-CAISSE", propre["disques"])
+    assert "PC-CAISSE" in texte and "3 secteurs illisibles" in texte and "Sauvegardez" in texte
+
+
+def test_etat_poste_reserve_a_l_entreprise_et_alerte_une_seule_fois(monde):
+    import time as _t
+    c, db, temps, envois = monde
+    identite = {"empreinte_poste": POSTE_A, "machine": "PC-CAISSE", "version": "1.8.0"}
+    # Formule Pro : l'état est refusé
+    pro = creer(c)
+    preuve_pro = c.post("/api/shumaint/activer", json={"code": pro["code"], **identite}).json()
+    r = c.post("/api/shumaint/etat-poste", json={"preuve": preuve_pro["preuve"], "signature": preuve_pro["signature"], **identite, "disques": []})
+    assert r.status_code == 403
+    # Formule Entreprise : accepté ; un disque critique déclenche UNE alerte WhatsApp, pas une à chaque envoi
+    ent = creer(c, formule="entreprise", telephone="70123456")
+    p = c.post("/api/shumaint/activer", json={"code": ent["code"], **identite}).json()
+    corps = {"preuve": p["preuve"], "signature": p["signature"], **identite,
+             "disques": [{"numero": 0, "modele": "Disque A", "type": "HDD", "taille": 10 ** 12, "verdict": "critique", "raisons": "2 secteurs illisibles", "temperature": 41}],
+             "volumes": [{"lettre": "C", "taille": 1000, "libre": 50}], "sauvegarde": {"date": "2026-12-20T22:00:00", "nom": "Docs", "reussie": False}}
+    for _ in range(2):
+        assert c.post("/api/shumaint/etat-poste", json=corps).json() == {"ok": True, "verdict": "critique"}
+    _t.sleep(0.2)
+    alertes = [e for e in envois if e[0] == "alerte"]
+    assert len(alertes) == 1 and alertes[0][1] == "22670123456" and "Disque A" in alertes[0][2]
+    # Preuve falsifiée ou poste d'un autre : refusés
+    assert c.post("/api/shumaint/etat-poste", json={**corps, "signature": preuve_pro["signature"]}).status_code == 401
+    assert c.post("/api/shumaint/etat-poste", json={**corps, "empreinte_poste": POSTE_B}).status_code == 409
+    # Tableau de suivi : administrateur seulement, sans empreinte ni adresse IP
+    assert c.get("/api/admin/shumaint-postes", headers={"X-User": "client"}).status_code == 403
+    postes = c.get("/api/admin/shumaint-postes").json()["postes"]
+    assert len(postes) == 1 and postes[0]["client"] == "Clinique Test" and postes[0]["verdict"] == "critique" and postes[0]["libre_mini"] == 5
+    assert "empreinte" not in postes[0] and "ip" not in postes[0] and postes[0]["sauvegarde"]["reussie"] is False

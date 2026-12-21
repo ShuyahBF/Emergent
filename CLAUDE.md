@@ -454,3 +454,15 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Rien n'est écrit dans la base du client : collections `ressaisie_campagnes`, `ressaisie_pieces`, `ressaisie_codes`, `ressaisie_sessions`, `ressaisie_journal`. Chaque pièce garde qui l'a saisie / modifiée ; toute suppression reste lisible dans le journal.
 - Code : logique pure `backend/ressaisie_recus.py`, routes `backend/routes/ressaisie_recus.py`, calculs du site `frontend/src/lib/ressaisieRecus.js` (export CSV pour Excel). Tests : `backend/tests/test_ressaisie_recus_lot580.py`, `frontend/src/lib/ressaisieRecus.test.js`.
 - Reste à faire : Loois envoie lui-même la liste des jours sans facture, puis affiche les pièces ressaisies (marquées « ressaisie ») dans son historique.
+
+## Licences et codes d'activation de ShuMaint (lot 589, propriétaire 21/12/2026)
+- ShuMaint = logiciel Windows de maintenance des disques (dépôts `ShuyahBF/ShuMaint`, privé, et `ShuyahBF/ShuMaint-MAJ`, public : versions publiées). Ses fonctions s'ouvrent selon une FORMULE :
+  Basic (état, optimisation, sauvegarde), Pro (+ clonage, migration, partitions, clé USB de démarrage), Entreprise (+ cryptage, récupération, effacement) — répartition validée le 21/12/2026.
+- Paramètres → « 🛠️ ShuMaint — licences et codes d'activation » (`ShuMaintLicencesSection.jsx`, administrateur) : licence = client, formule, liée AU POSTE ou À LA CLÉ USB (ne change plus), nombre de places, échéance.
+  Code d'activation « XXXX-XXXX-XXXX » montré UNE fois et envoyé par WhatsApp (Liluvine : texte libre, sinon modèle d'authentification) ; seule son empreinte (HMAC) est gardée. Une licence ne se supprime pas : elle se désactive.
+- Routes publiques de ShuMaint : `POST /api/shumaint/activer` (code + empreintes → PREUVE signée), `POST /api/shumaint/renouveler` (preuve précédente → preuve fraîche, ou refus : désactivée, échue, poste libéré),
+  `GET /api/shumaint/cle-publique`. 10 codes faux par adresse IP en 15 minutes → 429. La preuve est un texte « clé=valeur » signé RSA 2048 / SHA-256 ; ShuMaint la vérifie avec la clé PUBLIQUE qu'il embarque
+  et revient au socle après 7 jours sans renouvellement (règle appliquée par ShuMaint).
+- CLÉ DE SIGNATURE : fabriquée par SAWALI au premier besoin, gardée CHIFFRÉE (Fernet dérivé de JWT_SECRET) dans `shumaint_reglages` ; jamais dans le dépôt. Une clé présente mais illisible (JWT_SECRET changé)
+  n'est JAMAIS remplacée en silence (503) : les ShuMaint déjà livrés n'auraient plus la bonne clé publique. Changer JWT_SECRET oblige donc à republier ShuMaint avec la nouvelle clé publique.
+- Code : logique pure `backend/shumaint_licences.py`, routes `backend/routes/shumaint_licences.py`, tests `backend/tests/test_shumaint_licences_lot589.py`. Collections `shumaint_licences`, `shumaint_reglages`.

@@ -283,3 +283,49 @@ def texte_alerte(client: str, machine: str, disques: List[Dict[str, Any]]) -> st
             lignes.append(f"• Disque {d['numero']} — {d['modele'] or 'modèle inconnu'} : {d['raisons'] or 'signes de défaillance'}.")
     lignes.append("Sauvegardez MAINTENANT les données de ce disque et prévoyez son remplacement.")
     return "\n".join(lignes)
+
+
+# ============================================================ lot 591 : tarifs des formules et des mises à niveau
+# Le propriétaire règle dans SAWALI le prix de chaque formule et de chaque passage d'une formule à une formule supérieure ;
+# ShuMaint les lit (route publique) et les affiche au-dessus de chaque formule. Un prix non renseigné reste ABSENT (None), jamais zéro.
+MISES_A_NIVEAU = ("basic>pro", "basic>entreprise", "pro>entreprise")
+PRIX_MAX = 100_000_000
+DEVISES = ("FCFA", "EUR", "USD")
+
+
+def _prix(valeur: Any) -> Optional[int]:
+    """Prix entier de 0 à PRIX_MAX ; vide, texte ou hors bornes = non renseigné."""
+    if valeur is None or valeur == "" or isinstance(valeur, bool):
+        return None
+    try:
+        n = int(valeur)
+    except (TypeError, ValueError):
+        return None
+    return n if 0 <= n <= PRIX_MAX else None
+
+
+def nettoyer_tarifs(brut: Any) -> Dict[str, Any]:
+    """Met des tarifs (reçus de l'écran ou relus en base) dans leur forme sûre : seules les formules et mises à niveau connues sont gardées."""
+    brut = brut if isinstance(brut, dict) else {}
+    formules_brutes = brut.get("formules") if isinstance(brut.get("formules"), dict) else {}
+    niveaux_bruts = brut.get("mises_a_niveau") if isinstance(brut.get("mises_a_niveau"), dict) else {}
+    formules: Dict[str, Any] = {}
+    for f in FORMULES:
+        fiche = formules_brutes.get(f) if isinstance(formules_brutes.get(f), dict) else {}
+        periode = fiche.get("periode") if fiche.get("periode") in DUREES_JOURS else "an"
+        formules[f] = {"prix": _prix(fiche.get("prix")), "periode": periode, "description": nettoyer_texte(fiche.get("description"), 200)}
+    devise = brut.get("devise") if brut.get("devise") in DEVISES else "FCFA"
+    return {"devise": devise, "formules": formules,
+            "mises_a_niveau": {cle: _prix(niveaux_bruts.get(cle)) for cle in MISES_A_NIVEAU},
+            "note": nettoyer_texte(brut.get("note"), 300)}
+
+
+def tarifs_coherents(tarifs: Dict[str, Any]) -> Optional[str]:
+    """Rend la raison d'un refus, ou None. Une formule supérieure ne peut pas coûter moins cher qu'une formule inférieure sur la même période."""
+    f = tarifs["formules"]
+    for bas, haut in (("basic", "pro"), ("pro", "entreprise"), ("basic", "entreprise")):
+        a, b = f[bas], f[haut]
+        if a["prix"] is not None and b["prix"] is not None and a["periode"] == b["periode"] and b["prix"] < a["prix"]:
+            return f"La formule {haut.capitalize()} ne peut pas coûter moins cher que la formule {bas.capitalize()} sur la même période."
+    return None
+

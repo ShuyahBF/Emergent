@@ -302,6 +302,12 @@ export default function ShuMaintLicencesSection() {
       {/* Lot 590 — suivi des postes : santé des disques, place libre, dernière sauvegarde */}
       <ShuMaintTarifsSection />
       <ShuMaintPostesSection />
+      {/* Lot 592 — information : le sondage réseau des postes Entreprise est interprété par l'IA (rien à régler ici) */}
+      <p className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600" data-testid="shumaint-sondage-reseau-info">
+        <b>Sondage Réseau (formule Entreprise)</b> : ShuMaint mesure la connexion du poste (carte, box, fournisseur d'accès, débits, chemin vers Internet)
+        et SAWALI en renvoie l'interprétation par l'IA : verdict, point d'étranglement, causes probables, actions à mener. Seuls des chiffres partent
+        vers l'IA (aucune adresse, aucun nom de réseau) ; 12 analyses par heure et par licence au plus. Les autres formules gardent le diagnostic local de ShuMaint.
+      </p>
     </div>
   );
 }

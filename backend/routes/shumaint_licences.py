@@ -15,7 +15,7 @@ import logging
 import secrets
 import time
 from datetime import datetime, timezone
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -127,6 +127,11 @@ async def _envoyer_code_whatsapp(db, numero: str, code: str, formule: str) -> bo
             except Exception as exc:  # noqa: BLE001
                 logger.warning("[shumaint] envoi du code WhatsApp : %s", type(exc).__name__)
     return False
+
+
+class TarifsShuMaint(BaseModel):
+    """Lot 591 — tarifs saisis dans l'écran ; le contenu est nettoyé par `SL.nettoyer_tarifs` (rien n'est cru tel quel)."""
+    tarifs: Dict[str, Any]
 
 
 def setup_shumaint_licences_routes(*, db, api, get_current_user,
@@ -305,6 +310,40 @@ def setup_shumaint_licences_routes(*, db, api, get_current_user,
             p["client"] = clients.get(p.get("licence"), "")
             p.pop("empreinte", None)
         return {"postes": postes}
+
+    # ============================================================ lot 591 : tarifs des formules et des mises à niveau
+    cache_tarifs = {"t": 0.0, "valeur": None}     # la route publique est lue par chaque ShuMaint : réponse gardée 60 s (règle 7)
+
+    async def tarifs_en_base() -> dict:
+        doc = await db.shumaint_reglages.find_one({"id": "tarifs"}, {"_id": 0})
+        return SL.nettoyer_tarifs((doc or {}).get("tarifs"))
+
+    @api.get("/shumaint/tarifs", tags=["ShuMaint"])
+    async def tarifs_publics():
+        """Route PUBLIQUE lue par ShuMaint : prix de chaque formule et de chaque mise à niveau. Aucune donnée de client."""
+        if cache_tarifs["valeur"] is None or time.time() - cache_tarifs["t"] > 60:
+            cache_tarifs["valeur"], cache_tarifs["t"] = await tarifs_en_base(), time.time()
+        return cache_tarifs["valeur"]
+
+    @api.get("/admin/shumaint-tarifs", tags=["ShuMaint"])
+    async def lire_tarifs(user: dict = Depends(get_current_user)):
+        admin(user)
+        doc = await db.shumaint_reglages.find_one({"id": "tarifs"}, {"_id": 0})
+        return {"tarifs": SL.nettoyer_tarifs((doc or {}).get("tarifs")), "modifie_le": (doc or {}).get("modifie_le"),
+                "periodes": list(SL.DUREES_JOURS), "devises": list(SL.DEVISES), "mises_a_niveau": list(SL.MISES_A_NIVEAU)}
+
+    @api.put("/admin/shumaint-tarifs", tags=["ShuMaint"])
+    async def ecrire_tarifs(d: TarifsShuMaint, user: dict = Depends(get_current_user)):
+        """Enregistre les tarifs. Ils sont visibles dans ShuMaint une minute plus tard au plus (cache de la route publique)."""
+        admin(user)
+        tarifs = SL.nettoyer_tarifs(d.tarifs)
+        refus = SL.tarifs_coherents(tarifs)
+        if refus:
+            raise HTTPException(status_code=422, detail=refus)
+        await db.shumaint_reglages.update_one({"id": "tarifs"}, {"$set": {"id": "tarifs", "tarifs": tarifs, "modifie_le": maintenant().isoformat(),
+                                                                         "modifie_par": str(user.get("email") or user.get("id") or "")[:120]}}, upsert=True)
+        cache_tarifs["valeur"] = None
+        return {"tarifs": tarifs}
 
     # ============================================================ routes de l'écran (administrateur)
     async def envoyer_en_fond(licence_id: str, telephone: str, code: str, formule: str) -> None:

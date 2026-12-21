@@ -230,3 +230,36 @@ def test_etat_poste_reserve_a_l_entreprise_et_alerte_une_seule_fois(monde):
     postes = c.get("/api/admin/shumaint-postes").json()["postes"]
     assert len(postes) == 1 and postes[0]["client"] == "Clinique Test" and postes[0]["verdict"] == "critique" and postes[0]["libre_mini"] == 5
     assert "empreinte" not in postes[0] and "ip" not in postes[0] and postes[0]["sauvegarde"]["reussie"] is False
+
+
+# ============================================================ lot 591 : tarifs des formules et des mises à niveau
+def test_tarifs_regles_par_l_administrateur_et_lus_par_shumaint(monde):
+    c, db, temps, envois = monde
+    # Rien de réglé : toutes les formules sont là, sans prix (jamais zéro)
+    vide = c.get("/api/shumaint/tarifs").json()
+    assert set(vide["formules"]) == {"basic", "pro", "entreprise"} and vide["formules"]["pro"]["prix"] is None and vide["devise"] == "FCFA"
+    # Un client ne règle pas les tarifs
+    assert c.put("/api/admin/shumaint-tarifs", json={"tarifs": {}}, headers={"X-User": "client"}).status_code == 403
+    assert c.get("/api/admin/shumaint-tarifs", headers={"X-User": "client"}).status_code == 403
+    corps = {"tarifs": {"devise": "FCFA", "note": "Prix TTC",
+                        "formules": {"basic": {"prix": 15000, "periode": "an"}, "pro": {"prix": 40000, "periode": "an", "description": "Clonage et partitions"},
+                                     "entreprise": {"prix": "90000", "periode": "an"}, "pirate": {"prix": 1}},
+                        "mises_a_niveau": {"basic>pro": 25000, "pro>entreprise": 50000, "pro>basic": 1}}}
+    r = c.put("/api/admin/shumaint-tarifs", json=corps)
+    assert r.status_code == 200, r.text
+    lu = c.get("/api/shumaint/tarifs").json()            # le cache est vidé à l'enregistrement
+    assert lu["formules"]["basic"]["prix"] == 15000 and lu["formules"]["entreprise"]["prix"] == 90000 and "pirate" not in lu["formules"]
+    assert lu["mises_a_niveau"] == {"basic>pro": 25000, "basic>entreprise": None, "pro>entreprise": 50000}
+    assert lu["formules"]["pro"]["description"] == "Clonage et partitions" and lu["note"] == "Prix TTC"
+    assert "modifie_par" not in lu and c.get("/api/admin/shumaint-tarifs").json()["modifie_le"]
+    # Une formule supérieure moins chère sur la même période est refusée, et rien n'est changé
+    corps["tarifs"]["formules"]["pro"]["prix"] = 10000
+    assert c.put("/api/admin/shumaint-tarifs", json=corps).status_code == 422
+    assert c.get("/api/shumaint/tarifs").json()["formules"]["pro"]["prix"] == 40000
+
+
+def test_un_prix_invalide_reste_absent():
+    t = SL.nettoyer_tarifs({"devise": "XXX", "formules": {"basic": {"prix": -5, "periode": "siecle"}, "pro": {"prix": True}, "entreprise": {"prix": 10 ** 12}}})
+    assert t["devise"] == "FCFA" and all(t["formules"][f]["prix"] is None for f in SL.FORMULES) and t["formules"]["basic"]["periode"] == "an"
+    assert SL.nettoyer_tarifs("n'importe quoi")["mises_a_niveau"] == {"basic>pro": None, "basic>entreprise": None, "pro>entreprise": None}
+

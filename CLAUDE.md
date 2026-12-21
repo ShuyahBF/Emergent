@@ -471,3 +471,9 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   reçoit santé des disques, place libre des volumes et dernière sauvegarde planifiée ; tout est NETTOYÉ et borné (`shumaint_licences.nettoyer_etat` : une mesure hors bornes reste absente, jamais zéro) ; collection `shumaint_postes`
   (index unique licence + empreinte ; licence « clé USB » = une fiche par machine). Un disque qui DEVIENT critique déclenche UNE alerte WhatsApp au numéro de la licence, en arrière-plan (texte libre : remis seulement dans la fenêtre
   de 24 h, sinon l'alerte reste visible à l'écran). Écran : même rubrique des Paramètres, tableau « Suivi Des Postes » (`ShuMaintPostesSection.jsx`, `GET /api/admin/shumaint-postes`, sans empreinte ni IP). Tests dans `tests/test_shumaint_licences_lot589.py`.
+
+- Lot 591 (21/12/2026) : TARIFS DE ShuMaint (propriétaire : « comme dans auRor, le coût des formules est défini dans SAWALI et affichable dans ShuMaint au-dessus de chaque formule »). Même rubrique des Paramètres,
+  bloc « Tarifs Des Formules Et Mises À Niveau » (`ShuMaintTarifsSection.jsx`) : devise, prix et période de chaque formule, phrase facultative, prix des trois mises à niveau (Basic → Pro, Basic → Entreprise, Pro → Entreprise).
+  Fiche `shumaint_reglages` (`id = "tarifs"`) ; `GET/PUT /api/admin/shumaint-tarifs` (administrateur) ; `GET /api/shumaint/tarifs` PUBLIQUE, gardée 60 s, lue par ShuMaint. Un prix non renseigné reste absent (jamais zéro) ;
+  une formule supérieure moins chère sur la même période est refusée (`shumaint_licences.nettoyer_tarifs` / `tarifs_coherents`). La mise à niveau d'un client = changer la formule de sa licence (déjà possible, lot 589).
+

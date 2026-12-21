@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "591", "date": "2026-12-21",
+        "titre": "🛠️ ShuMaint : tarifs des formules et des mises à niveau",
+        "description": "Réglez le prix de chaque formule (Basic, Pro, Entreprise) et de chaque passage à la formule supérieure : ShuMaint les affiche au-dessus de chaque formule, sur sa page Abonnement.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "590", "date": "2026-12-21",
         "titre": "🛠️ ShuMaint : suivi des postes et alerte « disque critique »",
         "description": "Les postes sous licence Entreprise transmettent la santé de leurs disques, la place libre et leur dernière sauvegarde : tableau de suivi du parc, et alerte WhatsApp au client quand un disque devient critique.",

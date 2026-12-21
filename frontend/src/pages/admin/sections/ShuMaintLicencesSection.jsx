@@ -14,6 +14,7 @@ import { useTri } from "@/lib/tri";
 import ThTri from "@/components/ThTri";
 import { EXEMPLE_NOM } from "@/lib/exemplesIdentite";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import ShuMaintTarifsSection from "@/pages/admin/sections/ShuMaintTarifsSection";   // lot 591 — tarifs des formules et des mises à niveau
 import ShuMaintPostesSection from "@/pages/admin/sections/ShuMaintPostesSection";   // lot 590 — suivi des postes (formule Entreprise)
 
 // Libellés des listes finies (règle 10 : listes déroulantes)
@@ -299,6 +300,7 @@ export default function ShuMaintLicencesSection() {
         </DialogContent>
       </Dialog>
       {/* Lot 590 — suivi des postes : santé des disques, place libre, dernière sauvegarde */}
+      <ShuMaintTarifsSection />
       <ShuMaintPostesSection />
     </div>
   );

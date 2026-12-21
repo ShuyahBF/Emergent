@@ -14,6 +14,7 @@ import { useTri } from "@/lib/tri";
 import ThTri from "@/components/ThTri";
 import { EXEMPLE_NOM } from "@/lib/exemplesIdentite";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import ShuMaintPostesSection from "@/pages/admin/sections/ShuMaintPostesSection";   // lot 590 — suivi des postes (formule Entreprise)
 
 // Libellés des listes finies (règle 10 : listes déroulantes)
 const FORMULES = { basic: "Basic", pro: "Pro", entreprise: "Entreprise" };
@@ -297,6 +298,8 @@ export default function ShuMaintLicencesSection() {
           <div className="flex justify-end"><button type="button" onClick={() => setFenetre(null)} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"><X className="h-4 w-4" aria-hidden="true" /> Fermer</button></div>
         </DialogContent>
       </Dialog>
+      {/* Lot 590 — suivi des postes : santé des disques, place libre, dernière sauvegarde */}
+      <ShuMaintPostesSection />
     </div>
   );
 }

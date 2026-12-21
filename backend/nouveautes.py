@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "590", "date": "2026-12-21",
+        "titre": "🛠️ ShuMaint : suivi des postes et alerte « disque critique »",
+        "description": "Les postes sous licence Entreprise transmettent la santé de leurs disques, la place libre et leur dernière sauvegarde : tableau de suivi du parc, et alerte WhatsApp au client quand un disque devient critique.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "589", "date": "2026-12-21",
         "titre": "🛠️ ShuMaint : licences et codes d'activation",
         "description": "Créez la licence d'un client (Basic, Pro ou Entreprise, liée au poste ou à la clé USB) : le code d'activation part par WhatsApp, ShuMaint reçoit une preuve signée et revient au socle si la licence est désactivée.",

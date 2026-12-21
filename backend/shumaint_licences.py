@@ -215,3 +215,71 @@ def fiche_publique(licence: Dict[str, Any], aujourdhui: date) -> Dict[str, Any]:
 def nettoyer_texte(valeur: Any, longueur: int) -> str:
     """Texte libre ramené à une ligne courte, sans caractère de contrôle."""
     return re.sub(r"[\x00-\x1f\x7f]", " ", str(valeur or "")).strip()[:longueur]
+
+
+# ============================================================ lot 590 : état des postes transmis par ShuMaint (formule Entreprise)
+VERDICTS = ("bon", "surveiller", "critique", "inconnu")
+_RANG = {"bon": 0, "inconnu": 1, "surveiller": 2, "critique": 3}
+DISQUES_MAX, VOLUMES_MAX = 40, 60          # un poste n'a pas plus de disques : au-delà, la liste est coupée
+
+
+def _entier(valeur: Any, mini: int, maxi: int) -> Optional[int]:
+    """Nombre entier borné, ou None si la valeur n'est pas un nombre (une mesure absente reste absente : jamais zéro)."""
+    if isinstance(valeur, bool) or not isinstance(valeur, (int, float)):
+        return None
+    return int(valeur) if mini <= valeur <= maxi else None
+
+
+def nettoyer_etat(disques: Any, volumes: Any, sauvegarde: Any) -> Dict[str, Any]:
+    """Ce que ShuMaint déclare de son poste, RAMENÉ à des valeurs sûres : rien de ce texte n'est cru ni exécuté, il est seulement affiché."""
+    d_propres: List[Dict[str, Any]] = []
+    for d in (disques if isinstance(disques, list) else [])[:DISQUES_MAX]:
+        if not isinstance(d, dict):
+            continue
+        verdict = d.get("verdict") if d.get("verdict") in VERDICTS else "inconnu"
+        d_propres.append({"numero": _entier(d.get("numero"), 0, 999) or 0, "modele": nettoyer_texte(d.get("modele"), 80),
+                          "type": nettoyer_texte(d.get("type"), 12), "bus": nettoyer_texte(d.get("bus"), 12),
+                          "taille": _entier(d.get("taille"), 0, 10 ** 16) or 0, "verdict": verdict,
+                          "raisons": nettoyer_texte(d.get("raisons"), 300), "temperature": _entier(d.get("temperature"), 1, 120),
+                          "heures": _entier(d.get("heures"), 0, 10 ** 7), "usure": _entier(d.get("usure"), 0, 100),
+                          "realloues": _entier(d.get("realloues"), 0, 10 ** 9)})
+    v_propres: List[Dict[str, Any]] = []
+    for v in (volumes if isinstance(volumes, list) else [])[:VOLUMES_MAX]:
+        if not isinstance(v, dict):
+            continue
+        lettre = nettoyer_texte(v.get("lettre"), 1).upper()
+        taille, libre = _entier(v.get("taille"), 1, 10 ** 16), _entier(v.get("libre"), 0, 10 ** 16)
+        if not ("A" <= lettre <= "Z") or taille is None:
+            continue
+        v_propres.append({"lettre": lettre, "nom": nettoyer_texte(v.get("nom"), 40), "taille": taille,
+                          "libre": min(libre, taille) if libre is not None else None})
+    s_propre = None
+    if isinstance(sauvegarde, dict) and re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$", str(sauvegarde.get("date") or "")):
+        s_propre = {"date": sauvegarde["date"], "nom": nettoyer_texte(sauvegarde.get("nom"), 40), "reussie": sauvegarde.get("reussie") is True}
+    return {"disques": d_propres, "volumes": v_propres, "sauvegarde": s_propre}
+
+
+def pire_verdict(disques: List[Dict[str, Any]]) -> str:
+    """Le plus grave des verdicts des disques du poste (« inconnu » s'il n'y a aucun disque)."""
+    return max((d.get("verdict", "inconnu") for d in disques), key=lambda v: _RANG.get(v, 1), default="inconnu")
+
+
+def libre_mini(volumes: List[Dict[str, Any]]) -> Optional[int]:
+    """Pourcentage de place libre du volume le PLUS rempli du poste (None si aucun volume mesuré)."""
+    parts = [round(v["libre"] * 100 / v["taille"]) for v in volumes if v.get("libre") is not None and v.get("taille")]
+    return min(parts) if parts else None
+
+
+def cles_critiques(disques: List[Dict[str, Any]]) -> List[str]:
+    """Identité des disques critiques (numéro + modèle) : sert à ne prévenir qu'UNE fois par disque qui se dégrade."""
+    return sorted(f"{d['numero']}:{d['modele']}" for d in disques if d.get("verdict") == "critique")
+
+
+def texte_alerte(client: str, machine: str, disques: List[Dict[str, Any]]) -> str:
+    """Message WhatsApp d'alerte : le poste, le disque, la raison, et ce qu'il faut faire. Aucune donnée du client n'y figure."""
+    lignes = [f"⚠️ ShuMaint — disque en état CRITIQUE sur le poste {machine or 'inconnu'}" + (f" ({client})" if client else "") + "."]
+    for d in disques:
+        if d.get("verdict") == "critique":
+            lignes.append(f"• Disque {d['numero']} — {d['modele'] or 'modèle inconnu'} : {d['raisons'] or 'signes de défaillance'}.")
+    lignes.append("Sauvegardez MAINTENANT les données de ce disque et prévoyez son remplacement.")
+    return "\n".join(lignes)

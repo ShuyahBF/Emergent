@@ -13,7 +13,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
+import os
 import time
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
@@ -129,6 +131,27 @@ async def _envoyer_code_whatsapp(db, numero: str, code: str, formule: str) -> bo
     return False
 
 
+class AnalyseReseau(BaseModel):
+    """Lot 592 — mesures du sondage réseau d'un poste (formule Entreprise) ; le contenu est nettoyé par `SL.nettoyer_mesures_reseau`."""
+    preuve: str = Field(max_length=2000)
+    signature: str = Field(max_length=1000)
+    empreinte_poste: str = Field(default="", max_length=64)
+    empreinte_cle: str = Field(default="", max_length=64)
+    machine: str = Field(default="", max_length=80)
+    version: str = Field(default="", max_length=20)
+    mesures: Dict[str, Any]
+
+
+async def _interpreter_par_ia(texte: str) -> str:
+    """Appel de l'IA (Claude) avec le prompt du sondage réseau. Lève RuntimeError si la clé du serveur est absente."""
+    from ia_client import LlmChat, UserMessage, cle_ia
+    if not cle_ia("anthropic"):
+        raise RuntimeError("cle_absente")
+    chat = LlmChat(api_key="", session_id=f"shumaint-reseau-{uuid.uuid4().hex[:8]}", system_message=SL.PROMPT_RESEAU)
+    chat = chat.with_model("anthropic", os.environ.get("SHUMAINT_IA_MODELE") or "claude-sonnet-5").with_params(max_tokens=900)
+    return str(await chat.send_message(UserMessage(text=texte)))
+
+
 class TarifsShuMaint(BaseModel):
     """Lot 591 — tarifs saisis dans l'écran ; le contenu est nettoyé par `SL.nettoyer_tarifs` (rien n'est cru tel quel)."""
     tarifs: Dict[str, Any]
@@ -137,6 +160,7 @@ class TarifsShuMaint(BaseModel):
 def setup_shumaint_licences_routes(*, db, api, get_current_user,
                                    envoyer_code: Optional[Callable] = None,
                                    envoyer_alerte: Optional[Callable] = None,
+                                   interpreter_reseau: Optional[Callable] = None,
                                    horloge: Optional[Callable[[], datetime]] = None) -> None:
     """Branche les routes. `envoyer_code` et `horloge` ne servent qu'aux tests (faux envoi WhatsApp, date choisie)."""
     maintenant = horloge or (lambda: datetime.now(timezone.utc))
@@ -310,6 +334,46 @@ def setup_shumaint_licences_routes(*, db, api, get_current_user,
             p["client"] = clients.get(p.get("licence"), "")
             p.pop("empreinte", None)
         return {"postes": postes}
+
+    # ============================================================ lot 592 : sondage réseau interprété par l'IA (formule Entreprise)
+    interpreter = interpreter_reseau or _interpreter_par_ia
+    analyses: Dict[str, List[float]] = {}       # heures des analyses par licence (mémoire du serveur) : plafond par heure
+
+    @api.post("/shumaint/analyse-reseau", tags=["ShuMaint"])
+    async def analyse_reseau(d: AnalyseReseau):
+        """ShuMaint (formule Entreprise) envoie les mesures de son sondage réseau ; l'IA en donne l'interprétation.
+        Mêmes contrôles que le suivi des postes : preuve signée par nous, bon poste, licence active, formule Entreprise."""
+        champs = SL.lire_preuve(d.preuve)
+        if not champs or not SL.signature_valide(d.preuve, d.signature, await cle()):
+            raise HTTPException(status_code=401, detail="Preuve d'abonnement refusée.")
+        actuelle = d.empreinte_cle if champs["mode"] == "cle" else d.empreinte_poste
+        if actuelle != champs["empreinte"]:
+            raise HTTPException(status_code=409, detail={"code": "autre_support", "message": "Cette preuve appartient à un autre poste ou à une autre clé USB."})
+        licence = await db.shumaint_licences.find_one({"id": champs["licence"]}, {"_id": 0})
+        if not licence or not any(a.get("empreinte") == actuelle for a in (licence.get("activations") or [])):
+            raise HTTPException(status_code=409, detail={"code": "liberee", "message": "Ce poste n'est plus rattaché à la licence."})
+        if SL.etat_licence(licence, maintenant().date()) != "active":
+            raise HTTPException(status_code=409, detail={"code": "inactive", "message": "Cette licence n'est plus active."})
+        if licence.get("formule") != "entreprise":
+            raise HTTPException(status_code=403, detail="L'interprétation du sondage réseau fait partie de la formule Entreprise.")
+        propre = SL.nettoyer_mesures_reseau(d.mesures)
+        if not SL.mesures_suffisantes(propre):
+            raise HTTPException(status_code=422, detail="Aucune mesure exploitable : relancez le sondage réseau.")
+        # Plafond par licence : l'IA a un coût, et un poste n'a pas besoin de douze analyses par heure
+        limite = time.time() - 3600
+        faites = [t for t in analyses.get(licence["id"], []) if t > limite]
+        if len(faites) >= SL.ANALYSES_PAR_HEURE:
+            raise HTTPException(status_code=429, detail="Trop d'analyses demandées pour cette licence : réessayez dans une heure.")
+        analyses[licence["id"]] = faites + [time.time()]
+        try:
+            texte = await asyncio.wait_for(interpreter(SL.texte_mesures_reseau(propre)), timeout=70)
+        except asyncio.TimeoutError:
+            raise HTTPException(status_code=504, detail="L'interprétation a pris trop de temps : réessayez.")
+        except Exception as exc:  # noqa: BLE001 — clé absente, service de l'IA en panne : le sondage local reste valable
+            logger.warning("[shumaint] interprétation réseau : %s", type(exc).__name__)
+            raise HTTPException(status_code=503, detail="L'interprétation par l'IA est indisponible pour le moment. Les mesures et les constats de ShuMaint restent valables.")
+        logger.info("[shumaint] sondage réseau interprété pour la licence %s", licence["id"])
+        return {"interpretation": str(texte or "").strip()[:4000]}
 
     # ============================================================ lot 591 : tarifs des formules et des mises à niveau
     cache_tarifs = {"t": 0.0, "valeur": None}     # la route publique est lue par chaque ShuMaint : réponse gardée 60 s (règle 7)

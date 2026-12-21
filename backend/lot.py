@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "591"
-LOT_LIBELLE = "ShuMaint : tarifs des formules et des mises à niveau, réglés dans SAWALI et affichés dans ShuMaint"
+LOT = "592"
+LOT_LIBELLE = "ShuMaint : sondage réseau des postes Entreprise interprété par l'IA (verdict, point d'étranglement, actions)"

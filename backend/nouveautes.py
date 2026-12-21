@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "592", "date": "2026-12-21",
+        "titre": "🛠️ ShuMaint : sondage réseau interprété par l'IA",
+        "description": "Les postes sous licence Entreprise envoient les mesures de leur sondage réseau (débits, pertes, chemin vers Internet) : SAWALI en renvoie le verdict, le point d'étranglement et les actions à mener.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "591", "date": "2026-12-21",
         "titre": "🛠️ ShuMaint : tarifs des formules et des mises à niveau",
         "description": "Réglez le prix de chaque formule (Basic, Pro, Entreprise) et de chaque passage à la formule supérieure : ShuMaint les affiche au-dessus de chaque formule, sur sa page Abonnement.",

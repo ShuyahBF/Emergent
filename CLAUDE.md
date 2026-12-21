@@ -477,3 +477,8 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   Fiche `shumaint_reglages` (`id = "tarifs"`) ; `GET/PUT /api/admin/shumaint-tarifs` (administrateur) ; `GET /api/shumaint/tarifs` PUBLIQUE, gardée 60 s, lue par ShuMaint. Un prix non renseigné reste absent (jamais zéro) ;
   une formule supérieure moins chère sur la même période est refusée (`shumaint_licences.nettoyer_tarifs` / `tarifs_coherents`). La mise à niveau d'un client = changer la formule de sa licence (déjà possible, lot 589).
 
+- Lot 592 (21/12/2026) : SONDAGE RÉSEAU DE ShuMaint INTERPRÉTÉ PAR L'IA (propriétaire : « les résultats d'analyse sont soumis automatiquement à Claude… disponible que pour la formule Entreprise »).
+  `POST /api/shumaint/analyse-reseau` (publique, mêmes contrôles que `/shumaint/etat-poste` : preuve SIGNÉE, bon poste, licence active ; 403 hors formule Entreprise) reçoit les mesures (carte, pings passerelle / DNS / Internet,
+  débits, sauts, trafic de fond, logiciels les plus connectés, constats locaux), les NETTOIE (`shumaint_licences.nettoyer_mesures_reseau` : nombres bornés, libellés courts, jamais une adresse IP ni un texte libre long),
+  en fait un texte (`texte_mesures_reseau`) et le soumet à l'IA (`PROMPT_RESEAU` : VERDICT, POINT D'ÉTRANGLEMENT, CAUSES PROBABLES, À FAIRE ; modèle `SHUMAINT_IA_MODELE`, défaut `claude-sonnet-5`). 12 analyses par heure et par licence
+  (mémoire du serveur), 422 sans mesure exploitable, 503 si l'IA est indisponible (le diagnostic local de ShuMaint reste valable), 70 s au plus. Rien n'est gardé en base. Tests : `tests/test_shumaint_licences_lot589.py`.

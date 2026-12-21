@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "589", "date": "2026-12-21",
+        "titre": "🛠️ ShuMaint : licences et codes d'activation",
+        "description": "Créez la licence d'un client (Basic, Pro ou Entreprise, liée au poste ou à la clé USB) : le code d'activation part par WhatsApp, ShuMaint reçoit une preuve signée et revient au socle si la licence est désactivée.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "588", "date": "2026-12-19",
         "titre": "📱 Loois Mobile 1.25.2 : retour depuis le lecteur PDF",
         "description": "La flèche de retour du lecteur PDF ou du partage d'un reçu ramène à Loois mobile, et non plus à l'application récente précédente.",

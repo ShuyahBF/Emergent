@@ -134,6 +134,7 @@ import IndexMongoSection from "@/pages/admin/sections/IndexMongoSection";   // l
 import AnnonceursPlateformesSection from "@/pages/admin/sections/AnnonceursPlateformesSection";   // lot 235 — annonceurs des plateformes
 import FormulesPlateformesSection from "@/pages/admin/sections/FormulesPlateformesSection";   // lot 227 — formules et parrainage des plateformes
 import PispiSection from "@/pages/admin/sections/PispiSection";  // lot 57.8 — encaissement PI-SPI
+import ShuMaintLicencesSection from "@/pages/admin/sections/ShuMaintLicencesSection";   // lot 589 — licences et codes d'activation de ShuMaint
 import JournalVoirEnTantQueSection from "@/pages/admin/sections/JournalVoirEnTantQueSection";   // lot 44
 import { BandeauVersion } from "@/components/EtatConnexion";   // lot 57.2 — version détaillée
 import INDEX_PARAMETRES from "@/pages/admin/settingsIndex.json";   // lot 203 : index de recherche en texte intégral
@@ -195,6 +196,7 @@ const NEW_LOTS = {
   "🛰️ Équipements — découverte du réseau": "80",   // lot 80 : menu Équipements et découverte du réseau par Loois
   "📸 Captures d'écran annotées dans les suivis": "465",   // lot 465 : collage, annotation et insertion dans le suivi
   "📊 Volumétrie des tables HFSQL — cache Atlas": "482",   // lot 482 : comptages en lecture seule pour dimensionner le cache Atlas
+  "🛠️ ShuMaint — licences et codes d'activation": "589",   // lot 589 : formules Basic / Pro / Entreprise, licence au poste ou à la clé USB
   "📱 Appareils Android — Loois mobile": "588",   // lot 587 : logo de la clinique ; lot 586 : en-tête et signature du DG (AutresParamètresDOC) ; lot 583 : documents préparés en arrière-plan par SAWALI ; lot 582 : documents de caisse (Excel / PDF) sur une période ; lot 468 : registre ; 501 : choix de la zone ; 502 : paramétrage par le super-administrateur ; 503 : liste partagée, 5 adresses locales
   "⏱️ Performance du serveur — mémoire et appels lents": "463",   // lot 463 : jauge de mémoire, alerte WhatsApp, appels les plus lents
   "📶 Sonde réseau — débit et stabilité de la connexion": "470",   // lot 470 : mesures de latence, perte, débit et vidéo toutes les 15 min, rapport HTML à partager
@@ -280,6 +282,7 @@ const NEW_SECTIONS = {
   "🛰️ Équipements — découverte du réseau": "2026-10-08",   // lot 80
   "📸 Captures d'écran annotées dans les suivis": "2026-11-26",   // lot 465
   "📊 Volumétrie des tables HFSQL — cache Atlas": "2026-11-27",   // lot 482
+  "🛠️ ShuMaint — licences et codes d'activation": "2026-12-21",   // lot 589
   "📱 Appareils Android — Loois mobile": "2026-12-18",   // lot 583, 582 ; lot 468, lot 501
   "⏱️ Performance du serveur — mémoire et appels lents": "2026-11-26",   // lot 463
   "📶 Sonde réseau — débit et stabilité de la connexion": "2026-11-26",   // lot 470
@@ -380,6 +383,7 @@ const NEW_DESCRIPTIONS = {
   "🤖📞 Liluvine décroche les appels WhatsApp": "Le résumé d'appel connaît l'appelant (nom, société, numéro) et n'invente rien au-delà de ce qui a été dit (lot 125).",
   "📸 Captures d'écran annotées dans les suivis": "Collez une capture d'écran (Ctrl + V) dans le contenu d'un suivi : flèche, cadre, ovale, crayon, surligneur, texte, masquage, puis insertion avant l'enregistrement (lot 465).",
   "📊 Volumétrie des tables HFSQL — cache Atlas": "Comptes en lecture seule, chez un client en ligne, des lignes des tables Biolog, Aizenta et e-Kol (total et derniers jours) et taille estimée d'un cache Atlas, avec totaux et export CSV (lot 482).",
+  "🛠️ ShuMaint — licences et codes d'activation": "Licences du logiciel Windows ShuMaint (maintenance des disques) : formule Basic, Pro ou Entreprise, liée au poste ou à la clé USB, code d'activation envoyé par WhatsApp (Liluvine), postes activés, échéance, désactivation (lot 589).",
   "📱 Appareils Android — Loois mobile": "Téléphones et tablettes de l'application Loois mobile : identifiant, utilisateur, adresse IP vue par le serveur, état de l'accès (Autorisé / Interdit), zone de lancement et base de données (lot 468) ; zones au choix au lancement pour un téléphone de super-administrateur (lot 501) ; paramétrage réservé au super-administrateur, zone par application, réglages réseau (lot 502) ; liste partagée des zones au choix, 5 adresses du serveur local (lot 503).",
   "⏱️ Performance du serveur — mémoire et appels lents": "Jauge de la mémoire du serveur (mesure toutes les heures, alerte WhatsApp au-delà du seuil) et classement des appels les plus lents par route : moyenne, 5 derniers, dernier, maximum (lot 463).",
   "📶 Sonde réseau — débit et stabilité de la connexion": "Page à laisser ouverte sur le PC branché à la box : mesure la latence, la perte, les connexions HTTPS, les débits et la lecture vidéo vers Cloudflare, courbes dans le temps, rapport HTML à partager avec l'opérateur et export CSV (lot 470).",
@@ -1169,6 +1173,11 @@ export default function AdminSettings() {
         <Cadre title="📱 Appareils Android — Loois mobile">
           <AppareilsAndroidSection />
         </Cadre>
+      </Filterable>
+
+      {/* Lot 589 — licences et codes d'activation de ShuMaint (logiciel Windows de maintenance des disques) */}
+      <Filterable title="🛠️ ShuMaint — licences et codes d'activation" anchorId="s-shumaint-licences" category="modules">
+        <ShuMaintLicencesSection />
       </Filterable>
 
       {/* Lot 463 — mémoire du serveur (jauge, mesure horaire, alerte WhatsApp) et appels les plus lents (règle 7) */}

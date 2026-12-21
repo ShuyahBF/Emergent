@@ -1712,3 +1712,6 @@ _setup_centre_formation(db=db, api=api, get_current_user=get_current_user)
 # Lot 580 — ressaisie des reçus et factures perdus (lien signé /ressaisie/<jeton>, code WhatsApp, numéros autorisés)
 from routes.ressaisie_recus import setup_ressaisie_recus_routes as _setup_ressaisie_recus  # noqa: E402
 _setup_ressaisie_recus(db=db, api=api, get_current_user=get_current_user)
+# Lot 589 — licences et codes d'activation de ShuMaint (logiciel Windows de maintenance des disques) : activation publique, preuve signée
+from routes.shumaint_licences import setup_shumaint_licences_routes as _setup_shumaint_licences  # noqa: E402
+_setup_shumaint_licences(db=db, api=api, get_current_user=get_current_user)

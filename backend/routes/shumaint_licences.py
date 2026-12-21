@@ -1,0 +1,311 @@
+# routes/shumaint_licences.py — Lot 589 : licences et codes d'activation de ShuMaint (voir backend/shumaint_licences.py pour les règles).
+#
+# Routes de ShuMaint (PUBLIQUES, sans compte : le logiciel n'a pas de session) :
+#   GET  /api/shumaint/cle-publique   → partie publique de la clé de signature (embarquée dans ShuMaint) ;
+#   POST /api/shumaint/activer        → code d'activation + empreintes → preuve signée ;
+#   POST /api/shumaint/renouveler     → preuve précédente → preuve fraîche (ou refus : licence révoquée, échue, poste libéré).
+# Routes de l'écran (Paramètres → « 🛠️ ShuMaint — licences et codes d'activation », administrateur) : /api/admin/shumaint-licences…
+# Collections : shumaint_licences (une fiche par licence), shumaint_reglages (clé de signature chiffrée).
+# SÉCURITÉ : le code n'est jamais gardé (empreinte seule) ni journalisé ; 10 codes faux par adresse IP en 15 minutes → 429 ;
+# l'envoi WhatsApp part en ARRIÈRE-PLAN (règle 7) ; une licence ne se supprime pas (révocation).
+from __future__ import annotations
+
+import asyncio
+import logging
+import secrets
+import time
+from datetime import datetime, timezone
+from typing import Callable, Dict, List, Optional
+
+from fastapi import Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+import shumaint_licences as SL
+
+logger = logging.getLogger("sawali.shumaint")
+
+
+# Modèles au NIVEAU DU MODULE (FastAPI ne retrouve pas ceux déclarés dans une fonction)
+class DemandeActivation(BaseModel):
+    code: str = Field(max_length=40)
+    empreinte_poste: str = Field(default="", max_length=64)
+    empreinte_cle: str = Field(default="", max_length=64)
+    machine: str = Field(default="", max_length=80)
+    version: str = Field(default="", max_length=20)
+
+
+class DemandeRenouvellement(BaseModel):
+    preuve: str = Field(max_length=2000)
+    signature: str = Field(max_length=1000)
+    empreinte_poste: str = Field(default="", max_length=64)
+    empreinte_cle: str = Field(default="", max_length=64)
+    machine: str = Field(default="", max_length=80)
+    version: str = Field(default="", max_length=20)
+
+
+class NouvelleLicence(BaseModel):
+    client: str = Field(min_length=1, max_length=100)
+    telephone: str = Field(default="", max_length=20)
+    formule: str = Field(pattern="^(basic|pro|entreprise)$")
+    mode: str = Field(pattern="^(poste|cle)$")
+    postes_max: int = Field(default=1, ge=1, le=SL.POSTES_MAX)
+    duree: str = Field(default="an", pattern="^(mois|trimestre|semestre|an)$")
+    note: str = Field(default="", max_length=300)
+
+
+class ModificationLicence(BaseModel):
+    client: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    telephone: Optional[str] = Field(default=None, max_length=20)
+    formule: Optional[str] = Field(default=None, pattern="^(basic|pro|entreprise)$")
+    postes_max: Optional[int] = Field(default=None, ge=1, le=SL.POSTES_MAX)
+    echeance: Optional[str] = Field(default=None, max_length=10)
+    statut: Optional[str] = Field(default=None, pattern="^(active|revoquee)$")
+    note: Optional[str] = Field(default=None, max_length=300)
+
+
+async def _envoyer_code_whatsapp(db, numero: str, code: str, formule: str) -> bool:
+    """Code envoyé par la ligne WhatsApp de SAWALI (Liluvine) : modèle « authentification » des Paramètres, sinon texte libre
+    (remis seulement si le client a écrit à Liluvine dans les 24 h). Un numéro en liste noire ne reçoit rien."""
+    import httpx
+    import liste_noire_wa
+    if await liste_noire_wa.est_bloque(db, numero):
+        return False
+    s = await db.settings.find_one({"_id": "global"}) or {}
+    jeton, ligne = s.get("wa_access_token") or "", s.get("wa_phone_number_id") or ""
+    if not jeton or not ligne:
+        return False
+    url, entetes = f"https://graph.facebook.com/v21.0/{ligne}/messages", {"Authorization": f"Bearer {jeton}"}
+    essais: List[dict] = [{"messaging_product": "whatsapp", "to": numero, "type": "text", "text": {"body":
+        f"ShuMaint — votre code d'activation (formule {formule.capitalize()}) : {code}\n"
+        "Dans ShuMaint : menu « Abonnement », saisissez ce code puis « Activer ». Ne le communiquez à personne."}}]
+    modele, langue = (s.get("wa_otp_template") or "").strip(), (s.get("wa_otp_template_lang") or "fr").strip() or "fr"
+    if modele:
+        corps = [{"type": "body", "parameters": [{"type": "text", "text": code}]}]
+        bouton = {"type": "button", "sub_type": "url", "index": "0", "parameters": [{"type": "text", "text": code}]}
+        base = {"messaging_product": "whatsapp", "to": numero, "type": "template"}
+        essais.append({**base, "template": {"name": modele, "language": {"code": langue}, "components": corps + [bouton]}})
+        essais.append({**base, "template": {"name": modele, "language": {"code": langue}, "components": corps}})
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        for corps_envoi in essais:
+            try:
+                if (await client.post(url, json=corps_envoi, headers=entetes)).status_code == 200:
+                    return True
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[shumaint] envoi du code WhatsApp : %s", type(exc).__name__)
+    return False
+
+
+def setup_shumaint_licences_routes(*, db, api, get_current_user,
+                                   envoyer_code: Optional[Callable] = None,
+                                   horloge: Optional[Callable[[], datetime]] = None) -> None:
+    """Branche les routes. `envoyer_code` et `horloge` ne servent qu'aux tests (faux envoi WhatsApp, date choisie)."""
+    maintenant = horloge or (lambda: datetime.now(timezone.utc))
+    envoyer = envoyer_code or (lambda numero, code, formule: _envoyer_code_whatsapp(db, numero, code, formule))
+    echecs: Dict[str, List[float]] = {}          # codes faux par adresse IP (mémoire du serveur)
+    etat = {"cle": None}                          # clé de signature gardée en mémoire après la première lecture
+    verrou_cle = asyncio.Lock()
+
+    async def index_prets() -> None:
+        """Index créés au premier besoin (une seule fois) : une licence par identifiant, un code par licence (règle 7)."""
+        if etat.get("index"):
+            return
+        etat["index"] = True
+        try:
+            await asyncio.gather(db.shumaint_licences.create_index("id", unique=True, name="ux_shumaint_id"),
+                                 db.shumaint_licences.create_index("code_h", unique=True, name="ux_shumaint_code"))
+        except Exception as exc:  # noqa: BLE001 — un index déjà là ou refusé ne bloque jamais une activation
+            logger.warning("[shumaint] index : %s", type(exc).__name__)
+
+    def admin(user: dict) -> None:
+        if user.get("role") not in ("admin", "super_admin"):
+            raise HTTPException(status_code=403, detail="Réservé aux administrateurs")
+
+    def ip_de(request: Request) -> str:
+        transmis = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        return (transmis or (request.client.host if request.client else "") or "")[:60]
+
+    def trop_d_echecs(ip: str) -> bool:
+        limite = time.time() - SL.FENETRE_ESSAIS_MIN * 60
+        echecs[ip] = [t for t in echecs.get(ip, []) if t > limite]
+        return len(echecs[ip]) >= SL.ESSAIS_MAX
+
+    async def cle():
+        """Clé de signature : lue en base, ou FABRIQUÉE au premier besoin (une seule fois, sous verrou)."""
+        if etat["cle"] is not None:
+            return etat["cle"]
+        async with verrou_cle:
+            if etat["cle"] is None:
+                doc = await db.shumaint_reglages.find_one({"id": "cle"}, {"_id": 0})
+                lue = SL.lire_cle((doc or {}).get("cle_chiffree"))
+                if lue is None:
+                    if doc and doc.get("cle_chiffree"):
+                        # Clé présente mais illisible : on ne la remplace JAMAIS en silence (les ShuMaint déjà livrés n'auraient plus la bonne clé publique)
+                        raise HTTPException(status_code=503, detail="Clé de signature ShuMaint illisible (secret du serveur modifié)")
+                    chiffree = SL.generer_cle_chiffree()
+                    await db.shumaint_reglages.update_one({"id": "cle"}, {"$setOnInsert": {"id": "cle", "cle_chiffree": chiffree,
+                                                          "cree_le": maintenant().isoformat()}}, upsert=True)
+                    doc = await db.shumaint_reglages.find_one({"id": "cle"}, {"_id": 0})
+                    lue = SL.lire_cle(doc.get("cle_chiffree"))
+                etat["cle"] = lue
+        return etat["cle"]
+
+    async def preuve_pour(licence: dict, empreinte: str) -> dict:
+        texte = SL.texte_preuve(licence=licence["id"], formule=licence["formule"], mode=licence["mode"], empreinte=empreinte,
+                                echeance=licence["echeance"], emise=maintenant())
+        return {"preuve": texte, "signature": SL.signer(texte, await cle()), "formule": licence["formule"],
+                "mode": licence["mode"], "echeance": licence["echeance"]}
+
+    async def noter_activation(licence: dict, empreinte: str, d, ip: str) -> None:
+        activations = SL.activation_maj(licence.get("activations") or [], empreinte=empreinte, machine=SL.nettoyer_texte(d.machine, 60),
+                                        version=SL.nettoyer_texte(d.version, 20), ip=ip, maintenant=maintenant())
+        await db.shumaint_licences.update_one({"id": licence["id"]}, {"$set": {"activations": activations}})
+
+    # ============================================================ routes de ShuMaint (publiques)
+    @api.get("/shumaint/cle-publique", tags=["ShuMaint"])
+    async def lire_cle_publique():
+        """Partie PUBLIQUE de la clé de signature : sans danger à publier, c'est elle que ShuMaint embarque."""
+        return SL.cle_publique(await cle())
+
+    @api.post("/shumaint/activer", tags=["ShuMaint"])
+    async def activer(d: DemandeActivation, request: Request):
+        await index_prets()
+        ip = ip_de(request)
+        if trop_d_echecs(ip):
+            raise HTTPException(status_code=429, detail=f"Trop d'essais depuis ce poste : réessayez dans {SL.FENETRE_ESSAIS_MIN} minutes.")
+        code = SL.normaliser_code(d.code)
+        licence = await db.shumaint_licences.find_one({"code_h": SL.empreinte_code(code)}, {"_id": 0}) if code else None
+        if not licence:
+            echecs.setdefault(ip, []).append(time.time())
+            raise HTTPException(status_code=404, detail="Code d'activation inconnu. Vérifiez la saisie (12 caractères).")
+        empreinte, erreur, message = SL.decider_activation(licence, empreinte_poste=d.empreinte_poste, empreinte_cle=d.empreinte_cle,
+                                                           aujourdhui=maintenant().date())
+        if empreinte is None:
+            raise HTTPException(status_code=409, detail={"code": erreur, "message": message})
+        await noter_activation(licence, empreinte, d, ip)
+        logger.info("[shumaint] activation de la licence %s (%s, %s)", licence["id"], licence["formule"], licence["mode"])
+        return await preuve_pour(licence, empreinte)
+
+    @api.post("/shumaint/renouveler", tags=["ShuMaint"])
+    async def renouveler(d: DemandeRenouvellement, request: Request):
+        """ShuMaint présente sa preuve précédente (signée par nous) : on rend une preuve fraîche si la licence tient toujours."""
+        champs = SL.lire_preuve(d.preuve)
+        if not champs or not SL.signature_valide(d.preuve, d.signature, await cle()):
+            raise HTTPException(status_code=401, detail="Preuve d'abonnement refusée.")
+        # Le poste (ou la clé) qui demande doit être celui de la preuve
+        actuelle = d.empreinte_cle if champs["mode"] == "cle" else d.empreinte_poste
+        if actuelle != champs["empreinte"]:
+            raise HTTPException(status_code=409, detail={"code": "autre_support", "message": "Cette preuve appartient à un autre poste ou à une autre clé USB."})
+        licence = await db.shumaint_licences.find_one({"id": champs["licence"]}, {"_id": 0})
+        if not licence or not any(a.get("empreinte") == actuelle for a in (licence.get("activations") or [])):
+            raise HTTPException(status_code=409, detail={"code": "liberee", "message": "Ce poste n'est plus rattaché à la licence. Saisissez de nouveau un code d'activation."})
+        etat_l = SL.etat_licence(licence, maintenant().date())
+        if etat_l != "active":
+            message = "Cette licence a été désactivée." if etat_l == "revoquee" else f"Cette licence est arrivée à échéance le {licence.get('echeance')}."
+            raise HTTPException(status_code=409, detail={"code": etat_l, "message": message})
+        await noter_activation(licence, actuelle, d, ip_de(request))
+        return await preuve_pour(licence, actuelle)
+
+    # ============================================================ routes de l'écran (administrateur)
+    async def envoyer_en_fond(licence_id: str, telephone: str, code: str, formule: str) -> None:
+        """Envoi WhatsApp en arrière-plan : le résultat est rangé sur la fiche (jamais le code)."""
+        try:
+            ok = bool(await envoyer(telephone, code, formule))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[shumaint] envoi du code : %s", type(exc).__name__)
+            ok = False
+        await db.shumaint_licences.update_one({"id": licence_id}, {"$set": {"envoi": "envoye" if ok else "echec"}})
+
+    def numero_whatsapp(saisie: str) -> str:
+        """Numéro en chiffres ; 8 chiffres = Burkina Faso (226 ajouté). Vide si la saisie n'est pas un numéro."""
+        chiffres = "".join(c for c in str(saisie or "") if c.isdigit())
+        if len(chiffres) == 8:
+            chiffres = "226" + chiffres
+        return chiffres if 10 <= len(chiffres) <= 15 else ""
+
+    async def liste() -> dict:
+        jour = maintenant().date()
+        lignes = [SL.fiche_publique(l, jour) async for l in db.shumaint_licences.find({}, {"_id": 0}).sort("cree_le", -1)]
+        return {"licences": lignes, "formules": list(SL.FORMULES), "modes": list(SL.MODES), "durees": list(SL.DUREES_JOURS)}
+
+    @api.get("/admin/shumaint-licences", tags=["ShuMaint"])
+    async def lire(user: dict = Depends(get_current_user)):
+        admin(user)
+        return await liste()
+
+    @api.post("/admin/shumaint-licences", tags=["ShuMaint"])
+    async def creer(d: NouvelleLicence, user: dict = Depends(get_current_user)):
+        """Crée la licence et rend le code d'activation UNE SEULE FOIS ; envoi au client par WhatsApp si un numéro est donné."""
+        admin(user)
+        await index_prets()
+        telephone = numero_whatsapp(d.telephone)
+        if d.telephone.strip() and not telephone:
+            raise HTTPException(status_code=422, detail="Numéro WhatsApp invalide (8 chiffres au Burkina Faso, ou numéro complet avec l'indicatif).")
+        code = SL.generer_code()
+        licence = {"id": "SML-" + secrets.token_hex(5).upper(), "client": SL.nettoyer_texte(d.client, 100), "telephone": telephone,
+                   "formule": d.formule, "mode": d.mode, "postes_max": d.postes_max, "echeance": SL.echeance_depuis(d.duree, maintenant().date()),
+                   "statut": "active", "code_h": SL.empreinte_code(code), "code_masque": SL.code_masque(code), "activations": [],
+                   "note": SL.nettoyer_texte(d.note, 300), "envoi": "en_cours" if telephone else "sans_numero",
+                   "cree_le": maintenant().isoformat(), "cree_par": user.get("email") or user.get("name") or user.get("id")}
+        await db.shumaint_licences.insert_one(dict(licence))
+        if telephone:
+            asyncio.create_task(envoyer_en_fond(licence["id"], telephone, code, d.formule))
+        return {"code": code, "licence": SL.fiche_publique(licence, maintenant().date())}
+
+    @api.post("/admin/shumaint-licences/{licence_id}/nouveau-code", tags=["ShuMaint"])
+    async def nouveau_code(licence_id: str, user: dict = Depends(get_current_user)):
+        """Remplace le code d'activation (l'ancien cesse de fonctionner ; les postes déjà activés ne sont pas touchés)."""
+        admin(user)
+        licence = await db.shumaint_licences.find_one({"id": licence_id}, {"_id": 0})
+        if not licence:
+            raise HTTPException(status_code=404, detail="Licence introuvable")
+        code = SL.generer_code()
+        telephone = licence.get("telephone") or ""
+        await db.shumaint_licences.update_one({"id": licence_id}, {"$set": {"code_h": SL.empreinte_code(code), "code_masque": SL.code_masque(code),
+                                                                             "envoi": "en_cours" if telephone else "sans_numero"}})
+        if telephone:
+            asyncio.create_task(envoyer_en_fond(licence_id, telephone, code, licence["formule"]))
+        return {"code": code, "licence": SL.fiche_publique(await db.shumaint_licences.find_one({"id": licence_id}, {"_id": 0}), maintenant().date())}
+
+    @api.put("/admin/shumaint-licences/{licence_id}", tags=["ShuMaint"])
+    async def modifier(licence_id: str, d: ModificationLicence, user: dict = Depends(get_current_user)):
+        """Modifie la fiche (formule, postes, échéance, état…). Le MODE (poste / clé USB) ne change pas après la création."""
+        admin(user)
+        licence = await db.shumaint_licences.find_one({"id": licence_id}, {"_id": 0})
+        if not licence:
+            raise HTTPException(status_code=404, detail="Licence introuvable")
+        champs = {}
+        if d.client is not None:
+            champs["client"] = SL.nettoyer_texte(d.client, 100)
+        if d.telephone is not None:
+            telephone = numero_whatsapp(d.telephone)
+            if d.telephone.strip() and not telephone:
+                raise HTTPException(status_code=422, detail="Numéro WhatsApp invalide.")
+            champs["telephone"] = telephone
+        if d.formule is not None:
+            champs["formule"] = d.formule
+        if d.postes_max is not None:
+            if d.postes_max < len(licence.get("activations") or []):
+                raise HTTPException(status_code=409, detail="Moins de places que de postes déjà activés : libérez d'abord des postes.")
+            champs["postes_max"] = d.postes_max
+        if d.echeance is not None:
+            if not SL.date_valide(d.echeance):
+                raise HTTPException(status_code=422, detail="Date d'échéance invalide (AAAA-MM-JJ).")
+            champs["echeance"] = d.echeance
+        if d.statut is not None:
+            champs["statut"] = d.statut
+        if d.note is not None:
+            champs["note"] = SL.nettoyer_texte(d.note, 300)
+        if champs:
+            champs.update({"maj_le": maintenant().isoformat(), "maj_par": user.get("email") or user.get("name") or user.get("id")})
+            await db.shumaint_licences.update_one({"id": licence_id}, {"$set": champs})
+        return SL.fiche_publique(await db.shumaint_licences.find_one({"id": licence_id}, {"_id": 0}), maintenant().date())
+
+    @api.delete("/admin/shumaint-licences/{licence_id}/activations/{empreinte}", tags=["ShuMaint"])
+    async def liberer(licence_id: str, empreinte: str, user: dict = Depends(get_current_user)):
+        """Libère un poste (ou une clé USB) : sa place redevient disponible ; son prochain renouvellement sera refusé."""
+        admin(user)
+        resultat = await db.shumaint_licences.update_one({"id": licence_id}, {"$pull": {"activations": {"empreinte": empreinte}}})
+        if not resultat.matched_count:
+            raise HTTPException(status_code=404, detail="Licence introuvable")
+        return SL.fiche_publique(await db.shumaint_licences.find_one({"id": licence_id}, {"_id": 0}), maintenant().date())
+

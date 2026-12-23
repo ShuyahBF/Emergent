@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "595", "date": "2026-12-23",
+        "titre": "🎤 Le texte joint à une note vocale est enfin reçu",
+        "description": "WhatsApp n'accepte pas de légende sur un son : le texte saisi avec la note part dans un second message, à l'envoi comme au transfert.",
+        "rubrique": "💬 Conversations WhatsApp — transfert et en-tête",
+    },
+    {
         "lot": "594", "date": "2026-12-23",
         "titre": "↪ Transfert : les anciennes notes vocales arrivent enfin lisibles",
         "description": "Transférer une note vocale enregistrée en WebM la convertit en OGG / Opus : le correspondant reçoit un son qu'il peut écouter, plus un fichier .webm.",

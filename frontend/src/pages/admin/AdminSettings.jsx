@@ -206,7 +206,7 @@ const NEW_LOTS = {
   // Lot 71.3 — rubriques de paramétrage des nouveautés des lots 65 à 71.2 (les cartes y mènent)
   "📅 Agenda d'appels de Liluvine et anniversaires": "106",
   "Sauvegarde complète (base de secours Atlas + R2)": "133",   // lot 133 : mode R2 seulement ; lot 107 : suppression des anciennes sauvegardes R2 ; lot 112 : contrôle par collection triable   // lot 70 ; lot 106 : appels demandés par les plateformes
-  "💬 Conversations WhatsApp — transfert et en-tête": "594",   // lot 593 : notes vocales lisibles ; lots 104.3-104.4 : retrouver un numéro, espace de réception
+  "💬 Conversations WhatsApp — transfert et en-tête": "595",   // lot 593 : notes vocales lisibles ; lots 104.3-104.4 : retrouver un numéro, espace de réception
   "🔄 Loois — synchronisation des tables et clés clients": "373",   // lot 373 : sécurité des postes clients (onglet + état) ; lots 68-68.1 : tables et clés
   "🖥️ Postes et serveurs — signal de présence": "65",
   "⚡ Santé du serveur — blocages": "71.1",

@@ -177,7 +177,8 @@ def construire_envois(m: Dict[str, Any], *, base_url: str, origine: Optional[str
         legende = str(m.get("media_caption") or "").strip()
         envois: List[Dict[str, Any]] = []
         if final == "audio":
-            # Un son n'a pas de légende : l'origine part dans un court texte juste avant
+            # Un son n'a pas de légende Meta : l'origine part dans un court texte juste avant, et le texte saisi
+            # avec la note (lot 595) juste après. Jamais « body » : pour un son reçu il contient la transcription.
             if prefixe:
                 envois.append({"type": "text", "text": {"body": f"{prefixe}note vocale / audio ci-dessous",
                                                         "preview_url": False}})
@@ -187,6 +188,8 @@ def construire_envois(m: Dict[str, Any], *, base_url: str, origine: Optional[str
             if final == "document":
                 objet["filename"] = str(m.get("media_filename") or "document")[:200]
         envois.append({"type": final, final: objet})
+        if final == "audio" and legende and not MOTIF_CORPS_MEDIA.match(legende):
+            envois.append({"type": "text", "text": {"body": legende[:4096], "preview_url": False}})
         return envois
     if nature == "position":
         p = MOTIF_POSITION.match(str(m.get("body") or "").strip())

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "596", "date": "2026-12-23",
+        "titre": "📦 Remise des données : Aizenta, Biolog et e-Kol",
+        "description": "Choisissez la plateforme, le client, la table et les colonnes, créez les fichiers Excel ou JSON et partagez-les par lien sécurisé, avec journal et blocages.",
+        "rubrique": "📦 Remise des données (Aizenta, Biolog, e-Kol)",
+    },
+    {
         "lot": "595", "date": "2026-12-23",
         "titre": "🎤 Le texte joint à une note vocale est enfin reçu",
         "description": "WhatsApp n'accepte pas de légende sur un son : le texte saisi avec la note part dans un second message, à l'envoi comme au transfert.",

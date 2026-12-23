@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { titreMenu } from "@/lib/titreMenu";   // règle 18 : majuscule à chaque mot des menus
 import { NavLink, useNavigate, Outlet, Link, useLocation } from "react-router-dom";
-import {
+import { Package,
   LayoutDashboard, Calendar, FileText, Wrench, Users, GalleryHorizontalEnd,
   Settings, LogOut, Menu, X, Inbox, Mail, ShieldCheck, Boxes, FileEdit, Star, Briefcase, Newspaper, Send, Activity, Globe2, ShieldAlert, History, GraduationCap, Bug, HeartPulse, Database, Link2, MessageCircle, MessageSquare, Zap, Shield, Wand2, FolderOpen, BarChart3, Wallet, Receipt, ShoppingBag, Banknote, Ticket, Tag, Bell, BellOff, Volume2, VolumeX, Bot, Megaphone, ClipboardList, ScrollText, Languages, AlertOctagon, AlertTriangle, Sparkles, CircleDollarSign, Factory, Moon, Sun, StickyNote, Pill, Stethoscope, ScanText, Monitor, PhoneCall,
 } from "lucide-react";
@@ -161,6 +161,7 @@ const adminLinks = [
   { to: "/admin/smart-communications", label: "Outils+", icon: ShieldCheck },   // lot 34 (renommé « Outils+ » au lot 41)
   { to: "/admin/usage", label: "Usage & Facturation", icon: BarChart3 },
   { to: "/admin/ressaisie-recus", label: "Ressaisie des reçus", icon: ReceiptText },   // lot 580 : reçus et factures perdus, ressaisis par lien sécurisé
+  { to: "/admin/remise-donnees", label: "Remise Des Données", icon: Package },   // lot 596 : données d'un client Aizenta / Biolog / e-Kol
   { to: "/portal/configurateur-couts", label: "Configurateur de coûts", icon: Calculator, adminOrSup: true },   // lot 570 : scénarios de devis par client
   { to: "/admin/appointments", label: "Rendez-vous", icon: Calendar, module: "admin_appointments" },
   { to: "/admin/interventions", label: "Interventions", icon: Wrench, module: "admin_interventions", badgeKey: "tickets_pending" },

@@ -1,0 +1,179 @@
+# Lot 596 — remise des données (Aizenta, Biolog, e-Kol) : logique pure et parcours complet des routes
+# (base MongoDB simulée, faux envois WhatsApp, aucun réseau).
+import io
+import json
+import os
+import sys
+import time
+import zipfile
+from datetime import datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ.setdefault("JWT_SECRET", "secret-de-test")
+
+from fastapi import APIRouter, FastAPI  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from mongomock_motor import AsyncMongoMockClient  # noqa: E402
+
+import remise_donnees as R  # noqa: E402
+import storage  # noqa: E402
+from routes.loois_synchro import nom_collection  # noqa: E402
+from routes.remise_donnees import setup_remise_donnees_routes  # noqa: E402
+
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# Logique pure
+# ---------------------------------------------------------------------------------------------------------------------------
+def test_colonnes_secretes_jamais_exportees_et_sensibles_signalees():
+    for c in ("MotDePasse", "Mot de passe", "MotPasse", "password", "MDP", "Code_MDP", "CodePin", "PIN", "JetonAPI", "_hf_cle", "_id", "Hash"):
+        assert R.est_secrete(c), c
+    for c in ("Nom", "Référence", "Montant", "Adresse", "Passeport", "Opinion"):
+        assert not R.est_secrete(c), c
+    cols = R.colonnes_de_lignes([{"Nom": "A", "MotDePasse": "x", "Photo": b"1", "Diagnostic": "y"}], exclues=["Photo"])
+    assert cols == [{"cle": "Nom", "sensible": False}, {"cle": "Diagnostic", "sensible": True}]
+    assert R.colonnes_valides(["Nom", "MotDePasse", "Inconnue", "Nom"], ["Nom", "MotDePasse"]) == ["Nom"]
+
+
+def test_fichiers_seulement_les_colonnes_choisies_et_jamais_de_formule():
+    import openpyxl
+    lignes = [{"Nom": "=1+1", "Montant": 1500, "Le": datetime(2026, 12, 23), "Cache": "secret"}]
+    donnees = json.loads(R.construire_json(["Nom", "Montant", "Le"], lignes))
+    assert donnees == [{"Nom": "=1+1", "Montant": 1500, "Le": "2026-12-23"}]
+    feuille = openpyxl.load_workbook(io.BytesIO(R.construire_xlsx(["Nom", "Montant", "Le"], lignes))).active
+    assert [c.value for c in feuille[1]] == ["Nom", "Montant", "Le"]
+    assert feuille["A2"].value == "=1+1" and feuille["A2"].data_type == "s"       # texte, pas une formule
+    assert feuille["B2"].value == 1500
+
+
+def test_lien_signe_et_numeros():
+    fin = datetime(2026, 12, 27, tzinfo=timezone.utc)
+    j = R.fabriquer_jeton("s", "p1", fin)
+    assert R.lire_jeton("s", j, fin - timedelta(days=1)) == ("p1", "ok")
+    assert R.lire_jeton("s", j, fin + timedelta(seconds=1)) == ("p1", "expire")
+    assert R.lire_jeton("autre", j, fin) == (None, "invalide")
+    assert R.lire_jeton("s", "p1.999.é", fin) == (None, "invalide")
+    assert not R.numero_autorise("22670112233", [])                                # liste vide = personne
+    assert R.numero_autorise("+226 70 11 22 33", ["70112233"])
+    assert R.etat_message("accepte", "read") == "lu" and R.etat_message("refuse", "read") == "refuse"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# Parcours complet
+# ---------------------------------------------------------------------------------------------------------------------------
+def _serveur(monkeypatch):
+    monkeypatch.setattr(storage, "storage_available", lambda: False)      # fichiers gardés en morceaux dans la base simulée
+    db = AsyncMongoMockClient()["essai"]
+    app, api, recus, envois, qui = FastAPI(), APIRouter(prefix="/api"), [], [], {"role": "admin", "name": "Admin"}
+
+    async def utilisateur():
+        return dict(qui)
+
+    async def faux_code(numero, code):
+        recus.append((numero, code))
+        return True
+
+    async def faux_texte(numero, texte):
+        envois.append((numero, texte))
+        return {"ok": True, "message_id": f"wamid.{len(envois)}"}
+
+    setup_remise_donnees_routes(db=db, api=api, get_current_user=utilisateur, wa_send_text=faux_texte, envoyer_code=faux_code)
+
+    @app.on_event("startup")
+    async def semer():
+        col = db[nom_collection("Biolog", "CMC", "Patient")]
+        await col.insert_many([{"_hf_cle": str(i), "_hf_maj": datetime(2026, 12, 1), "Numéro_Enreg": i, "Nom": f"PATIENT {i}", "MotDePasse": "x"} for i in range(1, 4)])
+        await db.loois_synchro_tables.insert_one({"application": "Biolog", "site": "CMC", "table": "Patient", "nb_documents": 3, "derniere_synchro": "2026-12-22"})
+        await db.loois_cles_clients.insert_one({"code": "CMC", "client_nom": "Clinique CMC", "actif": True})
+
+    app.include_router(api)
+    return TestClient(app), db, recus, envois, qui
+
+
+def _attendre(condition):
+    for _ in range(100):
+        if condition():
+            return
+        time.sleep(0.02)
+    raise AssertionError("tâche d'arrière-plan non terminée")
+
+
+def test_parcours_complet(monkeypatch):
+    client, db, recus, envois, qui = _serveur(monkeypatch)
+    with client:
+        base = "/api/admin/remise-donnees"
+        o = client.get(f"{base}/options").json()
+        biolog = next(p for p in o["plateformes"] if p["code"] == "Biolog")
+        assert biolog["clients"][0]["nom"] == "Clinique CMC" and biolog["clients"][0]["tables"][0]["lignes"] == 3
+        cible = {"plateforme": "Biolog", "site": "CMC", "table": "Patient"}
+        cols = [c["cle"] for c in client.get(f"{base}/colonnes", params=cible).json()["colonnes"]]
+        assert cols == ["Numéro_Enreg", "Nom"]                                     # ni mot de passe ni clés de synchro
+        corps = {**cible, "colonnes": ["Nom", "MotDePasse"], "formats": ["xlsx", "json"]}
+        crees = client.post(f"{base}/exports", json=corps).json()["fichiers"]
+        assert [f["format"] for f in crees] == ["xlsx", "json"] and crees[0]["colonnes"] == ["Nom"] and crees[0]["nb_lignes"] == 3
+        assert client.post(f"{base}/exports", json=corps).status_code == 409         # doublon signalé
+        json_id = crees[1]["id"]
+        brut = client.get(f"{base}/exports/{json_id}/telecharger").content
+        assert json.loads(brut)[0] == {"Nom": "PATIENT 1"}
+        z = client.post(f"{base}/exports/archive", json={"ids": [f["id"] for f in crees]})
+        assert len(zipfile.ZipFile(io.BytesIO(z.content)).namelist()) == 2
+
+        # Partage : numéros obligatoires
+        assert client.post(f"{base}/partages", json={"fichiers": [json_id], "numeros": [" "]}).status_code == 422
+        p = client.post(f"{base}/partages", json={"fichiers": [json_id], "numeros": ["70 11 22 33"], "jours": 3}).json()
+        jeton = p["lien"].split("/remise/")[1]
+        pub = f"/api/public/remise/{jeton}"
+        assert client.get(pub).json()["client"] == "Clinique CMC"
+        assert client.get(pub + "x").status_code == 404
+        assert client.get(f"{pub}/fichiers").status_code == 401
+
+        # Numéro non autorisé : même réponse, aucun code
+        intrus = client.post(f"{pub}/code", json={"telephone": "76999999"}).json()
+        assert intrus["envoye"] is True and recus == []
+        autorise = client.post(f"{pub}/code", json={"telephone": "70112233"}).json()
+        assert set(autorise) == set(intrus)
+        _attendre(lambda: len(recus) == 1)
+        numero, code = recus[0]
+        assert numero == "22670112233"
+        faux = "000000" if code != "000000" else "111111"
+        assert client.post(f"{pub}/verification", json={"telephone": "70112233", "code": faux}).status_code == 401
+        s = client.post(f"{pub}/verification", json={"telephone": "70112233", "code": code, "nom": "BADINI Awa"}).json()
+        assert client.post(f"{pub}/verification", json={"telephone": "70112233", "code": code}).status_code == 401      # usage unique
+        entete = {"X-Remise-Session": s["session"]}
+        liste = client.get(f"{pub}/fichiers", headers=entete).json()["fichiers"]
+        assert [f["id"] for f in liste] == [json_id] and len(liste[0]["sha256"]) == 64
+        assert client.get(f"{pub}/fichiers/{json_id}", headers=entete).content == brut
+        assert client.get(f"{pub}/fichiers/{crees[0]['id']}", headers=entete).status_code == 404     # non partagé
+
+        # Message WhatsApp au numéro autorisé, puis accusé de lecture de Meta
+        assert client.post(f"{base}/messages", json={"partage": p["id"], "numeros": ["22676999999"]}).status_code == 422
+        assert client.post(f"{base}/messages", json={"partage": p["id"], "numeros": ["22670112233"]}).status_code == 200
+        _attendre(lambda: client.get(f"{base}/messages").json()["messages"][0]["etat"] == "accepte")
+        assert "/remise/" in envois[0][1] and "Clinique CMC" in envois[0][1]
+        client.portal.call(db.wa_pending_statuses.insert_one, {"message_id": "wamid.1", "wa_status": "read"})
+        assert client.get(f"{base}/messages").json()["messages"][0]["etat"] == "lu"
+
+        # Blocage : la session tombe et plus aucun code ; puis révocation
+        assert client.post(f"{base}/blocages", json={"nature": "numero", "valeur": "70112233"}).status_code == 200
+        assert client.get(f"{pub}/fichiers", headers=entete).status_code == 401
+        assert client.post(f"{pub}/verification", json={"telephone": "70112233", "code": "123456"}).status_code == 403
+        bid = client.get(f"{base}/blocages").json()["blocages"][0]["id"]
+        assert client.delete(f"{base}/blocages/{bid}").status_code == 200
+        assert client.post(f"{base}/partages/{p['id']}/revoquer").status_code == 200
+        assert client.get(pub).status_code == 410
+
+        evenements = {l["evenement"] for l in client.get(f"{base}/journal").json()["lignes"]}
+        assert {"export_cree", "partage_cree", "code_refuse_numero_non_autorise", "code_envoye", "code_refuse", "connexion", "telechargement",
+                "telechargement_admin", "message_envoye", "blocage_ajoute", "blocage_retire", "partage_revoque"} <= evenements
+
+        # Suppression d'un export : contenu effacé
+        assert client.delete(f"{base}/exports/{json_id}").status_code == 200
+        assert client.portal.call(db.remise_morceaux.count_documents, {"fichier": json_id}) == 0
+
+        # Tout autre rôle est refusé
+        qui["role"] = "client"
+        assert client.get(f"{base}/options").status_code == 403
+
+
+def test_les_fichiers_ne_sortent_pas_par_l_adresse_publique():
+    source = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server_parts", "p20_branchement_routeurs.py"), encoding="utf-8").read()
+    assert 'if "remise-donnees/" in file_path:' in source

@@ -79,6 +79,8 @@ const Catalogue = paresseux(() => import("@/pages/public/Catalogue"));
 const AccordWhatsApp = paresseux(() => import("@/pages/public/AccordWhatsApp"));   // Lot 164 : page d'accord WhatsApp (lien personnel)
 const RessaisieRecus = paresseux(() => import("@/pages/public/RessaisieRecus"));   // Lot 580 : ressaisie des reçus perdus (lien sécurisé, code WhatsApp)
 const RessaisieRecusAdmin = paresseux(() => import("@/pages/admin/RessaisieRecusAdmin"));   // Lot 580 : campagnes de ressaisie (administrateur)
+const RemiseTelechargement = paresseux(() => import("@/pages/public/RemiseTelechargement"));   // Lot 596 : fichiers remis à un client (lien sécurisé, code WhatsApp)
+const RemiseDonneesAdmin = paresseux(() => import("@/pages/admin/RemiseDonneesAdmin"));   // Lot 596 : remise des données (administrateur)
 const PointageTelephone = paresseux(() => import("@/pages/public/PointageTelephone"));   // Lot 496 : pointage d'inventaire au téléphone (QR code)
 const PointageEspace = paresseux(() => import("@/pages/public/PointageEspace"));   // Lot 498 : Espace pointage du responsable (clé + mot de passe)
 const PresentationCarte = paresseux(() => import("@/pages/public/PresentationCarte"));   // Lot 94 : carte de carrousel sans lien
@@ -372,6 +374,8 @@ export default function App() {
           <Route path="/pointage/:jeton" element={<PointageTelephone />} />
           {/* Lot 580 — ressaisie des reçus et factures perdus : page plein écran ouverte par le lien sécurisé */}
           <Route path="/ressaisie/:jeton" element={<RessaisieRecus />} />
+          {/* Lot 596 — remise des données d'un client : page ouverte par le lien sécurisé */}
+          <Route path="/remise/:jeton" element={<RemiseTelechargement />} />
           <Route path="/pointage-espace" element={<PointageEspace />} />
           <Route path="/uptime" element={<StatusPage />} />
           <Route path="/launch" element={<Launch />} />
@@ -542,6 +546,7 @@ export default function App() {
             <Route path="clients/:client_id/rgpd-preview" element={<AdminRgpdPreview />} />
             <Route path="usage" element={<AdminUsage />} />
             <Route path="ressaisie-recus" element={<RessaisieRecusAdmin />} />
+            <Route path="remise-donnees" element={<RemiseDonneesAdmin />} />
             <Route path="appointments" element={<AdminAppointments />} />
             <Route path="interventions" element={<AdminInterventions />} />
             <Route path="documents" element={<AdminDocuments />} />

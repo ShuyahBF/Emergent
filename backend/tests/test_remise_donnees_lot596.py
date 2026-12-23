@@ -103,10 +103,25 @@ def test_parcours_complet(monkeypatch):
         base = "/api/admin/remise-donnees"
         o = client.get(f"{base}/options").json()
         biolog = next(p for p in o["plateformes"] if p["code"] == "Biolog")
-        assert biolog["clients"][0]["nom"] == "Clinique CMC" and biolog["clients"][0]["tables"][0]["lignes"] == 3
+        cmc = biolog["clients"][0]
+        assert cmc["nom"] == "Clinique CMC" and cmc["tables"]["Patient"]["lignes"] == 3 and cmc["avec_cle"]
+        # Lot 597 : TOUTES les tables du schéma sont proposées, remontées ou non (et la structure complète d'Aizenta)
+        assert len(biolog["tables"]) > 700 and len(next(p for p in o["plateformes"] if p["code"] == "Aizenta")["tables"]) > 500
         cible = {"plateforme": "Biolog", "site": "CMC", "table": "Patient"}
         cols = [c["cle"] for c in client.get(f"{base}/colonnes", params=cible).json()["colonnes"]]
-        assert cols == ["Numéro_Enreg", "Nom"]                                     # ni mot de passe ni clés de synchro
+        assert {"Numéro_Enreg", "Nom", "Prénoms"} <= set(cols)                     # colonnes du schéma
+        assert "MotDePasse" not in cols and "_hf_cle" not in cols                  # ni mot de passe ni clés de synchro
+
+        # Lot 597 : table du schéma pas encore remontée → colonnes visibles, export refusé, synchro demandée d'un clic
+        autre = {"plateforme": "Biolog", "site": "CMC", "table": "VenteClinique"}
+        v = client.get(f"{base}/colonnes", params=autre).json()
+        assert v["lignes"] == 0 and not v["demandee"] and v["colonnes"]
+        assert client.post(f"{base}/exports", json={**autre, "colonnes": [v["colonnes"][0]["cle"]], "formats": ["json"]}).status_code == 409
+        assert client.post(f"{base}/synchro", json={**autre, "table": "TableInconnue"}).status_code == 404
+        assert client.post(f"{base}/synchro", json=autre).status_code == 200
+        assert client.get(f"{base}/colonnes", params=autre).json()["demandee"]
+        config = client.portal.call(db.loois_synchro_config.find_one, {"application": "Biolog", "site": "CMC"})
+        assert config["actif"] and [t["nom"] for t in config["tables"]] == ["VenteClinique"]
         corps = {**cible, "colonnes": ["Nom", "MotDePasse"], "formats": ["xlsx", "json"]}
         crees = client.post(f"{base}/exports", json=corps).json()["fichiers"]
         assert [f["format"] for f in crees] == ["xlsx", "json"] and crees[0]["colonnes"] == ["Nom"] and crees[0]["nb_lignes"] == 3
@@ -162,7 +177,7 @@ def test_parcours_complet(monkeypatch):
         assert client.get(pub).status_code == 410
 
         evenements = {l["evenement"] for l in client.get(f"{base}/journal").json()["lignes"]}
-        assert {"export_cree", "partage_cree", "code_refuse_numero_non_autorise", "code_envoye", "code_refuse", "connexion", "telechargement",
+        assert {"synchro_demandee", "export_cree", "partage_cree", "code_refuse_numero_non_autorise", "code_envoye", "code_refuse", "connexion", "telechargement",
                 "telechargement_admin", "message_envoye", "blocage_ajoute", "blocage_retire", "partage_revoque"} <= evenements
 
         # Suppression d'un export : contenu effacé

@@ -196,7 +196,7 @@ const NEW_LOTS = {
   "🛰️ Équipements — découverte du réseau": "80",   // lot 80 : menu Équipements et découverte du réseau par Loois
   "📸 Captures d'écran annotées dans les suivis": "465",   // lot 465 : collage, annotation et insertion dans le suivi
   "📊 Volumétrie des tables HFSQL — cache Atlas": "482",   // lot 482 : comptages en lecture seule pour dimensionner le cache Atlas
-  "📦 Remise des données (Aizenta, Biolog, e-Kol)": "596",
+  "📦 Remise des données (Aizenta, Biolog, e-Kol)": "597",
   "🛠️ ShuMaint — licences et codes d'activation": "592",   // lot 592 : sondage réseau interprété par l'IA ;   // lot 591 : tarifs des formules et des mises à niveau ;   // lot 590 : suivi des postes (santé des disques) ;   // lot 589 : formules Basic / Pro / Entreprise, licence au poste ou à la clé USB
   "📱 Appareils Android — Loois mobile": "588",   // lot 587 : logo de la clinique ; lot 586 : en-tête et signature du DG (AutresParamètresDOC) ; lot 583 : documents préparés en arrière-plan par SAWALI ; lot 582 : documents de caisse (Excel / PDF) sur une période ; lot 468 : registre ; 501 : choix de la zone ; 502 : paramétrage par le super-administrateur ; 503 : liste partagée, 5 adresses locales
   "⏱️ Performance du serveur — mémoire et appels lents": "463",   // lot 463 : jauge de mémoire, alerte WhatsApp, appels les plus lents
@@ -1155,8 +1155,8 @@ export default function AdminSettings() {
         <Cadre title="📦 Remise des données (Aizenta, Biolog, e-Kol)">
           <p className="text-sm text-muted-foreground">
             Remettre à un client ses données : plateforme, client, table, colonnes, puis fichiers Excel ou JSON conservés et partagés par un lien sécurisé
-            (10 jours au plus, numéros WhatsApp autorisés, code, journal, blocages). Les données viennent des tables synchronisées par Loois
-            (Plateformes → Loois → Synchro).
+            (10 jours au plus, numéros WhatsApp autorisés, code, journal, blocages). Tables et colonnes viennent de
+            l'Explorateur de schéma de Loois ; les données, des tables synchronisées (demande d'un clic depuis l'écran).
           </p>
           <a href="/admin/remise-donnees" className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-[#1E90FF] underline" data-testid="lien-remise-donnees">Ouvrir « Remise Des Données »</a>
         </Cadre>

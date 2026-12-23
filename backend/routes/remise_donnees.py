@@ -5,8 +5,10 @@
 #   PUBLIC          /api/public/remise/{jeton}/…  : celui qui reçoit le lien saisit son numéro WhatsApp, reçoit un code, ouvre une
 #                                                   session d'une heure et télécharge les fichiers partagés.
 #
-# Pour un développeur WinDev : les données viennent des tables que Loois SYNCHRONISE déjà vers SAWALI (une collection MongoDB par
-# plateforme, client et table : « hf_biolog_CMC_Patient »). Rien n'est lu ni écrit chez le client par ce module.
+# Pour un développeur WinDev : la LISTE des tables et leurs colonnes viennent des structures publiées par l'« Explorateur de schéma »
+# de Loois (backend/loois_schemas, lot 597). Les DONNÉES viennent des tables que Loois synchronise vers SAWALI (une collection MongoDB
+# par plateforme, client et table : « hf_biolog_CMC_Patient ») ; une table pas encore remontée se demande d'un clic (ajoutée à la liste
+# de synchro du client). Rien n'est lu ni écrit chez le client par ce module.
 #
 # Sécurité (règle 21) :
 #   - administration réservée à l'administrateur de SAWALI ;
@@ -35,7 +37,8 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 import remise_donnees as R
-from routes.loois_synchro import code_site, colonnes_binaires, nom_collection, table_reference
+from routes.loois_synchro import (MAX_TABLES_CONFIG, SITE_DEFAUT, charger_schema, cle_mongo, code_site, colonnes_binaires,
+                                  config_effective, nettoyer_config, nom_collection, normaliser, table_reference)
 
 logger = logging.getLogger("sawali.remise_donnees")
 
@@ -59,6 +62,12 @@ class DemandeExport(BaseModel):
     colonnes: List[str] = Field(min_length=1, max_length=400)
     formats: List[str] = Field(min_length=1, max_length=2)
     forcer: bool = False                     # recréer même si un fichier identique existe déjà
+
+
+class DemandeSynchro(BaseModel):
+    plateforme: str = Field(max_length=12)
+    site: str = Field(min_length=1, max_length=60)
+    table: str = Field(min_length=1, max_length=120)
 
 
 class DemandeIds(BaseModel):
@@ -223,21 +232,39 @@ def setup_remise_donnees_routes(*, db, api, get_current_user, wa_send_text=None,
             sortie[code_site(c.get("code"))] = c.get("client_nom") or c.get("libelle") or c.get("code") or ""
         return sortie
 
-    async def _catalogue(plateforme: str, site: str, table: str) -> Dict[str, Any]:
+    def _reference(plateforme: str, table: str) -> Dict[str, Any]:
+        """Table de la structure publiée par l'Explorateur de schéma de Loois."""
         if plateforme not in LIBELLES_PLATEFORMES:
             raise HTTPException(status_code=422, detail="Plateforme inconnue")
-        e = await db.loois_synchro_tables.find_one({"application": plateforme, "site": site, "table": table}, {"_id": 0})
-        if not e:
-            raise HTTPException(status_code=404, detail="Table non synchronisée pour ce client")
-        return e
-
-    async def _colonnes_table(plateforme: str, site: str, table: str) -> List[Dict[str, Any]]:
-        """Colonnes exportables : échantillon du début et de la fin de la collection (les colonnes binaires sont exclues)."""
-        col = db[nom_collection(plateforme, site, table)]
-        debut, fin = await asyncio.gather(col.find({}, {"_id": 0}).limit(300).to_list(300),
-                                          col.find({}, {"_id": 0}).sort("_hf_cle", -1).limit(100).to_list(100))
         ref = table_reference(plateforme, table)
-        return R.colonnes_de_lignes(debut + fin, colonnes_binaires(ref["colonnes"]) if ref else ())
+        if not ref:
+            raise HTTPException(status_code=404, detail="Table absente du schéma de cette plateforme")
+        return ref
+
+    async def _synchronisee(plateforme: str, site: str, table: str) -> Optional[Dict[str, Any]]:
+        """Fiche de la table remontée par le client (None si elle ne l'a pas encore été)."""
+        async for e in db.loois_synchro_tables.find({"application": plateforme, "site": site}, {"_id": 0}):
+            if normaliser(e.get("table") or "") == normaliser(table) and int(e.get("nb_documents") or 0) > 0:
+                return e
+        return None
+
+    async def _config(plateforme: str, site: str) -> Dict[str, Any]:
+        """Liste de synchro appliquée à ce client (la sienne, sinon celle de l'application, sinon celle d'origine)."""
+        defaut, surcharge = await asyncio.gather(
+            db.loois_synchro_config.find_one({"application": plateforme, "site": SITE_DEFAUT}, {"_id": 0}),
+            db.loois_synchro_config.find_one({"application": plateforme, "site": site}, {"_id": 0}))
+        return config_effective(plateforme, defaut, surcharge)
+
+    async def _colonnes_table(plateforme: str, site: str, ref: Dict[str, Any], fiche: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Colonnes exportables : celles du SCHÉMA (sans secrets ni binaires), plus celles que le client aurait en plus."""
+        binaires = {cle_mongo(c) for c in colonnes_binaires(ref.get("colonnes", []))}
+        lignes = [{cle_mongo(c["nom"]): None for c in ref.get("colonnes", [])}]
+        if fiche:
+            col = db[nom_collection(plateforme, site, fiche["table"])]
+            debut, fin = await asyncio.gather(col.find({}, {"_id": 0}).limit(200).to_list(200),
+                                              col.find({}, {"_id": 0}).sort("_hf_cle", -1).limit(100).to_list(100))
+            lignes += debut + fin
+        return R.colonnes_de_lignes(lignes, binaires)
 
     # ---- Stockage des fichiers : R2 si configuré, sinon morceaux dans MongoDB -----------------------------------------
     async def _ranger(fid: str, site: str, extension: str, octets: bytes, mime: str) -> Dict[str, str]:
@@ -301,36 +328,91 @@ def setup_remise_donnees_routes(*, db, api, get_current_user, wa_send_text=None,
     # -------------------------------------------------------------------------------------------------------------------
     @api.get("/admin/remise-donnees/options", tags=["Remise des données"])
     async def options(user: dict = Depends(admin)):
-        """Plateformes, clients ayant des tables synchronisées, et ce qui a déjà été exporté / partagé par table."""
+        """Par plateforme : les tables du schéma, les clients connus et, par client, l'état de chaque table (remontée, demandée, exportée)."""
         await _index()
-        tables, noms, docs, etat = await asyncio.gather(
+        synchro, noms, cles, configs, docs, etat = await asyncio.gather(
             db.loois_synchro_tables.find({}, {"_id": 0, "application": 1, "site": 1, "table": 1, "nb_documents": 1, "derniere_synchro": 1}).to_list(20000),
             _noms_clients(),
+            db.loois_cles_clients.find({"actif": True}, {"_id": 0, "code": 1, "applications": 1}).to_list(2000),
+            db.loois_synchro_config.find({}, {"_id": 0, "application": 1, "site": 1, "actif": 1, "tables": 1}).to_list(2000),
             fichiers.find({"supprime": {"$ne": True}}, {"_id": 0, "id": 1, "plateforme": 1, "site": 1, "table": 1, "cree_le": 1, "format": 1}).to_list(5000),
             _etat_partages())
-        clients: Dict[str, Dict[str, Dict[str, Any]]] = {code: {} for code, _ in R.PLATEFORMES}
-        for t in tables:
-            app, site, n = t.get("application"), t.get("site"), int(t.get("nb_documents") or 0)
-            if app not in clients or not site or n <= 0:
-                continue
-            fs = [f for f in docs if (f["plateforme"], f["site"], f["table"]) == (app, site, t["table"])]
-            ps = [etat[f["id"]] for f in fs if f["id"] in etat]
-            c = clients[app].setdefault(site, {"site": site, "nom": noms.get(site) or site, "tables": []})
-            c["tables"].append({"table": t["table"], "lignes": n, "synchro_le": t.get("derniere_synchro") or "", "exports": len(fs),
-                                "exporte_le": max((f["cree_le"] for f in fs), default=""), "formats": sorted({f["format"] for f in fs}),
-                                "partage_le": max((p["partage_le"] for p in ps), default=""), "nb_partages": sum(p["nb_partages"] for p in ps)})
-        return {"plateformes": [{"code": code, "libelle": lib,
-                                 "clients": sorted(({**c, "tables": sorted(c["tables"], key=lambda x: x["table"].lower())} for c in clients[code].values()),
-                                                   key=lambda c: c["nom"].lower())} for code, lib in R.PLATEFORMES],
-                "formats": [{"code": k, "libelle": v[0]} for k, v in R.FORMATS.items()], "duree_max_jours": R.DUREE_MAX_JOURS}
+        defauts = {c["application"]: c for c in configs if c.get("site") == SITE_DEFAUT}
+        surcharges = {(c["application"], c["site"]): c for c in configs if c.get("site") != SITE_DEFAUT}
+        plateformes = []
+        for code, libelle in R.PLATEFORMES:
+            tables = sorted(({"table": t["nom"], "colonnes": len(t.get("colonnes", []))} for t in charger_schema(code).get("tables", [])),
+                            key=lambda t: t["table"].lower())
+            exact = {normaliser(t["table"]): t["table"] for t in tables}
+            sites = {code_site(c.get("code")) for c in cles if not c.get("applications") or code in c["applications"]}
+            sites |= {t["site"] for t in synchro if t.get("application") == code} | {s for (a, s) in surcharges if a == code}
+            avec_cle = {code_site(c.get("code")) for c in cles}
+            clients = []
+            for site in sites - {"", None, SITE_DEFAUT}:
+                infos: Dict[str, Dict[str, Any]] = {}
+
+                def fiche_de(nom: str) -> Optional[Dict[str, Any]]:
+                    reel = exact.get(normaliser(nom or ""))
+                    if not reel:
+                        return None
+                    return infos.setdefault(reel, {"lignes": 0, "synchro_le": "", "demandee": False, "exports": 0, "exporte_le": "",
+                                                   "formats": [], "partage_le": "", "nb_partages": 0})
+
+                config = config_effective(code, defauts.get(code), surcharges.get((code, site)))
+                for t in (config.get("tables") or []) if config.get("actif") else []:
+                    i = fiche_de(t.get("nom"))
+                    if i:
+                        i["demandee"] = True
+                for t in synchro:
+                    if t.get("application") == code and t.get("site") == site and int(t.get("nb_documents") or 0) > 0:
+                        i = fiche_de(t["table"])
+                        if i:
+                            i["lignes"], i["synchro_le"] = int(t["nb_documents"]), t.get("derniere_synchro") or ""
+                for f in docs:
+                    if (f["plateforme"], f["site"]) == (code, site):
+                        i = fiche_de(f["table"])
+                        if i:
+                            i["exports"] += 1
+                            i["exporte_le"] = max(i["exporte_le"], f["cree_le"])
+                            i["formats"] = sorted(set(i["formats"]) | {f["format"]})
+                            if f["id"] in etat:
+                                i["partage_le"] = max(i["partage_le"], etat[f["id"]]["partage_le"])
+                                i["nb_partages"] += etat[f["id"]]["nb_partages"]
+                clients.append({"site": site, "nom": noms.get(site) or site, "avec_cle": site in avec_cle, "tables": infos})
+            plateformes.append({"code": code, "libelle": libelle, "tables": tables, "clients": sorted(clients, key=lambda c: c["nom"].lower())})
+        return {"plateformes": plateformes, "formats": [{"code": k, "libelle": v[0]} for k, v in R.FORMATS.items()], "duree_max_jours": R.DUREE_MAX_JOURS}
 
     @api.get("/admin/remise-donnees/colonnes", tags=["Remise des données"])
     async def colonnes(plateforme: str, site: str, table: str, user: dict = Depends(admin)):
-        e = await _catalogue(plateforme, site, table)
-        cols = await _colonnes_table(plateforme, site, e["table"])
-        if not cols:
-            raise HTTPException(status_code=404, detail="Table vide : relancez la synchronisation")
-        return {"colonnes": cols, "lignes": int(e.get("nb_documents") or 0)}
+        ref = _reference(plateforme, table)
+        fiche, config = await asyncio.gather(_synchronisee(plateforme, site, ref["nom"]), _config(plateforme, site))
+        demandee = bool(config.get("actif")) and any(normaliser(t.get("nom") or "") == normaliser(ref["nom"]) for t in config.get("tables") or [])
+        return {"colonnes": await _colonnes_table(plateforme, site, ref, fiche), "lignes": int((fiche or {}).get("nb_documents") or 0),
+                "synchro_le": (fiche or {}).get("derniere_synchro") or "", "demandee": demandee}
+
+    @api.post("/admin/remise-donnees/synchro", tags=["Remise des données"])
+    async def demander_synchro(d: DemandeSynchro, user: dict = Depends(admin)):
+        """Ajoute la table à la liste de synchro du CLIENT : l'icône Loois d'un de ses postes la remontera."""
+        ref = _reference(d.plateforme, d.table)
+        site = code_site(d.site)
+        if not site:
+            raise HTTPException(status_code=422, detail="Code client invalide")
+        config = await _config(d.plateforme, site)
+        if not config.get("actif") and config.get("origine") != "integree":
+            raise HTTPException(status_code=409, detail="La synchro de ce client est désactivée : réactivez-la dans Plateformes → Loois → Synchro")
+        liste = list(config.get("tables") or [])
+        if not any(normaliser(t.get("nom") or "") == normaliser(ref["nom"]) for t in liste):
+            liste.append({"nom": ref["nom"]})
+        if len(liste) > MAX_TABLES_CONFIG:
+            raise HTTPException(status_code=409, detail=f"Liste de synchro pleine ({MAX_TABLES_CONFIG} tables au plus) : retirez-en dans Plateformes → Loois → Synchro")
+        try:
+            propre = nettoyer_config(d.plateforme, {"actif": True, "tables": liste, "intervalle_sondage_minutes": config.get("intervalle_sondage_minutes")})
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Liste de synchro du client à corriger : {exc}")
+        await db.loois_synchro_config.update_one({"application": d.plateforme, "site": site},
+                                                 {"$set": {"application": d.plateforme, "site": site, **propre, "maj_le": _iso(), "maj_par": _qui(user)}}, upsert=True)
+        await _noter("synchro_demandee", plateforme=d.plateforme, site=site, nom_declare=_qui(user), nom_fichier=ref["nom"])
+        return {"ok": True, "table": ref["nom"]}
 
     @api.post("/admin/remise-donnees/exports", tags=["Remise des données"])
     async def creer_exports(d: DemandeExport, user: dict = Depends(admin)):
@@ -338,9 +420,12 @@ def setup_remise_donnees_routes(*, db, api, get_current_user, wa_send_text=None,
         formats = [f for f in dict.fromkeys(d.formats) if f in R.FORMATS]
         if not formats:
             raise HTTPException(status_code=422, detail="Choisissez au moins un format (Excel ou JSON)")
-        e = await _catalogue(d.plateforme, d.site, d.table)
+        ref = _reference(d.plateforme, d.table)
+        e = await _synchronisee(d.plateforme, d.site, ref["nom"])
+        if not e:
+            raise HTTPException(status_code=409, detail="Cette table n'est pas encore remontée par ce client : demandez sa synchronisation")
         table = e["table"]
-        disponibles = [c["cle"] for c in await _colonnes_table(d.plateforme, d.site, table)]
+        disponibles = [c["cle"] for c in await _colonnes_table(d.plateforme, d.site, ref, e)]
         choisies = R.colonnes_valides(d.colonnes, disponibles)
         if not choisies:
             raise HTTPException(status_code=422, detail="Aucune colonne exportable parmi celles choisies (mots de passe et clés techniques exclus)")

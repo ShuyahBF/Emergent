@@ -1,7 +1,8 @@
 /*
   Lot 596 — « Remise Des Données » : remettre à un client SES données (Aizenta, Biolog ou e-Kol). Portage du module d'e-Kol, sans contrat de rupture.
   Cinq onglets :
-    1. Exporter  : 1) plateforme, 2) client, 3) table, 4) colonnes et formats → fichiers Excel / JSON conservés ;
+    1. Exporter  : 1) plateforme, 2) client, 3) table, 4) colonnes et formats → fichiers Excel / JSON conservés. Tables et colonnes = celles de
+                   l'« Explorateur de schéma » de Loois ; une table pas encore remontée se demande d'un clic (synchro) ;
     2. Fichiers  : télécharger (un par un ou en ZIP pour une clé USB), partager, supprimer ;
     3. Partages  : lien signé (10 jours au plus), numéros autorisés obligatoires, message, révocation ;
     4. Messages  : suivi des messages WhatsApp (envoyé, remis, lu, non remis) ;
@@ -31,7 +32,7 @@ const somme = (liste, cle) => liste.reduce((s, x) => s + (Number(x[cle]) || 0), 
 
 const ONGLETS = [["exporter", "Exporter", Database], ["fichiers", "Fichiers", FolderOpen], ["partages", "Partages", Share2], ["messages", "Messages", MessageCircle], ["journal", "Journal Et Blocages", ScrollText]];
 const EVENEMENTS = {
-  export_cree: "Export créé", export_supprime: "Export supprimé", partage_cree: "Partage créé", partage_revoque: "Partage révoqué", numeros_modifies: "Numéros modifiés",
+  synchro_demandee: "Synchronisation demandée", export_cree: "Export créé", export_supprime: "Export supprimé", partage_cree: "Partage créé", partage_revoque: "Partage révoqué", numeros_modifies: "Numéros modifiés",
   message_envoye: "Message envoyé", code_envoye: "Code envoyé", code_echec_envoi: "Échec d'envoi du code", code_refuse: "Code refusé",
   code_refuse_numero_non_autorise: "Numéro non autorisé", connexion: "Connexion", telechargement: "Téléchargement", telechargement_admin: "Téléchargement (administrateur)",
   telechargement_echec: "Téléchargement en échec", refus_bloque: "Refus (blocage)", blocage_ajoute: "Blocage ajouté", blocage_retire: "Blocage retiré",
@@ -121,6 +122,8 @@ function Exporter({ surCree }) {
   const [filtre, setFiltre] = useState("");
   const [formats, setFormats] = useState({ xlsx: true, json: true });
   const [occupe, setOccupe] = useState(false);
+  const [etat, setEtat] = useState(null);                  // état de la table choisie : { lignes, synchro_le, demandee }
+  const [cherche, setCherche] = useState("");             // filtre de la liste des tables (plusieurs centaines)
 
   const charger = useCallback(async (avecToast = false) => {
     if (avecToast) toast.info("Actualisation des tables en cours…");
@@ -132,22 +135,44 @@ function Exporter({ surCree }) {
   }, []);
   useEffect(() => { charger(); }, [charger]);
 
-  const clients = options?.plateformes.find((p) => p.code === plateforme)?.clients || [];
-  const tables = clients.find((c) => c.site === site)?.tables || [];
-  const choisie = tables.find((t) => t.table === table);
-  const viderColonnes = () => { setCols([]); setCoches(new Set()); setFiltre(""); };
+  const plate = options?.plateformes.find((p) => p.code === plateforme);
+  const clients = plate?.clients || [];
+  const client = clients.find((c) => c.site === site);
+  const infos = client?.tables || {};
+  // Tables du schéma : d'abord celles déjà remontées par le client, puis les demandées, puis les autres
+  const rang = (t) => (infos[t.table]?.lignes ? 0 : infos[t.table]?.demandee ? 1 : 2);
+  const tables = client ? plate.tables.filter((t) => t.table === table || t.table.toLowerCase().includes(cherche.trim().toLowerCase())).sort((a, b) => rang(a) - rang(b)) : [];
+  const choisie = infos[table];
+  const libelleTable = (t) => {
+    const i = infos[t.table];
+    if (i?.lignes) return `${i.exports ? "✔ " : ""}${t.table} — ${nb(i.lignes)} lignes remontées`;
+    return `${t.table} — ${i?.demandee ? "synchronisation demandée" : "non remontée"} (${t.colonnes} colonnes)`;
+  };
+  const viderColonnes = () => { setCols([]); setCoches(new Set()); setFiltre(""); setEtat(null); };
 
-  const chargerColonnes = async (t) => {
-    setTable(t); viderColonnes();
+  const chargerColonnes = async (t, garderCoches = false) => {
+    setTable(t);
+    if (!garderCoches) viderColonnes();
     if (!t) return;
-    toast.info("Lecture des colonnes en cours…");
+    toast.info("Lecture de la table en cours…");
     try {
       const { data } = await apiClient.get(`${API}/colonnes`, { params: { plateforme, site, table: t } });
-      setCols(data.colonnes);
-      setCoches(new Set(data.colonnes.filter((c) => !c.sensible).map((c) => c.cle)));      // sensibles décochées au départ
-      toast.success(`${data.colonnes.length} colonne(s) proposée(s), ${nb(data.lignes)} ligne(s)`);
+      setCols(data.colonnes); setEtat(data);
+      if (!garderCoches) setCoches(new Set(data.colonnes.filter((c) => !c.sensible).map((c) => c.cle)));      // sensibles décochées au départ
+      toast.success(`${data.colonnes.length} colonne(s), ${data.lignes ? `${nb(data.lignes)} ligne(s) remontée(s)` : "aucune ligne remontée"}`);
     } catch (e) { toast.error(erreurDe(e, "Lecture des colonnes impossible")); }
   };
+  const demanderSynchro = async () => {
+    setOccupe(true);
+    try {
+      await apiClient.post(`${API}/synchro`, { plateforme, site, table });
+      toast.success(`Synchronisation de « ${table} » demandée : l'icône Loois d'un poste du client va la remonter.`);
+      await charger();
+      await chargerColonnes(table, true);
+    } catch (e) { toast.error(erreurDe(e, "Demande impossible")); }
+    setOccupe(false);
+  };
+  const actualiser = async () => { await charger(true); if (table) await chargerColonnes(table, true); };
   const basculer = (cle) => setCoches((s) => { const n = new Set(s); if (n.has(cle)) n.delete(cle); else n.add(cle); return n; });
 
   const lancer = async (forcer = false) => {
@@ -192,18 +217,30 @@ function Exporter({ surCree }) {
           </select>
         ))}
         {etape(3, "Table", (
-          <select className={champ} value={table} disabled={!site} data-testid="remise-table" onChange={(e) => chargerColonnes(e.target.value)}>
-            <option value="">— Choisir —</option>
-            {tables.map((t) => <option key={t.table} value={t.table}>{t.exports ? "✔ " : ""}{t.table} ({nb(t.lignes)} lignes)</option>)}
-          </select>
+          <span className="space-y-1">
+            <input className={champ} value={cherche} disabled={!site} onChange={(e) => setCherche(e.target.value)} placeholder="Chercher une table" aria-label="Chercher une table" data-testid="remise-chercher-table" />
+            <select className={`${champ} mt-1`} value={table} disabled={!site} data-testid="remise-table" onChange={(e) => chargerColonnes(e.target.value)}>
+              <option value="">— Choisir ({nb(tables.length)} table(s)) —</option>
+              {tables.map((t) => <option key={t.table} value={t.table}>{libelleTable(t)}</option>)}
+            </select>
+          </span>
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <Bouton icone={RefreshCw} onClick={() => charger(true)}>Actualiser</Bouton>
-        {choisie && <span className="text-xs text-slate-600">Dernière synchronisation : {dateHeure(choisie.synchro_le) || "inconnue"}{choisie.exports ? ` · déjà exportée le ${jour(choisie.exporte_le)} (${choisie.formats.join(" + ").toUpperCase()})` : " · jamais exportée"}{choisie.nb_partages ? ` · partagée le ${jour(choisie.partage_le)}` : ""}</span>}
+        <Bouton icone={RefreshCw} onClick={actualiser}>Actualiser</Bouton>
+        {choisie?.lignes > 0 && <span className="text-xs text-slate-600">Dernière synchronisation : {dateHeure(choisie.synchro_le) || "inconnue"}{choisie.exports ? ` · déjà exportée le ${jour(choisie.exporte_le)} (${choisie.formats.join(" + ").toUpperCase()})` : " · jamais exportée"}{choisie.nb_partages ? ` · partagée le ${jour(choisie.partage_le)}` : ""}</span>}
       </div>
       {plateforme && !clients.length && (
-        <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900"><AlertTriangle className="mr-1 inline h-4 w-4" aria-hidden="true" />Aucune table synchronisée pour cette plateforme. Cochez les tables à remonter dans Plateformes → Loois → Synchro.</p>
+        <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900"><AlertTriangle className="mr-1 inline h-4 w-4" aria-hidden="true" />Aucun client connu pour cette plateforme : créez sa clé client dans Plateformes → Loois → Synchro.</p>
+      )}
+      {etat && !etat.lignes && (
+        <div className="space-y-2 rounded-md bg-amber-50 p-3 text-sm text-amber-900" data-testid="remise-non-remontee">
+          <p><AlertTriangle className="mr-1 inline h-4 w-4" aria-hidden="true" />{etat.demandee
+            ? "Synchronisation demandée : la table arrivera quand l'icône Loois d'un poste du client sera ouverte. Appuyez sur « Actualiser »."
+            : "Cette table n'est pas encore remontée par ce client : ses données ne sont pas sur SAWALI."}</p>
+          {!client?.avec_cle && <p className="font-semibold">Ce client n'a pas de clé Loois active : sans elle, rien ne remontera (Plateformes → Loois → Synchro).</p>}
+          {!etat.demandee && <Bouton plein icone={RefreshCw} disabled={occupe} onClick={demanderSynchro} testid="remise-demander-synchro">Demander la synchronisation</Bouton>}
+        </div>
       )}
       {cols.length > 0 && (
         <div className="space-y-3 border-t border-slate-200 pt-3">
@@ -230,7 +267,7 @@ function Exporter({ surCree }) {
                 <input type="checkbox" checked={!!formats[f.code]} onChange={(e) => setFormats((x) => ({ ...x, [f.code]: e.target.checked }))} />{f.libelle}
               </label>
             ))}
-            <Bouton plein icone={Save} disabled={occupe || !coches.size} onClick={() => lancer()} testid="remise-creer">Créer les fichiers</Bouton>
+            <Bouton plein icone={Save} disabled={occupe || !coches.size || !etat?.lignes} onClick={() => lancer()} testid="remise-creer">Créer les fichiers</Bouton>
           </div>
         </div>
       )}

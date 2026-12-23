@@ -366,10 +366,11 @@ def test_corps_des_messages_transferes():
     assert wt.construire_envois(webp, base_url="https://s", origine=None)[0]["type"] == "document"
     with pytest.raises(ValueError, match="trop volumineux"):
         wt.construire_envois({**image, "media_size_bytes": 6 * 1024 * 1024}, base_url="https://s", origine=None)
-    # Audio : pas de légende → origine dans un court texte AVANT
+    # Audio : pas de légende Meta → origine dans un court texte AVANT, note saisie dans un texte APRÈS (lot 595)
     audio = {**image, "media_kind": "audio", "media_mime_type": "audio/ogg; codecs=opus", "media_url": "/api/files/a.ogg"}
     c_audio = wt.construire_envois(audio, base_url="https://s", origine="Awa")
-    assert [c["type"] for c in c_audio] == ["text", "audio"] and "caption" not in c_audio[1]["audio"]
+    assert [c["type"] for c in c_audio] == ["text", "audio", "text"] and "caption" not in c_audio[1]["audio"]
+    assert c_audio[2]["text"]["body"] == audio["media_caption"]
     # Position et carte de contact
     pos = wt.construire_envois({"body": "[position 12.37,-1.52]", "message_type": "location"}, base_url="", origine=None)
     assert pos == [{"type": "location", "location": {"latitude": 12.37, "longitude": -1.52}}]

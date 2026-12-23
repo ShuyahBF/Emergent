@@ -1461,6 +1461,13 @@ async def me_whatsapp_send_media(
         reply_to_message_id=reply_to_message_id,  # Iter37h
     )
 
+    # Lot 595 — WhatsApp n'accepte aucune légende sur un son : le texte saisi part dans un second message, juste après
+    legende_erreur = None
+    if kind == "audio" and (caption or "").strip() and result.get("ok"):
+        suite = await _wa_send_text(real_to, caption.strip())
+        if not suite.get("ok"):
+            legende_erreur = suite.get("error") or "refusé par WhatsApp"
+
     # Iter35n — Compute reply-time for the most recent unanswered inbound
     reply_window = None
     if result.get("ok"):
@@ -1515,6 +1522,9 @@ async def me_whatsapp_send_media(
     except Exception:
         pass
     log.pop("_id", None)
+    if legende_erreur:                                   # le son est parti, pas son texte : l'agent doit le savoir
+        canal = {**canal, "avertissement": " ".join(x for x in (canal.get("avertissement"),
+                 f"La note vocale est envoyée, mais pas son texte : {legende_erreur}") if x)}
     return {
         "ok": result["ok"],
         "message_id": result["message_id"],

@@ -107,3 +107,16 @@ def test_transferer_une_ancienne_note_webm_envoie_un_ogg_opus(tmp_path, monkeypa
     assert envoi[0]["audio"]["link"].endswith(".ogg")
     with pytest.raises(ValueError):                                       # copie disparue : motif clair
         asyncio.run(wt.adapter_audio(Base(), {**message, "media_id": "absent"}, tmp_path))
+
+
+def test_le_texte_saisi_avec_la_note_part_apres_le_son_mais_jamais_la_transcription():
+    """Lot 595 — à la retransmission : le son puis la légende ; une transcription reçue (dans « body ») reste chez nous."""
+    from routes import wa_transfert as wt
+
+    note = {"media_url": "/api/files/a.ogg", "media_mime_type": "audio/ogg", "media_kind": "audio",
+            "media_caption": "Avez vous bien reçu le vocal svp?", "body": "Avez vous bien reçu le vocal svp?"}
+    envois = wt.construire_envois(note, base_url="https://x", origine=None)
+    assert [e["type"] for e in envois] == ["audio", "text"]
+    assert envois[1]["text"]["body"] == "Avez vous bien reçu le vocal svp?"
+    recue = {**note, "media_caption": None, "body": "transcription automatique du message"}
+    assert [e["type"] for e in wt.construire_envois(recue, base_url="https://x", origine=None)] == ["audio"]

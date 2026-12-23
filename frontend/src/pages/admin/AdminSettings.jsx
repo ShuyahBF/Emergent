@@ -206,7 +206,7 @@ const NEW_LOTS = {
   // Lot 71.3 — rubriques de paramétrage des nouveautés des lots 65 à 71.2 (les cartes y mènent)
   "📅 Agenda d'appels de Liluvine et anniversaires": "106",
   "Sauvegarde complète (base de secours Atlas + R2)": "133",   // lot 133 : mode R2 seulement ; lot 107 : suppression des anciennes sauvegardes R2 ; lot 112 : contrôle par collection triable   // lot 70 ; lot 106 : appels demandés par les plateformes
-  "💬 Conversations WhatsApp — transfert et en-tête": "104.4",   // lots 104.3-104.4 : retrouver un numéro, espace de réception
+  "💬 Conversations WhatsApp — transfert et en-tête": "593",   // lot 593 : notes vocales lisibles ; lots 104.3-104.4 : retrouver un numéro, espace de réception
   "🔄 Loois — synchronisation des tables et clés clients": "373",   // lot 373 : sécurité des postes clients (onglet + état) ; lots 68-68.1 : tables et clés
   "🖥️ Postes et serveurs — signal de présence": "65",
   "⚡ Santé du serveur — blocages": "71.1",
@@ -1785,6 +1785,8 @@ export default function AdminSettings() {
       {/* Lot 71.3 — transfert de messages WhatsApp (lot 71) et en-tête de conversation en pictogrammes (lot 71.1) */}
       <Filterable title="💬 Conversations WhatsApp — transfert et en-tête" anchorId="s-conversations-wa" category="meta">
         <ConversationsWaSection />
+        {/* Lot 593 : rien à régler, information sur le format des notes vocales */}
+        <p className="mt-3 text-xs text-slate-600" data-testid="info-notes-vocales">🎤 Une note vocale que WhatsApp ne sait pas lire (WebM de Chrome ou Edge) est convertie automatiquement en OGG / Opus avant l'envoi.</p>
         {/* Lot 104.3 : retrouver les messages d'un numéro absents du Centre de messagerie */}
         <div className="mt-6 border-t border-slate-200 pt-4">
           <p className="mb-2 text-sm font-semibold text-slate-800">🔎 Retrouver un numéro</p>

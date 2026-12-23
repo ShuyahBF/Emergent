@@ -482,3 +482,7 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   débits, sauts, trafic de fond, logiciels les plus connectés, constats locaux), les NETTOIE (`shumaint_licences.nettoyer_mesures_reseau` : nombres bornés, libellés courts, jamais une adresse IP ni un texte libre long),
   en fait un texte (`texte_mesures_reseau`) et le soumet à l'IA (`PROMPT_RESEAU` : VERDICT, POINT D'ÉTRANGLEMENT, CAUSES PROBABLES, À FAIRE ; modèle `SHUMAINT_IA_MODELE`, défaut `claude-sonnet-5`). 12 analyses par heure et par licence
   (mémoire du serveur), 422 sans mesure exploitable, 503 si l'IA est indisponible (le diagnostic local de ShuMaint reste valable), 70 s au plus. Rien n'est gardé en base. Tests : `tests/test_shumaint_licences_lot589.py`.
+
+- Lot 593 (23/12/2026) : NOTES VOCALES WHATSAPP (propriétaire : « le correspondant n'arrive pas à lire »). Cause : Chrome / Edge enregistrent en `audio/webm`, envoyé tel quel alors que WhatsApp ne lit que AAC, MP4 (AAC), MP3, AMR et OGG / Opus.
+  `backend/audio_wa.py` (`preparer_audio`, bibliothèque `av`) lit le format RÉEL du fichier et convertit en OGG / Opus mono ce qui n'est pas lisible (WebM, Opus dans MP4, WAV…) dans `POST /me/whatsapp/send-media` (dans un thread) ; une vraie vidéo n'est jamais touchée ;
+  fichier illisible = 415 avec message clair, rien n'est envoyé. Tout nouveau chemin d'envoi d'audio enregistré passe par `preparer_audio`. Tests : `tests/test_audio_wa_lot593.py`.

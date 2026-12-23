@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "593", "date": "2026-12-23",
+        "titre": "🎤 Messages vocaux WhatsApp : enfin lisibles par le correspondant",
+        "description": "Les notes enregistrées depuis Chrome ou Edge (format WebM, illisible sur WhatsApp) sont converties en OGG / Opus avant l'envoi. Rien à régler.",
+        "rubrique": "💬 Conversations WhatsApp — transfert et en-tête",
+    },
+    {
         "lot": "592", "date": "2026-12-21",
         "titre": "🛠️ ShuMaint : sondage réseau interprété par l'IA",
         "description": "Les postes sous licence Entreprise envoient les mesures de leur sondage réseau (débits, pertes, chemin vers Internet) : SAWALI en renvoie le verdict, le point d'étranglement et les actions à mener.",

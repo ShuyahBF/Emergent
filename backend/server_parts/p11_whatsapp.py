@@ -1356,6 +1356,19 @@ async def me_whatsapp_send_media(
     if len(raw) > WA_SEND_MEDIA_MAX_BYTES:
         raise HTTPException(status_code=413, detail=f"Fichier trop volumineux (max {WA_SEND_MEDIA_MAX_BYTES // (1024*1024)} Mo)")
 
+    # Lot 593 — un audio que WhatsApp ne sait pas lire (WebM de Chrome / Edge…) est converti en OGG / Opus avant l'envoi
+    nom_envoye = file.filename
+    from audio_wa import AudioIllisible, contient_une_video, preparer_audio
+    if kind == "audio" or (suffix in (".webm", ".weba") and not contient_une_video(raw)):
+        try:
+            raw, converti = await asyncio.to_thread(preparer_audio, raw)   # dans un thread : le serveur reste disponible
+            if converti:
+                suffix, content_type, kind = ".ogg", "audio/ogg", "audio"
+                nom_envoye = f"{Path(file.filename or 'note-vocale').stem}.ogg"
+        except AudioIllisible as exc:
+            if kind == "audio":                                            # une vidéo WebM sans son n'est pas concernée
+                raise HTTPException(status_code=415, detail="Ce fichier audio est illisible : enregistrez de nouveau la note vocale.") from exc
+
     file_id = _uuid()
     safe_name = f"{file_id}{suffix}"
     # 2026-02 fork iter108 — Deploy-safe upload helper (storage-first, local cache).
@@ -1418,7 +1431,7 @@ async def me_whatsapp_send_media(
         logger.warning("[wa_send_media] storage mirror failed: %s", storage_error)
     file_doc = {
         "id": file_id,
-        "filename": file.filename or safe_name,
+        "filename": nom_envoye or safe_name,
         "stored_name": safe_name,
         "extension": ext or None,
         "content_type": content_type,
@@ -1444,7 +1457,7 @@ async def me_whatsapp_send_media(
         kind,
         public_url=public_url,
         caption=caption,
-        filename=file.filename,
+        filename=nom_envoye,
         reply_to_message_id=reply_to_message_id,  # Iter37h
     )
 
@@ -1475,7 +1488,7 @@ async def me_whatsapp_send_media(
         "media_id": file_id,
         "media_url": public_path,
         "media_mime_type": content_type,
-        "media_filename": file.filename,
+        "media_filename": nom_envoye,
         "media_size_bytes": file_doc["size"],
         "media_kind": kind,
         "media_caption": caption,

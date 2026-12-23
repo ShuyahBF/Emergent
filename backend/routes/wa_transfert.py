@@ -27,9 +27,11 @@
 # Les envois passent par appel_proprietaire._graph_post (numéro d'envoi explicite), imité dans les tests.
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import uuid
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -392,6 +394,55 @@ async def _taille_stockee(db, m: Dict[str, Any]) -> Optional[int]:
 
 
 # ---------------------------------------------------------------------------
+# Lot 594 — note vocale stockée dans un format illisible sur WhatsApp (ancien envoi en WebM)
+# ---------------------------------------------------------------------------
+
+async def adapter_audio(db, m: Dict[str, Any], upload_dir) -> Dict[str, Any]:
+    """Message dont la copie stockée est un son que WhatsApp ne lit pas → copie convertie en OGG / Opus,
+    enregistrée comme nouveau fichier, et message pointant dessus. Sinon : message inchangé.
+    Lève ValueError (motif en français) si le son ne peut pas être relu ou converti."""
+    url = str(m.get("media_url") or "")
+    nom = str(m.get("media_filename") or "")
+    webm = _mime(m) in ("audio/webm", "video/webm") or url.lower().endswith((".webm", ".weba")) or nom.lower().endswith((".webm", ".weba"))
+    if not upload_dir or not url or not (webm or nature_message(m) == "audio"):
+        return m
+    trouve = re.search(r"/api/files/([^./?]+)", url)
+    ident = m.get("media_id") or (trouve.group(1) if trouve else None)
+    fiche = await db.files.find_one({"id": ident}, {"_id": 0}) if ident else None
+    if not fiche or not fiche.get("stored_name"):
+        if webm:
+            raise ValueError("copie de la note vocale introuvable sur le serveur : enregistrez-la de nouveau")
+        return m                                     # son d'un format courant sans fiche : envoyé comme avant
+    chemin = Path(upload_dir) / fiche["stored_name"]
+    if not chemin.exists():
+        from fichiers_absents import rapatrier_fichier
+        if not await rapatrier_fichier(db, fiche, chemin):
+            raise ValueError("fichier de la note vocale perdu sur le serveur : enregistrez-la de nouveau")
+    from audio_wa import AudioIllisible, contient_une_video, preparer_audio
+    brut = await asyncio.to_thread(chemin.read_bytes)
+    if webm and await asyncio.to_thread(contient_une_video, brut):
+        return m                                     # vraie vidéo : jamais réduite à son seul son
+    try:
+        donnees, converti = await asyncio.to_thread(preparer_audio, brut)
+    except AudioIllisible as exc:
+        raise ValueError("note vocale illisible : enregistrez-la de nouveau") from exc
+    if not converti:
+        return m
+    from storage import asave_upload_and_cache
+    nouvel_id = str(uuid.uuid4())
+    stocke = f"{nouvel_id}.ogg"
+    _, chemin_stockage, erreur = await asave_upload_and_cache(
+        upload_dir=upload_dir, filename=stocke, data=donnees, content_type="audio/ogg")
+    nom_ogg = f"{Path(nom or 'note-vocale').stem}.ogg"
+    await db.files.insert_one({
+        "id": nouvel_id, "filename": nom_ogg, "stored_name": stocke, "extension": "ogg", "content_type": "audio/ogg",
+        "size": len(donnees), "url": f"/api/files/{stocke}", "uploaded_at": _iso(_maintenant()),
+        "uploaded_by_id": "_wa_transfert_", "storage_path": chemin_stockage, "storage_error": erreur})
+    return {**m, "media_url": f"/api/files/{stocke}", "media_mime_type": "audio/ogg", "media_kind": "audio",
+            "media_id": nouvel_id, "media_filename": nom_ogg, "media_size_bytes": len(donnees)}
+
+
+# ---------------------------------------------------------------------------
 # Transfert : envois par destinataire, trace dans la conversation, journal
 # ---------------------------------------------------------------------------
 
@@ -444,7 +495,7 @@ async def transferer(db, s: Dict[str, Any], user: Dict[str, Any], *, messages: L
                      destinataires: List[Dict[str, Any]], commentaire: str = "", indiquer_origine: bool = True,
                      ligne_cle: Optional[str] = None, repli: Optional[Dict[str, str]] = None,
                      modele: Optional[Dict[str, Any]] = None, base_url: str = "",
-                     contact_origine_nom: Optional[str] = None) -> Dict[str, Any]:
+                     contact_origine_nom: Optional[str] = None, upload_dir=None) -> Dict[str, Any]:
     """Transfère les messages (déjà contrôlés) à chaque destinataire (déjà résolu).
     → {transfert_id, resultats: [{id, nom, telephone, statut, mode, raison, envoyes, total}]}.
     statut : envoye | partiel | refuse | ignore. Le journal est écrit dans tous les cas."""
@@ -459,6 +510,7 @@ async def transferer(db, s: Dict[str, Any], user: Dict[str, Any], *, messages: L
     non_transferables: List[str] = []
     for m in messages:
         try:
+            m = await adapter_audio(db, m, upload_dir)          # lot 594 : note WebM convertie avant le transfert
             preparation.append((m, construire_envois(m, base_url=base_url, origine=origine,
                                                      taille=await _taille_stockee(db, m))))
         except ValueError as exc:
@@ -563,7 +615,7 @@ async def transferer(db, s: Dict[str, Any], user: Dict[str, Any], *, messages: L
 # ---------------------------------------------------------------------------
 
 def setup_wa_transfert_routes(*, db, api, get_current_user, visibles_fn: Callable, base_url_fn: Callable,
-                              peut_envoyer_fn: Optional[Callable] = None) -> None:
+                              peut_envoyer_fn: Optional[Callable] = None, upload_dir=None) -> None:
     """Déclare les routes /me/wa-transfert.
     visibles_fn(user) → comptes visibles ; base_url_fn(request) → adresse publique (liens des médias) ;
     peut_envoyer_fn(user) → droit d'écrire sur WhatsApp (mêmes rôles que l'envoi d'un message libre)."""
@@ -636,7 +688,7 @@ def setup_wa_transfert_routes(*, db, api, get_current_user, visibles_fn: Callabl
             ligne_cle=(str(p.get("ligne_cle") or "").strip() or None),
             repli={str(k): str(v) for k, v in (p.get("repli") or {}).items()},
             modele=p.get("modele") if isinstance(p.get("modele"), dict) else None,
-            base_url=base_url_fn(request) or "", contact_origine_nom=contact_origine_nom)
+            base_url=base_url_fn(request) or "", contact_origine_nom=contact_origine_nom, upload_dir=upload_dir)
         sortie["resultats"] = refus + sortie["resultats"]
         return sortie
 

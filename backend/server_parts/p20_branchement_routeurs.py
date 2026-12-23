@@ -206,6 +206,7 @@ from routes.wa_transfert import setup_wa_transfert_routes as _setup_wa_transfert
 _setup_wa_transfert(
     db=db, api=api, get_current_user=get_current_user,
     visibles_fn=_resolve_visible_client_ids,          # comptes dont l'utilisateur voit les conversations
+    upload_dir=UPLOAD_DIR,                            # lot 594 : relire et convertir les notes vocales stockées
     base_url_fn=lambda requete: _public_base_url(requete),   # adresse publique des médias (/api/files/…)
     # mêmes rôles que l'envoi d'un message libre depuis la conversation (/me/whatsapp/send-text)
     peut_envoyer_fn=lambda u: (u.get("role") in ("client", "admin", "demo") or _is_elevated_creator(u)

@@ -72,3 +72,38 @@ def test_une_vraie_video_n_est_pas_prise_pour_une_note_vocale():
             sortie.mux(paquet)
     assert contient_une_video(tampon.getvalue())
     assert not contient_une_video(_son("webm", "libopus"))
+
+
+def test_transferer_une_ancienne_note_webm_envoie_un_ogg_opus(tmp_path, monkeypatch):
+    """Lot 594 — cas du propriétaire : note envoyée en WebM avant le correctif, puis transférée."""
+    import asyncio
+
+    import storage
+    from routes import wa_transfert as wt
+
+    monkeypatch.setattr(storage, "storage_available", lambda: False)      # disque seul, aucun réseau
+    (tmp_path / "vieux.webm").write_bytes(_son("webm", "libopus"))
+
+    class Fichiers:
+        fiches = [{"id": "vieux", "stored_name": "vieux.webm"}]
+
+        async def find_one(self, filtre, *_):
+            return next((f for f in self.fiches if f["id"] == filtre["id"]), None)
+
+        async def insert_one(self, doc):
+            self.fiches.append(doc)
+
+    class Base:
+        files = Fichiers()
+
+    message = {"id": "m1", "direction": "outbound", "media_id": "vieux", "media_url": "/api/files/vieux.webm",
+               "media_mime_type": "audio/webm", "media_kind": "audio", "media_filename": "note-vocale.webm"}
+    neuf = asyncio.run(wt.adapter_audio(Base(), message, tmp_path))
+    assert neuf["media_mime_type"] == "audio/ogg" and neuf["media_url"].endswith(".ogg")
+    assert neuf["media_filename"] == "note-vocale.ogg" and neuf["id"] == "m1"
+    assert _format_et_codec((tmp_path / neuf["media_url"].rsplit("/", 1)[1]).read_bytes()) == ("ogg", "opus")
+    envoi = wt.construire_envois(neuf, base_url="https://x", origine=None)
+    assert [e["type"] for e in envoi] == ["audio"]                        # plus jamais « document »
+    assert envoi[0]["audio"]["link"].endswith(".ogg")
+    with pytest.raises(ValueError):                                       # copie disparue : motif clair
+        asyncio.run(wt.adapter_audio(Base(), {**message, "media_id": "absent"}, tmp_path))

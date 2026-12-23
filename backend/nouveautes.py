@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "594", "date": "2026-12-23",
+        "titre": "↪ Transfert : les anciennes notes vocales arrivent enfin lisibles",
+        "description": "Transférer une note vocale enregistrée en WebM la convertit en OGG / Opus : le correspondant reçoit un son qu'il peut écouter, plus un fichier .webm.",
+        "rubrique": "💬 Conversations WhatsApp — transfert et en-tête",
+    },
+    {
         "lot": "593", "date": "2026-12-23",
         "titre": "🎤 Messages vocaux WhatsApp : enfin lisibles par le correspondant",
         "description": "Les notes enregistrées depuis Chrome ou Edge (format WebM, illisible sur WhatsApp) sont converties en OGG / Opus avant l'envoi. Rien à régler.",

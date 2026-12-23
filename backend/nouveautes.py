@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "597", "date": "2026-12-23",
+        "titre": "🗂️ Remise des données : toutes les tables du schéma",
+        "description": "La liste des tables et leurs colonnes viennent de l'Explorateur de schéma de Loois ; une table pas encore remontée se demande d'un clic.",
+        "rubrique": "📦 Remise des données (Aizenta, Biolog, e-Kol)",
+    },
+    {
         "lot": "596", "date": "2026-12-23",
         "titre": "📦 Remise des données : Aizenta, Biolog et e-Kol",
         "description": "Choisissez la plateforme, le client, la table et les colonnes, créez les fichiers Excel ou JSON et partagez-les par lien sécurisé, avec journal et blocages.",

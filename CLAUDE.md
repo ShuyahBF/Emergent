@@ -495,3 +495,8 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   numéros OBLIGATOIRES) ; messages WhatsApp avec état de remise ; journal et blocages (IP, numéros). Page publique `/remise/<jeton>` (code WhatsApp, session d'une heure). Source des données : tables synchronisées par Loois
   (`hf_<application>_<site>_<table>`) ; rien n'est lu chez le client. Mots de passe / clés jamais exportables, santé décochée au départ. Fichiers sur R2 (préfixe `remise-donnees/`, REFUSÉ par `/api/files`) sinon en morceaux MongoDB.
   Code : `backend/remise_donnees.py`, `backend/routes/remise_donnees.py` (collections `remise_*`), tests `backend/tests/test_remise_donnees_lot596.py`. Pas de volet contrat de rupture (CTR) d'e-Kol.
+- Lot 597 (23/12/2026, propriétaire : « 'Schéma Explorer' de Loois permet de disposer de la structure des tables HFSQL. C'est plutôt cela qu'il faut utiliser ») : la Remise des données liste TOUTES les tables du schéma
+  (`backend/loois_schemas`, `charger_schema`) avec leurs colonnes, et tous les clients connus (clés Loois, synchro). Les données restent celles des tables remontées ; « Demander la synchronisation » ajoute la table à la liste
+  du CLIENT (surcharge `loois_synchro_config`, 60 tables au plus ; le client ne suit alors plus la liste commune). Schéma d'Aizenta désormais COMPLET (549 tables, `schemas/aizenta/structure.json` de la branche `main` de Loois) :
+  après une nouvelle publication par l'Explorateur, relancer `python backend/outils/maj_schemas_loois.py <dépôt loois>`.
+

@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "596"
-LOT_LIBELLE = "Remise des données d'un client Aizenta, Biolog ou e-Kol : fichiers, lien sécurisé, journal et blocages"
+LOT = "597"
+LOT_LIBELLE = "Remise des données : tables et colonnes de l'Explorateur de schéma de Loois (structure complète d'Aizenta)"

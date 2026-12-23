@@ -92,7 +92,7 @@ class DemandeEtatJour(BaseModel):
     termine: bool
 
 
-async def _envoyer_code_whatsapp(db, numero: str, code: str) -> bool:
+async def _envoyer_code_whatsapp(db, numero: str, code: str, objet: str = "Ressaisie des reçus") -> bool:
     """Code envoyé par la ligne WhatsApp de SAWALI (celle de Liluvine) : modèle « authentification » des Paramètres, sinon texte libre.
     Un numéro en liste noire ne reçoit rien. Appelée en ARRIÈRE-PLAN (règle 7)."""
     import httpx
@@ -113,7 +113,7 @@ async def _envoyer_code_whatsapp(db, numero: str, code: str) -> bool:
         essais.append({**base, "template": {"name": modele, "language": {"code": langue}, "components": corps_param + [bouton]}})
         essais.append({**base, "template": {"name": modele, "language": {"code": langue}, "components": corps_param}})
     essais.append({"messaging_product": "whatsapp", "to": numero, "type": "text",
-                   "text": {"body": f"SAWALI — Ressaisie des reçus : votre code est {code}. Valable {R.DUREE_CODE_MIN} minutes. Ne le communiquez à personne."}})
+                   "text": {"body": f"SAWALI — {objet} : votre code est {code}. Valable {R.DUREE_CODE_MIN} minutes. Ne le communiquez à personne."}})
     async with httpx.AsyncClient(timeout=10.0) as client:
         for corps in essais:
             try:

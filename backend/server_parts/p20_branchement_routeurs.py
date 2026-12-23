@@ -1128,6 +1128,9 @@ async def proxy_file_download(file_path: str, request: Request):
     by URL); private files would add an auth check here in the future."""
     if not file_path or ".." in file_path:
         raise HTTPException(status_code=400, detail="Chemin invalide")
+    # Lot 596 — les fichiers de la « Remise des données » ne sortent JAMAIS par cette adresse publique (lien signé + code WhatsApp seulement)
+    if "remise-donnees/" in file_path:
+        raise HTTPException(status_code=404, detail="Fichier introuvable")
     # Objet déjà en mémoire (lot 474) : ni lecture de la base ni téléchargement
     garde = _CACHE_OBJETS.lire(file_path)
     if garde is not None:
@@ -1713,6 +1716,9 @@ _setup_centre_formation(db=db, api=api, get_current_user=get_current_user)
 # Lot 580 — ressaisie des reçus et factures perdus (lien signé /ressaisie/<jeton>, code WhatsApp, numéros autorisés)
 from routes.ressaisie_recus import setup_ressaisie_recus_routes as _setup_ressaisie_recus  # noqa: E402
 _setup_ressaisie_recus(db=db, api=api, get_current_user=get_current_user)
+# Lot 596 — remise des données d'un client Aizenta / Biolog / e-Kol (fichiers, lien signé /remise/<jeton>, journal, blocages)
+from routes.remise_donnees import setup_remise_donnees_routes as _setup_remise_donnees  # noqa: E402
+_setup_remise_donnees(db=db, api=api, get_current_user=get_current_user, wa_send_text=_wa_send_text, wa_send_template=_wa_send_template)
 # Lot 589 — licences et codes d'activation de ShuMaint (logiciel Windows de maintenance des disques) : activation publique, preuve signée
 from routes.shumaint_licences import setup_shumaint_licences_routes as _setup_shumaint_licences  # noqa: E402
 _setup_shumaint_licences(db=db, api=api, get_current_user=get_current_user)

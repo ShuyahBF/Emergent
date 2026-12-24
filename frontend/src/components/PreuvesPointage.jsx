@@ -3,7 +3,7 @@
   corriger la date ou le médecin d'une page, et relire l'historique de toutes les modifications.
 */
 import React, { useEffect, useState } from "react";
-import { History, Image as ImageIcon, Save, X, ZoomIn, ZoomOut } from "lucide-react";
+import { History, Image as ImageIcon, Paperclip, Save, UserCheck, X, ZoomIn, ZoomOut } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import { useTri } from "@/lib/tri";
@@ -80,6 +80,18 @@ export function PageEntete({ doc, page, nbLignes, fige, onVoir, onEnregistre }) 
     } catch (e) { toast.error(erreurDe(e, "Enregistrement impossible"), { id: t }); }
   };
 
+  const joindre = async (fichier) => {
+    if (!fichier) return;
+    const corps = new FormData();
+    corps.append("photo", fichier);
+    const t = toast.loading("Envoi de la photo en cours…");
+    try {
+      const { data } = await apiClient.post(`${API}/${doc.id}/pages/${page.page}/photo`, corps, { headers: { "Content-Type": "multipart/form-data" } });
+      onEnregistre(data);
+      toast.success("Photo jointe et numérotée", { id: t });
+    } catch (e) { toast.error(erreurDe(e, "Envoi impossible"), { id: t }); }
+  };
+
   return (
     <div className="flex flex-wrap items-end gap-2 text-sm" data-testid={`page-${page.page}`}>
       <b className="pb-1.5">Page {page.page}</b>
@@ -87,6 +99,8 @@ export function PageEntete({ doc, page, nbLignes, fige, onVoir, onEnregistre }) 
       <label><span className="block text-xs font-semibold text-slate-700">Date de la page</span><input type="date" className={saisie} value={date} disabled={fige} onChange={(e) => setDate(e.target.value)} /></label>
       <button type="button" className={`${bouton} bg-[#1E90FF] text-white`} disabled={fige || !change} onClick={enregistrer}><Save className="h-4 w-4" aria-hidden="true" />Enregistrer La Page</button>
       {page.photo && <button type="button" className={`${bouton} border border-slate-300 bg-white`} onClick={() => onVoir(page.page)}><ImageIcon className="h-4 w-4 text-violet-700" aria-hidden="true" />{page.photo}</button>}
+      {!page.photo && !fige && <label className={`${bouton} cursor-pointer border border-violet-400 bg-white text-violet-700`}><Paperclip className="h-4 w-4" aria-hidden="true" />Joindre La Photo
+        <input type="file" accept="image/*" className="sr-only" onChange={(e) => { joindre(e.target.files?.[0]); e.target.value = ""; }} /></label>}
       <span className="pb-1.5 text-slate-600">{nbLignes} ligne(s){page.total_ecrit ? <span className="text-orange-700"> · total écrit sur la page : {Number(page.total_ecrit).toLocaleString("fr-FR")}</span> : null}</span>
       {change && <span className="pb-1.5 font-semibold text-orange-700">Modifié, non enregistré</span>}
     </div>
@@ -129,6 +143,71 @@ export function HistoriquePointage({ envoi, onClose }) {
             </table>
           </div>
         )}
+        <div className="flex justify-end"><button type="button" className={`${bouton} border border-slate-300`} onClick={onClose}><X className="h-4 w-4" aria-hidden="true" />Fermer</button></div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Lot 616 — la photo d'une page affichée en bas à droite, à côté du tableau : on la lit tout en corrigeant. */
+export function PhotoFlottante({ envoi, page, onClose }) {
+  const [photo, setPhoto] = useState(null);
+  const [zoom, setZoom] = useState(false);
+
+  useEffect(() => {
+    if (!envoi) return undefined;
+    let actif = true;
+    let adresse = "";
+    setPhoto(null); setZoom(false);
+    (async () => {
+      try {
+        const { data } = await apiClient.get(`${API}/${envoi}/photos`);
+        const p = data.photos.find((x) => x.page === page);
+        if (!p) { toast.error("Aucune photo archivée pour cette page"); onClose(); return; }
+        adresse = URL.createObjectURL((await apiClient.get(`/admin/pointage-photos/${p.ref}`, { responseType: "blob" })).data);
+        if (actif) setPhoto({ ...p, url: adresse });
+      } catch (e) { toast.error(erreurDe(e, "Photo indisponible")); onClose(); }
+    })();
+    return () => { actif = false; if (adresse) URL.revokeObjectURL(adresse); };
+  }, [envoi, page]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!envoi) return null;
+  return (
+    <aside className="fixed bottom-2 right-2 z-40 flex h-[55dvh] w-[calc(100vw-1rem)] max-w-xl flex-col rounded-lg border-2 border-[#0E1F3D] bg-white shadow-xl" data-testid="photo-flottante">
+      <div className="flex items-center gap-2 bg-[#0E1F3D] px-3 py-1 text-sm text-white">
+        <b className="flex-1">{photo ? `${photo.ref} · page ${photo.page}` : "Chargement de la photo…"}</b>
+        <button type="button" className="rounded p-2 hover:bg-white/10" title={zoom ? "Réduire" : "Agrandir"} aria-label={zoom ? "Réduire" : "Agrandir"} onClick={() => setZoom(!zoom)}>{zoom ? <ZoomOut className="h-4 w-4" /> : <ZoomIn className="h-4 w-4" />}</button>
+        <button type="button" className="rounded p-2 hover:bg-white/10" title="Fermer la photo" aria-label="Fermer la photo" onClick={onClose}><X className="h-4 w-4" /></button>
+      </div>
+      <div className="flex-1 overflow-auto">{photo && <img src={photo.url} alt={`Photo ${photo.ref}`} onClick={() => setZoom(!zoom)} className={zoom ? "w-[200%] max-w-none cursor-zoom-out" : "w-full cursor-zoom-in"} />}</div>
+    </aside>
+  );
+}
+
+/** Lot 616 — choix d'un patient parmi ceux dont le nom ressemble à celui saisi (colonnes triables). */
+export function ChoixPatient({ choix, onChoisir, onClose }) {
+  const t = useTri(choix?.patients || [], { numero: (p) => Number(p.numero), nom: (p) => p.nom });
+  return (
+    <Dialog open={!!choix} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[85dvh] max-w-md overflow-auto">
+        <DialogHeader><DialogTitle>Choisir Le Patient</DialogTitle></DialogHeader>
+        <p className="text-sm text-slate-600">Noms proches de « {choix?.nom} », du plus ressemblant au moins ressemblant.</p>
+        <table className="w-full text-sm">
+          <thead className="bg-slate-100 text-left"><tr>
+            <ThTri cle="numero" tri={t.tri} onTri={t.basculer} droite>ID patient</ThTri>
+            <ThTri cle="nom" tri={t.tri} onTri={t.basculer}>Identité</ThTri>
+            <th className="p-2"><span className="sr-only">Choisir</span></th>
+          </tr></thead>
+          <tbody>
+            {t.lignes.map((p) => (
+              <tr key={p.numero} className="border-t border-slate-200">
+                <td className="p-2 text-right font-semibold tabular-nums text-[#1E90FF]">{p.numero}</td>
+                <td className="p-2">{p.nom}</td>
+                <td className="p-1 text-right"><button type="button" className="rounded p-2 text-emerald-700 hover:bg-emerald-50" title={`Choisir ${p.nom}`} aria-label={`Choisir ${p.nom}`} onClick={() => onChoisir(p)}><UserCheck className="h-4 w-4" /></button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         <div className="flex justify-end"><button type="button" className={`${bouton} border border-slate-300`} onClick={onClose}><X className="h-4 w-4" aria-hidden="true" />Fermer</button></div>
       </DialogContent>
     </Dialog>

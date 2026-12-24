@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "616", "date": "2026-12-24",
+        "titre": "🔎 Pointages : corriger une ligne en cherchant le patient",
+        "description": "Recherche par nom ou par numéro sur la ligne, photo affichée à côté du tableau, filtre par verdict.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "615", "date": "2026-12-24",
         "titre": "📎 Pointages : photos archivées comme preuves",
         "description": "Chaque photo reçue est numérotée, consultable et jointe au PDF ; date et médecin corrigeables, toute modification historisée.",

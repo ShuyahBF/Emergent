@@ -54,6 +54,17 @@ class CorpsPage(BaseModel):
     medecin: str = Field(default="", max_length=80)
 
 
+class CorpsNom(BaseModel):
+    client: str = Field(min_length=1, max_length=20)
+    nom: str = Field(min_length=2, max_length=120)
+
+
+class CorpsPatient(BaseModel):
+    client: str = Field(min_length=1, max_length=20)
+    numero: str = Field(min_length=1, max_length=12)
+    montant: Any = None
+
+
 class CorpsChoix(BaseModel):
     reference: str = Field(min_length=3, max_length=30)
 
@@ -558,6 +569,85 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         cible.update(neuf)
         await col.update_one({"id": ident}, {"$set": {"pages": pages}})
         await _historiser(ident, user.get("email") or user.get("id") or "", "Correction de page", details)
+        return await _lire_doc(ident)
+
+    # ---- Lot 616 : recherche du patient pendant la correction d'une ligne -----------------------------------------
+    async def _chez_le_client(client: str, sql: str, auteur: str) -> List[List[Any]]:
+        try:
+            return await asyncio.wait_for(interroger_(client, sql, auteur), 60)
+        except (RuntimeError, OverflowError) as e:
+            raise HTTPException(status_code=502, detail=str(e)) from e
+        except asyncio.TimeoutError as e:
+            raise HTTPException(status_code=504, detail="Aucune machine du client n'a répondu à temps.") from e
+
+    def _client_valide(saisi: str) -> str:
+        from routes.loois_sql_distant import code_client
+        client = code_client(saisi)
+        if not client:
+            raise HTTPException(status_code=422, detail="Choisissez d'abord le client.")
+        return client
+
+    @api.post("/admin/pointage-consultations/patients", tags=["Pointages des consultations"])
+    async def chercher_par_nom(corps: CorpsNom, user: dict = Depends(_admin)):
+        """Patients dont le nom ressemble à celui saisi (fichier « Patient » du client, lecture seule)."""
+        client, debuts = _client_valide(corps.client), P.debuts_de_mots(corps.nom)
+        if not debuts:
+            raise HTTPException(status_code=422, detail="Nom trop court.")
+        auteur = f"Pointages {user.get('email') or ''}"[:120]
+        lignes = await _chez_le_client(client, P.sql_patients_par_nom(debuts), auteur)
+        if not lignes and len(debuts) > 1:                 # un mot est peut-être faux : on essaie le premier seul
+            lignes = await _chez_le_client(client, P.sql_patients_par_nom(debuts[:1]), auteur)
+        return {"patients": P.classer_patients(corps.nom, lignes)}
+
+    @api.post("/admin/pointage-consultations/{ident}/lignes/{ligne_id}/patient", tags=["Pointages des consultations"])
+    async def appliquer_patient(ident: str, ligne_id: str, corps: CorpsPatient, user: dict = Depends(_admin)):
+        """Le numéro donne l'identité (fichier « Patient ») puis les reçus de la ligne sont rapprochés et la ligne enregistrée."""
+        client = _client_valide(corps.client)
+        numero = "".join(corps.numero.split())
+        if not numero.isdigit() or not 0 < int(numero) < 2_000_000_000:
+            raise HTTPException(status_code=422, detail="Numéro de patient : chiffres seulement.")
+        doc = await _lire_doc(ident)
+        _libre(doc)
+        lignes = doc.get("lignes") or []
+        ligne = next((l for l in lignes if l["id"] == ligne_id), None)
+        if not ligne:
+            raise HTTPException(status_code=404, detail="Ligne introuvable : enregistrez d'abord.")
+        avant = dict(ligne)
+        auteur = f"Pointages {user.get('email') or ''}"[:120]
+        patients, recus = await asyncio.gather(_chez_le_client(client, P.sql_patients([numero]), auteur),
+                                               _chez_le_client(client, P.sql_recus_des_patients([numero]), auteur))
+        nom = next((f"{x[1]} {x[2]}".strip().upper() for x in patients if str(x[0]).strip() == numero), "")
+        if not nom:
+            raise HTTPException(status_code=404, detail=f"Aucun patient n° {numero} chez {client}.")
+        ligne.setdefault("patient_lu", ligne.get("patient") or "")
+        ligne.update(patient=nom, dossier=numero, reference_lue="", numero_type="patient", montant=P.nombre(corps.montant))
+        date_page = next((p.get("date") or "" for p in doc.get("pages") or [] if p["page"] == ligne.get("page")), "")
+        P.rapprocher(ligne, [r for r in (P.recu_de(x) for x in recus) if r["matricule"] == numero], True, nom, date_page)
+        await col.update_one({"id": ident}, {"$set": {"lignes": lignes, "client": client}})
+        await _historiser(ident, user.get("email") or user.get("id") or "", "Recherche du patient", P.differences([avant], [ligne], ("patient", "numero", "montant", "reference")))
+        return ligne
+
+    @api.post("/admin/pointage-consultations/{ident}/pages/{page}/photo", tags=["Pointages des consultations"])
+    async def joindre_photo(ident: str, page: int, photo: UploadFile = File(...), user: dict = Depends(_admin)):
+        """Page lue avant l'archivage : on lui joint sa photo. Une preuve déjà présente n'est jamais remplacée."""
+        doc = await _lire_doc(ident)
+        _libre(doc)
+        pages = doc.get("pages") or []
+        cible = next((p for p in pages if p["page"] == page), None)
+        if not cible:
+            raise HTTPException(status_code=404, detail="Page introuvable.")
+        if cible.get("photo"):
+            raise HTTPException(status_code=409, detail="Cette page a déjà sa photo.")
+        octets = await photo.read()
+        if len(octets) > P.MAX_OCTETS_PHOTO:
+            raise HTTPException(status_code=413, detail="La photo dépasse 12 Mo.")
+        try:
+            b64 = await asyncio.to_thread(preparer_photo, octets)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=f"Photo refusée : {e}.") from e
+        cible["photo"] = await _archiver(ident, page, b64)
+        await col.update_one({"id": ident}, {"$set": {"pages": pages}})
+        await _historiser(ident, user.get("email") or user.get("id") or "", "Photo jointe", [{"repere": f"page {page}", "champ": "Photo", "avant": "", "apres": cible["photo"]}])
         return await _lire_doc(ident)
 
     @api.get("/admin/pointage-consultations/{ident}/historique", tags=["Pointages des consultations"])

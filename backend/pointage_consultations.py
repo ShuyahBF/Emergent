@@ -150,6 +150,24 @@ def sql_patients(codes: List[str]) -> str:
     return f"SELECT [Numéro_Enreg], [Nom], [Prénoms] FROM [Patient] WHERE [Numéro_Enreg] IN ({_entiers(codes)})"
 
 
+def debuts_de_mots(nom: str) -> List[str]:
+    """Lot 616 — les 4 premières lettres (A-Z seulement) de chaque mot : une fin mal orthographiée (Y pour I) reste trouvée."""
+    return list(dict.fromkeys(m[:4] for m in _mots(nom)))[:4]
+
+
+def sql_patients_par_nom(debuts: List[str]) -> str:
+    conditions = " AND ".join(f"([Nom] LIKE '%{d}%' OR [Prénoms] LIKE '%{d}%')" for d in debuts if d.isalpha())
+    return f"SELECT [Numéro_Enreg], [Nom], [Prénoms] FROM [Patient] WHERE {conditions} LIMIT 200"
+
+
+def classer_patients(nom: str, lignes: List[List[Any]], maximum: int = 30) -> List[Dict[str, str]]:
+    """Les patients trouvés, du plus ressemblant au nom saisi au moins ressemblant."""
+    voulu = " ".join(_mots(nom))
+    trouves = {str(x[0]).strip(): f"{x[1]} {x[2]}".strip().upper() for x in lignes if len(x) > 2 and str(x[0]).strip().isdigit()}
+    tri = sorted(trouves.items(), key=lambda c: (-SequenceMatcher(None, voulu, " ".join(_mots(c[1]))).ratio(), c[1]))
+    return [{"numero": n, "nom": v} for n, v in tri[:maximum]]
+
+
 _COLONNES_RECU = "[Référence], [Date Vente], [Dossier], [Montant], [PArtAssuré], [PArtAssureur], [Matricule], [Caisse]"
 _NON_SUPPRIME = "(Mag <> 'SUP' OR Mag IS NULL)"
 # Lot 609 — « Caisse » : NTC = reçu de caisse (référence « R-… »), FCT = facture d'hospitalisation (référence « numéro/année »).

@@ -276,3 +276,44 @@ def test_preuves_date_de_page_et_historique():
         assert c.delete(f"{base}/{ident}").status_code == 200
         assert c.get(f"/api/admin/pointage-photos/{ref}").status_code == 200     # preuve conservée
         assert c.get(f"{base}/{ident}/historique").json()["modifications"][0]["action"] == "Suppression"
+
+
+def test_recherche_du_patient_sur_la_ligne():
+    """Lot 616 — par nom (fin mal orthographiée) puis par numéro : ligne rapprochée, enregistrée, historisée ; photo jointe une seule fois."""
+    from routes.loois_sql_distant import verifier
+
+    async def lire_image(_b64):
+        return json.dumps({"medecin": "Dr Essai", "date": "15/12/2026", "lignes": [{"patient": "Essai Fictif", "numero": "118000", "montant": 5000}]})
+
+    async def interroger(_client, sql, _auteur):
+        if "[Nom] LIKE" in sql:
+            return [["200", "AUTRE", "Exemple"], ["118001", "FICTIVY", "Essai"]]
+        if "[Patient]" in sql:
+            return [["118001", "FICTIVY", "Essai"]]
+        return [["R-202600009", "20261215090000000", "", "5000", "5000", "0", "118001", "NTC"]]
+
+    assert P.debuts_de_mots("Fictivi Essai") == ["FICT", "ESSA"]
+    assert verifier(P.sql_patients_par_nom(["FICT", "ESSA"]))[0]            # accepté par le contrôle « Prudent »
+    db = AsyncMongoMockClient()["essai"]
+    app, api = FastAPI(), APIRouter(prefix="/api")
+    setup_pointage_consultations_routes(db=db, api=api, get_current_user=lambda: {"role": "admin", "email": "a@b.c"}, lire_image=lire_image, interroger=interroger)
+    app.include_router(api)
+    photo = io.BytesIO()
+    Image.new("RGB", (60, 40), "white").save(photo, "JPEG")
+    base = "/api/admin/pointage-consultations"
+    with TestClient(app) as c:
+        ident = c.post(base, files=[("photos", ("p.jpg", photo.getvalue(), "image/jpeg"))]).json()["id"]
+        for _ in range(200):
+            d = c.get(f"{base}/{ident}").json()
+            if d["etat"] != "lecture":
+                break
+            time.sleep(0.05)
+        trouves = c.post(f"{base}/patients", json={"client": "cmc", "nom": "Fictivi Essai"}).json()["patients"]
+        assert trouves[0] == {"numero": "118001", "nom": "FICTIVY ESSAI"}
+        l = c.post(f"{base}/{ident}/lignes/{d['lignes'][0]['id']}/patient", json={"client": "cmc", "numero": "118001", "montant": 5000}).json()
+        assert l["patient"] == "FICTIVY ESSAI" and l["reference"] == "R-202600009" and l["verdict"] == "trouve" and l["patient_lu"] == "ESSAI FICTIF"
+        assert c.get(f"{base}/{ident}/historique").json()["modifications"][0]["action"] == "Recherche du patient"
+        assert c.post(f"{base}/{ident}/pages/1/photo", files={"photo": ("p.jpg", photo.getvalue(), "image/jpeg")}).status_code == 409
+        # Page lue avant l'archivage : on efface sa référence.
+        c.portal.call(db.pointage_consultations.update_one, {"id": ident}, {"$set": {"pages.0.photo": ""}})
+        assert c.post(f"{base}/{ident}/pages/1/photo", files={"photo": ("p.jpg", photo.getvalue(), "image/jpeg")}).json()["pages"][0]["photo"].startswith("PH-")

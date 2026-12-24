@@ -1,0 +1,202 @@
+"""pointage_consultations.py — LECTURE DES PAGES DE POINTAGE DES CONSULTATIONS ET RECHERCHE DES REÇUS (lot 601, propriétaire 24/12/2026).
+
+Les médecins notent sur une page : identité du patient, numéro (souvent le N° DE DOSSIER au lieu du reçu « R-… ») et, en fin de ligne, le montant.
+Ici la LOGIQUE PURE (aucune base, aucun réseau) :
+  - comprendre la réponse de l'IA qui transcrit une photo ;
+  - fabriquer les requêtes Biolog en lecture seule (DOSSIER EXAMEN → Patient, VenteClinique) ;
+  - rapprocher chaque ligne manuscrite d'un reçu et dire ce qui reste douteux (jamais de choix silencieux).
+"""
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+import uuid
+from difflib import SequenceMatcher
+from typing import Any, Dict, List, Optional
+
+MAX_PHOTOS = 10
+MAX_OCTETS_PHOTO = 12 * 1024 * 1024
+MAX_LIGNES = 400
+PAQUET = 30                       # numéros par requête distante (une réponse est limitée à 200 lignes)
+LIGNES_REPONSE_MAX = 200
+
+PROMPT_LECTURE = """Tu transcris une page manuscrite de pointage des consultations d'une clinique (Burkina Faso).
+En tête : le nom du médecin et la date (jj/mm/aa). Chaque ligne : identité du patient, puis un numéro (numéro de dossier, ou numéro de reçu s'il commence par « R- »),
+puis parfois un montant en francs CFA (souvent au crayon, dans la marge de droite ; la page est penchée : suis bien chaque ligne).
+Réponds UNIQUEMENT par un objet JSON, sans texte autour :
+{"medecin": "", "date": "jj/mm/aaaa", "total_ecrit": null,
+ "lignes": [{"patient": "NOM Prénoms", "numero": "117912", "montant": null, "doute": ""}]}
+Règles : une entrée par ligne écrite, dans l'ordre ; ne devine jamais un montant absent (null) ; si un chiffre ou un nom est incertain, donne ta meilleure lecture et dis lequel dans "doute"."""
+
+
+def _texte(v: Any, taille: int = 120) -> str:
+    return re.sub(r"\s+", " ", str(v or "")).strip()[:taille]
+
+
+def nombre(v: Any) -> Optional[float]:
+    """Montant : « 5 000 », « 5000,0 » ou 5000 → 5000 ; None si vide ou illisible (jamais zéro inventé)."""
+    t = re.sub(r"[^\d,.\-]", "", str(v if v is not None else "")).replace(",", ".")
+    if not t:
+        return None
+    try:
+        n = float(t)
+    except ValueError:
+        return None
+    return int(n) if n == int(n) else n
+
+
+def separer_numero(v: Any) -> Dict[str, str]:
+    """Ce qui est écrit dans la 2e colonne : « R-… » = reçu, sinon numéro de dossier (chiffres seuls)."""
+    t = re.sub(r"\s+", "", str(v or "")).upper()
+    if t.startswith("R-") or (t.startswith("R") and t[1:].isdigit()):
+        chiffres = re.sub(r"\D", "", t)
+        return {"dossier": "", "reference_lue": f"R-{chiffres}" if chiffres else ""}
+    chiffres = re.sub(r"\D", "", t)[:9]
+    return {"dossier": chiffres, "reference_lue": ""}
+
+
+def date_iso(v: Any) -> str:
+    """« 15/12/26 », « 15-12-2026 », « 20261215… », « 2026-12-15T… » → « 2026-12-15 » ; vide si illisible."""
+    t = str(v or "").strip()
+    m = re.match(r"^(\d{4})-?(\d{2})-?(\d{2})", t)
+    if not m:
+        m2 = re.match(r"^(\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*(\d{2,4})", t)
+        if not m2:
+            return ""
+        j, mo, a = int(m2.group(1)), int(m2.group(2)), int(m2.group(3))
+        a = a + 2000 if a < 100 else a
+    else:
+        a, mo, j = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    return f"{a:04d}-{mo:02d}-{j:02d}" if 1 <= mo <= 12 and 1 <= j <= 31 and 2000 <= a <= 2100 else ""
+
+
+def nouvelle_ligne(page: int, ordre: int, brut: Dict[str, Any]) -> Dict[str, Any]:
+    """Une ligne propre, à partir de la lecture de l'IA ou d'une correction à l'écran (les résultats de recherche repartent à vide)."""
+    n = separer_numero(brut.get("numero") if brut.get("numero") is not None else (brut.get("reference_lue") or brut.get("dossier")))
+    return {"id": str(brut.get("id") or uuid.uuid4().hex[:12])[:40], "page": page, "ordre": ordre,
+            "patient": _texte(brut.get("patient")).upper(), "dossier": n["dossier"], "reference_lue": n["reference_lue"],
+            "montant": nombre(brut.get("montant")), "doute": _texte(brut.get("doute"), 200),
+            "verdict": "", "remarques": [], "patient_biolog": "", "recus": [], "reference": "", "montant_recu": None}
+
+
+def lire_reponse_ia(texte: str) -> Dict[str, Any]:
+    """Réponse de l'IA → {medecin, date, total_ecrit, lignes}. ValueError si ce n'est pas le JSON attendu."""
+    m = re.search(r"\{.*\}", str(texte or ""), re.S)
+    if not m:
+        raise ValueError("réponse de l'IA illisible")
+    d = json.loads(m.group(0))
+    lignes = [l for l in (d.get("lignes") or []) if isinstance(l, dict)]
+    if not lignes:
+        raise ValueError("aucune ligne lue sur la photo")
+    total = nombre(d.get("total_ecrit"))
+    return {"medecin": _texte(d.get("medecin")).upper(), "date": date_iso(d.get("date")), "total_ecrit": total, "lignes": lignes[:MAX_LIGNES]}
+
+
+# ------------------------------------------------------------------ requêtes (lecture seule)
+def paquets(valeurs: List[str], taille: int = PAQUET) -> List[List[str]]:
+    uniques = list(dict.fromkeys(v for v in valeurs if v))
+    return [uniques[i:i + taille] for i in range(0, len(uniques), taille)]
+
+
+def _entiers(valeurs: List[str]) -> str:
+    return ", ".join(str(int(v)) for v in valeurs if str(v).isdigit() and 0 < int(v) < 2_000_000_000)
+
+
+def sql_dossiers(numeros: List[str]) -> str:
+    return f"SELECT [Dos_num], [Numéro_Enreg] FROM [DOSSIER EXAMEN] WHERE [Dos_num] IN ({_entiers(numeros)})"
+
+
+def sql_patients(codes: List[str]) -> str:
+    return f"SELECT [Numéro_Enreg], [Nom], [Prénoms] FROM [Patient] WHERE [Numéro_Enreg] IN ({_entiers(codes)})"
+
+
+_COLONNES_RECU = "[Référence], [Date Vente], [Dossier], [Montant], [PArtAssuré], [PArtAssureur]"
+_NON_SUPPRIME = "(Mag <> 'SUP' OR Mag IS NULL)"
+
+
+def sql_recus_des_dossiers(numeros: List[str]) -> str:
+    """VenteClinique.Dossier est un TEXTE : les numéros (chiffres seuls, contrôlés) sont mis entre apostrophes."""
+    liste = ", ".join(f"'{int(v)}'" for v in numeros if str(v).isdigit())
+    return f"SELECT {_COLONNES_RECU} FROM [VenteClinique] WHERE [Dossier] IN ({liste}) AND [Référence] LIKE 'R-%' AND {_NON_SUPPRIME}"
+
+
+def sql_recus_par_reference(references: List[str]) -> str:
+    liste = ", ".join(f"'{r}'" for r in references if re.fullmatch(r"R-\d{3,20}", r))
+    return f"SELECT {_COLONNES_RECU} FROM [VenteClinique] WHERE [Référence] IN ({liste}) AND {_NON_SUPPRIME}"
+
+
+def recu_de(ligne: List[Any]) -> Dict[str, Any]:
+    c = list(ligne) + [""] * 6
+    return {"reference": str(c[0] or "").strip(), "date": date_iso(c[1]), "dossier": str(c[2] or "").strip(),
+            "montant": nombre(c[3]), "part_assure": nombre(c[4]), "part_assureur": nombre(c[5])}
+
+
+# ------------------------------------------------------------------ rapprochement
+def _mots(nom: str) -> List[str]:
+    sans = unicodedata.normalize("NFD", str(nom or "")).encode("ascii", "ignore").decode().upper()
+    return [m for m in re.split(r"[^A-Z]+", sans) if len(m) > 1]
+
+
+def noms_proches(manuscrit: str, biolog: str) -> bool:
+    """Tolérant (écriture manuscrite) : la moitié au moins des mots lus ressemble à un mot du nom de Biolog. Sert à repérer un numéro mal lu."""
+    a, b = _mots(manuscrit), _mots(biolog)
+    if not a or not b:
+        return True                                   # rien à comparer : on ne signale pas
+    bons = sum(1 for m in a if max(SequenceMatcher(None, m, x).ratio() for x in b) >= 0.7)
+    return bons * 2 >= len(a)
+
+
+def _meme_montant(recu: Dict[str, Any], montant: float) -> bool:
+    return any(recu.get(k) is not None and abs(recu[k] - montant) < 0.5 for k in ("montant", "part_assure"))
+
+
+def choisir(recu: Dict[str, Any], ligne: Dict[str, Any]) -> None:
+    ligne["reference"] = recu["reference"]
+    ligne["montant_recu"] = recu["montant"]
+
+
+def rapprocher(ligne: Dict[str, Any], recus: List[Dict[str, Any]], dossier_connu: bool, patient_biolog: str, date_page: str) -> Dict[str, Any]:
+    """Verdict d'une ligne : « trouve », « a_verifier », « plusieurs », « sans_recu », « dossier_inconnu » ou « sans_numero »."""
+    ligne.update(patient_biolog=patient_biolog, recus=recus[:20], reference="", montant_recu=None, remarques=[])
+    if ligne.get("reference_lue"):
+        trouve = [r for r in recus if r["reference"] == ligne["reference_lue"]]
+        if not trouve:
+            ligne["verdict"] = "sans_recu"
+            return ligne
+        choisir(trouve[0], ligne)
+        if ligne.get("montant") is not None and not _meme_montant(trouve[0], ligne["montant"]):
+            ligne["remarques"].append("montant différent")
+        ligne["verdict"] = "a_verifier" if ligne["remarques"] else "trouve"
+        return ligne
+    if not ligne.get("dossier"):
+        ligne["verdict"] = "sans_numero"
+        return ligne
+    if not dossier_connu and not recus:
+        ligne["verdict"] = "dossier_inconnu"
+        return ligne
+    if patient_biolog and not noms_proches(ligne["patient"], patient_biolog):
+        ligne["remarques"].append("le nom ne correspond pas : vérifiez le numéro")
+    if not recus:
+        ligne["verdict"] = "sans_recu"
+        return ligne
+    candidats = list(recus)
+    if ligne.get("montant") is not None:
+        egaux = [r for r in candidats if _meme_montant(r, ligne["montant"])]
+        if egaux:
+            candidats = egaux
+        else:
+            ligne["remarques"].append("montant différent")
+    if date_page:
+        du_jour = [r for r in candidats if r["date"] == date_page]
+        if du_jour:
+            candidats = du_jour
+        else:
+            ligne["remarques"].append("aucun reçu à la date de la page")
+    if len(candidats) > 1:
+        ligne["verdict"] = "plusieurs"
+        ligne["recus"] = candidats[:20]
+        return ligne
+    choisir(candidats[0], ligne)
+    ligne["verdict"] = "a_verifier" if ligne["remarques"] else "trouve"
+    return ligne

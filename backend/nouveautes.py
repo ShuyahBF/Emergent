@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "601", "date": "2026-12-24",
+        "titre": "🧾 Pointages des consultations : photos → reçus",
+        "description": "Les photos des pointages sont lues, corrigées à l'écran, puis chaque numéro de dossier est rapproché du patient et du reçu Biolog.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "600", "date": "2026-12-24",
         "titre": "📇 « Prospect » réservé aux nouveaux contacts",
         "description": "Un contact déjà en base n'est plus marqué « Prospect » automatiquement ; seuls les nouveaux contacts le sont.",

@@ -81,6 +81,7 @@ const RessaisieRecus = paresseux(() => import("@/pages/public/RessaisieRecus"));
 const RessaisieRecusAdmin = paresseux(() => import("@/pages/admin/RessaisieRecusAdmin"));   // Lot 580 : campagnes de ressaisie (administrateur)
 const RemiseTelechargement = paresseux(() => import("@/pages/public/RemiseTelechargement"));   // Lot 596 : fichiers remis à un client (lien sécurisé, code WhatsApp)
 const RemiseDonneesAdmin = paresseux(() => import("@/pages/admin/RemiseDonneesAdmin"));   // Lot 596 : remise des données (administrateur)
+const PointageConsultationsAdmin = paresseux(() => import("@/pages/admin/PointageConsultationsAdmin"));   // Lot 601 : lecture des pointages, recherche des reçus
 const PointageTelephone = paresseux(() => import("@/pages/public/PointageTelephone"));   // Lot 496 : pointage d'inventaire au téléphone (QR code)
 const PointageEspace = paresseux(() => import("@/pages/public/PointageEspace"));   // Lot 498 : Espace pointage du responsable (clé + mot de passe)
 const PresentationCarte = paresseux(() => import("@/pages/public/PresentationCarte"));   // Lot 94 : carte de carrousel sans lien
@@ -547,6 +548,7 @@ export default function App() {
             <Route path="usage" element={<AdminUsage />} />
             <Route path="ressaisie-recus" element={<RessaisieRecusAdmin />} />
             <Route path="remise-donnees" element={<RemiseDonneesAdmin />} />
+            <Route path="pointage-consultations" element={<PointageConsultationsAdmin />} />
             <Route path="appointments" element={<AdminAppointments />} />
             <Route path="interventions" element={<AdminInterventions />} />
             <Route path="documents" element={<AdminDocuments />} />

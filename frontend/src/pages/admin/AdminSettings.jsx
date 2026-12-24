@@ -196,6 +196,7 @@ const NEW_LOTS = {
   "🛰️ Équipements — découverte du réseau": "80",   // lot 80 : menu Équipements et découverte du réseau par Loois
   "📸 Captures d'écran annotées dans les suivis": "465",   // lot 465 : collage, annotation et insertion dans le suivi
   "📊 Volumétrie des tables HFSQL — cache Atlas": "482",   // lot 482 : comptages en lecture seule pour dimensionner le cache Atlas
+  "🧾 Pointages des consultations (lecture de photos)": "601",
   "📦 Remise des données (Aizenta, Biolog, e-Kol)": "599",
   "Liluvine PRO — Auto-réponse WhatsApp (sans n8n)": "600",
   "🛠️ ShuMaint — licences et codes d'activation": "592",   // lot 592 : sondage réseau interprété par l'IA ;   // lot 591 : tarifs des formules et des mises à niveau ;   // lot 590 : suivi des postes (santé des disques) ;   // lot 589 : formules Basic / Pro / Entreprise, licence au poste ou à la clé USB
@@ -284,6 +285,7 @@ const NEW_SECTIONS = {
   "🛰️ Équipements — découverte du réseau": "2026-10-08",   // lot 80
   "📸 Captures d'écran annotées dans les suivis": "2026-11-26",   // lot 465
   "📊 Volumétrie des tables HFSQL — cache Atlas": "2026-11-27",   // lot 482
+  "🧾 Pointages des consultations (lecture de photos)": "2026-12-24",
   "📦 Remise des données (Aizenta, Biolog, e-Kol)": "2026-12-24",
   "Liluvine PRO — Auto-réponse WhatsApp (sans n8n)": "2026-12-24",
   "🛠️ ShuMaint — licences et codes d'activation": "2026-12-21",   // lots 589 et 590
@@ -387,6 +389,7 @@ const NEW_DESCRIPTIONS = {
   "🤖📞 Liluvine décroche les appels WhatsApp": "Le résumé d'appel connaît l'appelant (nom, société, numéro) et n'invente rien au-delà de ce qui a été dit (lot 125).",
   "📸 Captures d'écran annotées dans les suivis": "Collez une capture d'écran (Ctrl + V) dans le contenu d'un suivi : flèche, cadre, ovale, crayon, surligneur, texte, masquage, puis insertion avant l'enregistrement (lot 465).",
   "📊 Volumétrie des tables HFSQL — cache Atlas": "Comptes en lecture seule, chez un client en ligne, des lignes des tables Biolog, Aizenta et e-Kol (total et derniers jours) et taille estimée d'un cache Atlas, avec totaux et export CSV (lot 482).",
+  "🧾 Pointages des consultations (lecture de photos)": "Lire les photos des pointages de consultations et retrouver les reçus dans la base Biolog du client (lot 601).",
   "📦 Remise des données (Aizenta, Biolog, e-Kol)": "Remettre à un client Aizenta, Biolog ou e-Kol ses données : fichiers Excel / JSON, lien signé avec code WhatsApp, journal et blocages (lot 596).",
   "Liluvine PRO — Auto-réponse WhatsApp (sans n8n)": "Un contact déjà en base n'est plus marqué « Prospect » automatiquement (lot 600).",
   "🛠️ ShuMaint — licences et codes d'activation": "Licences du logiciel Windows ShuMaint (maintenance des disques) : formule Basic, Pro ou Entreprise, liée au poste ou à la clé USB, code d'activation envoyé par WhatsApp (Liluvine), postes activés, échéance, désactivation (lot 589).",
@@ -1150,6 +1153,17 @@ export default function AdminSettings() {
             Rien n'est écrit dans la base du client.
           </p>
           <a href="/admin/ressaisie-recus" className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-[#1E90FF] underline" data-testid="lien-ressaisie-recus">Ouvrir « Ressaisie Des Reçus »</a>
+        </Cadre>
+      </Filterable>
+
+      {/* Lot 601 — pointages des consultations : présentation et lien ; l'écran est dans la barre latérale de l'administrateur */}
+      <Filterable title="🧾 Pointages des consultations (lecture de photos)" anchorId="s-pointage-consultations" category="modules">
+        <Cadre title="🧾 Pointages des consultations (lecture de photos)">
+          <p className="text-sm text-muted-foreground">
+            Lire les photos des pages de pointage des médecins, corriger les lignes, puis retrouver chez le client (base Biolog, lecture seule, service Windows Loois)
+            le patient et le reçu de chaque numéro de dossier. Les photos sont transcrites par l'IA et ne sont pas gardées.
+          </p>
+          <a href="/admin/pointage-consultations" className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-[#1E90FF] underline" data-testid="lien-pointage-consultations">Ouvrir « Pointages Des Consultations »</a>
         </Cadre>
       </Filterable>
 

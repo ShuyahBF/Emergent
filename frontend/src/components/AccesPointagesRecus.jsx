@@ -6,7 +6,8 @@
   API : /admin/correspondants-pointages… (backend/routes/pointage_correspondants.py).
 */
 import React, { useCallback, useEffect, useState } from "react";
-import { Ban, Copy, Download, Eraser, History, MessageCircle, Pencil, RefreshCw, Save, ScrollText, Send, Unlock, UserPlus, Users, X } from "lucide-react";
+import { Ban, Copy, Download, Eraser, History, MessageCircle, Pencil, RefreshCw, Save, ScrollText, Send, Unlock, UserPlus, Users, X, Image as ImageIcon } from "lucide-react";
+import { PhotosPointage } from "@/components/PreuvesPointage";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api";
@@ -67,6 +68,7 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
   const [modele, setModele] = useState("");
   const [journal, setJournal] = useState([]);
   const [blocages, setBlocages] = useState([]);
+  const [photos, setPhotos] = useState(null);          // lot 615 : envoi dont les photos sont affichées
   const [traitements, setTraitements] = useState([]);   // lot 604 : historique des envois de photos
   const [fiche, setFiche] = useState(null);          // fenêtre créer / modifier
   const [initiale, setInitiale] = useState("");
@@ -286,7 +288,7 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
               <tr>
                 {[["le", "Date et heure"], ["origine", "Origine"], ["client", "Client"], ["numero", "Numéro"], ["photos", "Photos", true], ["lignes", "Lignes", true], ["trouves", "Reçus trouvés", true], ["duree", "Durée (s)", true], ["etat", "État"], ["motif", "Motif"]]
                   .map(([c, l, droite]) => <ThTri key={c} cle={c} tri={tTraitements.tri} onTri={tTraitements.basculer} droite={droite}>{l}</ThTri>)}
-                <th className="p-2">PDF</th>
+                <th className="p-2">Photos · PDF</th>
               </tr>
             </thead>
             <tbody>
@@ -302,7 +304,10 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
                   <td className="p-2 text-right tabular-nums">{h.duree_s ?? ""}</td>
                   <td className={`p-2 font-semibold ${h.etat === "erreur" ? "text-red-700" : h.etat === "termine" ? "text-emerald-700" : "text-orange-700"}`}>{ETATS_TRAITEMENT[h.etat] || ""}</td>
                   <td className="p-2 text-red-700">{h.motif}</td>
-                  <td className="p-1">{h.lignes > 0 && <Picto icone={Download} titre="Télécharger le PDF" onClick={() => telecharger(h.id, h.client, h.termine_le || h.le)} couleur="text-[#1E90FF] hover:bg-sky-100" />}</td>
+                  <td className="whitespace-nowrap p-1">
+                    <Picto icone={ImageIcon} titre="Voir les photos envoyées" onClick={() => setPhotos(h.id)} couleur="text-violet-700 hover:bg-violet-50" />
+                    {h.lignes > 0 && <Picto icone={Download} titre="Télécharger le PDF" onClick={() => telecharger(h.id, h.client, h.termine_le || h.le)} couleur="text-[#1E90FF] hover:bg-sky-100" />}
+                  </td>
                 </tr>
               ))}
               {!traitements.length && <tr><td colSpan={11} className="p-4 text-center text-slate-500">Aucun traitement pour le moment.</td></tr>}
@@ -320,6 +325,8 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
           </table>
         </div>
       )}
+
+      <PhotosPointage envoi={photos} onClose={() => setPhotos(null)} />
 
       <Dialog open={!!fiche} onOpenChange={(o) => !o && setFiche(null)}>
         <DialogContent className="max-h-[85dvh] max-w-md overflow-y-auto">

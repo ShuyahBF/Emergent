@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "615", "date": "2026-12-24",
+        "titre": "📎 Pointages : photos archivées comme preuves",
+        "description": "Chaque photo reçue est numérotée, consultable et jointe au PDF ; date et médecin corrigeables, toute modification historisée.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "614", "date": "2026-12-24",
         "titre": "🪪 Pointages : le nom vient du fichier Patient",
         "description": "Le numéro lu sur la page fait foi ; le nom mal déchiffré est remplacé par celui de Biolog et reste visible en petit.",

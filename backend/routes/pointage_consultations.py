@@ -1,14 +1,15 @@
 """routes/pointage_consultations.py — lot 601 : « Pointages Des Consultations » (administrateur).
 
-1. Des photos de pages de pointage sont transcrites par l'IA (en arrière-plan ; les photos ne sont PAS gardées).
+1. Des photos de pages de pointage sont transcrites par l'IA (en arrière-plan). Lot 615 : chaque photo est ARCHIVÉE comme preuve, numérotée « PH-année-numéro ».
 2. L'administrateur corrige les lignes à l'écran et enregistre.
 3. SAWALI cherche les reçus dans la base Biolog du client choisi, en LECTURE SEULE, par le service Windows Loois (file des requêtes SQL distantes).
-Collection `pointage_consultations` (un document par lecture).
+Collections `pointage_consultations` (un document par lecture), `pointage_photos` (preuves), `pointage_modifications` (historique).
 """
 from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import io
 import logging
 import time
@@ -48,6 +49,11 @@ class CorpsPeriode(BaseModel):
     au: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
+class CorpsPage(BaseModel):
+    date: str = Field(default="", max_length=10)
+    medecin: str = Field(default="", max_length=80)
+
+
 class CorpsChoix(BaseModel):
     reference: str = Field(min_length=3, max_length=30)
 
@@ -85,6 +91,7 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
                                         wa_send_text: Optional[Callable] = None, wa_send_template: Optional[Callable] = None) -> None:
     """`lire_image` et `interroger` sont injectables pour les tests (aucun réseau)."""
     col, historique = db.pointage_consultations, db.pointage_traitements
+    preuves, modifications = db.pointage_photos, db.pointage_modifications   # lot 615 : jamais supprimées par l'écran
     taches: set = set()                                   # références gardées : une tâche sans référence peut être abandonnée
     lire_image = lire_image or _lire_par_ia
 
@@ -195,6 +202,24 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         erreur = f" Erreur : {doc['erreur']}" if doc.get("erreur") else ""
         await _notifier(doc["notifier"], f"Pointages : {bilan}{erreur}")
 
+    async def _archiver(ident: str, page: int, b64: str) -> str:
+        """Lot 615 — garde la photo reçue et lui donne son numéro « PH-2026-000001 » (compteur annuel)."""
+        maintenant = _maintenant()
+        compteur = await db.counters.find_one_and_update({"_id": f"pointage_photo_{maintenant.year}"}, {"$inc": {"value": 1}}, upsert=True, return_document=True)
+        ref = f"PH-{maintenant.year}-{int(compteur['value']):06d}"
+        octets = base64.b64decode(b64)
+        await preuves.insert_one({"ref": ref, "envoi": ident, "page": page, "le": maintenant.isoformat(), "taille": len(octets),
+                                  "sha256": hashlib.sha256(octets).hexdigest(), "octets": octets})
+        return ref
+
+    async def _photos_de(refs: List[str]) -> Dict[str, dict]:
+        """Photos à joindre à un PDF, par numéro."""
+        return {d["ref"]: d async for d in preuves.find({"ref": {"$in": [r for r in refs if r]}}, {"_id": 0})}
+
+    async def _historiser(ident: str, par: str, action: str, details: List[dict]) -> None:
+        if details:
+            await modifications.insert_one({"id": uuid.uuid4().hex[:16], "envoi": ident, "le": _maintenant().isoformat(), "par": par, "action": action, "details": details})
+
     async def _lecture(ident: str, photos: List[str]) -> None:
         """Arrière-plan : transcrit les photos (3 à la fois) puis range les lignes."""
         porte = asyncio.Semaphore(3)
@@ -211,15 +236,23 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
                 faites += 1
                 await _avancer(ident, 5 + round(45 * faites / len(photos)), f"Photos lues : {faites} / {len(photos)}")
 
-        resultats = await asyncio.gather(*[une(b) for b in photos], return_exceptions=True)
+        refs: List[str] = []
         pages, lignes, erreurs = [], [], []
+        for n, b64 in enumerate(photos, 1):                  # lot 615 : archivées AVANT la lecture, même si l'IA échoue ensuite
+            try:
+                refs.append(await _archiver(ident, n, b64))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[pointage-consultations] photo %d non archivée : %s", n, type(exc).__name__)
+                refs.append("")
+                erreurs.append(f"Photo {n} non archivée comme preuve : renvoyez-la.")
+        resultats = await asyncio.gather(*[une(b) for b in photos], return_exceptions=True)
         for n, r in enumerate(resultats, 1):
             if isinstance(r, BaseException):
                 logger.warning("[pointage-consultations] photo %d non lue : %s", n, type(r).__name__)
                 erreurs.append(f"Photo {n} non lue : {str(r)[:160]}")
-                pages.append({"page": n, "medecin": "", "date": "", "total_ecrit": None})
+                pages.append({"page": n, "medecin": "", "date": "", "total_ecrit": None, "photo": refs[n - 1]})
                 continue
-            pages.append({"page": n, "medecin": r["medecin"], "date": r["date"], "total_ecrit": r["total_ecrit"]})
+            pages.append({"page": n, "medecin": r["medecin"], "date": r["date"], "total_ecrit": r["total_ecrit"], "photo": refs[n - 1]})
             lignes += [P.nouvelle_ligne(n, i, l) for i, l in enumerate(r["lignes"], 1)]
         await col.update_one({"id": ident}, {"$set": {"etat": "pret" if lignes else "echec", "pages": pages, "lignes": lignes[:P.MAX_LIGNES],
                                                       "erreur": " · ".join(erreurs)[:600], "avancement": 50, "etape": "Lecture terminée"}})
@@ -277,6 +310,7 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         lignes = doc.get("lignes") or []
         await _tracer(ident, etape="recherche", etat="en_cours", client=client, lignes=len(lignes))
         anciens = {l["id"]: l["reference"] for l in lignes if l.get("reference")}
+        avant_relecture = [dict(l) for l in lignes]
         for l in lignes:                                       # lot 614 : on compare toujours avec le nom LU sur la page
             l["patient"] = l.setdefault("patient_lu", l.get("patient") or "")
             l.pop("numero_type", None)
@@ -322,6 +356,8 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
                     l["verdict"] = "trouve"
             for l in lignes:                                   # lot 614 : nom repris du fichier « Patient »
                 P.reprendre_identite(l, date_de.get(l["page"], ""))
+            champs = ("patient", "numero", "reference") if doc.get("cherche_le") else ("patient", "numero")
+            await _historiser(ident, auteur, "Relecture Biolog", P.differences(avant_relecture, lignes, champs))
             diagnostic = None
             if a_dossier and not nb_recus and not any(l.get("reference") for l in lignes):
                 try:
@@ -352,7 +388,7 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         if doc.get("etat") in ("lecture", "recherche"):
             raise HTTPException(status_code=409, detail="Un travail est déjà en cours sur cette lecture : patientez.")
 
-    INTERNE_POINTAGES.update(lecture=_lecture, recherche=_recherche, lancer=_lancer, tracer=_tracer, notifier=_notifier)
+    INTERNE_POINTAGES.update(photos=_photos_de, lecture=_lecture, recherche=_recherche, lancer=_lancer, tracer=_tracer, notifier=_notifier)
 
     async def _puis_prevenir(travail, ident: str) -> None:
         await travail
@@ -427,7 +463,8 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
             raise HTTPException(status_code=409, detail="Le PDF n'est pas prêt.")
         lignes, ecartees, pages = P.regrouper_periode(await _envois_de_la_periode(g["client"], g["du"], g["au"]), g["du"], g["au"])
         jj = lambda d: "/".join(reversed(d.split("-")))
-        octets = P.construire_pdf({"client": g["client"], "lignes": lignes, "pages": pages}, _maintenant().strftime("%d/%m/%Y %H:%M"),
+        photos = await _photos_de([p.get("photo") for p in pages])
+        octets = P.construire_pdf({"client": g["client"], "lignes": lignes, "pages": pages}, _maintenant().strftime("%d/%m/%Y %H:%M"), photos=photos,
                                   periode=f"du {jj(g['du'])} au {jj(g['au'])}", ecartees=ecartees)
         return Response(content=octets, media_type="application/pdf", headers={
             "Content-Disposition": f'attachment; filename="pointages-{g["client"]}-{g["du"]}-au-{g["au"]}.pdf"', "Cache-Control": "no-store"})
@@ -480,7 +517,7 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         return await _lire_doc(ident)
 
     @api.put("/admin/pointage-consultations/{ident}/lignes", tags=["Pointages des consultations"])
-    async def enregistrer(ident: str, corps: CorpsLignes, _: dict = Depends(_admin)):
+    async def enregistrer(ident: str, corps: CorpsLignes, user: dict = Depends(_admin)):
         """Corrections de l'écran. Une ligne dont le patient, le numéro et le montant n'ont pas bougé garde son résultat."""
         doc = await _lire_doc(ident)
         _libre(doc)
@@ -500,7 +537,43 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
                 l["patient_lu"] = a["patient_lu"]                # lot 614 : numéro corrigé, le nom lu sur la page est gardé
             nouvelles.append(l)
         await col.update_one({"id": ident}, {"$set": {"lignes": nouvelles}})
+        await _historiser(ident, user.get("email") or user.get("id") or "", "Correction", P.differences(list(anciennes.values()), nouvelles))
         return await _lire_doc(ident)
+
+    @api.put("/admin/pointage-consultations/{ident}/pages/{page}", tags=["Pointages des consultations"])
+    async def modifier_page(ident: str, page: int, corps: CorpsPage, user: dict = Depends(_admin)):
+        """Lot 615 — date et médecin d'une page : corrigeables, avec trace de l'ancienne valeur."""
+        doc = await _lire_doc(ident)
+        _libre(doc)
+        pages = doc.get("pages") or []
+        cible = next((p for p in pages if p["page"] == page), None)
+        if not cible:
+            raise HTTPException(status_code=404, detail="Page introuvable.")
+        date = P.date_iso(corps.date)
+        if corps.date and not date:
+            raise HTTPException(status_code=422, detail="Date invalide.")
+        neuf = {"date": date, "medecin": " ".join(corps.medecin.split()).upper()}
+        details = [{"repere": f"page {page}", "champ": libelle, "avant": cible.get(c) or "", "apres": neuf[c]}
+                   for c, libelle in (("date", "Date de la page"), ("medecin", "Médecin")) if (cible.get(c) or "") != neuf[c]]
+        cible.update(neuf)
+        await col.update_one({"id": ident}, {"$set": {"pages": pages}})
+        await _historiser(ident, user.get("email") or user.get("id") or "", "Correction de page", details)
+        return await _lire_doc(ident)
+
+    @api.get("/admin/pointage-consultations/{ident}/historique", tags=["Pointages des consultations"])
+    async def historique_modifications(ident: str, _: dict = Depends(_admin)):
+        return {"modifications": await modifications.find({"envoi": ident}, {"_id": 0}).sort("le", -1).to_list(500)}
+
+    @api.get("/admin/pointage-consultations/{ident}/photos", tags=["Pointages des consultations"])
+    async def lister_photos(ident: str, _: dict = Depends(_admin)):
+        return {"photos": await preuves.find({"envoi": ident}, {"_id": 0, "octets": 0}).sort("page", 1).to_list(100)}
+
+    @api.get("/admin/pointage-photos/{ref}", tags=["Pointages des consultations"])
+    async def voir_photo(ref: str, _: dict = Depends(_admin)):
+        photo = await preuves.find_one({"ref": ref}, {"_id": 0, "octets": 1})
+        if not photo:
+            raise HTTPException(status_code=404, detail="Photo introuvable")
+        return Response(content=bytes(photo["octets"]), media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     @api.post("/admin/pointage-consultations/{ident}/rechercher", tags=["Pointages des consultations"])
     async def rechercher(ident: str, corps: CorpsRecherche, user: dict = Depends(_admin)):
@@ -519,23 +592,30 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         return {"etat": "recherche"}
 
     @api.put("/admin/pointage-consultations/{ident}/lignes/{ligne_id}/recu", tags=["Pointages des consultations"])
-    async def choisir_recu(ident: str, ligne_id: str, corps: CorpsChoix, _: dict = Depends(_admin)):
+    async def choisir_recu(ident: str, ligne_id: str, corps: CorpsChoix, user: dict = Depends(_admin)):
         """L'administrateur tranche quand plusieurs reçus conviennent (seulement un reçu réellement trouvé)."""
         doc = await _lire_doc(ident)
         _libre(doc)
         lignes = doc.get("lignes") or []
         ligne = next((l for l in lignes if l["id"] == ligne_id), None)
+        ancien = (ligne or {}).get("reference") or ""
         recu = next((r for r in (ligne or {}).get("recus") or [] if r["reference"] == corps.reference), None)
         if not recu:
             raise HTTPException(status_code=404, detail="Reçu introuvable pour cette ligne.")
         P.choisir(recu, ligne)
         ligne["verdict"] = "trouve"
         await col.update_one({"id": ident}, {"$set": {"lignes": lignes}})
+        await _historiser(ident, user.get("email") or user.get("id") or "", "Choix du reçu",
+                          [{"repere": f"page {ligne.get('page')} · {ligne.get('patient') or ''}", "champ": "Reçu ou facture", "avant": ancien, "apres": corps.reference}])
         return ligne
 
     @api.delete("/admin/pointage-consultations/{ident}", tags=["Pointages des consultations"])
-    async def supprimer(ident: str, _: dict = Depends(_admin)):
+    async def supprimer(ident: str, user: dict = Depends(_admin)):
+        ancienne = await col.find_one({"id": ident}, {"_id": 0, "lignes": 1})
         r = await col.delete_one({"id": ident})
         if not r.deleted_count:
             raise HTTPException(status_code=404, detail="Lecture introuvable")
+        # Lot 615 : la suppression est tracée ; les photos (preuves) et l'historique sont conservés
+        await _historiser(ident, user.get("email") or user.get("id") or "", "Suppression",
+                          [{"repere": "lecture", "champ": "Lecture", "avant": f"{len((ancienne or {}).get('lignes') or [])} ligne(s)", "apres": "supprimée"}])
         return {"ok": True}

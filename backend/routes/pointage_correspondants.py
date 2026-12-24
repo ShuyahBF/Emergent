@@ -643,8 +643,9 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         INTERNE_POINTAGES["lancer"](_traiter(ident, pretes))
         return {"id": ident}
 
-    def _pdf(doc: dict, disposition: str = "inline") -> Response:
-        octets = P.construire_pdf(doc, _maintenant().strftime("%d/%m/%Y %H:%M"))
+    async def _pdf(doc: dict, disposition: str = "inline") -> Response:
+        photos = await INTERNE_POINTAGES["photos"]([p.get("photo") for p in doc.get("pages") or []])      # lot 615 : annexe des preuves
+        octets = await asyncio.to_thread(P.construire_pdf, doc, _maintenant().strftime("%d/%m/%Y %H:%M"), "", None, photos)
         return Response(content=octets, media_type="application/pdf", headers={
             "Content-Disposition": f'{disposition}; filename="{_nom_pdf(doc)}"', "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
@@ -657,7 +658,7 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         """PDF avec l'en-tête de session (pages ouvertes avant le lot 606)."""
         doc = await _mon_envoi(jeton, ident, request)
         await _note_telechargement(doc, _ip(request))
-        return _pdf(doc)
+        return await _pdf(doc)
 
     @api.post("/public/pointage-recus/{jeton}/envois/{ident}/pdf", tags=["Pointages (public)"])
     async def lien_pdf(jeton: str, ident: str, request: Request):
@@ -676,7 +677,7 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
             raise HTTPException(status_code=404, detail="Lien de téléchargement expiré : revenez à la page et recommencez.")
         await _refuser_si_bloque(_ip(request), doc.get("numero") or "", doc["client"])
         await _note_telechargement(doc, _ip(request))
-        return _pdf(doc, "attachment")
+        return await _pdf(doc, "attachment")
 
     @api.post("/public/pointage-recus/{jeton}/envois/{ident}/renvoyer", tags=["Pointages (public)"])
     async def renvoyer(jeton: str, ident: str, request: Request):
@@ -694,7 +695,7 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         doc = await envois.find_one({"id": ident}, {"_id": 0}) if etat == "ok" else None
         if not doc:
             raise HTTPException(status_code=404, detail="Document indisponible")
-        return _pdf(doc)
+        return await _pdf(doc)
 
     @api.post("/admin/pointage-consultations/{ident}/refaire", tags=["Pointages des consultations"])
     async def refaire_pdf(ident: str, user: dict = Depends(_admin)):
@@ -716,4 +717,4 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         doc = await envois.find_one({"id": ident}, {"_id": 0})
         if not doc:
             raise HTTPException(status_code=404, detail="Lecture introuvable")
-        return _pdf(doc)
+        return await _pdf(doc)

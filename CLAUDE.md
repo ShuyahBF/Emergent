@@ -555,3 +555,7 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 614 (24/12/2026, propriétaire : noms lus en grande partie faux, vérifié dans Biolog) : le numéro lu fait foi ; il est cherché dans `Patient.Numéro_Enreg` et le nom de ce fichier remplace « Patient lu »
   (`VenteClinique.Libellé` n'est qu'une copie par défaut, jamais la référence). Nom de la page gardé dans `patient_lu` ; numéro existant jamais changé à cause du nom ;
   nom très différent sans montant ni date qui recoupe = « à vérifier ».
+
+- Lot 615 (24/12/2026, propriétaire : PDF utilisé pour payer les honoraires, « l'image soit archivée et référencée » ; « Toute modification doit être historisée ») : chaque photo reçue (écran, lien, WhatsApp) est ARCHIVÉE
+  dans `pointage_photos` sous « PH-année-numéro » (REMPLACE « les photos ne sont pas gardées » des lots 601-602), jamais supprimée par l'écran ; numéro par ligne et photos en annexe du PDF. Date et médecin de page corrigeables ;
+  historique `pointage_modifications` (corrections, page, choix du reçu, relecture, suppression : avant / après, qui, quand). Composant `components/PreuvesPointage.jsx`.

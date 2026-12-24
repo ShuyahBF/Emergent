@@ -158,7 +158,8 @@ function Exporter({ surCree }) {
     try {
       const { data } = await apiClient.get(`${API}/colonnes`, { params: { plateforme, site, table: t } });
       setCols(data.colonnes); setEtat(data);
-      if (!garderCoches) setCoches(new Set(data.colonnes.filter((c) => !c.sensible).map((c) => c.cle)));      // sensibles décochées au départ
+      // Colonnes du dernier export de cette table pour ce client ; sinon toutes sauf les sensibles
+      if (!garderCoches) setCoches(new Set(data.memorisees?.length ? data.memorisees : data.colonnes.filter((c) => !c.sensible).map((c) => c.cle)));
       toast.success(`${data.colonnes.length} colonne(s), ${data.lignes ? `${nb(data.lignes)} ligne(s) remontée(s)` : "aucune ligne remontée"}`);
     } catch (e) { toast.error(erreurDe(e, "Lecture des colonnes impossible")); }
   };
@@ -259,6 +260,9 @@ function Exporter({ surCree }) {
       {cols.length > 0 && (
         <div className="space-y-3 border-t border-slate-200 pt-3">
           <p className="flex items-center gap-2 text-xs font-semibold text-slate-700"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#1E90FF] text-[11px] text-white">4</span>Colonnes et formats — {coches.size} colonne(s) sur {cols.length}</p>
+          {etat?.memorisees?.length > 0 && (
+            <p className="text-xs text-sky-800" data-testid="remise-rappel"><Check className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />Colonnes du dernier export ({dateHeure(etat.memorisees_le)}) recochées : vous pouvez les modifier, le nouveau choix sera retenu au prochain export.</p>
+          )}
           <div className="boutons-distincts flex flex-wrap items-center gap-2">
             <input className={`${champ} max-w-xs`} value={filtre} onChange={(e) => setFiltre(e.target.value)} placeholder="Chercher une colonne" aria-label="Chercher une colonne" />
             <Bouton icone={CheckSquare} onClick={() => setCoches(new Set(cols.map((c) => c.cle)))}>Tout cocher</Bouton>

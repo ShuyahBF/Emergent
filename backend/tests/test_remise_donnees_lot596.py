@@ -125,6 +125,15 @@ def test_parcours_complet(monkeypatch):
         assert f0["nature"] == "structure" and f0["nb_lignes"] == 0 and "_structure_" in f0["nom"]
         contenu = client.get(f"{base}/exports/{f0['id']}/telecharger").json()
         assert [ligne["Colonne"] for ligne in contenu] == choix and contenu[0]["Type"]
+        # Lot 599 : les colonnes exportées sont rappelées pour cette table de ce client, pas pour une autre
+        assert client.get(f"{base}/colonnes", params=autre).json()["memorisees"] == choix
+        assert client.get(f"{base}/colonnes", params={**autre, "table": "Bon"}).json()["memorisees"] == []
+        assert client.post(f"{base}/structure", json={**autre, "colonnes": choix[:1], "formats": ["json"]}).status_code == 200
+        v2 = client.get(f"{base}/colonnes", params=autre).json()                  # le dernier choix remplace le précédent
+        assert v2["memorisees"] == choix[:1] and v2["memorisees_le"]
+        for f in client.get(f"{base}/exports").json()["fichiers"]:
+            if f["nature"] == "structure" and f["colonnes"] == choix[:1]:
+                assert client.delete(f"{base}/exports/{f['id']}").status_code == 200
         for f in st.json()["fichiers"]:                                           # on repart sans ces fichiers pour la suite
             assert client.delete(f"{base}/exports/{f['id']}").status_code == 200
         assert client.post(f"{base}/synchro", json={**autre, "table": "TableInconnue"}).status_code == 404

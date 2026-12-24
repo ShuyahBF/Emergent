@@ -501,4 +501,6 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   après une nouvelle publication par l'Explorateur, relancer `python backend/outils/maj_schemas_loois.py <dépôt loois>`.
 - Lot 598 (24/12/2026, propriétaire : « que cela soit possible pour au moins avoir la structure ») : bouton « Exporter la structure » à côté de « Créer les fichiers » (colonnes cochées : type, taille, décimales, sensible ;
   Excel et / ou JSON), possible sans aucune ligne remontée. Fichier conservé et partageable comme les autres (`nature = "structure"`), route `POST /admin/remise-donnees/structure`.
+- Lot 599 (24/12/2026, propriétaire : « mémoriser les colonnes partagées… Si on veut on pourra sélectionner/désélectionner ») : à chaque export réussi (fichiers ou structure), les colonnes cochées sont retenues
+  (`remise_selections`, clé plateforme / client / table) et recochées à la prochaine sélection de la même table ; elles restent modifiables.
 

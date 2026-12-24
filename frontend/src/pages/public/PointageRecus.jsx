@@ -138,7 +138,7 @@ export default function PointageRecus() {
           </label>
           <label className="block text-sm font-semibold">Numéro de départ (facultatif)
             <input className={saisie} inputMode="numeric" value={depart} onChange={(e) => setDepart(e.target.value.replace(/\D/g, "").slice(0, 9))} placeholder="6 chiffres" data-testid="depart" />
-            <span className="text-xs font-normal text-slate-500">Un n° de dossier proche de ceux des pages : il aide à relire un chiffre perdu.</span></label>
+            <span className="text-xs font-normal text-slate-500">Un n° de patient proche de ceux des pages : il aide à relire un chiffre perdu.</span></label>
           {montee && <JaugeTraitement avancement={montee.pct} etape="Envoi des photos…" depuis={montee.depuis} />}
           {photos.length > 0 && (
             <>

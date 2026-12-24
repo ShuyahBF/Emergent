@@ -1,7 +1,7 @@
 /*
   Lot 601 — « Pointages Des Consultations » (administrateur) : lire les photos des pages de pointage et retrouver les reçus.
     1. Choisir les photos : l'IA transcrit (les photos ne sont pas gardées par SAWALI).
-    2. Corriger les lignes (patient, n° de dossier ou de reçu, montant), puis « Enregistrer ».
+    2. Corriger les lignes (patient, n° de patient ou de reçu, montant), puis « Enregistrer ».
     3. Choisir le client et « Chercher Les Reçus » : lecture seule dans sa base Biolog, par le service Windows Loois.
   API : /admin/pointage-consultations (backend/routes/pointage_consultations.py).
 */
@@ -28,7 +28,7 @@ const VERDICTS = {
   a_verifier: { libelle: "À vérifier", icone: AlertTriangle, couleur: "text-orange-700" },
   plusieurs: { libelle: "Plusieurs reçus", icone: ListFilter, couleur: "text-violet-700" },
   sans_recu: { libelle: "Aucun reçu", icone: XCircle, couleur: "text-red-700" },
-  dossier_inconnu: { libelle: "Dossier inconnu", icone: XCircle, couleur: "text-red-700" },
+  dossier_inconnu: { libelle: "Patient inconnu", icone: XCircle, couleur: "text-red-700" },
   sans_numero: { libelle: "Sans numéro", icone: HelpCircle, couleur: "text-slate-600" },
 };
 
@@ -39,8 +39,8 @@ const motif = (l) => {
   const r = (l.remarques || []).join(" ; ");
   if (l.verdict === "a_verifier") return r;
   if (l.verdict === "plusieurs") return "Choisissez le bon reçu";
-  if (l.verdict === "sans_recu") return [l.reference_lue ? `Reçu ${l.reference_lue} introuvable` : "Aucun reçu au nom de ce dossier", r].filter(Boolean).join(" ; ");
-  if (l.verdict === "dossier_inconnu") return "N° de dossier introuvable dans Biolog";
+  if (l.verdict === "sans_recu") return [l.reference_lue ? `Reçu ${l.reference_lue} introuvable` : "Aucun reçu pour ce patient", r].filter(Boolean).join(" ; ");
+  if (l.verdict === "dossier_inconnu") return "N° de patient introuvable dans Biolog";
   if (l.verdict === "sans_numero") return "N° absent ou illisible";
   return "";
 };
@@ -280,7 +280,7 @@ export default function PointageConsultationsAdmin() {
                 <tr>
                   <ThTri cle="page" tri={tri} onTri={basculer} droite>Page</ThTri>
                   <ThTri cle="patient" tri={tri} onTri={basculer}>Patient lu</ThTri>
-                  <ThTri cle="numero" tri={tri} onTri={basculer} droite>N° dossier / reçu</ThTri>
+                  <ThTri cle="numero" tri={tri} onTri={basculer} droite>ID patient / reçu</ThTri>
                   <ThTri cle="montant" tri={tri} onTri={basculer} droite>Montant lu</ThTri>
                   <ThTri cle="biolog" tri={tri} onTri={basculer}>Patient (Biolog)</ThTri>
                   <ThTri cle="reference" tri={tri} onTri={basculer}>Reçu</ThTri>
@@ -301,7 +301,7 @@ export default function PointageConsultationsAdmin() {
                         <input className={saisie} value={l.patient} disabled={fige} aria-label="Patient lu" onChange={(e) => changer(l.id, "patient", e.target.value)} />
                         {l.doute && <span className="mt-0.5 flex items-start gap-1 text-xs text-orange-700"><HelpCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{l.doute}</span>}
                       </td>
-                      <td className="w-32 p-1"><input className={`${saisie} text-right tabular-nums text-[#1E90FF]`} value={l.numero} disabled={fige} aria-label="Numéro de dossier ou de reçu" onChange={(e) => changer(l.id, "numero", e.target.value)} /></td>
+                      <td className="w-32 p-1"><input className={`${saisie} text-right tabular-nums text-[#1E90FF]`} value={l.numero} disabled={fige} aria-label="Numéro de patient ou de reçu" onChange={(e) => changer(l.id, "numero", e.target.value)} /></td>
                       <td className="w-28 p-1"><input className={`${saisie} text-right tabular-nums`} inputMode="numeric" value={l.montant ?? ""} disabled={fige} aria-label="Montant lu" onChange={(e) => changer(l.id, "montant", e.target.value)} /></td>
                       <td className="p-2">{l.patient_biolog}</td>
                       <td className="p-2">

@@ -186,6 +186,13 @@ def test_parcours_complet(monkeypatch):
         client.portal.call(db.wa_pending_statuses.insert_one, {"message_id": "wamid.1", "wa_status": "read"})
         assert client.get(f"{base}/messages").json()["messages"][0]["etat"] == "lu"
 
+        # Lot 619 : ajout d'un fichier au lien existant (même lien), refusé s'il y est déjà
+        ajout = f"{base}/partages/{p['id']}/fichiers"
+        assert client.post(ajout, json={"fichiers": [crees[0]["id"]]}).json()["ajoutes"] == 1
+        assert client.get(pub).json()["nb_fichiers"] == 2
+        assert client.post(ajout, json={"fichiers": [crees[0]["id"]]}).status_code == 409
+        assert client.post(ajout, json={"fichiers": ["inconnu"]}).status_code == 422
+
         # Blocage : la session tombe et plus aucun code ; puis révocation
         assert client.post(f"{base}/blocages", json={"nature": "numero", "valeur": "70112233"}).status_code == 200
         assert client.get(f"{pub}/fichiers", headers=entete).status_code == 401
@@ -194,6 +201,7 @@ def test_parcours_complet(monkeypatch):
         assert client.delete(f"{base}/blocages/{bid}").status_code == 200
         assert client.post(f"{base}/partages/{p['id']}/revoquer").status_code == 200
         assert client.get(pub).status_code == 410
+        assert client.post(ajout, json={"fichiers": [json_id]}).status_code == 409   # lien révoqué : plus d'ajout
 
         evenements = {l["evenement"] for l in client.get(f"{base}/journal").json()["lignes"]}
         assert {"synchro_demandee", "export_cree", "partage_cree", "code_refuse_numero_non_autorise", "code_envoye", "code_refuse", "connexion", "telechargement",

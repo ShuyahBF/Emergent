@@ -565,3 +565,4 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 617 (24/12/2026) : pointages, cadre fin bleu nuit autour de la ligne en cours d'édition.
 - Lot 618 (24/12/2026) : pointages, onglets « Contenu » / « Photo/Image », filtre par page, verrouillage de lignes (`PUT …/verrous` ; verrouillée = jamais modifiée, ni par la saisie, ni par une relecture, ni par le PDF de période)
   et clôture d'une page quand toutes ses lignes sont verrouillées (`PUT …/pages/{page}/cloture` ; réouverture possible et historisée ; lecture avec page clôturée non supprimable).
+- Lot 619 (24/12/2026) : Remise des données, « Ajouter des fichiers » à un partage actif (`POST /admin/remise-donnees/partages/{id}/fichiers` : même client et plateforme, lien / numéros / échéance inchangés, journal `fichier_ajoute`).

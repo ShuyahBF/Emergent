@@ -197,7 +197,7 @@ const NEW_LOTS = {
   "📸 Captures d'écran annotées dans les suivis": "465",   // lot 465 : collage, annotation et insertion dans le suivi
   "📊 Volumétrie des tables HFSQL — cache Atlas": "482",   // lot 482 : comptages en lecture seule pour dimensionner le cache Atlas
   "🧾 Pointages des consultations (lecture de photos)": "618",
-  "📦 Remise des données (Aizenta, Biolog, e-Kol)": "599",
+  "📦 Remise des données (Aizenta, Biolog, e-Kol)": "619",
   "Liluvine PRO — Auto-réponse WhatsApp (sans n8n)": "600",
   "🛠️ ShuMaint — licences et codes d'activation": "610",   // lot 592 : sondage réseau interprété par l'IA ;   // lot 591 : tarifs des formules et des mises à niveau ;   // lot 590 : suivi des postes (santé des disques) ;   // lot 589 : formules Basic / Pro / Entreprise, licence au poste ou à la clé USB
   "📱 Appareils Android — Loois mobile": "588",   // lot 587 : logo de la clinique ; lot 586 : en-tête et signature du DG (AutresParamètresDOC) ; lot 583 : documents préparés en arrière-plan par SAWALI ; lot 582 : documents de caisse (Excel / PDF) sur une période ; lot 468 : registre ; 501 : choix de la zone ; 502 : paramétrage par le super-administrateur ; 503 : liste partagée, 5 adresses locales

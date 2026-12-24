@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "619", "date": "2026-12-24",
+        "titre": "➕ Remise des données : ajouter des fichiers à un lien",
+        "description": "Un lien actif reçoit de nouveaux fichiers du même client : même lien, mêmes numéros, même échéance.",
+        "rubrique": "📦 Remise des données (Aizenta, Biolog, e-Kol)",
+    },
+    {
         "lot": "618", "date": "2026-12-24",
         "titre": "🔒 Pointages : verrouiller les lignes et clôturer les pages",
         "description": "Onglets Contenu et Photo/Image, verrouillage d'une sélection de lignes, clôture d'une page, filtre par page.",

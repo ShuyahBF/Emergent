@@ -11,7 +11,7 @@
   Parallèle WinDev : une fenêtre à onglets ; chaque tableau est une table avec ses boutons de ligne.
 */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Ban, Check, CheckSquare, Copy, Database, Download, FileArchive, FileJson, FileSpreadsheet, FolderOpen, Link2, MessageCircle, Package, Pencil, RefreshCw, Save, ScrollText, Send, Share2, Square, Table2, Trash2, Unlock, X } from "lucide-react";
+import { AlertTriangle, Ban, Check, CheckSquare, Copy, Database, Download, FileArchive, FileJson, FileSpreadsheet, FilePlus, FolderOpen, Link2, MessageCircle, Package, Pencil, RefreshCw, Save, ScrollText, Send, Share2, Square, Table2, Trash2, Unlock, X } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api";
@@ -32,7 +32,7 @@ const somme = (liste, cle) => liste.reduce((s, x) => s + (Number(x[cle]) || 0), 
 
 const ONGLETS = [["exporter", "Exporter", Database], ["fichiers", "Fichiers", FolderOpen], ["partages", "Partages", Share2], ["messages", "Messages", MessageCircle], ["journal", "Journal Et Blocages", ScrollText]];
 const EVENEMENTS = {
-  synchro_demandee: "Synchronisation demandée", export_cree: "Export créé", export_supprime: "Export supprimé", partage_cree: "Partage créé", partage_revoque: "Partage révoqué", numeros_modifies: "Numéros modifiés",
+  synchro_demandee: "Synchronisation demandée", export_cree: "Export créé", export_supprime: "Export supprimé", partage_cree: "Partage créé", partage_revoque: "Partage révoqué", fichier_ajoute: "Fichier ajouté au partage", numeros_modifies: "Numéros modifiés",
   message_envoye: "Message envoyé", code_envoye: "Code envoyé", code_echec_envoi: "Échec d'envoi du code", code_refuse: "Code refusé",
   code_refuse_numero_non_autorise: "Numéro non autorisé", connexion: "Connexion", telechargement: "Téléchargement", telechargement_admin: "Téléchargement (administrateur)",
   telechargement_echec: "Téléchargement en échec", refus_bloque: "Refus (blocage)", blocage_ajoute: "Blocage ajouté", blocage_retire: "Blocage retiré",
@@ -440,6 +440,7 @@ function Partages({ surMessage }) {
   const [modeleDefaut, setModeleDefaut] = useState("");
   const [fiche, setFiche] = useState(null);              // fenêtre « numéros et message »
   const [envoi, setEnvoi] = useState(null);              // fenêtre « envoyer un message »
+  const [ajout, setAjout] = useState(null);              // lot 619 : fenêtre « ajouter des fichiers » { p, fichiers, choix }
 
   const charger = useCallback(async (avecToast = false) => {
     if (avecToast) toast.info("Actualisation des partages en cours…");
@@ -467,6 +468,23 @@ function Partages({ surMessage }) {
       setFiche(null); await charger();
     } catch (e) { toast.error(erreurDe(e, "Enregistrement impossible")); }
   };
+  // Lot 619 — fichiers du même client pas encore dans le lien : on coche, puis « Ajouter ».
+  const ouvrirAjout = async (p) => {
+    setAjout({ p, fichiers: null, choix: new Set() });
+    try {
+      const { data } = await apiClient.get(`${API}/exports`);
+      setAjout({ p, fichiers: data.fichiers.filter((f) => f.plateforme === p.plateforme && f.site === p.site && !p.fichiers.includes(f.id)), choix: new Set() });
+    } catch (e) { setAjout(null); toast.error(erreurDe(e, "Lecture des fichiers impossible")); }
+  };
+  const ajouter = async () => {
+    const attente = toast.loading("Ajout des fichiers en cours…");
+    try {
+      const { data } = await apiClient.post(`${API}/partages/${ajout.p.id}/fichiers`, { fichiers: [...ajout.choix] });
+      toast.success(`${data.ajoutes} fichier(s) ajouté(s) au lien. « Envoyer un message » prévient les destinataires.`, { id: attente });
+      setAjout(null); await charger();
+    } catch (e) { toast.error(erreurDe(e, "Ajout impossible"), { id: attente }); }
+  };
+  const triAjout = useTri(ajout?.fichiers || [], { nom: (f) => f.nom, lignes: (f) => f.nb_lignes, cree: (f) => f.cree_le });
   const revoquer = async (p) => {
     if (!window.confirm(`Révoquer le lien de « ${p.client_nom} » ? Les sessions ouvertes sont fermées aussitôt.`)) return;
     try { await apiClient.post(`${API}/partages/${p.id}/revoquer`); toast.success("Lien révoqué"); await charger(); }
@@ -507,6 +525,7 @@ function Partages({ surMessage }) {
                   <td className="whitespace-nowrap p-2">
                     <Picto icone={Copy} titre="Copier le lien" disabled={ferme} onClick={() => navigator.clipboard.writeText(lienComplet(p.lien)).then(() => toast.success("Lien copié")).catch(() => window.prompt("Copiez ce lien :", lienComplet(p.lien)))} />
                     <Picto icone={Send} titre="Envoyer un message WhatsApp" disabled={ferme} couleur="text-emerald-700 hover:bg-emerald-100" onClick={() => setEnvoi({ p, choix: new Set(p.numeros), texte: p.modele_message || modeleDefaut })} />
+                    <Picto icone={FilePlus} titre="Ajouter des fichiers à ce lien" disabled={ferme} couleur="text-violet-700 hover:bg-violet-100" testid="remise-ajouter" onClick={() => ouvrirAjout(p)} />
                     <Picto icone={Pencil} titre="Numéros autorisés et message" disabled={p.revoque} onClick={() => ouvrirFiche(p)} />
                     <Picto icone={Ban} titre="Révoquer le lien" disabled={p.revoque} couleur="text-red-600 hover:bg-red-100" onClick={() => revoquer(p)} />
                   </td>
@@ -540,6 +559,48 @@ function Partages({ surMessage }) {
               <div className="boutons-distincts flex gap-2">
                 <Bouton plein icone={Check} disabled={!modifiee || !lignesDe(fiche.numeros).length} onClick={enregistrer}>Enregistrer</Bouton>
                 <Bouton icone={X} onClick={() => setFiche(null)}>Fermer</Bouton>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!ajout} onOpenChange={(o) => { if (!o) setAjout(null); }}>
+        <DialogContent className="max-h-[85dvh] max-w-xl overflow-y-auto">
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><FilePlus className="h-5 w-5 text-violet-700" aria-hidden="true" />Ajouter Des Fichiers</DialogTitle></DialogHeader>
+          {ajout && (
+            <div className="space-y-3">
+              <p className="text-sm text-slate-600">Client <b>{ajout.p.client_nom}</b> ({ajout.p.plateforme}). Le lien, les {ajout.p.numeros.length} numéro(s) autorisé(s) et l'échéance ({dateHeure(ajout.p.expire_le)}) ne changent pas.</p>
+              {ajout.fichiers === null && <p className="text-sm">Patientez…</p>}
+              {ajout.fichiers?.length === 0 && <p className="text-sm text-amber-800">Aucun autre fichier pour ce client : créez-le d'abord dans l'onglet « Exporter ».</p>}
+              {ajout.fichiers?.length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-slate-50 text-left"><tr>
+                      <th className="w-8 p-2"><span className="sr-only">Choisir</span></th>
+                      <ThTri cle="nom" tri={triAjout.tri} onTri={triAjout.basculer}>Fichier</ThTri>
+                      <ThTri cle="lignes" tri={triAjout.tri} onTri={triAjout.basculer} droite>Lignes</ThTri>
+                      <ThTri cle="cree" tri={triAjout.tri} onTri={triAjout.basculer}>Créé le</ThTri>
+                    </tr></thead>
+                    <tbody>
+                      {triAjout.lignes.map((f) => (
+                        <tr key={f.id} className="border-t border-slate-100">
+                          <td className="p-2"><input type="checkbox" aria-label={`Choisir ${f.nom}`} checked={ajout.choix.has(f.id)} onChange={() => { const c = new Set(ajout.choix); if (c.has(f.id)) c.delete(f.id); else c.add(f.id); setAjout({ ...ajout, choix: c }); }} /></td>
+                          <td className="break-all p-2">{f.nom}</td>
+                          <td className="p-2 text-right tabular-nums">{f.nb_lignes}</td>
+                          <td className="whitespace-nowrap p-2">{dateHeure(f.cree_le)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-semibold">
+                      <tr><td className="p-2" colSpan={2}>{ajout.fichiers.length} fichier(s)</td><td className="p-2 text-right tabular-nums">{somme(ajout.fichiers, "nb_lignes")}</td><td /></tr>
+                    </tfoot>
+                  </table>
+                </div>
+              )}
+              <div className="boutons-distincts flex gap-2">
+                <Bouton plein icone={FilePlus} disabled={!ajout.choix.size} onClick={ajouter} testid="remise-ajouter-valider">Ajouter ({ajout.choix.size})</Bouton>
+                <Bouton icone={X} onClick={() => setAjout(null)}>Fermer</Bouton>
               </div>
             </div>
           )}

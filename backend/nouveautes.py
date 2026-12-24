@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "608", "date": "2026-12-24",
+        "titre": "🔎 Pointages : reçus de caisse seulement",
+        "description": "Seuls les reçus de caisse (Caisse = NTC) sont retenus ; les factures d'hospitalisation (FCT) sont écartées.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "607", "date": "2026-12-24",
         "titre": "🔎 Pointages : reçus retrouvés par le matricule du patient",
         "description": "Le numéro écrit par les médecins est la colonne « Matricule » de VenteClinique : les reçus sont cherchés par elle. Relancez « Chercher Les Reçus ».",

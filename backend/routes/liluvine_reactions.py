@@ -606,6 +606,7 @@ def attach_liluvine_reactions_routes(
         contact: Optional[Dict[str, Any]] = None,
         tenant_id: Optional[str] = None,
         wa_inbound_id: Optional[str] = None,
+        nouvelle_fiche_id: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """Cherche un template qui matche le texte. Si oui, envoie la réponse
         (texte + media éventuel via `_wa_send_media` natif) et incrémente les
@@ -619,16 +620,15 @@ def attach_liluvine_reactions_routes(
         matched = _match_ad_template(inbound_text, templates, threshold)
         if not matched:
             return None
-        # Lot 276 — le contact qui déclenche un modèle de réponse aux publicités est marqué « Prospect » (comme le
-        # bouton du Centre de messagerie, en automatique) ; sans fiche, son encadré « à importer » est marqué
+        # Lot 276 — le contact NOUVEAU qui déclenche un modèle de réponse aux publicités est marqué « Prospect » ;
+        # lot 600 : un contact déjà en base ne l'est jamais
         try:
             from routes import marquage_prospect_pub as _mpp
             s_pub = await db.settings.find_one({"_id": "global"}, {"_id": 0, "liluvine_wa_prospect_pub_marquage": 1}) or {}
             if _mpp.actif(s_pub):
-                fiche = contact if (contact or {}).get("id") else await _mpp.fiche_par_numero(db, phone_digits)   # lot 526
-                if (fiche or {}).get("id"):
-                    await _mpp.marquer_contact(db, fiche["id"])
-                else:
+                if nouvelle_fiche_id:                                   # fiche créée à l'instant par l'ajout automatique
+                    await _mpp.marquer_contact(db, nouvelle_fiche_id)
+                elif not (contact or {}).get("id") and not await _mpp.fiche_par_numero(db, phone_digits):
                     await _mpp.marquer_numero_inconnu(db, phone_digits)
         except Exception as exc:  # noqa: BLE001 — le marquage ne bloque jamais la réponse
             logger.warning("[liluvine_reactions] marquage prospect impossible: %s", exc)
@@ -777,6 +777,9 @@ def attach_liluvine_reactions_routes(
             return None
         default_group_id = cfg.get("default_new_contact_group_id")
         group_ids = [default_group_id] if default_group_id else []
+        # Lot 600 — nouveau contact venu d'une publicité (encadré « à importer » marqué) : la fiche naît « prospect »
+        venu_d_une_pub = await db.wa_pending_imports.find_one(
+            {"phone_digits": digits, "client_id": tenant_id, "prospect_pub": True}, {"_id": 0, "phone_digits": 1})
         new_contact = {
             "id": str(uuid.uuid4()),
             "client_id": tenant_id,
@@ -785,7 +788,7 @@ def attach_liluvine_reactions_routes(
             "whatsapp": f"+{digits}",
             "phone_digits": digits,
             "wa_profile_name": wa_profile_name,
-            "tags": ["auto-liluvine"],
+            "tags": ["auto-liluvine", "prospect"] if venu_d_une_pub else ["auto-liluvine"],
             "group_ids": group_ids,
             "shared": False,
             "source": "liluvine_auto",

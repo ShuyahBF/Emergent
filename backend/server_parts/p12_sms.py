@@ -2510,7 +2510,7 @@ async def whatsapp_webhook_incoming(request: Request):
                                 {"$set": patch},
                             )
                     # Lot 275 — réponse à une publicité Facebook (objet « referral » de Meta ou ligne « prospects ») :
-                    # le contact est marqué « Prospect » dans le Centre de messagerie, en plus des autres règles
+                    # un expéditeur INCONNU sera marqué « Prospect » ; une fiche déjà en base n'est jamais modifiée (lot 600)
                     _pub_prospect = False
                     try:
                         from routes import marquage_prospect_pub as _mpp
@@ -2518,8 +2518,6 @@ async def whatsapp_webhook_incoming(request: Request):
                         _s_pub = await db.settings.find_one({"_id": "global"}) or {}
                         if _mpp.actif(_s_pub) and not _sur_ligne_dediee:
                             _pub_prospect = _mpp.reponse_publicitaire(msg, _ligne_prospects(_s_pub))
-                        if _pub_prospect and contact:
-                            await _mpp.marquer_contact(db, contact.get("id"))
                     except Exception:  # noqa: BLE001 — le marquage ne bloque jamais la réception
                         logger.warning("[prospect_pub] marquage impossible", exc_info=True)
                     # Lot 269 — EXPÉDITEUR INCONNU : la trace « à importer » est gardée MÊME SANS nom de profil WhatsApp

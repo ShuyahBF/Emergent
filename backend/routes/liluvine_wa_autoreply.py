@@ -650,9 +650,10 @@ async def autoreply_to_inbound(
         reactions_helpers = {}
 
     # Auto-add nouveau contact (silencieux, en tâche annexe)
+    nouvelle_fiche = None          # lot 600 : renseignée seulement si le contact vient d'être créé
     if reactions_helpers.get("auto_add_new_contact_if_enabled"):
         try:
-            await reactions_helpers["auto_add_new_contact_if_enabled"](
+            nouvelle_fiche = await reactions_helpers["auto_add_new_contact_if_enabled"](
                 phone_digits,
                 inbound_doc.get("from_profile_name") or inbound_doc.get("contact_name"),
                 inbound_doc.get("client_id"),
@@ -679,6 +680,7 @@ async def autoreply_to_inbound(
                 contact=contact,
                 tenant_id=inbound_doc.get("client_id"),
                 wa_inbound_id=inbound_doc.get("wa_message_id"),
+                nouvelle_fiche_id=(nouvelle_fiche or {}).get("id"),
             )
             if match and match.get("sent"):
                 return {

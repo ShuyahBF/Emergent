@@ -23,9 +23,10 @@ export default function PointageRecus() {
   const base = `/public/pointage-recus/${jeton}`;
   const [infos, setInfos] = useState(null);
   const [erreur, setErreur] = useState("");
-  const [telephone, setTelephone] = useState("");
+  const garde = `pointage-code-${jeton.slice(-12)}`;           // lot 605 : mémoire de l'onglet (numéro saisi, jamais le code)
+  const [telephone, setTelephone] = useState(() => sessionStorage.getItem(garde) || "");
   const [code, setCode] = useState("");
-  const [codeDemande, setCodeDemande] = useState(false);
+  const [codeDemande, setCodeDemande] = useState(() => !!sessionStorage.getItem(garde));
   const [session, setSession] = useState("");
   const [envois, setEnvois] = useState([]);
   const [occupe, setOccupe] = useState(false);
@@ -59,11 +60,13 @@ export default function PointageRecus() {
   };
   const demander = () => faire("Envoi du code en cours…", async () => {
     await apiClient.post(`${base}/code`, { telephone });
+    sessionStorage.setItem(garde, telephone);
     setCodeDemande(true);
     return "Si ce numéro est autorisé, un code vient de lui être envoyé sur WhatsApp";
   });
   const valider = () => faire("Vérification en cours…", async () => {
     const { data } = await apiClient.post(`${base}/verification`, { telephone, code });
+    sessionStorage.removeItem(garde);
     setSession(data.session);
     return "Accès ouvert";
   });

@@ -17,6 +17,7 @@ const API = "/admin/correspondants-pointages";
 const erreurDe = (e, defaut) => (typeof e?.response?.data?.detail === "string" ? e.response.data.detail : defaut);
 const jour = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "");
 const quand = (iso) => (iso ? new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "");
+const heure = (iso) => (iso ? new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "");
 const saisie = "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1E90FF]";
 const bouton = "inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold disabled:opacity-40";
 
@@ -216,7 +217,7 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
             ))}
           </div>
           <Tableau tri={tJournal} nb={journal.length} vide="Aucun accès pour le moment."
-                   colonnes={[["le", "Date et heure"], ["evenement", "Événement"], ["client", "Client"], ["numero", "Numéro"], ["ip", "Adresse IP"], ["detail", "Détail"], [null, "Actions"]]}>
+                   colonnes={[["le", "Date et heure"], ["evenement", "Événement"], ["client", "Client"], ["numero", "Numéro"], ["ip", "Adresse IP"], [null, "Code envoyé"], ["detail", "Détail"], [null, "Actions"]]}>
             {tJournal.lignes.map((l) => (
               <tr key={l.id} className="border-t border-slate-200">
                 <td className="p-2">{quand(l.le)}</td>
@@ -224,6 +225,15 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
                 <td className="p-2 text-[#1E90FF]">{l.client}</td>
                 <td className="p-2">{l.numero ? `+${l.numero}` : ""}</td>
                 <td className="p-2">{l.ip}</td>
+                <td className="whitespace-nowrap p-2">
+                  {l.code ? (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="rounded bg-orange-100 px-2 py-0.5 font-mono text-base font-bold tracking-widest text-orange-800" data-testid="code-visible">{l.code}</span>
+                      <Picto icone={Copy} titre="Copier le code" onClick={() => navigator.clipboard.writeText(l.code).then(() => toast.success("Code copié"), () => toast.error("Copie impossible"))} couleur="text-[#1E90FF] hover:bg-sky-100" />
+                      <span className="text-xs text-slate-500">jusqu'à {heure(l.code_expire_le)}</span>
+                    </span>
+                  ) : <span className="text-xs text-slate-500">{l.code_etat}</span>}
+                </td>
                 <td className="p-2">{l.detail}</td>
                 <td className="whitespace-nowrap p-2">
                   {l.numero && <Picto icone={Ban} titre={`Bloquer le numéro +${l.numero}`} onClick={() => setBlocage({ nature: "numero", valeur: l.numero, motif: "" })} couleur="text-red-700 hover:bg-red-50" />}

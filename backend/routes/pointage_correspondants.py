@@ -134,7 +134,7 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         return Fernet(base64.urlsafe_b64encode(hashlib.sha256(f"{_secret()}:codes-visibles".encode()).digest()))
 
     async def _montrer_codes(lignes: List[dict]) -> None:
-        """Ajoute `code` / `code_etat` aux lignes « code envoyé » : le code seulement s'il peut encore servir."""
+        """Ajoute `code` aux lignes « code envoyé » jusqu'à son expiration (même utilisé ou remplacé : `code_etat` le dit)."""
         refs = [l["code_id"] for l in lignes if l.get("code_id")]
         connus = {c["id"]: c async for c in codes.find({"id": {"$in": refs}}, {"_id": 0})} if refs else {}
         for l in lignes:
@@ -142,16 +142,15 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
             if not ref:
                 continue
             c = connus.get(ref)
-            if not c:
-                l["code_etat"] = "utilisé ou remplacé"
-            elif datetime.fromisoformat(c["expire_le"]) <= _maintenant() or c["essais"] >= MAX_ESSAIS:
+            if not c or datetime.fromisoformat(c["expire_le"]) <= _maintenant():
                 l["code_etat"] = "expiré"
-            else:
-                try:
-                    l["code"] = _coffre().decrypt(c["chiffre"].encode()).decode()
-                    l["code_expire_le"] = c["expire_le"]
-                except Exception:  # noqa: BLE001 — code illisible (secret changé) : rien n'est montré
-                    l["code_etat"] = "illisible"
+                continue
+            try:
+                l["code"] = _coffre().decrypt(c["chiffre"].encode()).decode()
+                l["code_expire_le"] = c["expire_le"]
+                l["code_etat"] = c.get("etat") or ("bloqué après 5 essais" if c["essais"] >= MAX_ESSAIS else "")
+            except Exception:  # noqa: BLE001 — code illisible (secret changé) : rien n'est montré
+                l["code_etat"] = "illisible"
 
     def _lien(a: dict) -> str:
         return f"/pointage-recus/{R.fabriquer_jeton(_secret(), a['id'], datetime.fromisoformat(a['expire_le']))}"
@@ -505,7 +504,9 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
             raise HTTPException(status_code=429, detail="Trop de demandes : réessayez plus tard")
         if R.numero_autorise(numero, a["numeros"]):
             code = f"{secrets.randbelow(1_000_000):06d}"
-            await codes.delete_many({"acces": a["id"], "numero": numero})
+            # Lot 605.1 : l'ancien code ne sert plus, mais reste consultable jusqu'à son expiration ; les codes expirés sont effacés.
+            await codes.delete_many({"expire_le": {"$lte": _maintenant().isoformat()}})
+            await codes.update_many({"acces": a["id"], "numero": numero, "etat": {"$exists": False}}, {"$set": {"etat": "remplacé"}})
             code_id = uuid.uuid4().hex
             await codes.insert_one({"id": code_id, "chiffre": _coffre().encrypt(code.encode()).decode(),
                                     "acces": a["id"], "numero": numero, "empreinte": _sha(f"{_secret()}:{a['id']}:{numero}:{code}"), "essais": 0,
@@ -531,14 +532,14 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
             raise HTTPException(status_code=429, detail="Trop d'essais : réessayez dans 15 minutes")
         commun = {"client": a["client"], "numero": numero, "ip": _ip(request)}
         await _refuser_si_bloque(commun["ip"], numero, a["client"])
-        c = await codes.find_one({"acces": a["id"], "numero": numero})
+        c = await codes.find_one({"acces": a["id"], "numero": numero, "etat": {"$exists": False}})       # seul le dernier code non utilisé
         bon = bool(c) and datetime.fromisoformat(c["expire_le"]) > _maintenant() and c["essais"] < MAX_ESSAIS and R.numero_autorise(numero, a["numeros"])
         if not bon or not secrets.compare_digest(c["empreinte"], _sha(f"{_secret()}:{a['id']}:{numero}:{d.code.strip()}")):
             if c:
                 await codes.update_one({"_id": c["_id"]}, {"$inc": {"essais": 1}})
             await _noter("code_refuse", ok=False, **commun)
             raise HTTPException(status_code=401, detail="Code incorrect ou expiré")
-        await codes.delete_many({"acces": a["id"], "numero": numero})
+        await codes.update_one({"_id": c["_id"]}, {"$set": {"etat": "utilisé"}})                       # usage unique
         jeton_session = secrets.token_urlsafe(32)
         await _noter("connexion", **commun)
         await sessions.insert_one({"acces": a["id"], "numero": numero, "ip": commun["ip"], "empreinte": _sha(jeton_session),

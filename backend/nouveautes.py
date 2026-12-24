@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "605.1", "date": "2026-12-24",
+        "titre": "🔑 Pointages : code visible jusqu'à son expiration",
+        "description": "Le code reste affiché 5 minutes, avec la mention « utilisé » ou « remplacé ».",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "605", "date": "2026-12-24",
         "titre": "🔑 Pointages : le code envoyé visible dans le journal",
         "description": "Visible par l'administrateur tant qu'il est valable (5 minutes) ; la page du correspondant garde son numéro si elle se recharge.",

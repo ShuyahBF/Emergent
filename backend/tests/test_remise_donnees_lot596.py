@@ -117,6 +117,16 @@ def test_parcours_complet(monkeypatch):
         v = client.get(f"{base}/colonnes", params=autre).json()
         assert v["lignes"] == 0 and not v["demandee"] and v["colonnes"]
         assert client.post(f"{base}/exports", json={**autre, "colonnes": [v["colonnes"][0]["cle"]], "formats": ["json"]}).status_code == 409
+        # Lot 598 : la structure s'exporte même sans ligne remontée (colonnes, types, tailles ; aucune donnée)
+        choix = [c["cle"] for c in v["colonnes"][:3]]
+        st = client.post(f"{base}/structure", json={**autre, "colonnes": choix, "formats": ["json", "xlsx"]})
+        assert st.status_code == 200, st.text
+        f0 = next(f for f in st.json()["fichiers"] if f["format"] == "json")
+        assert f0["nature"] == "structure" and f0["nb_lignes"] == 0 and "_structure_" in f0["nom"]
+        contenu = client.get(f"{base}/exports/{f0['id']}/telecharger").json()
+        assert [ligne["Colonne"] for ligne in contenu] == choix and contenu[0]["Type"]
+        for f in st.json()["fichiers"]:                                           # on repart sans ces fichiers pour la suite
+            assert client.delete(f"{base}/exports/{f['id']}").status_code == 200
         assert client.post(f"{base}/synchro", json={**autre, "table": "TableInconnue"}).status_code == 404
         assert client.post(f"{base}/synchro", json=autre).status_code == 200
         assert client.get(f"{base}/colonnes", params=autre).json()["demandee"]

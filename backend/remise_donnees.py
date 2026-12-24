@@ -1,7 +1,7 @@
 """Lot 596 — REMISE DES DONNÉES : logique PURE (sans base ni réseau, testée seule). Portage du module d'e-Kol pour Aizenta, Biolog et e-Kol.
 
 Pour un développeur WinDev : ce fichier ne contient que des « procédures » qui calculent. Il sert à remettre à un client SES données
-(copie demandée, archivage, contrôle…), jamais la structure de sa base. Ce n'est PAS une procédure de fin de contrat.
+(copie demandée, archivage, contrôle…) ; la structure d'une table ne sort que sur demande explicite (lot 598). Ce n'est PAS une procédure de fin de contrat.
 
   1. colonnes_de_lignes               : colonnes exportables d'une table (mots de passe et clés internes toujours retirés, colonnes sensibles signalées) ;
   2. construire_xlsx / construire_json : les octets du fichier, seulement les colonnes COCHÉES ;
@@ -112,6 +112,15 @@ def construire_xlsx(colonnes: List[str], lignes: Iterable[Dict[str, Any]], titre
     sortie = io.BytesIO()
     classeur.save(sortie)
     return sortie.getvalue()
+
+
+ENTETES_STRUCTURE = ["Colonne", "Type", "Taille", "Décimales", "Sensible"]
+
+
+def lignes_structure(colonnes: List[str], schema: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Lot 598 — une ligne par colonne choisie (type, taille, décimales d'après le schéma ; vides si la colonne n'y figure pas)."""
+    return [{"Colonne": c, "Type": (schema.get(c) or {}).get("type") or "", "Taille": (schema.get(c) or {}).get("taille"),
+             "Décimales": (schema.get(c) or {}).get("echelle"), "Sensible": "oui" if est_sensible(c) else "non"} for c in colonnes]
 
 
 def nom_fichier(plateforme: str, site: str, table: str, extension: str, quand: Optional[datetime] = None) -> str:

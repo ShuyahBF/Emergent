@@ -308,7 +308,7 @@ def setup_remise_donnees_routes(*, db, api, get_current_user, wa_send_text=None,
 
     def _publique(f: Dict[str, Any]) -> Dict[str, Any]:
         return {k: f.get(k) for k in ("id", "plateforme", "site", "client_nom", "table", "format", "nom", "taille", "taille_lisible",
-                                      "nb_lignes", "colonnes", "cree_le", "sha256")}
+                                      "nb_lignes", "colonnes", "cree_le", "sha256", "nature")}
 
     async def _etat_partages() -> Dict[str, Dict[str, Any]]:
         """Par fichier : date du dernier partage et nombre de partages (une seule lecture)."""
@@ -323,6 +323,20 @@ def setup_remise_donnees_routes(*, db, api, get_current_user, wa_send_text=None,
     async def _liste_blocages() -> List[Dict[str, Any]]:
         return await blocages.find({}, {"_id": 0}).sort("cree_le", -1).to_list(2000)
 
+    async def _conserver(plateforme: str, site: str, client_nom: str, table: str, fmt: str, colonnes: List[str], octets: bytes,
+                         nb_lignes: int, libelle_nom: str, table_nom: str, user: dict, nature: str = "donnees") -> Dict[str, Any]:
+        """Range le fichier, enregistre sa fiche et le note au journal."""
+        fid = uuid.uuid4().hex
+        rangement = await _ranger(fid, site, fmt, octets, R.FORMATS[fmt][1])
+        fiche = {"id": fid, "plateforme": plateforme, "site": site, "client_nom": client_nom, "table": table, "format": fmt, "nature": nature,
+                 "colonnes": colonnes, "nom": R.nom_fichier(libelle_nom, site, table_nom, fmt, maintenant()),
+                 "taille": len(octets), "taille_lisible": R.taille_lisible(len(octets)), "nb_lignes": nb_lignes,
+                 "sha256": _sha256(octets), "cree_le": _iso(), "cree_par": _qui(user), **rangement}
+        await fichiers.insert_one(dict(fiche))
+        await _noter("export_cree", plateforme=plateforme, site=site, nom_declare=_qui(user), nom_fichier=fiche["nom"],
+                     fichier=fid, taille=fiche["taille"], format=fmt)
+        return _publique(fiche)
+
     # -------------------------------------------------------------------------------------------------------------------
     # A. ADMINISTRATION
     # -------------------------------------------------------------------------------------------------------------------
@@ -335,7 +349,7 @@ def setup_remise_donnees_routes(*, db, api, get_current_user, wa_send_text=None,
             _noms_clients(),
             db.loois_cles_clients.find({"actif": True}, {"_id": 0, "code": 1, "applications": 1}).to_list(2000),
             db.loois_synchro_config.find({}, {"_id": 0, "application": 1, "site": 1, "actif": 1, "tables": 1}).to_list(2000),
-            fichiers.find({"supprime": {"$ne": True}}, {"_id": 0, "id": 1, "plateforme": 1, "site": 1, "table": 1, "cree_le": 1, "format": 1}).to_list(5000),
+            fichiers.find({"supprime": {"$ne": True}}, {"_id": 0, "id": 1, "plateforme": 1, "site": 1, "table": 1, "cree_le": 1, "format": 1, "nature": 1}).to_list(5000),
             _etat_partages())
         defauts = {c["application"]: c for c in configs if c.get("site") == SITE_DEFAUT}
         surcharges = {(c["application"], c["site"]): c for c in configs if c.get("site") != SITE_DEFAUT}
@@ -369,7 +383,7 @@ def setup_remise_donnees_routes(*, db, api, get_current_user, wa_send_text=None,
                         if i:
                             i["lignes"], i["synchro_le"] = int(t["nb_documents"]), t.get("derniere_synchro") or ""
                 for f in docs:
-                    if (f["plateforme"], f["site"]) == (code, site):
+                    if (f["plateforme"], f["site"]) == (code, site) and f.get("nature") != "structure":
                         i = fiche_de(f["table"])
                         if i:
                             i["exports"] += 1
@@ -431,7 +445,7 @@ def setup_remise_donnees_routes(*, db, api, get_current_user, wa_send_text=None,
             raise HTTPException(status_code=422, detail="Aucune colonne exportable parmi celles choisies (mots de passe et clés techniques exclus)")
         if not d.forcer:
             existants = await fichiers.find({"plateforme": d.plateforme, "site": d.site, "table": table, "format": {"$in": formats},
-                                             "supprime": {"$ne": True}}, {"_id": 0}).to_list(200)
+                                             "supprime": {"$ne": True}, "nature": {"$ne": "structure"}}, {"_id": 0}).to_list(200)
             meme = [f for f in existants if sorted(f.get("colonnes", [])) == sorted(choisies)]
             if meme:
                 liste = "; ".join(f"{f['format'].upper()} créé le {f['cree_le'][:10]}" for f in meme[:4])
@@ -454,16 +468,32 @@ def setup_remise_donnees_routes(*, db, api, get_current_user, wa_send_text=None,
                 octets = await asyncio.to_thread(construire, choisies, lignes)
                 if len(octets) > R.OCTETS_MAX:
                     raise HTTPException(status_code=413, detail="Fichier trop volumineux : choisissez moins de colonnes")
-                fid = uuid.uuid4().hex
-                rangement = await _ranger(fid, d.site, fmt, octets, R.FORMATS[fmt][1])
-                fiche = {"id": fid, "plateforme": d.plateforme, "site": d.site, "client_nom": client_nom, "table": table, "format": fmt,
-                         "colonnes": choisies, "nom": R.nom_fichier(LIBELLES_PLATEFORMES[d.plateforme], d.site, table, fmt, maintenant()),
-                         "taille": len(octets), "taille_lisible": R.taille_lisible(len(octets)), "nb_lignes": len(lignes),
-                         "sha256": _sha256(octets), "cree_le": _iso(), "cree_par": _qui(user), **rangement}
-                await fichiers.insert_one(dict(fiche))
-                await _noter("export_cree", plateforme=d.plateforme, site=d.site, nom_declare=_qui(user), nom_fichier=fiche["nom"],
-                             fichier=fid, taille=fiche["taille"], format=fmt)
-                crees.append(_publique(fiche))
+                crees.append(await _conserver(d.plateforme, d.site, client_nom, table, fmt, choisies, octets, len(lignes),
+                                              LIBELLES_PLATEFORMES[d.plateforme], table, user))
+        return {"fichiers": crees}
+
+    @api.post("/admin/remise-donnees/structure", tags=["Remise des données"])
+    async def creer_structure(d: DemandeExport, user: dict = Depends(admin)):
+        """Lot 598 — STRUCTURE des colonnes cochées (sans aucune donnée), possible même si la table n'est pas remontée."""
+        formats = [f for f in dict.fromkeys(d.formats) if f in R.FORMATS]
+        if not formats:
+            raise HTTPException(status_code=422, detail="Choisissez au moins un format (Excel ou JSON)")
+        ref, site = _reference(d.plateforme, d.table), code_site(d.site)
+        if not site:
+            raise HTTPException(status_code=422, detail="Code client invalide")
+        fiche, noms = await asyncio.gather(_synchronisee(d.plateforme, site, ref["nom"]), _noms_clients())
+        disponibles = [c["cle"] for c in await _colonnes_table(d.plateforme, site, ref, fiche)]
+        choisies = R.colonnes_valides(d.colonnes, disponibles)
+        if not choisies:
+            raise HTTPException(status_code=422, detail="Aucune colonne exportable parmi celles choisies (mots de passe et clés techniques exclus)")
+        lignes = R.lignes_structure(choisies, {cle_mongo(c["nom"]): c for c in ref.get("colonnes", [])})
+        table = (fiche or {}).get("table") or ref["nom"]
+        crees = []
+        for fmt in formats:
+            construire = R.construire_xlsx if fmt == "xlsx" else R.construire_json
+            octets = await asyncio.to_thread(construire, R.ENTETES_STRUCTURE, lignes)
+            crees.append(await _conserver(d.plateforme, site, noms.get(site) or site, table, fmt, choisies, octets, 0,
+                                          LIBELLES_PLATEFORMES[d.plateforme], f"{table}_structure", user, nature="structure"))
         return {"fichiers": crees}
 
     @api.get("/admin/remise-donnees/exports", tags=["Remise des données"])
@@ -809,7 +839,7 @@ def setup_remise_donnees_routes(*, db, api, get_current_user, wa_send_text=None,
         p = await _partage_du_lien(jeton)
         await _session(request, p)
         docs = await fichiers.find({"id": {"$in": p["fichiers"]}, "supprime": {"$ne": True}}, {"_id": 0}).to_list(200)
-        return {"fichiers": [{k: f.get(k) for k in ("id", "nom", "format", "taille", "taille_lisible", "nb_lignes", "table", "sha256")} for f in docs]}
+        return {"fichiers": [{k: f.get(k) for k in ("id", "nom", "format", "taille", "taille_lisible", "nb_lignes", "table", "sha256", "nature")} for f in docs]}
 
     @api.get("/public/remise/{jeton}/fichiers/{fid}", tags=["Remise des données (public)"])
     async def telecharger(jeton: str, fid: str, request: Request):

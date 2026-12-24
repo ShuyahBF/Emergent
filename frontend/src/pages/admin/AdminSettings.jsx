@@ -196,7 +196,7 @@ const NEW_LOTS = {
   "🛰️ Équipements — découverte du réseau": "80",   // lot 80 : menu Équipements et découverte du réseau par Loois
   "📸 Captures d'écran annotées dans les suivis": "465",   // lot 465 : collage, annotation et insertion dans le suivi
   "📊 Volumétrie des tables HFSQL — cache Atlas": "482",   // lot 482 : comptages en lecture seule pour dimensionner le cache Atlas
-  "📦 Remise des données (Aizenta, Biolog, e-Kol)": "597",
+  "📦 Remise des données (Aizenta, Biolog, e-Kol)": "598",
   "🛠️ ShuMaint — licences et codes d'activation": "592",   // lot 592 : sondage réseau interprété par l'IA ;   // lot 591 : tarifs des formules et des mises à niveau ;   // lot 590 : suivi des postes (santé des disques) ;   // lot 589 : formules Basic / Pro / Entreprise, licence au poste ou à la clé USB
   "📱 Appareils Android — Loois mobile": "588",   // lot 587 : logo de la clinique ; lot 586 : en-tête et signature du DG (AutresParamètresDOC) ; lot 583 : documents préparés en arrière-plan par SAWALI ; lot 582 : documents de caisse (Excel / PDF) sur une période ; lot 468 : registre ; 501 : choix de la zone ; 502 : paramétrage par le super-administrateur ; 503 : liste partagée, 5 adresses locales
   "⏱️ Performance du serveur — mémoire et appels lents": "463",   // lot 463 : jauge de mémoire, alerte WhatsApp, appels les plus lents
@@ -283,7 +283,7 @@ const NEW_SECTIONS = {
   "🛰️ Équipements — découverte du réseau": "2026-10-08",   // lot 80
   "📸 Captures d'écran annotées dans les suivis": "2026-11-26",   // lot 465
   "📊 Volumétrie des tables HFSQL — cache Atlas": "2026-11-27",   // lot 482
-  "📦 Remise des données (Aizenta, Biolog, e-Kol)": "2026-12-23",
+  "📦 Remise des données (Aizenta, Biolog, e-Kol)": "2026-12-24",
   "🛠️ ShuMaint — licences et codes d'activation": "2026-12-21",   // lots 589 et 590
   "📱 Appareils Android — Loois mobile": "2026-12-18",   // lot 583, 582 ; lot 468, lot 501
   "⏱️ Performance du serveur — mémoire et appels lents": "2026-11-26",   // lot 463

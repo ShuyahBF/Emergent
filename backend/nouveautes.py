@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "603.1", "date": "2026-12-24",
+        "titre": "🔄 Pointages : suivi des messages mis à jour tout seul",
+        "description": "État de remise et journal relus toutes les 10 secondes et par les boutons Actualiser ; « Nouvel Accès » en rouge.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "603", "date": "2026-12-24",
         "titre": "🔗 Pointages : lien envoyé par Liluvine et suivi des accès",
         "description": "Envoi et renvoi du lien avec état de remise, journal des accès, blocage d'adresses IP et de numéros, prise de photo sur la page.",

@@ -47,7 +47,7 @@ function Tableau({ colonnes, tri, vide, nb, children }) {
   );
 }
 
-export default function AccesPointagesRecus({ clients }) {
+export default function AccesPointagesRecus({ clients, relire = 0 }) {
   const [onglet, setOnglet] = useState("acces");
   const [acces, setAcces] = useState([]);
   const [messages, setMessages] = useState([]);
@@ -67,7 +67,16 @@ export default function AccesPointagesRecus({ clients }) {
       if (t) toast.success(`${a.data.acces.length} accès, ${m.data.messages.length} message(s), ${j.data.lignes.length} ligne(s) de journal`, { id: t });
     } catch (e) { toast.error(erreurDe(e, "Accès illisibles"), { id: t || undefined }); }
   }, []);
-  useEffect(() => { lire(); }, [lire]);
+  // Lot 603.1 — « relire » change quand on clique sur le bouton Actualiser de la page ; les onglets de suivi se relisent aussi tout seuls
+  // (toutes les 10 secondes et au retour sur la page) : l'état « remis » ou « lu » arrive sans rien faire.
+  useEffect(() => { lire(); }, [lire, relire]);
+  useEffect(() => {
+    if (onglet === "acces") return undefined;
+    const tour = () => { if (document.visibilityState === "visible") lire(); };
+    const minuteur = window.setInterval(tour, 10000);
+    document.addEventListener("visibilitychange", tour);
+    return () => { window.clearInterval(minuteur); document.removeEventListener("visibilitychange", tour); };
+  }, [onglet, lire]);
 
   const ouvrir = (a) => {
     const f = a ? { id: a.id, client: a.client, numeros: a.numeros.map((n) => `+${n}`).join("\n"), duree_jours: 30, libelle: a.libelle || "" }
@@ -135,7 +144,7 @@ export default function AccesPointagesRecus({ clients }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-bold text-[#0E1F3D]">Correspondants Autorisés (WhatsApp Et Lien)</h2>
         <div className="boutons-distincts flex flex-wrap gap-2">
-          <button type="button" onClick={() => ouvrir(null)} className={`${bouton} bg-[#1E90FF] text-white`}><UserPlus className="h-4 w-4" aria-hidden="true" />Nouvel Accès</button>
+          <button type="button" onClick={() => ouvrir(null)} className={`${bouton} bg-red-600 text-white`}><UserPlus className="h-4 w-4" aria-hidden="true" />Nouvel Accès</button>
           <button type="button" onClick={() => lire(true)} className={`${bouton} border border-slate-300 bg-white`}><RefreshCw className="h-4 w-4" aria-hidden="true" />Actualiser</button>
         </div>
       </div>
@@ -168,6 +177,8 @@ export default function AccesPointagesRecus({ clients }) {
           ))}
         </Tableau>
       )}
+
+      {onglet !== "acces" && <p className="mt-2 flex items-center gap-1 text-xs text-slate-500"><RefreshCw className="h-3 w-3" aria-hidden="true" />Mis à jour automatiquement toutes les 10 secondes.</p>}
 
       {onglet === "messages" && (
         <Tableau tri={tMessages} nb={messages.length} vide="Aucun message : envoyez un lien depuis l'onglet Accès."

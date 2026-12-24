@@ -6,10 +6,11 @@
   API : /admin/pointage-consultations (backend/routes/pointage_consultations.py).
 */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Download, FileImage, HelpCircle, ListFilter, Plus, ReceiptText, RefreshCw, Save, Search, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, FileImage, FileText, HelpCircle, ListFilter, Plus, ReceiptText, RefreshCw, Save, Search, Trash2, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import ThTri from "@/components/ThTri";
+import AccesPointagesRecus from "@/components/AccesPointagesRecus";
 import { useTri } from "@/lib/tri";
 
 const API = "/admin/pointage-consultations";
@@ -31,6 +32,16 @@ const VERDICTS = {
 
 const bouton = "inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold disabled:opacity-40";
 const numeroDe = (l) => l.reference_lue || l.dossier || "";
+// Motif d'une ligne non retrouvée (mêmes phrases que le PDF envoyé au correspondant).
+const motif = (l) => {
+  const r = (l.remarques || []).join(" ; ");
+  if (l.verdict === "a_verifier") return r;
+  if (l.verdict === "plusieurs") return "Choisissez le bon reçu";
+  if (l.verdict === "sans_recu") return [l.reference_lue ? `Reçu ${l.reference_lue} introuvable` : "Aucun reçu au nom de ce dossier", r].filter(Boolean).join(" ; ");
+  if (l.verdict === "dossier_inconnu") return "N° de dossier introuvable dans Biolog";
+  if (l.verdict === "sans_numero") return "N° absent ou illisible";
+  return "";
+};
 
 export default function PointageConsultationsAdmin() {
   const [lectures, setLectures] = useState(null);
@@ -151,13 +162,25 @@ export default function PointageConsultationsAdmin() {
     } catch (e) { toast.error(erreurDe(e, "Suppression impossible")); }
   };
 
+  const ouvrirPdf = async () => {
+    const t = toast.loading("Préparation du PDF…");
+    try {
+      const { data } = await apiClient.get(`${API}/${doc.id}/pdf`, { responseType: "blob" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(data);
+      a.download = `pointage-${doc.id.slice(0, 6)}.pdf`;
+      a.click();
+      toast.success("PDF téléchargé", { id: t });
+    } catch (e) { toast.error(erreurDe(e, "PDF impossible"), { id: t }); }
+  };
+
   const exporter = () => {
     const cellule = (v) => {
       const t = String(v ?? "");
       return `"${(/^[=+\-@]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`;       // jamais de formule dans Excel
     };
-    const titres = ["Page", "Patient lu", "N° lu", "Montant lu", "Patient Biolog", "Reçu", "Montant du reçu", "Verdict", "Remarques"];
-    const corps = lignes.map((l) => [l.page, l.patient, l.numero, l.montant ?? "", l.patient_biolog, l.reference, l.montant_recu ?? "", VERDICTS[l.verdict]?.libelle || "", (l.remarques || []).join(" ; ")]);
+    const titres = ["Page", "Patient lu", "N° lu", "Montant lu", "Patient Biolog", "Reçu", "Date du reçu", "Montant du reçu", "Verdict", "Motif"];
+    const corps = lignes.map((l) => [l.page, l.patient, l.numero, l.montant ?? "", l.patient_biolog, l.reference, jour(l.date_recu), l.montant_recu ?? "", VERDICTS[l.verdict]?.libelle || "", motif(l)]);
     const texte = [titres, ...corps].map((r) => r.map(cellule).join(";")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\ufeff" + texte], { type: "text/csv;charset=utf-8" }));
@@ -168,7 +191,7 @@ export default function PointageConsultationsAdmin() {
 
   const { lignes: triees, tri, basculer } = useTri(lignes, {
     page: (l) => l.page, patient: (l) => l.patient, numero: (l) => Number(String(l.numero).replace(/\D/g, "")) || "", montant: (l) => (l.montant === "" || l.montant === null ? "" : Number(l.montant)),
-    biolog: (l) => l.patient_biolog, reference: (l) => l.reference, montant_recu: (l) => l.montant_recu ?? "", verdict: (l) => VERDICTS[l.verdict]?.libelle || "",
+    biolog: (l) => l.patient_biolog, reference: (l) => l.reference, montant_recu: (l) => l.montant_recu ?? "", date_recu: (l) => l.date_recu || "", verdict: (l) => VERDICTS[l.verdict]?.libelle || "",
   });
   const somme = (cle) => triees.reduce((s, l) => s + (Number(String(l[cle] ?? "").replace(/\s/g, "")) || 0), 0);
   const fige = !doc || enCours(doc.etat);
@@ -186,6 +209,8 @@ export default function PointageConsultationsAdmin() {
         </div>
       </div>
       <p className="text-xs text-muted-foreground">Les photos (noms de patients) sont envoyées au service d'IA d'Anthropic pour être transcrites ; SAWALI ne les garde pas. La recherche des reçus lit la base du client sans rien y écrire.</p>
+
+      <AccesPointagesRecus clients={clients} />
 
       {lectures && lectures.length > 0 && (
         <label className="block max-w-xl text-sm">
@@ -237,6 +262,7 @@ export default function PointageConsultationsAdmin() {
               <button type="button" className={`${bouton} bg-[#1E90FF] text-white`} disabled={fige || !modifie} onClick={enregistrer} data-testid="enregistrer"><Save className="h-4 w-4" aria-hidden="true" />Enregistrer</button>
               <button type="button" className={`${bouton} border border-slate-300 bg-white`} disabled={fige} onClick={ajouter}><Plus className="h-4 w-4" aria-hidden="true" />Ajouter Une Ligne</button>
               <button type="button" className={`${bouton} border border-slate-300 bg-white`} disabled={!lignes.length} onClick={exporter}><Download className="h-4 w-4" aria-hidden="true" />Exporter (CSV)</button>
+              <button type="button" className={`${bouton} border border-slate-300 bg-white`} disabled={fige || modifie || !lignes.length} onClick={ouvrirPdf}><FileText className="h-4 w-4" aria-hidden="true" />PDF</button>
               <button type="button" className={`${bouton} border border-red-300 bg-white text-red-700`} disabled={fige} onClick={supprimer}><Trash2 className="h-4 w-4" aria-hidden="true" />Supprimer</button>
             </div>
             {modifie && <span className="text-sm font-semibold text-orange-700">Modifié, non enregistré</span>}
@@ -252,6 +278,7 @@ export default function PointageConsultationsAdmin() {
                   <ThTri cle="montant" tri={tri} onTri={basculer} droite>Montant lu</ThTri>
                   <ThTri cle="biolog" tri={tri} onTri={basculer}>Patient (Biolog)</ThTri>
                   <ThTri cle="reference" tri={tri} onTri={basculer}>Reçu</ThTri>
+                  <ThTri cle="date_recu" tri={tri} onTri={basculer}>Date du reçu</ThTri>
                   <ThTri cle="montant_recu" tri={tri} onTri={basculer} droite>Montant du reçu</ThTri>
                   <ThTri cle="verdict" tri={tri} onTri={basculer}>Verdict</ThTri>
                   <th className="p-2"><span className="sr-only">Actions</span></th>
@@ -279,10 +306,11 @@ export default function PointageConsultationsAdmin() {
                           </select>
                         ) : <span className="font-semibold text-[#1E90FF]">{l.reference}</span>}
                       </td>
+                      <td className="p-2">{jour(l.date_recu)}</td>
                       <td className="p-2 text-right tabular-nums text-emerald-700">{fr(l.montant_recu)}</td>
                       <td className="p-2">
                         {v && <span className={`flex items-center gap-1 font-semibold ${v.couleur}`}><Icone className="h-4 w-4" aria-hidden="true" />{v.libelle}</span>}
-                        {(l.remarques || []).map((r) => <span key={r} className="block text-xs text-orange-700">{r}</span>)}
+                        {motif(l) && <span className="block text-xs text-orange-700">{motif(l)}</span>}
                       </td>
                       <td className="p-1"><button type="button" className="rounded p-1.5 text-red-700 hover:bg-red-50 disabled:opacity-40" disabled={fige} title="Retirer la ligne" aria-label="Retirer la ligne" onClick={() => retirer(l.id)}><Trash2 className="h-4 w-4" aria-hidden="true" /></button></td>
                     </tr>
@@ -293,7 +321,7 @@ export default function PointageConsultationsAdmin() {
                 <tr>
                   <td className="p-2" colSpan={3}>{triees.length} ligne(s) · {triees.filter((l) => l.reference).length} reçu(s) retrouvé(s)</td>
                   <td className="p-2 text-right tabular-nums">{fr(somme("montant"))}</td>
-                  <td colSpan={2} />
+                  <td colSpan={3} />
                   <td className="p-2 text-right tabular-nums">{fr(somme("montant_recu"))}</td>
                   <td colSpan={2} />
                 </tr>

@@ -511,3 +511,9 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   Photos transcrites par l'IA en arrière-plan (jamais gardées), lignes corrigées à l'écran, puis lecture SEULE chez le client (`DOSSIER EXAMEN.Dos_num` → `Numéro_Enreg` → `Patient` ; `VenteClinique.Dossier` (texte), références « R-… » non supprimées).
   Rapprochement : montant puis date de la page ; un nom sans rapport, un montant différent ou plusieurs reçus sont signalés, jamais tranchés en silence. Logique pure `backend/pointage_consultations.py`, routes `backend/routes/pointage_consultations.py`
   (collection `pointage_consultations`), tests `tests/test_pointage_consultations_lot601.py`.
+
+- Lot 602 (24/12/2026) : CORRESPONDANTS DES POINTAGES (écran « Pointages Des Consultations » → « Correspondants Autorisés ») : par client, numéros WhatsApp autorisés et lien signé `/pointage-recus/<jeton>` (90 jours au plus, révocable ; modifier = nouveau lien).
+  Un numéro autorisé envoie les photos à Liluvine sur WhatsApp (regroupées 45 s ; crochet dans `server_parts/p12_sms.py`) ou par le lien (code WhatsApp) ; SAWALI cherche les reçus et RENVOIE au numéro d'origine un PDF (n° de reçu, date, montant, motif des non retrouvés).
+  Numéro mal lu : recherche parmi les numéros voisins du seul dossier au même nom (au moins deux mots), toujours signalée « à vérifier ». 40 photos par client et par jour. Sur WhatsApp, la photo reste dans la conversation comme tout média reçu.
+  Code : `backend/routes/pointage_correspondants.py`, tests `tests/test_pointage_correspondants_lot602.py`.
+- Règle du propriétaire (24/12/2026) : « À la fin de tout travail d'implémentation fusionne et pousse toujours ».

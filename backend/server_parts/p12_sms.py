@@ -10,6 +10,8 @@
 # auth + payload template). OVH uses its official HMAC-SHA1 signed API.
 # Outbound usage is recorded in db.sms_messages for audit + analytics.
 # ============================================================
+from routes.pointage_correspondants import photo_recue as _pointage_photo  # noqa: E402  (lot 602)
+
 SMS_BFA_PROVIDERS = ("orange", "moov", "telecel")
 
 
@@ -2849,6 +2851,11 @@ async def whatsapp_webhook_incoming(request: Request):
                         from routes.wa_clic_bouton import accuser_clic as _accuser_clic
                         _s_clic = await db.settings.find_one({"_id": "global"}, {"_id": 0, "liluvine_wa_clic_bouton_reponse": 1}) or {}
                         ar_result = await _accuser_clic(db, inbound_doc=doc, wa_send_text=_wa_send_text, reglages=_s_clic)
+                    elif mtype in ("image", "document") and (media_info or {}).get("stored_name") and await _pointage_photo(
+                            numero=digits_only, chemin=str(UPLOAD_DIR / media_info["stored_name"]),
+                            mime=media_info.get("mime_type") or "", legende=media_caption or ""):
+                        # Lot 602 — photo d'une page de pointage envoyée par un numéro autorisé : traitée à part, PDF renvoyé
+                        ar_result = {"ok": True, "reason": "pointage_consultations"}
                     elif mtype != "text" or not text_body:
                         ar_result = {"ok": False, "reason": "non_text_message", "message_type": mtype}
                     else:

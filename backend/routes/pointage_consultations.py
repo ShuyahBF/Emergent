@@ -26,6 +26,9 @@ logger = logging.getLogger("uvicorn.error")
 
 ATTENTE_REQUETE_S = 120
 PAS_S = 1.5
+REQUETES_ENSEMBLE = 4                     # la file des requêtes distantes est partagée : pas plus à la fois
+PAQUET_UNIQUE = 150                       # requêtes à une ligne par numéro (dossiers, patients)
+CORRECTIONS_MAX = 15                      # numéros douteux recherchés par l'identité, par passage
 TRAVAIL_MAX = timedelta(minutes=15)       # au-delà, un travail « en cours » est considéré interrompu (redémarrage du serveur)
 
 
@@ -61,6 +64,9 @@ async def _lire_par_ia(b64: str) -> str:
         raise RuntimeError("IA indisponible : clé ANTHROPIC_API_KEY absente sur le serveur.")
     chat = LlmChat(api_key="", session_id=f"pointage-consultations-{uuid.uuid4().hex[:8]}", system_message=P.PROMPT_LECTURE).with_max_tokens(8000)
     return str(await chat.send_message(UserMessage(text="Transcris cette page.", file_contents=[ImageContent(b64)])))
+
+
+INTERNE_POINTAGES: Dict[str, Any] = {}    # fonctions prêtées à `routes/pointage_correspondants` (lot 602)
 
 
 def _maintenant() -> datetime:
@@ -111,11 +117,12 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
 
     interroger_ = interroger or _interroger_distant
 
-    async def _par_paquets(client: str, valeurs: List[str], sql: Callable[[List[str]], str], auteur: str) -> List[List[Any]]:
+    async def _par_paquets(client: str, valeurs: List[str], sql: Callable[[List[str]], str], auteur: str, taille: int = P.PAQUET) -> List[List[Any]]:
         """Une requête par paquet (lancées ensemble) ; un paquet dont la réponse est pleine ou coupée est coupé en deux."""
         async def un(paquet: List[str]) -> List[List[Any]]:
             try:
-                lignes = await interroger_(client, sql(paquet), auteur)
+                async with porte:
+                    lignes = await interroger_(client, sql(paquet), auteur)
             except OverflowError:
                 lignes = None
             if lignes is None or (len(lignes) >= P.LIGNES_REPONSE_MAX and len(paquet) > 1):
@@ -126,7 +133,8 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
                 return a + b
             return lignes
 
-        resultats = await asyncio.gather(*[un(p) for p in P.paquets(valeurs)])
+        porte = asyncio.Semaphore(REQUETES_ENSEMBLE)
+        resultats = await asyncio.gather(*[un(p) for p in P.paquets(valeurs, taille)])
         return [l for r in resultats for l in r]
 
     async def _lecture(ident: str, photos: List[str]) -> None:
@@ -150,6 +158,34 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         await col.update_one({"id": ident}, {"$set": {"etat": "pret" if lignes else "echec", "pages": pages, "lignes": lignes[:P.MAX_LIGNES],
                                                       "erreur": " · ".join(erreurs)[:600]}})
 
+    async def _corriger_par_identite(client: str, lignes: List[dict], date_de: Dict[int, str], auteur: str) -> None:
+        """Numéro inconnu ou au nom d'un autre : on cherche, parmi les numéros voisins, LE dossier qui porte le nom écrit (un seul, sinon rien)."""
+        douteuses = [l for l in lignes if l.get("dossier") and (l["verdict"] == "dossier_inconnu" or any("nom ne correspond" in r for r in l.get("remarques") or []))][:CORRECTIONS_MAX]
+        voisins = {l["id"]: P.variantes(l["dossier"]) for l in douteuses}
+        tous = [n for v in voisins.values() for n in v]
+        if not tous:
+            return
+        code_de = {str(x[0]).strip(): str(x[1]).strip() for x in await _par_paquets(client, tous, P.sql_dossiers, auteur, PAQUET_UNIQUE) if len(x) > 1}
+        patients = await _par_paquets(client, [c for c in code_de.values() if c.isdigit()], P.sql_patients, auteur, PAQUET_UNIQUE)
+        nom_de = {str(x[0]).strip(): f"{x[1]} {x[2]}".strip().upper() for x in patients if len(x) > 2}
+        choisis = {}
+        for l in douteuses:
+            bons = [n for n in voisins[l["id"]] if n in code_de and P.meme_identite(l["patient"], nom_de.get(code_de[n], ""))]
+            if len(bons) == 1:
+                choisis[l["id"]] = bons[0]
+        if not choisis:
+            return
+        recus = [P.recu_de(x) for x in await _par_paquets(client, list(choisis.values()), P.sql_recus_des_dossiers, auteur)]
+        for l in douteuses:
+            numero = choisis.get(l["id"])
+            if not numero:
+                continue
+            ecrit, l["dossier"] = l["dossier"], numero
+            P.rapprocher(l, [r for r in recus if r["dossier"] == numero], True, nom_de[code_de[numero]], date_de.get(l["page"], ""))
+            l["remarques"].insert(0, f"n° corrigé d'après le nom (lu : {ecrit})")
+            if l["verdict"] == "trouve":
+                l["verdict"] = "a_verifier"
+
     async def _recherche(ident: str, client: str, auteur: str) -> None:
         """Arrière-plan : dossiers et reçus en parallèle, puis les noms des patients, puis le rapprochement."""
         doc = await col.find_one({"id": ident}, {"_id": 0})
@@ -158,11 +194,11 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
             dossiers = [l["dossier"] for l in lignes if l.get("dossier")]
             refs = [l["reference_lue"] for l in lignes if l.get("reference_lue")]
             l_dossiers, l_recus, l_refs = await asyncio.gather(
-                _par_paquets(client, dossiers, P.sql_dossiers, auteur),
+                _par_paquets(client, dossiers, P.sql_dossiers, auteur, PAQUET_UNIQUE),
                 _par_paquets(client, dossiers, P.sql_recus_des_dossiers, auteur),
                 _par_paquets(client, refs, P.sql_recus_par_reference, auteur))
             code_de = {str(x[0]).strip(): str(x[1]).strip() for x in l_dossiers if len(x) > 1}
-            patients = await _par_paquets(client, [c for c in code_de.values() if c.isdigit()], P.sql_patients, auteur)
+            patients = await _par_paquets(client, [c for c in code_de.values() if c.isdigit()], P.sql_patients, auteur, PAQUET_UNIQUE)
             nom_de = {str(x[0]).strip(): f"{x[1]} {x[2]}".strip().upper() for x in patients if len(x) > 2}
             par_dossier: Dict[str, List[dict]] = {}
             for r in map(P.recu_de, l_recus):
@@ -172,6 +208,7 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
             for l in lignes:
                 recus = par_ref if l.get("reference_lue") else par_dossier.get(l.get("dossier"), [])
                 P.rapprocher(l, recus, l.get("dossier") in code_de, nom_de.get(code_de.get(l.get("dossier"), ""), ""), date_de.get(l["page"], ""))
+            await _corriger_par_identite(client, lignes, date_de, auteur)
             await col.update_one({"id": ident}, {"$set": {"etat": "pret", "erreur": "", "lignes": lignes, "cherche_le": _maintenant().isoformat()}})
         except Exception as e:  # noqa: BLE001
             logger.warning("[pointage-consultations] recherche interrompue : %s", e)
@@ -189,6 +226,8 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
     def _libre(doc: dict) -> None:
         if doc.get("etat") in ("lecture", "recherche"):
             raise HTTPException(status_code=409, detail="Un travail est déjà en cours sur cette lecture : patientez.")
+
+    INTERNE_POINTAGES.update(lecture=_lecture, recherche=_recherche, lancer=_lancer)
 
     @api.get("/admin/pointage-consultations", tags=["Pointages des consultations"])
     async def lister(_: dict = Depends(_admin)):

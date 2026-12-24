@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "601"
-LOT_LIBELLE = "Pointages des consultations : lecture des photos et recherche des reçus Biolog"
+LOT = "602"
+LOT_LIBELLE = "Pointages : correspondants autorisés, photos envoyées à Liluvine, PDF des reçus renvoyé sur WhatsApp"

@@ -8,6 +8,7 @@ Ici la LOGIQUE PURE (aucune base, aucun réseau) :
 """
 from __future__ import annotations
 
+import io
 import json
 import re
 import unicodedata
@@ -77,7 +78,7 @@ def nouvelle_ligne(page: int, ordre: int, brut: Dict[str, Any]) -> Dict[str, Any
     return {"id": str(brut.get("id") or uuid.uuid4().hex[:12])[:40], "page": page, "ordre": ordre,
             "patient": _texte(brut.get("patient")).upper(), "dossier": n["dossier"], "reference_lue": n["reference_lue"],
             "montant": nombre(brut.get("montant")), "doute": _texte(brut.get("doute"), 200),
-            "verdict": "", "remarques": [], "patient_biolog": "", "recus": [], "reference": "", "montant_recu": None}
+            "verdict": "", "remarques": [], "patient_biolog": "", "recus": [], "reference": "", "montant_recu": None, "date_recu": ""}
 
 
 def lire_reponse_ia(texte: str) -> Dict[str, Any]:
@@ -154,11 +155,12 @@ def _meme_montant(recu: Dict[str, Any], montant: float) -> bool:
 def choisir(recu: Dict[str, Any], ligne: Dict[str, Any]) -> None:
     ligne["reference"] = recu["reference"]
     ligne["montant_recu"] = recu["montant"]
+    ligne["date_recu"] = recu.get("date") or ""
 
 
 def rapprocher(ligne: Dict[str, Any], recus: List[Dict[str, Any]], dossier_connu: bool, patient_biolog: str, date_page: str) -> Dict[str, Any]:
     """Verdict d'une ligne : « trouve », « a_verifier », « plusieurs », « sans_recu », « dossier_inconnu » ou « sans_numero »."""
-    ligne.update(patient_biolog=patient_biolog, recus=recus[:20], reference="", montant_recu=None, remarques=[])
+    ligne.update(patient_biolog=patient_biolog, recus=recus[:20], reference="", montant_recu=None, date_recu="", remarques=[])
     if ligne.get("reference_lue"):
         trouve = [r for r in recus if r["reference"] == ligne["reference_lue"]]
         if not trouve:
@@ -200,3 +202,86 @@ def rapprocher(ligne: Dict[str, Any], recus: List[Dict[str, Any]], dossier_connu
     choisir(candidats[0], ligne)
     ligne["verdict"] = "a_verifier" if ligne["remarques"] else "trouve"
     return ligne
+
+
+# ------------------------------------------------------------------ lot 602 : numéro mal lu retrouvé par l'identité, motif, PDF
+def variantes(numero: str) -> List[str]:
+    """Numéros de dossier voisins d'une lecture douteuse : un chiffre différent, ou deux chiffres voisins inversés."""
+    t = str(numero or "")
+    if not t.isdigit() or len(t) < 4:
+        return []
+    voisins = [t[:i] + c + t[i + 1:] for i in range(len(t)) for c in "0123456789" if c != t[i]]
+    voisins += [t[:i] + t[i + 1] + t[i] + t[i + 2:] for i in range(len(t) - 1) if t[i] != t[i + 1]]
+    return [v for v in dict.fromkeys(voisins) if not v.startswith("0")]
+
+
+def meme_identite(manuscrit: str, biolog: str) -> bool:
+    """Plus strict que `noms_proches` (on va remplacer un numéro) : au moins DEUX mots du nom lu ressemblent nettement à ceux de Biolog."""
+    a, b = _mots(manuscrit), _mots(biolog)
+    return bool(b) and sum(1 for m in a if max(SequenceMatcher(None, m, x).ratio() for x in b) >= 0.75) >= 2
+
+
+def motif(ligne: Dict[str, Any]) -> str:
+    """Pourquoi un reçu n'est pas (ou pas sûrement) retrouvé ; vide quand tout concorde."""
+    verdict, remarques = ligne.get("verdict"), " ; ".join(ligne.get("remarques") or [])
+    if verdict == "trouve":
+        return ""
+    if verdict == "a_verifier":
+        return f"À vérifier : {remarques}"
+    if verdict == "plusieurs":
+        return "Plusieurs reçus possibles : " + ", ".join(r["reference"] for r in (ligne.get("recus") or [])[:4])
+    if verdict == "sans_recu":
+        texte = f"Reçu {ligne['reference_lue']} introuvable" if ligne.get("reference_lue") else "Aucun reçu au nom de ce dossier"
+        return f"{texte} ; {remarques}" if remarques else texte
+    if verdict == "dossier_inconnu":
+        return "N° de dossier introuvable dans Biolog"
+    if verdict == "sans_numero":
+        return "N° absent ou illisible"
+    return "Non recherché"
+
+
+def _fr_date(iso: str) -> str:
+    return "/".join(reversed(iso.split("-"))) if iso else ""
+
+
+def _fr_montant(n: Any) -> str:
+    return "" if n is None else f"{n:,.0f}".replace(",", " ")
+
+
+def construire_pdf(doc: Dict[str, Any], traite_le: str) -> bytes:
+    """Le tableau complété (A4 paysage) : numéro de reçu, date, montant, et le motif des lignes non retrouvées."""
+    from xml.sax.saxutils import escape
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    base = getSampleStyleSheet()
+    cellule = ParagraphStyle("c", parent=base["Normal"], fontSize=8, leading=9.5)
+    droite = ParagraphStyle("d", parent=cellule, alignment=2)
+    p = lambda t, s=cellule: Paragraph(escape(str(t or "")), s)
+    lignes = doc.get("lignes") or []
+    pages = doc.get("pages") or []
+    medecins = ", ".join(dict.fromkeys(x["medecin"] for x in pages if x.get("medecin")))
+    dates = ", ".join(dict.fromkeys(_fr_date(x["date"]) for x in pages if x.get("date")))
+    trouves = [l for l in lignes if l.get("reference")]
+    donnees = [["Page", "Patient", "N° dossier", "N° de reçu", "Date du reçu", "Montant", "Observation"]]
+    for l in lignes:
+        donnees.append([p(l["page"], droite), p(l["patient"] or l.get("patient_biolog")), p(l.get("dossier"), droite), p(l.get("reference")),
+                        p(_fr_date(l.get("date_recu", ""))), p(_fr_montant(l.get("montant_recu")), droite), p(motif(l))])
+    donnees.append([p(f"{len(lignes)} ligne(s) · {len(trouves)} reçu(s) retrouvé(s)"), "", "", "", "",
+                    p(_fr_montant(sum(l.get("montant_recu") or 0 for l in trouves)), droite), ""])
+    table = Table(donnees, colWidths=[12 * mm, 62 * mm, 22 * mm, 30 * mm, 23 * mm, 22 * mm, 102 * mm], repeatRows=1)
+    table.setStyle(TableStyle([
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0E1F3D")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, 0), 8),
+        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#F1F5F9")), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("SPAN", (0, -1), (1, -1)), ("ALIGN", (0, 0), (0, 0), "RIGHT"), ("ALIGN", (2, 0), (2, 0), "RIGHT"), ("ALIGN", (5, 0), (5, 0), "RIGHT")]))
+    sortie = io.BytesIO()
+    SimpleDocTemplate(sortie, pagesize=landscape(A4), leftMargin=10 * mm, rightMargin=10 * mm, topMargin=10 * mm, bottomMargin=10 * mm,
+                      title="Pointage des consultations").build([
+        Paragraph(escape(f"Pointage des consultations — {doc.get('client', '')}"), base["Title"]),
+        Paragraph(escape(f"Médecin : {medecins or 'non lu'} — Date(s) des pages : {dates or 'non lue'} — Traité le {traite_le} (heure du Burkina Faso)"), base["Normal"]),
+        Spacer(1, 4 * mm), table])
+    return sortie.getvalue()

@@ -1,0 +1,110 @@
+# Lot 602 — correspondants autorisés : numéro mal lu retrouvé par le nom, motifs, PDF, photos reçues sur WhatsApp et par le lien (aucun réseau).
+import io
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ.setdefault("JWT_SECRET", "secret-de-test")
+
+from fastapi import APIRouter, FastAPI  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from mongomock_motor import AsyncMongoMockClient  # noqa: E402
+from PIL import Image  # noqa: E402
+
+import pointage_consultations as P  # noqa: E402
+from routes import pointage_correspondants as C  # noqa: E402
+from routes.pointage_consultations import setup_pointage_consultations_routes  # noqa: E402
+
+
+def test_variantes_identite_et_motifs():
+    v = P.variantes("117912")
+    assert "117942" in v and "117192" in v and "117912" not in v and not any(x.startswith("0") for x in v)
+    assert P.meme_identite("Coulibali Ahmed", "COULIBALY AHMED")
+    assert not P.meme_identite("Coulibaly Ahmed", "COULIBALY AWA") and not P.meme_identite("Ahmed", "COULIBALY AHMED")
+    assert P.motif({"verdict": "dossier_inconnu"}) == "N° de dossier introuvable dans Biolog"
+    assert P.motif({"verdict": "trouve"}) == "" and "R-9" in P.motif({"verdict": "sans_recu", "reference_lue": "R-9"})
+
+
+def test_parcours_whatsapp_puis_lien(tmp_path):
+    # La page porte un numéro mal lu (117942 au lieu de 117912) : le nom permet de le retrouver.
+    ia = json.dumps({"medecin": "Dr Test", "date": "15/12/2026", "lignes": [
+        {"patient": "Coulibaly Ahmed", "numero": "117942", "montant": 5000}, {"patient": "Inconnu Total", "numero": "999999"}]})
+    textes, documents, codes = [], [], []
+
+    async def lire_image(_b64):
+        return ia
+
+    async def interroger(_client, sql, _auteur):
+        if "[DOSSIER EXAMEN]" in sql:
+            return [["117912", "42"]] if "117912" in sql else []
+        if "[Patient]" in sql:
+            return [["42", "COULIBALY", "Ahmed"]]
+        return [["R-202600043", "20261215101500000", "117912", "5000", "5000", "0"]] if "'117912'" in sql else []
+
+    async def texte(to, t):
+        textes.append((to, t))
+
+    async def media(to, kind, **kw):
+        documents.append((to, kind, kw))
+        return {"ok": True}
+
+    async def envoyer_code(numero, code):
+        codes.append((numero, code))
+        return True
+
+    db = AsyncMongoMockClient()["essai"]
+    app, api = FastAPI(), APIRouter(prefix="/api")
+    admin = lambda: {"role": "admin", "email": "a@b.c"}
+    setup_pointage_consultations_routes(db=db, api=api, get_current_user=admin, lire_image=lire_image, interroger=interroger)
+    C.setup_pointage_correspondants_routes(db=db, api=api, get_current_user=admin, wa_send_text=texte, wa_send_media=media, envoyer_code=envoyer_code, attente_s=0.2)
+    app.include_router(api)
+
+    chemin = tmp_path / "p.jpg"
+    Image.new("RGB", (60, 40), "white").save(chemin, "JPEG")
+
+    def attendre(condition):
+        for _ in range(200):
+            if condition():
+                return
+            time.sleep(0.05)
+        raise AssertionError("travail jamais fini")
+
+    with TestClient(app) as c:
+        a = c.post("/api/admin/correspondants-pointages", json={"client": "cmc", "numeros": ["+226 70 11 22 33"], "duree_jours": 30}).json()
+        assert a["client"] == "CMC" and a["numeros"] == ["22670112233"] and a["lien"].startswith("/pointage-recus/")
+
+        def recevoir(numero):
+            return c.portal.call(lambda: C.photo_recue(numero=numero, chemin=str(chemin), mime="image/jpeg"))
+
+        assert recevoir("22699999999") is False and not textes                       # non autorisé : traitement habituel
+        assert recevoir("22670112233") is True and recevoir("22670112233") is True   # deux pages : un seul envoi
+        attendre(lambda: documents)
+        to, kind, kw = documents[0]
+        assert (to, kind) == ("+22670112233", "document") and len(textes) == 1 and "1 reçu(s)" not in textes[0][1]
+        pdf = c.get(kw["public_url"].split("sawalismartsystems.com")[1])
+        assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+        liste = c.get("/api/admin/pointage-consultations").json()["lectures"]
+        assert len(liste) == 1 and liste[0]["lignes"] == 4
+        lignes = c.get(f"/api/admin/pointage-consultations/{liste[0]['id']}").json()["lignes"]
+        assert lignes[0]["dossier"] == "117912" and lignes[0]["reference"] == "R-202600043" and lignes[0]["date_recu"] == "2026-12-15"
+        assert lignes[0]["verdict"] == "a_verifier" and "117942" in lignes[0]["remarques"][0]
+        assert lignes[1]["verdict"] == "dossier_inconnu"
+
+        # Lien : un numéro non autorisé reçoit la même réponse mais aucun code.
+        base = "/api/public/pointage-recus/" + a["lien"].rsplit("/", 1)[-1]
+        assert c.post(f"{base}/code", json={"telephone": "22699999999"}).status_code == 200 and not codes
+        assert c.post(f"{base}/code", json={"telephone": "70112233"}).status_code == 200
+        attendre(lambda: codes)
+        assert c.post(f"{base}/verification", json={"telephone": "70112233", "code": "000000x"}).status_code == 401
+        s = c.post(f"{base}/verification", json={"telephone": "70112233", "code": codes[0][1]}).json()["session"]
+        h = {"X-Pointage-Session": s}
+        assert c.get(f"{base}/envois").status_code == 401
+        ident = c.post(f"{base}/envois", headers=h, files=[("photos", ("p.jpg", chemin.read_bytes(), "image/jpeg"))]).json()["id"]
+        attendre(lambda: len(documents) == 2)
+        assert c.get(f"{base}/envois/{ident}/pdf", headers=h).content.startswith(b"%PDF")
+        assert c.get(f"{base}/envois", headers=h).json()["envois"][0]["id"] in (ident, liste[0]["id"])
+        # Révocation : le lien ne marche plus, les photos WhatsApp ne sont plus prises.
+        assert c.post(f"/api/admin/correspondants-pointages/{a['id']}/revoquer").status_code == 200
+        assert c.get(base).status_code == 410 and recevoir("22670112233") is False

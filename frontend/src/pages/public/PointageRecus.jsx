@@ -11,7 +11,6 @@ import { Camera, FileImage, FileText, KeyRound, LogIn, RefreshCw, Send, Smartpho
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import JaugeTraitement from "@/components/JaugeTraitement";
-import { nomPdf } from "@/lib/pointagePdf";
 
 const erreurDe = (e, defaut) => (typeof e?.response?.data?.detail === "string" ? e.response.data.detail : defaut);
 const quand = (iso) => new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
@@ -89,13 +88,16 @@ export default function PointageRecus() {
     await lire();
     return "Photos reçues : vous serez prévenu sur WhatsApp, vous pouvez quitter la page";
   });
+  // Lot 606 — le PDF vient d'une vraie adresse du serveur : le téléphone garde son nom (client, date et heure).
   const ouvrirPdf = (envoi) => faire("Préparation du PDF…", async () => {
-    const { data } = await apiClient.get(`${base}/envois/${envoi.id}/pdf`, { ...entetes(), responseType: "blob" });
+    const { data } = await apiClient.post(`${base}/envois/${envoi.id}/pdf`, {}, entetes());
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(data);
-    a.download = nomPdf(infos.client, envoi.id, envoi.cherche_le || envoi.cree_le);
+    a.href = `${apiClient.defaults.baseURL || ""}${data.chemin}`;
+    a.download = data.nom;
+    document.body.appendChild(a);
     a.click();
-    return "PDF téléchargé";
+    a.remove();
+    return `Téléchargement de ${data.nom}`;
   });
   const renvoyer = (id) => faire("Renvoi sur WhatsApp…", async () => {
     const { data } = await apiClient.post(`${base}/envois/${id}/renvoyer`, {}, entetes());
@@ -135,7 +137,7 @@ export default function PointageRecus() {
             <input type="file" accept="image/*" multiple className="sr-only" data-testid="photos" onChange={(e) => { ajouter(Array.from(e.target.files || [])); e.target.value = ""; }} />
           </label>
           <label className="block text-sm font-semibold">Numéro de départ (facultatif)
-            <input className={saisie} inputMode="numeric" value={depart} onChange={(e) => setDepart(e.target.value.replace(/\D/g, "").slice(0, 9))} placeholder="455000" data-testid="depart" />
+            <input className={saisie} inputMode="numeric" value={depart} onChange={(e) => setDepart(e.target.value.replace(/\D/g, "").slice(0, 9))} placeholder="6 chiffres" data-testid="depart" />
             <span className="text-xs font-normal text-slate-500">Un n° de dossier proche de ceux des pages : il aide à relire un chiffre perdu.</span></label>
           {montee && <JaugeTraitement avancement={montee.pct} etape="Envoi des photos…" depuis={montee.depuis} />}
           {photos.length > 0 && (

@@ -308,13 +308,29 @@ def construire_pdf(doc: Dict[str, Any], traite_le: str) -> bytes:
     medecins = ", ".join(dict.fromkeys(x["medecin"] for x in pages if x.get("medecin")))
     dates = ", ".join(dict.fromkeys(_fr_date(x["date"]) for x in pages if x.get("date")))
     trouves = [l for l in lignes if l.get("reference")]
-    donnees = [["Page", "Patient", "N° dossier", "N° de reçu", "Date du reçu", "Montant", "Observation"]]
+    rouge = ParagraphStyle("r", parent=cellule, fontSize=7, leading=8.5, textColor=colors.HexColor("#B91C1C"))
+
+    def patient(l: Dict[str, Any]):
+        """Identité, puis en rouge dessous ce qui n'est pas retrouvé ou pas sûr (mêmes phrases qu'à l'écran)."""
+        texte = escape(str(l.get("patient") or l.get("patient_biolog") or ""))
+        note = motif(l)
+        if not note:
+            return Paragraph(texte, cellule)
+        return [Paragraph(texte, cellule), Paragraph(escape(note), rouge)]
+
+    def montant(l: Dict[str, Any]) -> str:
+        """Montant du reçu ; à défaut, celui écrit sur la page (signalé par une étoile)."""
+        if l.get("montant_recu") is not None:
+            return _fr_montant(l["montant_recu"])
+        return f"{_fr_montant(l['montant'])} *" if l.get("montant") is not None else ""
+
+    donnees = [["Page", "Patient", "N° dossier", "N° de reçu", "Date du reçu", "Montant"]]
     for l in lignes:
-        donnees.append([p(l["page"], droite), p(l["patient"] or l.get("patient_biolog")), p(l.get("dossier"), droite), p(l.get("reference")),
-                        p(_fr_date(l.get("date_recu", ""))), p(_fr_montant(l.get("montant_recu")), droite), p(motif(l))])
-    donnees.append([p(f"{len(lignes)} ligne(s) · {len(trouves)} reçu(s) retrouvé(s)"), "", "", "", "",
-                    p(_fr_montant(sum(l.get("montant_recu") or 0 for l in trouves)), droite), ""])
-    table = Table(donnees, colWidths=[12 * mm, 62 * mm, 22 * mm, 30 * mm, 23 * mm, 22 * mm, 102 * mm], repeatRows=1)
+        donnees.append([p(l["page"], droite), patient(l), p(l.get("dossier"), droite), p(l.get("reference")),
+                        p(_fr_date(l.get("date_recu", ""))), p(montant(l), droite)])
+    total = sum((l["montant_recu"] if l.get("montant_recu") is not None else l.get("montant")) or 0 for l in lignes)
+    donnees.append([p(f"{len(lignes)} ligne(s) · {len(trouves)} reçu(s) retrouvé(s)"), "", "", "", "", p(_fr_montant(total), droite)])
+    table = Table(donnees, colWidths=[12 * mm, 150 * mm, 28 * mm, 36 * mm, 25 * mm, 26 * mm], repeatRows=1)
     table.setStyle(TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0E1F3D")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, 0), 8),
@@ -325,5 +341,6 @@ def construire_pdf(doc: Dict[str, Any], traite_le: str) -> bytes:
                       title="Pointage des consultations").build([
         Paragraph(escape(f"Pointage des consultations — {doc.get('client', '')}"), base["Title"]),
         Paragraph(escape(f"Médecin : {medecins or 'non lu'} — Date(s) des pages : {dates or 'non lue'} — Traité le {traite_le} (heure du Burkina Faso)"), base["Normal"]),
-        Spacer(1, 4 * mm), table])
+        Spacer(1, 4 * mm), table, Spacer(1, 2 * mm),
+        Paragraph("* montant écrit sur la page de pointage, sans reçu retrouvé. Le total additionne la colonne « Montant ».", cellule)])
     return sortie.getvalue()

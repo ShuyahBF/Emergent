@@ -526,3 +526,6 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   réussie ou non ; date et heure dans le nom du PDF. Aucun reçu retrouvé = `diagnostic` enregistré sur la lecture (5 références récentes et leur colonne Dossier, sans nom).
 
 - Lot 605 (24/12/2026) : le journal des pointages montre à l'ADMINISTRATEUR le code envoyé, jusqu'à son expiration, même utilisé ou remplacé (demande du propriétaire, pour guider l'utilisateur ; l'usage reste unique) ; code gardé chiffré dans `pointage_recus_codes`, jamais écrit dans le journal.
+
+- Lot 606 (24/12/2026) : pointages — purge du journal des accès (tout ou par ancienneté, la purge reste inscrite) ; PDF : colonne « Montant » remplie (montant lu marqué * sans reçu), motif en rouge sous le patient (plus de colonne « Observation ») ;
+  sur téléphone le PDF vient d'une adresse signée de 10 minutes en `attachment` (nom daté conservé) ; le journal dit si le PDF a été téléchargé et permet de le télécharger. Constat : les numéros écrits sur les pages ne correspondent pas aux `Dos_num` récents du client.

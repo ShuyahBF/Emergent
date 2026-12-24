@@ -152,6 +152,18 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
             except Exception:  # noqa: BLE001 — code illisible (secret changé) : rien n'est montré
                 l["code_etat"] = "illisible"
 
+    async def _suivre_pdf(lignes: List[dict]) -> None:
+        """Lot 606 — pour les lignes liées à un envoi : le PDF a-t-il été téléchargé, envoyé sur WhatsApp ? (une seule lecture)."""
+        ids = list({l["envoi"] for l in lignes if l.get("envoi")})
+        if not ids:
+            return
+        champs = {"_id": 0, "id": 1, "etat": 1, "lignes.page": 1, "pdf_envoye": 1, "pdf_telecharge_le": 1}
+        connus = {d["id"]: d async for d in envois.find({"id": {"$in": ids}}, champs)}
+        for l in lignes:
+            d = connus.get(l.get("envoi"))
+            if d:
+                l["pdf"] = {"pret": d.get("etat") == "pret" and bool(d.get("lignes")), "telecharge_le": d.get("pdf_telecharge_le"), "whatsapp": d.get("pdf_envoye")}
+
     def _lien(a: dict) -> str:
         return f"/pointage-recus/{R.fabriquer_jeton(_secret(), a['id'], datetime.fromisoformat(a['expire_le']))}"
 
@@ -192,12 +204,12 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         try:
             res = await wa_send_media(f"+{doc['numero']}", "document", public_url=f"{base}/api/public/pointage-recus-pdf/{_jeton_pdf(doc['id'])}",
                                       filename=_nom_pdf(doc),
-                                      caption=f"Pointage {doc['client']} : {trouves} reçu(s) retrouvé(s) sur {len(doc['lignes'])} ligne(s). Les motifs sont dans la colonne « Observation ».")
+                                      caption=f"Pointage {doc['client']} : {trouves} reçu(s) retrouvé(s) sur {len(doc['lignes'])} ligne(s). Les motifs sont en rouge sous le nom du patient.")
             ok = bool((res or {}).get("ok"))
         except Exception:  # noqa: BLE001
             ok = False
         await envois.update_one({"id": doc["id"]}, {"$set": {"pdf_envoye": ok, "pdf_envoye_le": _maintenant().isoformat()}})
-        await _noter("pdf_envoye" if ok else "pdf_echec", ok=ok, client=doc["client"], numero=doc["numero"])
+        await _noter("pdf_envoye" if ok else "pdf_echec", ok=ok, client=doc["client"], numero=doc["numero"], envoi=doc["id"])
         return ok
 
     async def _nouvel_envoi(acces: dict, numero: str, origine: str, nb: int, depart: str = "") -> str:
@@ -253,8 +265,8 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         lot = lots.pop(numero, None)
         if not lot:
             return
-        await _noter("photos_whatsapp", client=lot["acces"]["client"], numero=numero, detail=f"{len(lot['photos'])} photo(s)")
         ident = await _nouvel_envoi(lot["acces"], numero, "whatsapp", len(lot["photos"]), lot.get("depart", ""))
+        await _noter("photos_whatsapp", client=lot["acces"]["client"], numero=numero, detail=f"{len(lot['photos'])} photo(s)", envoi=ident)
         await _traiter(ident, lot["photos"])
 
     async def _photo_recue(*, numero: str, chemin: str, mime: str, legende: str = "") -> bool:
@@ -430,10 +442,22 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         return {"messages": sortie, "modele_defaut": MESSAGE_DEFAUT}
 
     # ---- Lot 603 : journal des accès et blocages -------------------------------------------------------------------------
+    @api.delete("/admin/correspondants-pointages-journal", tags=["Pointages des consultations"])
+    async def purger_journal(jours: int = 0, user: dict = Depends(_admin)):
+        """Lot 606 — efface le journal : tout (0) ou les lignes de plus de N jours. La purge elle-même y reste inscrite."""
+        if jours < 0:
+            raise HTTPException(status_code=422, detail="Nombre de jours invalide")
+        filtre = {"le": {"$lt": (_maintenant() - timedelta(days=jours)).isoformat()}} if jours else {}
+        r = await journal.delete_many(filtre)
+        qui = user.get("email") or "administrateur"
+        await _noter("journal_purge", detail=f"{r.deleted_count} ligne(s) effacée(s) par {qui}" + (f" (plus de {jours} jours)" if jours else ""))
+        return {"effacees": r.deleted_count}
+
     @api.get("/admin/correspondants-pointages-journal", tags=["Pointages des consultations"])
     async def lire_journal(_: dict = Depends(_admin)):
         lignes, liste = await asyncio.gather(journal.find({}, {"_id": 0}).sort("le", -1).to_list(1000), _liste_blocages())
         await _montrer_codes(lignes)
+        await _suivre_pdf(lignes)
         return {"lignes": lignes, "blocages": liste}
 
     @api.post("/admin/correspondants-pointages-blocages", tags=["Pointages des consultations"])
@@ -591,21 +615,45 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
                 pretes.append(await asyncio.to_thread(preparer_photo, octets))
             except ValueError as e:
                 await refuser(422, f"Photo refusée : {e}.")
-        await _noter("photos_lien", client=a["client"], numero=numero, ip=_ip(request), detail=f"{len(pretes)} photo(s)")
         ident = await _nouvel_envoi(a, numero, "lien", len(pretes), depart)
+        await _noter("photos_lien", client=a["client"], numero=numero, ip=_ip(request), detail=f"{len(pretes)} photo(s)", envoi=ident)
         INTERNE_POINTAGES["lancer"](_traiter(ident, pretes))
         return {"id": ident}
 
-    def _pdf(doc: dict) -> Response:
+    def _pdf(doc: dict, disposition: str = "inline") -> Response:
         octets = P.construire_pdf(doc, _maintenant().strftime("%d/%m/%Y %H:%M"))
         return Response(content=octets, media_type="application/pdf", headers={
-            "Content-Disposition": f'inline; filename="{_nom_pdf(doc)}"', "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+            "Content-Disposition": f'{disposition}; filename="{_nom_pdf(doc)}"', "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+    async def _note_telechargement(doc: dict, ip: str) -> None:
+        await envois.update_one({"id": doc["id"]}, {"$set": {"pdf_telecharge_le": _maintenant().isoformat()}})
+        await _noter("pdf_telecharge", client=doc["client"], numero=doc["numero"], ip=ip, envoi=doc["id"])
 
     @api.get("/public/pointage-recus/{jeton}/envois/{ident}/pdf", tags=["Pointages (public)"])
     async def pdf_session(jeton: str, ident: str, request: Request):
+        """PDF avec l'en-tête de session (pages ouvertes avant le lot 606)."""
         doc = await _mon_envoi(jeton, ident, request)
-        await _noter("pdf_telecharge", client=doc["client"], numero=doc["numero"], ip=_ip(request))
+        await _note_telechargement(doc, _ip(request))
         return _pdf(doc)
+
+    @api.post("/public/pointage-recus/{jeton}/envois/{ident}/pdf", tags=["Pointages (public)"])
+    async def lien_pdf(jeton: str, ident: str, request: Request):
+        """Adresse de téléchargement de 10 minutes : le téléphone reçoit un vrai fichier, avec son nom (client, date, heure)."""
+        doc = await _mon_envoi(jeton, ident, request)
+        if doc["etat"] != "pret" or not doc.get("lignes"):
+            raise HTTPException(status_code=409, detail="Le tableau n'est pas encore prêt.")
+        signe = R.fabriquer_jeton(_secret() + ":telechargement", ident, _maintenant() + timedelta(minutes=10))
+        return {"chemin": f"/public/pointage-recus-fichier/{signe}/{_nom_pdf(doc)}", "nom": _nom_pdf(doc)}
+
+    @api.get("/public/pointage-recus-fichier/{jeton_fichier}/{nom}", tags=["Pointages (public)"])
+    async def fichier_pdf(jeton_fichier: str, nom: str, request: Request):
+        ident, etat = R.lire_jeton(_secret() + ":telechargement", jeton_fichier, _maintenant())
+        doc = await envois.find_one({"id": ident}, {"_id": 0}) if etat == "ok" else None
+        if not doc:
+            raise HTTPException(status_code=404, detail="Lien de téléchargement expiré : revenez à la page et recommencez.")
+        await _refuser_si_bloque(_ip(request), doc.get("numero") or "", doc["client"])
+        await _note_telechargement(doc, _ip(request))
+        return _pdf(doc, "attachment")
 
     @api.post("/public/pointage-recus/{jeton}/envois/{ident}/renvoyer", tags=["Pointages (public)"])
     async def renvoyer(jeton: str, ident: str, request: Request):

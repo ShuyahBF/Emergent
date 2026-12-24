@@ -82,6 +82,10 @@ class DemandePartage(BaseModel):
     libelle: str = Field(default="", max_length=120)
 
 
+class DemandeAjout(BaseModel):
+    fichiers: List[str] = Field(min_length=1, max_length=100)
+
+
 class DemandeNumeros(BaseModel):
     numeros: List[str] = Field(min_length=1, max_length=R.NUMEROS_MAX)
     indicatif: str = Field(default="226", max_length=5)
@@ -595,6 +599,27 @@ def setup_remise_donnees_routes(*, db, api, get_current_user, wa_send_text=None,
         if not p:
             raise HTTPException(status_code=404, detail="Partage introuvable")
         return p
+
+    @api.post("/admin/remise-donnees/partages/{pid}/fichiers", tags=["Remise des données"])
+    async def ajouter_fichiers(pid: str, d: DemandeAjout, user: dict = Depends(admin)):
+        """Lot 619 — ajoute des fichiers à un lien actif : même lien, mêmes numéros, même échéance. Même client et même plateforme seulement."""
+        p = await _fiche_partage(pid)
+        if p.get("revoque") or _passe(p.get("expire_le")):
+            raise HTTPException(status_code=409, detail="Ce partage est révoqué ou expiré : créez un nouveau lien")
+        nouveaux = [i for i in dict.fromkeys(d.fichiers) if i not in p["fichiers"]]
+        if not nouveaux:
+            raise HTTPException(status_code=409, detail="Ces fichiers sont déjà dans le partage")
+        fiches = await fichiers.find({"id": {"$in": nouveaux}, "supprime": {"$ne": True}}, {"_id": 0}).to_list(200)
+        if len(fiches) != len(nouveaux):
+            raise HTTPException(status_code=422, detail="Un des fichiers choisis n'existe plus : actualisez la liste")
+        if any((f["plateforme"], f["site"]) != (p["plateforme"], p["site"]) for f in fiches):
+            raise HTTPException(status_code=422, detail="Un lien ne concerne qu'un seul client d'une seule plateforme")
+        if len(p["fichiers"]) + len(nouveaux) > 100:
+            raise HTTPException(status_code=422, detail="100 fichiers au plus par lien")
+        await partages.update_one({"id": pid}, {"$addToSet": {"fichiers": {"$each": nouveaux}}})
+        for f in fiches:
+            await _noter("fichier_ajoute", plateforme=p["plateforme"], site=p["site"], partage=pid, nom_declare=_qui(user), nom_fichier=f["nom"], fichier=f["id"])
+        return {"ok": True, "ajoutes": len(nouveaux)}
 
     @api.put("/admin/remise-donnees/partages/{pid}/numeros", tags=["Remise des données"])
     async def modifier_numeros(pid: str, d: DemandeNumeros, user: dict = Depends(admin)):

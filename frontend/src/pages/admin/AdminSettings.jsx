@@ -196,7 +196,7 @@ const NEW_LOTS = {
   "🛰️ Équipements — découverte du réseau": "80",   // lot 80 : menu Équipements et découverte du réseau par Loois
   "📸 Captures d'écran annotées dans les suivis": "465",   // lot 465 : collage, annotation et insertion dans le suivi
   "📊 Volumétrie des tables HFSQL — cache Atlas": "482",   // lot 482 : comptages en lecture seule pour dimensionner le cache Atlas
-  "🧾 Pointages des consultations (lecture de photos)": "601",
+  "🧾 Pointages des consultations (lecture de photos)": "602",
   "📦 Remise des données (Aizenta, Biolog, e-Kol)": "599",
   "Liluvine PRO — Auto-réponse WhatsApp (sans n8n)": "600",
   "🛠️ ShuMaint — licences et codes d'activation": "592",   // lot 592 : sondage réseau interprété par l'IA ;   // lot 591 : tarifs des formules et des mises à niveau ;   // lot 590 : suivi des postes (santé des disques) ;   // lot 589 : formules Basic / Pro / Entreprise, licence au poste ou à la clé USB
@@ -1161,7 +1161,8 @@ export default function AdminSettings() {
         <Cadre title="🧾 Pointages des consultations (lecture de photos)">
           <p className="text-sm text-muted-foreground">
             Lire les photos des pages de pointage des médecins, corriger les lignes, puis retrouver chez le client (base Biolog, lecture seule, service Windows Loois)
-            le patient et le reçu de chaque numéro de dossier. Les photos sont transcrites par l'IA et ne sont pas gardées.
+            le patient et le reçu de chaque numéro de dossier. Par client, des numéros autorisés peuvent aussi envoyer les photos à Liluvine
+            (WhatsApp ou lien sécurisé) et reçoivent le tableau complété en PDF (lot 602). Les photos sont transcrites par un service d'IA.
           </p>
           <a href="/admin/pointage-consultations" className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-[#1E90FF] underline" data-testid="lien-pointage-consultations">Ouvrir « Pointages Des Consultations »</a>
         </Cadre>

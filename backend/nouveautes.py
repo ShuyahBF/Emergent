@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "602", "date": "2026-12-24",
+        "titre": "📲 Pointages envoyés à Liluvine, PDF des reçus en retour",
+        "description": "Par client, des numéros autorisés envoient les photos (WhatsApp ou lien) et reçoivent le tableau avec n° de reçu, date, montant et motifs.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "601", "date": "2026-12-24",
         "titre": "🧾 Pointages des consultations : photos → reçus",
         "description": "Les photos des pointages sont lues, corrigées à l'écran, puis chaque numéro de dossier est rapproché du patient et du reçu Biolog.",

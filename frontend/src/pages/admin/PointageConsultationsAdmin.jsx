@@ -321,6 +321,7 @@ export default function PointageConsultationsAdmin() {
                       <td className="p-2 text-right tabular-nums">{l.page}</td>
                       <td className="p-1">
                         <input className={saisie} value={l.patient} disabled={fige} aria-label="Patient lu" onChange={(e) => changer(l.id, "patient", e.target.value)} />
+                        {l.patient_lu && l.patient_lu !== l.patient && <span className="mt-0.5 block text-xs text-slate-500">lu sur la page : {l.patient_lu}</span>}
                         {l.doute && <span className="mt-0.5 flex items-start gap-1 text-xs text-orange-700"><HelpCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{l.doute}</span>}
                       </td>
                       <td className="w-32 p-1"><input className={`${saisie} text-right tabular-nums text-[#1E90FF]`} value={l.numero} disabled={fige} aria-label="Numéro de patient ou de reçu" onChange={(e) => changer(l.id, "numero", e.target.value)} /></td>

@@ -551,3 +551,7 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 
 - Lot 613 (24/12/2026, propriétaire : PDF faux à cause du rapprochement, à refaire sans redemander la photo) : bouton « Refaire Et Renvoyer » → `POST /api/admin/pointage-consultations/{id}/refaire` : relecture chez le client
   puis renvoi du PDF au numéro d'origine (encore autorisé et non bloqué ; hors fenêtre de 24 h : message invitant à ouvrir le lien). Relecture en échec : rien n'est envoyé.
+
+- Lot 614 (24/12/2026, propriétaire : noms lus en grande partie faux, vérifié dans Biolog) : le numéro lu fait foi ; il est cherché dans `Patient.Numéro_Enreg` et le nom de ce fichier remplace « Patient lu »
+  (`VenteClinique.Libellé` n'est qu'une copie par défaut, jamais la référence). Nom de la page gardé dans `patient_lu` ; numéro existant jamais changé à cause du nom ;
+  nom très différent sans montant ni date qui recoupe = « à vérifier ».

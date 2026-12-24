@@ -537,3 +537,7 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 
 - Lot 609 (24/12/2026, propriétaire : « si Caisse=NTC tu affiches un reçu de caisse et si Caisse=FCT que c'est une facture d'hospitalisation ») : le pointage cherche les DEUX (remplace le filtre du lot 608) ;
   la nature est écrite à l'écran, dans la liste de choix, le PDF et le CSV. Brouillons toujours écartés (NTC = « R-… », FCT = « numéro/année »).
+
+- Lot 610 (24/12/2026, propriétaire : « toutes ces mesures de maintenance seront transmises à SAWALI si… un client/tenant est associé à la machine ») : `backend/routes/shumaint_machines.py`
+  (`POST /api/shumaint/machine` et `/mesures`, publiques, bornées par IP ; collections `shumaint_machines`, `shumaint_mesures`, 500 mesures par machine). RIEN n'est gardé d'une machine non rattachée, hormis son annonce ;
+  indépendant de la licence ; un changement de client ne montre jamais les mesures de l'ancien. Écran : Paramètres → ShuMaint → « Machines Et Mesures De Maintenance » (`ShuMaintMachinesSection.jsx`). Tests : `tests/test_shumaint_machines_lot610.py`.

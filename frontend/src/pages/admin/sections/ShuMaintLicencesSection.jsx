@@ -16,6 +16,7 @@ import { EXEMPLE_NOM } from "@/lib/exemplesIdentite";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import ShuMaintTarifsSection from "@/pages/admin/sections/ShuMaintTarifsSection";   // lot 591 — tarifs des formules et des mises à niveau
 import ShuMaintPostesSection from "@/pages/admin/sections/ShuMaintPostesSection";   // lot 590 — suivi des postes (formule Entreprise)
+import ShuMaintMachinesSection from "@/pages/admin/sections/ShuMaintMachinesSection";   // lot 610 — machines rattachées à un client et leurs mesures
 
 // Libellés des listes finies (règle 10 : listes déroulantes)
 const FORMULES = { basic: "Basic", pro: "Pro", entreprise: "Entreprise" };
@@ -302,6 +303,7 @@ export default function ShuMaintLicencesSection() {
       {/* Lot 590 — suivi des postes : santé des disques, place libre, dernière sauvegarde */}
       <ShuMaintTarifsSection />
       <ShuMaintPostesSection />
+      <ShuMaintMachinesSection />
       {/* Lot 592 — information : le sondage réseau des postes Entreprise est interprété par l'IA (rien à régler ici) */}
       <p className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600" data-testid="shumaint-sondage-reseau-info">
         <b>Sondage Réseau (formule Entreprise)</b> : ShuMaint mesure la connexion du poste (carte, box, fournisseur d'accès, débits, chemin vers Internet)

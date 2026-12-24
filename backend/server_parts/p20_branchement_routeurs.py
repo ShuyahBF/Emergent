@@ -1729,3 +1729,6 @@ _setup_pointage_correspondants(db=db, api=api, get_current_user=get_current_user
 # Lot 589 — licences et codes d'activation de ShuMaint (logiciel Windows de maintenance des disques) : activation publique, preuve signée
 from routes.shumaint_licences import setup_shumaint_licences_routes as _setup_shumaint_licences  # noqa: E402
 _setup_shumaint_licences(db=db, api=api, get_current_user=get_current_user)
+# Lot 610 — machines ShuMaint rattachées à un client et leurs mesures de maintenance
+from routes.shumaint_machines import setup_shumaint_machines_routes as _setup_shumaint_machines  # noqa: E402
+_setup_shumaint_machines(db=db, api=api, get_current_user=get_current_user)

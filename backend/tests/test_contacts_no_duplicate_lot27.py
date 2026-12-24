@@ -58,6 +58,21 @@ def test_existing_contact_in_any_format_is_recognised():
     assert n == 3
 
 
+def test_nouveau_contact_venu_d_une_publicite_est_prospect():
+    # Lot 600 : seule une fiche NOUVELLE reçoit « prospect » (encadré « à importer » marqué par la publicité)
+    db = mongomock_motor.AsyncMongoMockClient()["sawali_lot600"]
+
+    async def scenario():
+        await db.settings.insert_one({"_id": "global", "liluvine_reactions_config": {"auto_add_new_contacts": True}})
+        await db.wa_pending_imports.insert_one({"phone_digits": "22670000001", "client_id": "t1", "prospect_pub": True})
+        add = _helpers(db)["auto_add_new_contact_if_enabled"]
+        await add("22670000001", "Awa", "t1")
+        await add("22670000002", "Boni", "t1")
+        return {c["phone_digits"]: c["tags"] async for c in db.directory_contacts.find({})}
+    tags = asyncio.run(scenario())
+    assert tags["22670000001"] == ["auto-liluvine", "prospect"] and tags["22670000002"] == ["auto-liluvine"]
+
+
 def test_suffix_regex():
     import re
     rx = lr._phone_suffix_regex("+226 61 25 68 22")

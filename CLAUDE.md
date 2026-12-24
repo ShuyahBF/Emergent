@@ -503,4 +503,6 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   Excel et / ou JSON), possible sans aucune ligne remontée. Fichier conservé et partageable comme les autres (`nature = "structure"`), route `POST /admin/remise-donnees/structure`.
 - Lot 599 (24/12/2026, propriétaire : « mémoriser les colonnes partagées… Si on veut on pourra sélectionner/désélectionner ») : à chaque export réussi (fichiers ou structure), les colonnes cochées sont retenues
   (`remise_selections`, clé plateforme / client / table) et recochées à la prochaine sélection de la même table ; elles restent modifiables.
+- Lot 600 (24/12/2026, propriétaire : « un contact n'est flaggé 'Prospect' que s'il n'est pas en base ») : plus aucun marquage automatique « prospect » sur une fiche EXISTANTE (publicité, ligne « prospects »,
+  modèle de réponse, import d'un numéro déjà connu, rattrapage nocturne). Seuls les NOUVEAUX contacts sont marqués ; le bouton manuel est inchangé. REMPLACE les lots 275 / 276 / 526 sur ce point.
 

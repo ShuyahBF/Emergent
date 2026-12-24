@@ -197,6 +197,7 @@ const NEW_LOTS = {
   "📸 Captures d'écran annotées dans les suivis": "465",   // lot 465 : collage, annotation et insertion dans le suivi
   "📊 Volumétrie des tables HFSQL — cache Atlas": "482",   // lot 482 : comptages en lecture seule pour dimensionner le cache Atlas
   "📦 Remise des données (Aizenta, Biolog, e-Kol)": "599",
+  "Liluvine PRO — Auto-réponse WhatsApp (sans n8n)": "600",
   "🛠️ ShuMaint — licences et codes d'activation": "592",   // lot 592 : sondage réseau interprété par l'IA ;   // lot 591 : tarifs des formules et des mises à niveau ;   // lot 590 : suivi des postes (santé des disques) ;   // lot 589 : formules Basic / Pro / Entreprise, licence au poste ou à la clé USB
   "📱 Appareils Android — Loois mobile": "588",   // lot 587 : logo de la clinique ; lot 586 : en-tête et signature du DG (AutresParamètresDOC) ; lot 583 : documents préparés en arrière-plan par SAWALI ; lot 582 : documents de caisse (Excel / PDF) sur une période ; lot 468 : registre ; 501 : choix de la zone ; 502 : paramétrage par le super-administrateur ; 503 : liste partagée, 5 adresses locales
   "⏱️ Performance du serveur — mémoire et appels lents": "463",   // lot 463 : jauge de mémoire, alerte WhatsApp, appels les plus lents
@@ -284,6 +285,7 @@ const NEW_SECTIONS = {
   "📸 Captures d'écran annotées dans les suivis": "2026-11-26",   // lot 465
   "📊 Volumétrie des tables HFSQL — cache Atlas": "2026-11-27",   // lot 482
   "📦 Remise des données (Aizenta, Biolog, e-Kol)": "2026-12-24",
+  "Liluvine PRO — Auto-réponse WhatsApp (sans n8n)": "2026-12-24",
   "🛠️ ShuMaint — licences et codes d'activation": "2026-12-21",   // lots 589 et 590
   "📱 Appareils Android — Loois mobile": "2026-12-18",   // lot 583, 582 ; lot 468, lot 501
   "⏱️ Performance du serveur — mémoire et appels lents": "2026-11-26",   // lot 463
@@ -386,6 +388,7 @@ const NEW_DESCRIPTIONS = {
   "📸 Captures d'écran annotées dans les suivis": "Collez une capture d'écran (Ctrl + V) dans le contenu d'un suivi : flèche, cadre, ovale, crayon, surligneur, texte, masquage, puis insertion avant l'enregistrement (lot 465).",
   "📊 Volumétrie des tables HFSQL — cache Atlas": "Comptes en lecture seule, chez un client en ligne, des lignes des tables Biolog, Aizenta et e-Kol (total et derniers jours) et taille estimée d'un cache Atlas, avec totaux et export CSV (lot 482).",
   "📦 Remise des données (Aizenta, Biolog, e-Kol)": "Remettre à un client Aizenta, Biolog ou e-Kol ses données : fichiers Excel / JSON, lien signé avec code WhatsApp, journal et blocages (lot 596).",
+  "Liluvine PRO — Auto-réponse WhatsApp (sans n8n)": "Un contact déjà en base n'est plus marqué « Prospect » automatiquement (lot 600).",
   "🛠️ ShuMaint — licences et codes d'activation": "Licences du logiciel Windows ShuMaint (maintenance des disques) : formule Basic, Pro ou Entreprise, liée au poste ou à la clé USB, code d'activation envoyé par WhatsApp (Liluvine), postes activés, échéance, désactivation (lot 589).",
   "📱 Appareils Android — Loois mobile": "Téléphones et tablettes de l'application Loois mobile : identifiant, utilisateur, adresse IP vue par le serveur, état de l'accès (Autorisé / Interdit), zone de lancement et base de données (lot 468) ; zones au choix au lancement pour un téléphone de super-administrateur (lot 501) ; paramétrage réservé au super-administrateur, zone par application, réglages réseau (lot 502) ; liste partagée des zones au choix, 5 adresses du serveur local (lot 503).",
   "⏱️ Performance du serveur — mémoire et appels lents": "Jauge de la mémoire du serveur (mesure toutes les heures, alerte WhatsApp au-delà du seuil) et classement des appels les plus lents par route : moyenne, 5 derniers, dernier, maximum (lot 463).",

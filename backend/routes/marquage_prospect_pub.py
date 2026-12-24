@@ -4,10 +4,11 @@
 #   1. il porte l'objet « referral » de Meta (clic sur une publicité Click-to-WhatsApp : titre, texte et lien de la
 #      publicité, ctwa_clid) ; OU
 #   2. il arrive sur une ligne WhatsApp cochée « prospects » (le numéro des publicités, Paramètres → WhatsApp).
-# Dans ces deux cas, en plus des autres règles (réponse avec le prompt « prospects », aucune donnée du client), le contact
-# reçoit l'étiquette « prospect » : c'est le bouton « Prospect » du Centre de messagerie, posé automatiquement.
-#   - contact connu          : l'étiquette est ajoutée à sa fiche (jamais retirée, jamais en double) ;
-#   - expéditeur inconnu     : l'encadré « à importer » est marqué ; à l'import, la fiche créée porte l'étiquette ;
+# Lot 600 (propriétaire, 24/12/2026) : un contact n'est marqué « Prospect » que s'il n'est PAS déjà en base. Une fiche
+# existante n'est plus jamais marquée automatiquement (publicité, ligne « prospects », modèle, rattrapage) : seul le bouton
+# « Prospect » du Centre de messagerie la change. L'étiquette automatique ne va qu'à un NOUVEAU contact :
+#   - expéditeur inconnu     : l'encadré « à importer » est marqué ; la fiche créée (à la main ou par l'ajout automatique)
+#                              porte l'étiquette ;
 #   - jamais pour un utilisateur du système (équipe, clients de la plateforme : fiche liée à un compte).
 # Réglage (Paramètres → Auto-réponse WhatsApp → Prospects) : liluvine_wa_prospect_pub_marquage, activé par défaut.
 from __future__ import annotations
@@ -32,7 +33,8 @@ def reponse_publicitaire(msg: Optional[Dict[str, Any]], sur_ligne_prospects: boo
 
 
 async def marquer_contact(db, contact_id: Optional[str]) -> bool:
-    """Ajoute l'étiquette « prospect » à la fiche (sans doublon, hors utilisateurs du système). Renvoie vrai si posée."""
+    """Ajoute l'étiquette « prospect » à la fiche (sans doublon, hors utilisateurs du système). Renvoie vrai si posée.
+    Lot 600 : à n'appeler que pour une fiche CRÉÉE par le message en cours, jamais pour un contact déjà en base."""
     if not contact_id:
         return False
     res = await db.directory_contacts.update_one(
@@ -88,13 +90,10 @@ async def point_prospects_publicite(db, perimetre: list, depuis: str, limite: in
 
 
 # ---------------------------------------------------------------------------
-# Lot 526 — RATTRAPAGE (demande du propriétaire, 11/12/2026 : « Tous les messages détectés par Liluvine pour des réactions
-# aux messages détectés selon les modèles définis placent leurs contacts en "Prospect" dans le carnet de contacts »).
-# Le marquage du lot 276 ne valait que pour les messages reçus APRÈS sa mise en ligne, et seulement si la fiche était connue à
-# l'instant du message. Ici, TOUS les numéros déjà détectés par un modèle (journal liluvine_contact_interactions, kind
-# « ad_template ») sont repris : fiche trouvée (par identifiant ou par numéro) -> étiquette « prospect » ; pas de fiche ->
-# encadré « à importer » marqué. Idempotent (jamais de doublon), borné, lancé après chaque démarrage, chaque nuit et par le bouton
-# « Marquer Prospects » de la rubrique. Mêmes exceptions qu'au lot 275 : jamais un utilisateur du système (fiche liée à un compte).
+# Lot 526 — RATTRAPAGE des numéros détectés par un modèle (journal liluvine_contact_interactions, kind « ad_template »),
+# lancé après chaque démarrage, chaque nuit et par le bouton « Marquer Prospects ».
+# Lot 600 : il ne touche plus aux fiches existantes (il remettait chaque nuit « Prospect » sur des contacts connus) ;
+# seul l'encadré « à importer » d'un numéro sans fiche est encore marqué.
 # ---------------------------------------------------------------------------
 def _filtre_numero(chiffres: str) -> Dict[str, Any]:
     """Recherche d'une fiche par numéro (mêmes formes que la recherche de liluvine_reactions)."""
@@ -111,7 +110,7 @@ async def fiche_par_numero(db, chiffres: Optional[str]) -> Optional[Dict[str, An
 async def rattraper_prospects_modeles(db, limite: int = 5000) -> Dict[str, Any]:
     """Marque « prospect » tous les contacts déjà détectés par un modèle de réponse aux publicités. Renvoie un bilan."""
     reglages = await db.settings.find_one({"_id": "global"}, {"_id": 0, "liluvine_wa_prospect_pub_marquage": 1}) or {}
-    bilan = {"actif": actif(reglages), "numeros": 0, "marques": 0, "deja": 0, "exclus": 0, "a_importer": 0}
+    bilan = {"actif": actif(reglages), "numeros": 0, "deja_en_base": 0, "a_importer": 0}
     if not bilan["actif"]:
         return bilan                     # réglage « marquer Prospect » désactivé par le propriétaire : rien n'est touché
     # Un passage par numéro (ou par fiche) détecté, du plus récent au plus ancien
@@ -126,17 +125,12 @@ async def rattraper_prospects_modeles(db, limite: int = 5000) -> Dict[str, Any]:
         bilan["numeros"] += 1
         fiche = None
         if x.get("contact_id"):
-            fiche = await db.directory_contacts.find_one({"id": x["contact_id"]}, {"_id": 0, "id": 1, "tags": 1, "wa_user_link": 1})
+            fiche = await db.directory_contacts.find_one({"id": x["contact_id"]}, {"_id": 0, "id": 1})
         if not fiche:
             fiche = await fiche_par_numero(db, x.get("phone_digits"))
-        if not fiche:
+        if fiche:
+            bilan["deja_en_base"] += 1    # contact connu : jamais remarqué prospect (lot 600)
+        else:
             bilan["a_importer"] += await marquer_numero_inconnu(db, x.get("phone_digits"))
-            continue
-        if fiche.get("wa_user_link") or "utilisateur-système" in (fiche.get("tags") or []):
-            bilan["exclus"] += 1          # utilisateur du système : jamais marqué prospect
-        elif ETIQUETTE in (fiche.get("tags") or []):
-            bilan["deja"] += 1
-        elif await marquer_contact(db, fiche["id"]):
-            bilan["marques"] += 1
     logger.info("[prospect_pub] rattrapage des modèles : %s", bilan)
     return bilan

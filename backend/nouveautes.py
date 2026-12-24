@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "600", "date": "2026-12-24",
+        "titre": "📇 « Prospect » réservé aux nouveaux contacts",
+        "description": "Un contact déjà en base n'est plus marqué « Prospect » automatiquement ; seuls les nouveaux contacts le sont.",
+        "rubrique": "Liluvine PRO — Auto-réponse WhatsApp (sans n8n)",
+    },
+    {
         "lot": "599", "date": "2026-12-24",
         "titre": "☑️ Remise des données : colonnes mémorisées",
         "description": "Les colonnes exportées sont recochées à la prochaine sélection de la même plateforme, du même client et de la même table.",

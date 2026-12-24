@@ -39,22 +39,21 @@ def _tags(db, cid):
     return _run(db.directory_contacts.find_one({"id": cid}))["tags"]
 
 
-def test_rattrapage_marque_tous_les_contacts_detectes():
+def test_rattrapage_ne_marque_que_les_numeros_absents_de_la_base():
+    # Lot 600 : les fiches existantes ne sont jamais modifiées, même détectées par un modèle
     db = _base()
     bilan = _run(rattraper_prospects_modeles(db))
-    assert bilan == {"actif": True, "numeros": 5, "marques": 2, "deja": 1, "exclus": 1, "a_importer": 1}
-    assert _tags(db, "c1") == ["prospect"]
-    assert _tags(db, "c2") == ["client", "prospect"]
-    assert _tags(db, "c3") == ["prospect"]                 # jamais en double
-    assert _tags(db, "c4") == []                           # utilisateur du système : jamais marqué
+    assert bilan == {"actif": True, "numeros": 5, "deja_en_base": 4, "a_importer": 1}
+    assert _tags(db, "c1") == [] and _tags(db, "c2") == ["client"] and _tags(db, "c4") == []
+    assert _tags(db, "c3") == ["prospect"]                 # étiquette posée avant : conservée
     assert _run(db.wa_pending_imports.find_one({"phone_digits": "22670000005"}))["prospect_pub"] is True
 
 
-def test_rattrapage_idempotent():
+def test_etiquette_retiree_a_la_main_ne_revient_pas():
     db = _base()
+    _run(db.directory_contacts.update_one({"id": "c3"}, {"$set": {"tags": []}}))
     _run(rattraper_prospects_modeles(db))
-    bilan = _run(rattraper_prospects_modeles(db))
-    assert bilan["marques"] == 0 and bilan["deja"] == 3
+    assert _tags(db, "c3") == []
 
 
 def test_reglage_desactive_ne_touche_a_rien():

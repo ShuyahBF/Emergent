@@ -376,8 +376,8 @@ export default function LiluvineWaAutoreplySection() {
             data-testid="liluvine-prospect-pub-marquage"
           />
           <span>
-            <strong>Marquer « Prospect » les contacts qui répondent à une publicité Facebook</strong>
-            <span className="block text-violet-800/80">Clic sur une publicité Click-to-WhatsApp, ou message reçu sur la ligne « prospects ». L’étiquette apparaît dans le Centre de messagerie ; les utilisateurs du système ne sont jamais marqués.</span>
+            <strong>Marquer « Prospect » les NOUVEAUX contacts qui répondent à une publicité Facebook</strong>
+            <span className="block text-violet-800/80">Clic sur une publicité Click-to-WhatsApp, ou message reçu sur la ligne « prospects ». Un contact déjà en base n’est jamais marqué automatiquement ; les utilisateurs du système non plus.</span>
           </span>
         </label>
         <div className="flex items-center justify-between">

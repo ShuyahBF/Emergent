@@ -41,7 +41,7 @@ export default function LiluvineReactionsSection() {
   const [convertingSid, setConvertingSid] = useState(null);
   const [convertForm, setConvertForm] = useState({ name: "", response_text: "" });
 
-  // Lot 526 — rattrapage : tous les contacts détectés par les modèles sont marqués « Prospect » dans le carnet de contacts
+  // Lot 526 — rattrapage : les numéros détectés par les modèles et ABSENTS du carnet sont marqués « Prospect » (lot 600)
   const [marquage, setMarquage] = useState(false);
   const marquerProspects = async () => {
     setMarquage(true);
@@ -52,8 +52,8 @@ export default function LiluvineReactionsSection() {
       if (b.actif === false) {
         toast.warning("Marquage « Prospect » désactivé (Paramètres → Auto-réponse WhatsApp → Prospects).");
       } else {
-        toast.success(`${b.numeros || 0} contact(s) détecté(s) : ${b.marques || 0} marqué(s) Prospect, ${b.deja || 0} déjà prospect(s), `
-          + `${b.a_importer || 0} à importer (marqués), ${b.exclus || 0} utilisateur(s) du système exclu(s).`);
+        toast.success(`${b.numeros || 0} numéro(s) détecté(s) : ${b.deja_en_base || 0} déjà en base (non modifiés), `
+          + `${b.a_importer || 0} à importer marqué(s) Prospect.`);
       }
     } catch (e) {
       toast.error(e?.response?.data?.detail || "Marquage impossible");
@@ -338,7 +338,7 @@ export default function LiluvineReactionsSection() {
                 {/* Lot 526 — fait aussi automatiquement après chaque démarrage et chaque nuit */}
                 <button type="button" onClick={marquerProspects} disabled={marquage}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"
-                        title="Place en « Prospect » dans le carnet de contacts tous les contacts détectés par les modèles (déjà fait automatiquement chaque nuit)"
+                        title="Marque « Prospect » les numéros détectés par les modèles et absents du carnet ; les contacts déjà en base ne sont pas modifiés"
                         data-testid="liluvine-marquer-prospects">
                   {marquage ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Ico15Tag className="h-3.5 w-3.5" />}
                   Marquer Prospects

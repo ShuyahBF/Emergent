@@ -1719,6 +1719,10 @@ _setup_ressaisie_recus(db=db, api=api, get_current_user=get_current_user)
 # Lot 596 — remise des données d'un client Aizenta / Biolog / e-Kol (fichiers, lien signé /remise/<jeton>, journal, blocages)
 from routes.remise_donnees import setup_remise_donnees_routes as _setup_remise_donnees  # noqa: E402
 _setup_remise_donnees(db=db, api=api, get_current_user=get_current_user, wa_send_text=_wa_send_text, wa_send_template=_wa_send_template)
+
+# Lot 601 — pointages des consultations : lecture des photos par l'IA et recherche des reçus Biolog
+from routes.pointage_consultations import setup_pointage_consultations_routes as _setup_pointage_consultations  # noqa: E402
+_setup_pointage_consultations(db=db, api=api, get_current_user=get_current_user)
 # Lot 589 — licences et codes d'activation de ShuMaint (logiciel Windows de maintenance des disques) : activation publique, preuve signée
 from routes.shumaint_licences import setup_shumaint_licences_routes as _setup_shumaint_licences  # noqa: E402
 _setup_shumaint_licences(db=db, api=api, get_current_user=get_current_user)

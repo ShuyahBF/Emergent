@@ -506,3 +506,8 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 600 (24/12/2026, propriétaire : « un contact n'est flaggé 'Prospect' que s'il n'est pas en base ») : plus aucun marquage automatique « prospect » sur une fiche EXISTANTE (publicité, ligne « prospects »,
   modèle de réponse, import d'un numéro déjà connu, rattrapage nocturne). Seuls les NOUVEAUX contacts sont marqués ; le bouton manuel est inchangé. REMPLACE les lots 275 / 276 / 526 sur ce point.
 
+
+- Lot 601 (24/12/2026) : POINTAGES DES CONSULTATIONS (barre latérale de l'administrateur, `/admin/pointage-consultations`) : les médecins notent souvent le N° DE DOSSIER à la place du reçu « R-… ».
+  Photos transcrites par l'IA en arrière-plan (jamais gardées), lignes corrigées à l'écran, puis lecture SEULE chez le client (`DOSSIER EXAMEN.Dos_num` → `Numéro_Enreg` → `Patient` ; `VenteClinique.Dossier` (texte), références « R-… » non supprimées).
+  Rapprochement : montant puis date de la page ; un nom sans rapport, un montant différent ou plusieurs reçus sont signalés, jamais tranchés en silence. Logique pure `backend/pointage_consultations.py`, routes `backend/routes/pointage_consultations.py`
+  (collection `pointage_consultations`), tests `tests/test_pointage_consultations_lot601.py`.

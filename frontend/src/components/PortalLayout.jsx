@@ -162,6 +162,7 @@ const adminLinks = [
   { to: "/admin/usage", label: "Usage & Facturation", icon: BarChart3 },
   { to: "/admin/ressaisie-recus", label: "Ressaisie des reçus", icon: ReceiptText },   // lot 580 : reçus et factures perdus, ressaisis par lien sécurisé
   { to: "/admin/remise-donnees", label: "Remise Des Données", icon: Package },   // lot 596 : données d'un client Aizenta / Biolog / e-Kol
+  { to: "/admin/pointage-consultations", label: "Pointages Des Consultations", icon: ReceiptText },   // lot 601 : photos de pointage → reçus Biolog
   { to: "/portal/configurateur-couts", label: "Configurateur de coûts", icon: Calculator, adminOrSup: true },   // lot 570 : scénarios de devis par client
   { to: "/admin/appointments", label: "Rendez-vous", icon: Calendar, module: "admin_appointments" },
   { to: "/admin/interventions", label: "Interventions", icon: Wrench, module: "admin_interventions", badgeKey: "tickets_pending" },

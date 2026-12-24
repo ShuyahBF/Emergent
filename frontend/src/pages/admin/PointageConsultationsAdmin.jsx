@@ -6,7 +6,7 @@
   API : /admin/pointage-consultations (backend/routes/pointage_consultations.py).
 */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Download, FileImage, FileText, HelpCircle, ListFilter, Plus, ReceiptText, RefreshCw, Save, Search, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, BedDouble, CheckCircle2, Download, FileImage, FileText, HelpCircle, ListFilter, Plus, ReceiptText, RefreshCw, Save, Search, Trash2, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import ThTri from "@/components/ThTri";
@@ -33,6 +33,12 @@ const VERDICTS = {
 };
 
 const bouton = "inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold disabled:opacity-40";
+// Lot 609 : nature de la pièce (colonne « Caisse » de Biolog : NTC = reçu de caisse, FCT = facture d'hospitalisation).
+const NATURES = {
+  recu: { libelle: "Reçu de caisse", icone: ReceiptText, couleur: "text-emerald-700" },
+  facture: { libelle: "Facture d'hospitalisation", icone: BedDouble, couleur: "text-violet-700" },
+};
+const natureDe = (l) => (l.reference ? NATURES[l.nature || "recu"] : null);
 const numeroDe = (l) => l.reference_lue || l.dossier || "";
 // Motif d'une ligne non retrouvée (mêmes phrases que le PDF envoyé au correspondant).
 const motif = (l) => {
@@ -185,8 +191,8 @@ export default function PointageConsultationsAdmin() {
       const t = String(v ?? "");
       return `"${(/^[=+\-@]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`;       // jamais de formule dans Excel
     };
-    const titres = ["Page", "Patient lu", "N° lu", "Montant lu", "Patient Biolog", "Reçu", "Date du reçu", "Montant du reçu", "Verdict", "Motif"];
-    const corps = lignes.map((l) => [l.page, l.patient, l.numero, l.montant ?? "", l.patient_biolog, l.reference, jour(l.date_recu), l.montant_recu ?? "", VERDICTS[l.verdict]?.libelle || "", motif(l)]);
+    const titres = ["Page", "Patient lu", "N° lu", "Montant lu", "Patient Biolog", "Reçu ou facture", "Nature", "Date du reçu", "Montant du reçu", "Verdict", "Motif"];
+    const corps = lignes.map((l) => [l.page, l.patient, l.numero, l.montant ?? "", l.patient_biolog, l.reference, natureDe(l)?.libelle || "", jour(l.date_recu), l.montant_recu ?? "", VERDICTS[l.verdict]?.libelle || "", motif(l)]);
     const texte = [titres, ...corps].map((r) => r.map(cellule).join(";")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\ufeff" + texte], { type: "text/csv;charset=utf-8" }));
@@ -283,9 +289,9 @@ export default function PointageConsultationsAdmin() {
                   <ThTri cle="numero" tri={tri} onTri={basculer} droite>ID patient / reçu</ThTri>
                   <ThTri cle="montant" tri={tri} onTri={basculer} droite>Montant lu</ThTri>
                   <ThTri cle="biolog" tri={tri} onTri={basculer}>Patient (Biolog)</ThTri>
-                  <ThTri cle="reference" tri={tri} onTri={basculer}>Reçu</ThTri>
-                  <ThTri cle="date_recu" tri={tri} onTri={basculer}>Date du reçu</ThTri>
-                  <ThTri cle="montant_recu" tri={tri} onTri={basculer} droite>Montant du reçu</ThTri>
+                  <ThTri cle="reference" tri={tri} onTri={basculer}>Reçu ou facture</ThTri>
+                  <ThTri cle="date_recu" tri={tri} onTri={basculer}>Date</ThTri>
+                  <ThTri cle="montant_recu" tri={tri} onTri={basculer} droite>Montant réel</ThTri>
                   <ThTri cle="verdict" tri={tri} onTri={basculer}>Verdict</ThTri>
                   <th className="p-2"><span className="sr-only">Actions</span></th>
                 </tr>
@@ -294,6 +300,7 @@ export default function PointageConsultationsAdmin() {
                 {triees.map((l) => {
                   const v = VERDICTS[l.verdict];
                   const Icone = v?.icone;
+                  const piece = natureDe(l);
                   return (
                     <tr key={l.id} className="border-t border-slate-200 align-top">
                       <td className="p-2 text-right tabular-nums">{l.page}</td>
@@ -308,9 +315,10 @@ export default function PointageConsultationsAdmin() {
                         {l.verdict === "plusieurs" ? (
                           <select className={saisie} value="" disabled={fige || modifie} aria-label="Choisir le reçu" onChange={(e) => e.target.value && choisirRecu(l, e.target.value)}>
                             <option value="">— Choisir —</option>
-                            {l.recus.map((r) => <option key={r.reference} value={r.reference}>{`${r.reference} · ${jour(r.date)} · ${fr(r.montant)} F`}</option>)}
+                            {l.recus.map((r) => <option key={r.reference} value={r.reference}>{`${r.reference} · ${NATURES[r.nature || "recu"].libelle} · ${jour(r.date)} · ${fr(r.montant)} F`}</option>)}
                           </select>
                         ) : <span className="font-semibold text-[#1E90FF]">{l.reference}</span>}
+                        {piece && <span className={`mt-0.5 flex items-center gap-1 text-xs font-semibold ${piece.couleur}`}><piece.icone className="h-3 w-3 shrink-0" aria-hidden="true" />{piece.libelle}</span>}
                       </td>
                       <td className="p-2">{jour(l.date_recu)}</td>
                       <td className="p-2 text-right tabular-nums text-emerald-700">{fr(l.montant_recu)}</td>
@@ -325,7 +333,7 @@ export default function PointageConsultationsAdmin() {
               </tbody>
               <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-semibold">
                 <tr>
-                  <td className="p-2" colSpan={3}>{triees.length} ligne(s) · {triees.filter((l) => l.reference).length} reçu(s) retrouvé(s)</td>
+                  <td className="p-2" colSpan={3}>{triees.length} ligne(s) · {triees.filter((l) => l.reference).length} pièce(s) retrouvée(s)</td>
                   <td className="p-2 text-right tabular-nums">{fr(somme("montant"))}</td>
                   <td colSpan={3} />
                   <td className="p-2 text-right tabular-nums">{fr(somme("montant_recu"))}</td>

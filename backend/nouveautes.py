@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "609", "date": "2026-12-24",
+        "titre": "🧾 Pointages : reçu de caisse ou facture d'hospitalisation",
+        "description": "La recherche retient les reçus de caisse (NTC) et les factures d'hospitalisation (FCT) ; chaque ligne dit sa nature, à l'écran, dans le PDF et le CSV.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "608", "date": "2026-12-24",
         "titre": "🔎 Pointages : reçus de caisse seulement",
         "description": "Seuls les reçus de caisse (Caisse = NTC) sont retenus ; les factures d'hospitalisation (FCT) sont écartées.",

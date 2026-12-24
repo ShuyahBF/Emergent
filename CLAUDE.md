@@ -534,3 +534,6 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   un n° de dossier reste accepté en second (il mène à son patient, puis à ses reçus). Libellé à l'écran et dans le PDF : « ID patient ».
 
 - Lot 608 (24/12/2026) : `VenteClinique.Caisse` = `NTC` pour un reçu de caisse, `FCT` pour une facture d'hospitalisation. Le pointage des consultations ne retient que `NTC`.
+
+- Lot 609 (24/12/2026, propriétaire : « si Caisse=NTC tu affiches un reçu de caisse et si Caisse=FCT que c'est une facture d'hospitalisation ») : le pointage cherche les DEUX (remplace le filtre du lot 608) ;
+  la nature est écrite à l'écran, dans la liste de choix, le PDF et le CSV. Brouillons toujours écartés (NTC = « R-… », FCT = « numéro/année »).

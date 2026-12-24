@@ -164,7 +164,13 @@ def test_numero_ecrit_est_le_matricule():
     """Lot 607 — le numéro écrit est « Matricule » : les reçus sont lus par cette colonne, jamais par « Dossier »."""
     sql = P.sql_recus_des_patients(["118000", "x'; DROP"])
     assert "[Matricule] IN ('118000')" in sql and "[Dossier] IN" not in sql
-    assert "[Caisse] = 'NTC'" in sql and "[Caisse] = 'NTC'" in P.sql_recus_par_reference(["R-202600043"])   # jamais les factures (FCT)
+    assert "[Caisse] = 'NTC'" in sql and "[Caisse] = 'FCT'" in sql
     verifier(sql)
     r = P.recu_de(["R-202600001", "20261215090000000", "357000", "5000", "5000", "0", " 118000 "])
     assert r["matricule"] == "118000" and r["dossier"] == "357000"
+    # Lot 609 : une facture d'hospitalisation est retrouvée ET annoncée comme telle.
+    ligne = P.nouvelle_ligne(1, 1, {"patient": "Essai Fictif", "numero": "118000", "montant": 5000})
+    facture = P.recu_de(["0001/2026", "20261215090000000", "", "5000", "5000", "0", "118000", "FCT"])
+    r = P.rapprocher(ligne, [facture], True, "ESSAI FICTIF", "")
+    assert (r["reference"], r["nature"], r["verdict"]) == ("0001/2026", "facture", "trouve")
+    assert P.construire_pdf({"client": "CMC", "lignes": [r], "pages": []}, "").startswith(b"%PDF")

@@ -6,7 +6,7 @@
   API : /admin/pointage-consultations (backend/routes/pointage_consultations.py).
 */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, BedDouble, CheckCircle2, Download, FileImage, FileText, HelpCircle, ListFilter, Plus, ReceiptText, RefreshCw, Save, Search, Trash2, XCircle, Send, History, UserSearch } from "lucide-react";
+import { AlertTriangle, BedDouble, CheckCircle2, Download, FileImage, FileText, HelpCircle, ListFilter, Plus, ReceiptText, RefreshCw, Save, Search, Trash2, XCircle, Send, History, UserSearch, Lock, LockOpen, TableProperties, Image as ImageIcon } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import ThTri from "@/components/ThTri";
@@ -14,7 +14,7 @@ import AccesPointagesRecus from "@/components/AccesPointagesRecus";
 import JaugeTraitement from "@/components/JaugeTraitement";
 import { nomPdf } from "@/lib/pointagePdf";
 import PdfPeriodePointages from "@/components/PdfPeriodePointages";
-import { ChoixPatient, HistoriquePointage, PageEntete, PhotoFlottante } from "@/components/PreuvesPointage";
+import { ChoixPatient, HistoriquePointage, OngletPhoto, PageEntete, PhotoFlottante } from "@/components/PreuvesPointage";
 import { useTri } from "@/lib/tri";
 
 const API = "/admin/pointage-consultations";
@@ -67,6 +67,10 @@ export default function PointageConsultationsAdmin() {
   const [actif, setActif] = useState("");            // lot 616 : ligne en cours d'édition
   const [filtre, setFiltre] = useState("");          // lot 616 : verdict affiché ("" = tous)
   const [choix, setChoix] = useState(null);          // lot 616 : patients proposés pour un nom
+  const [onglet, setOnglet] = useState("contenu");   // lot 618 : « contenu » ou « photo »
+  const [filtrePage, setFiltrePage] = useState("");  // lot 618 : page affichée ("" = toutes)
+  const [pagePhoto, setPagePhoto] = useState(1);
+  const [coches, setCoches] = useState([]);          // lot 618 : lignes sélectionnées pour le verrouillage
   const minuteur = useRef(null);
 
   const [relire, setRelire] = useState(0);   // lot 603.1 : « Actualiser » relit aussi les correspondants et leur suivi
@@ -91,6 +95,7 @@ export default function PointageConsultationsAdmin() {
   }, []);
 
   useEffect(() => { lister(); }, [lister]);
+  useEffect(() => { setFiltrePage(""); setCoches([]); setOnglet("contenu"); }, [doc?.id]);
 
   // Tant qu'un travail tourne sur le serveur, on relit la lecture toutes les 2 secondes.
   useEffect(() => {
@@ -139,8 +144,10 @@ export default function PointageConsultationsAdmin() {
     setModifie(true);
   };
   const ajouter = () => {
+    const page = Number(filtrePage) || (lignes.length ? lignes[lignes.length - 1].page : 1);
+    if (pageClose(page)) { toast.error(`La page ${page} est clôturée`); return; }
     setFiltre("");
-    setLignes((ls) => [...ls, { id: `n${Date.now()}`, page: ls.length ? ls[ls.length - 1].page : 1, patient: "", numero: "", montant: "", verdict: "", remarques: [], recus: [] }]);
+    setLignes((ls) => [...ls, { id: `n${Date.now()}`, page, patient: "", numero: "", montant: "", verdict: "", remarques: [], recus: [] }]);
     setModifie(true);
   };
   const retirer = (id) => { setLignes((ls) => ls.filter((l) => l.id !== id)); setModifie(true); };
@@ -200,6 +207,25 @@ export default function PointageConsultationsAdmin() {
     } catch (e) { toast.error(erreurDe(e, "Recherche impossible"), { id: t }); }
   };
 
+  // Lot 618 — verrouillage (les lignes doivent être enregistrées) et clôture d'une page.
+  const pageClose = (n) => doc?.pages.some((p) => p.page === n && p.close);
+  const verrouiller = async (ids, oui) => {
+    const t = toast.loading(oui ? "Verrouillage en cours…" : "Déverrouillage en cours…");
+    try {
+      poser((await apiClient.put(`${API}/${doc.id}/verrous`, { ids, verrouiller: oui })).data);
+      setCoches([]);
+      toast.success(`${ids.length} ligne(s) ${oui ? "verrouillée(s)" : "déverrouillée(s)"}`, { id: t });
+    } catch (e) { toast.error(erreurDe(e, "Verrouillage impossible"), { id: t }); }
+  };
+  const cloturer = async (page, oui) => {
+    if (!window.confirm(oui ? `Clôturer la page ${page} ? Ses lignes ne pourront plus être modifiées.` : `Rouvrir la page ${page} ? La réouverture est inscrite dans l'historique.`)) return;
+    const t = toast.loading(oui ? "Clôture en cours…" : "Réouverture en cours…");
+    try {
+      poser((await apiClient.put(`${API}/${doc.id}/pages/${page}/cloture`, { cloturer: oui })).data);
+      toast.success(oui ? `Page ${page} clôturée` : `Page ${page} rouverte`, { id: t });
+    } catch (e) { toast.error(erreurDe(e, "Impossible"), { id: t }); }
+  };
+
   const supprimer = async () => {
     if (!window.confirm("Supprimer définitivement cette lecture et ses lignes ?")) return;
     try {
@@ -248,13 +274,19 @@ export default function PointageConsultationsAdmin() {
     URL.revokeObjectURL(a.href);
   };
 
-  const affichees = filtre ? lignes.filter((l) => l.verdict === filtre) : lignes;
+  const dePage = filtrePage ? lignes.filter((l) => l.page === Number(filtrePage)) : lignes;
+  const affichees = filtre ? dePage.filter((l) => l.verdict === filtre) : dePage;
   const { lignes: triees, tri, basculer } = useTri(affichees, {
     page: (l) => l.page, patient: (l) => l.patient, numero: (l) => Number(String(l.numero).replace(/\D/g, "")) || "", montant: (l) => (l.montant === "" || l.montant === null ? "" : Number(l.montant)),
     biolog: (l) => l.patient_biolog, reference: (l) => l.reference, montant_recu: (l) => l.montant_recu ?? "", date_recu: (l) => l.date_recu || "", verdict: (l) => VERDICTS[l.verdict]?.libelle || "",
   });
   const somme = (cle) => triees.reduce((s, l) => s + (Number(String(l[cle] ?? "").replace(/\s/g, "")) || 0), 0);
   const fige = !doc || enCours(doc.etat);
+  // Sélection : seules les lignes enregistrées et affichées comptent ; les pages clôturées ne se (dé)verrouillent plus.
+  const selectionnables = triees.filter((l) => origineDe(l.id) && !pageClose(l.page));
+  const selection = selectionnables.filter((l) => coches.includes(l.id));
+  const aVerrouiller = selection.filter((l) => !l.verrou).map((l) => l.id);
+  const aDeverrouiller = selection.filter((l) => l.verrou).map((l) => l.id);
 
   return (
     <div className="space-y-4" data-testid="pointage-consultations">
@@ -293,7 +325,7 @@ export default function PointageConsultationsAdmin() {
       {doc && (
         <div className="space-y-3">
           {doc.pages.map((p) => (
-            <PageEntete key={`${doc.id}-${p.page}`} doc={doc} page={p} nbLignes={lignes.filter((l) => l.page === p.page).length} fige={fige || modifie}
+            <PageEntete key={`${doc.id}-${p.page}`} doc={doc} page={p} nbLignes={lignes.filter((l) => l.page === p.page).length} fige={fige || modifie || !!p.close}
                         onVoir={(page) => setPhotos({ envoi: doc.id, page })} onEnregistre={poser} />
           ))}
           {enCours(doc.etat) && <JaugeTraitement avancement={doc.avancement} etape={doc.etape} depuis={doc.travail_le} />}
@@ -321,23 +353,60 @@ export default function PointageConsultationsAdmin() {
               <button type="button" className={`${bouton} border border-slate-300 bg-white`} disabled={fige || modifie || !lignes.length} onClick={ouvrirPdf}><FileText className="h-4 w-4" aria-hidden="true" />PDF</button>
               <button type="button" className={`${bouton} border border-slate-300 bg-white`} onClick={() => setHistorique(doc.id)} data-testid="historique"><History className="h-4 w-4" aria-hidden="true" />Historique</button>
               {doc.numero && doc.client && <button type="button" className={`${bouton} border border-emerald-600 bg-white text-emerald-700`} disabled={fige || modifie || !lignes.length} onClick={refaire} data-testid="refaire"><Send className="h-4 w-4" aria-hidden="true" />Refaire Et Renvoyer</button>}
-              <button type="button" className={`${bouton} border border-red-300 bg-white text-red-700`} disabled={fige} onClick={supprimer}><Trash2 className="h-4 w-4" aria-hidden="true" />Supprimer</button>
+              <button type="button" className={`${bouton} border border-red-300 bg-white text-red-700`} disabled={fige || doc.pages.some((p) => p.close)} onClick={supprimer} title={doc.pages.some((p) => p.close) ? "Une page est clôturée : rouvrez-la d'abord" : "Supprimer cette lecture"}><Trash2 className="h-4 w-4" aria-hidden="true" />Supprimer</button>
             </div>
             {modifie && <span className="text-sm font-semibold text-orange-700">Modifié, non enregistré</span>}
           </div>
 
+          <div role="tablist" className="flex flex-wrap gap-1 border-b border-slate-200">
+            {[["contenu", "Contenu", TableProperties], ["photo", "Photo/Image", ImageIcon]].map(([id, libelle, Icone]) => (
+              <button key={id} type="button" role="tab" aria-selected={onglet === id} data-testid={`lecture-onglet-${id}`}
+                      onClick={() => { if (id === "photo") setPagePhoto(Number(filtrePage) || lignes.find((l) => l.id === actif)?.page || doc.pages[0]?.page || 1); setOnglet(id); }}
+                      className={`inline-flex items-center gap-2 rounded-t-md px-4 py-2 text-sm ${onglet === id ? "bg-[#0A1E3D] font-bold text-white" : "text-slate-700 hover:bg-slate-100"}`}>
+                <Icone className="h-4 w-4" aria-hidden="true" /><span className={onglet === id ? "border-b-2 border-[#1E90FF]" : ""}>{libelle}</span>
+              </button>
+            ))}
+          </div>
+
+          {onglet === "photo" && <OngletPhoto doc={doc} page={pagePhoto} onPage={setPagePhoto} onEnregistre={(d) => (modifie ? setDoc((x) => ({ ...x, pages: d.pages })) : poser(d))} />}
+
+          {onglet === "contenu" && <>
+          <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+            Page
+            <select className={`${saisie} w-48`} value={filtrePage} onChange={(e) => setFiltrePage(e.target.value)} data-testid="filtre-page">
+              <option value="">{`Toutes les pages (${doc.pages.length})`}</option>
+              {doc.pages.map((p) => <option key={p.page} value={p.page}>{`Page ${p.page} (${lignes.filter((l) => l.page === p.page).length})${p.close ? " · clôturée" : ""}`}</option>)}
+            </select>
+          </label>
           <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
             <ListFilter className="h-4 w-4 text-violet-700" aria-hidden="true" />Afficher
             <select className={`${saisie} w-64`} value={filtre} onChange={(e) => setFiltre(e.target.value)} data-testid="filtre-verdict">
-              <option value="">{`Toutes les lignes (${lignes.length})`}</option>
-              {Object.entries(VERDICTS).map(([cle, v]) => <option key={cle} value={cle}>{`${v.libelle} (${lignes.filter((l) => l.verdict === cle).length})`}</option>)}
+              <option value="">{`Toutes les lignes (${dePage.length})`}</option>
+              {Object.entries(VERDICTS).map(([cle, v]) => <option key={cle} value={cle}>{`${v.libelle} (${dePage.filter((l) => l.verdict === cle).length})`}</option>)}
             </select>
           </label>
+          </div>
+
+          <div className="boutons-distincts flex flex-wrap items-center gap-2">
+            <button type="button" className={`${bouton} border border-slate-300 bg-white text-[#0A1E3D]`} disabled={fige || modifie || !aVerrouiller.length} onClick={() => verrouiller(aVerrouiller, true)} data-testid="verrouiller"
+                    title={modifie ? "Enregistrez d'abord vos corrections" : "Verrouiller les lignes cochées"}><Lock className="h-4 w-4" aria-hidden="true" />Verrouiller ({aVerrouiller.length})</button>
+            <button type="button" className={`${bouton} border border-slate-300 bg-white text-orange-700`} disabled={fige || modifie || !aDeverrouiller.length} onClick={() => verrouiller(aDeverrouiller, false)} data-testid="deverrouiller"
+                    title={modifie ? "Enregistrez d'abord vos corrections" : "Déverrouiller les lignes cochées"}><LockOpen className="h-4 w-4" aria-hidden="true" />Déverrouiller ({aDeverrouiller.length})</button>
+            {doc.pages.filter((p) => !filtrePage || p.page === Number(filtrePage)).map((p) => {
+              const de = doc.lignes.filter((l) => l.page === p.page);
+              if (p.close) return <button key={p.page} type="button" className={`${bouton} border border-orange-400 bg-white text-orange-700`} disabled={fige || modifie} onClick={() => cloturer(p.page, false)}
+                                          title={`Clôturée le ${jour(p.close.le)} par ${p.close.par}`}><LockOpen className="h-4 w-4" aria-hidden="true" />Rouvrir La Page {p.page}</button>;
+              return de.length && de.every((l) => l.verrou) ? <button key={p.page} type="button" className={`${bouton} bg-emerald-600 text-white`} disabled={fige || modifie} onClick={() => cloturer(p.page, true)} data-testid={`cloturer-${p.page}`}><CheckCircle2 className="h-4 w-4" aria-hidden="true" />Clôturer La Page {p.page}</button> : null;
+            })}
+          </div>
 
           <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
             <table className="w-full min-w-[68rem] text-sm">
               <thead className="bg-slate-100 text-left">
                 <tr>
+                  <th className="w-10 p-2"><input type="checkbox" aria-label="Cocher toutes les lignes affichées" checked={selectionnables.length > 0 && selection.length === selectionnables.length}
+                                                   onChange={(e) => setCoches(e.target.checked ? selectionnables.map((l) => l.id) : [])} data-testid="tout-cocher" /></th>
                   <ThTri cle="page" tri={tri} onTri={basculer} droite>Page</ThTri>
                   <ThTri cle="patient" tri={tri} onTri={basculer}>Patient lu</ThTri>
                   <ThTri cle="numero" tri={tri} onTri={basculer} droite>ID patient / reçu</ThTri>
@@ -355,9 +424,15 @@ export default function PointageConsultationsAdmin() {
                   const v = VERDICTS[l.verdict];
                   const Icone = v?.icone;
                   const piece = natureDe(l);
+                  const close = pageClose(l.page);
+                  const gele = fige || !!l.verrou || close;   // lot 618 : ligne verrouillée ou page clôturée
                   return (
                     <tr key={l.id} // Lot 617 — la ligne en cours d'édition est entourée d'un cadre fin bleu nuit (en plus du fond de sélection).
                         className={`border-t border-slate-200 align-top ${actif === l.id ? "outline outline-2 -outline-offset-2 outline-[#0A1E3D]" : ""}`} onFocus={() => setActif(l.id)} onClick={() => setActif(l.id)} data-selected={actif === l.id ? "true" : undefined}>
+                      <td className="p-2" onClick={(e) => e.stopPropagation()}>
+                        {origineDe(l.id) && !close && <input type="checkbox" aria-label="Cocher la ligne" checked={coches.includes(l.id)}
+                                                            onChange={(e) => setCoches((c) => (e.target.checked ? [...c, l.id] : c.filter((x) => x !== l.id)))} />}
+                      </td>
                       <td className="whitespace-nowrap p-2 text-right tabular-nums">
                         {actif === l.id && v && <span className={`mr-1 inline-block align-middle ${v.couleur}`} title={v.libelle}><Icone className="h-4 w-4" aria-label={v.libelle} /></span>}
                         {l.page}
@@ -365,25 +440,25 @@ export default function PointageConsultationsAdmin() {
                       </td>
                       <td className="p-1">
                         <span className="flex items-center gap-1">
-                          <input className={saisie} value={l.patient} disabled={fige} aria-label="Patient lu" onChange={(e) => changer(l.id, "patient", e.target.value)}
-                                 onKeyDown={(e) => e.key === "Enter" && origineDe(l.id) && chercherNom(l)} />
-                          {(actif === l.id || differe(l)) && origineDe(l.id) && <button type="button" className="shrink-0 rounded p-1.5 text-[#1E90FF] hover:bg-sky-100 disabled:opacity-40" disabled={fige} title="Chercher ce nom dans le fichier Patient pour corriger le numéro" aria-label="Chercher le patient par son nom" onClick={() => chercherNom(l)}><UserSearch className="h-4 w-4" /></button>}
+                          <input className={saisie} value={l.patient} disabled={gele} aria-label="Patient lu" onChange={(e) => changer(l.id, "patient", e.target.value)}
+                                 onKeyDown={(e) => e.key === "Enter" && !gele && origineDe(l.id) && chercherNom(l)} />
+                          {!gele && (actif === l.id || differe(l)) && origineDe(l.id) && <button type="button" className="shrink-0 rounded p-1.5 text-[#1E90FF] hover:bg-sky-100 disabled:opacity-40" disabled={gele} title="Chercher ce nom dans le fichier Patient pour corriger le numéro" aria-label="Chercher le patient par son nom" onClick={() => chercherNom(l)}><UserSearch className="h-4 w-4" /></button>}
                         </span>
                         {l.patient_lu && l.patient_lu !== l.patient && <span className="mt-0.5 block text-xs text-slate-500">lu sur la page : {l.patient_lu}</span>}
                         {l.doute && <span className="mt-0.5 flex items-start gap-1 text-xs text-orange-700"><HelpCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{l.doute}</span>}
                       </td>
                       <td className="w-40 p-1">
                         <span className="flex items-center gap-1">
-                          <input className={`${saisie} text-right tabular-nums text-[#1E90FF]`} value={l.numero} disabled={fige} aria-label="Numéro de patient ou de reçu" onChange={(e) => changer(l.id, "numero", e.target.value)}
-                                 onKeyDown={(e) => e.key === "Enter" && origineDe(l.id) && appliquer(l, l.numero)} />
-                          {(actif === l.id || differe(l)) && origineDe(l.id) && <button type="button" className="shrink-0 rounded p-1.5 text-emerald-700 hover:bg-emerald-50 disabled:opacity-40" disabled={fige || !/^\d+$/.test(String(l.numero))} title="Chercher ce numéro dans le fichier Patient pour corriger l'identité (la ligne est enregistrée)" aria-label="Chercher le patient par son numéro" onClick={() => appliquer(l, l.numero)}><Search className="h-4 w-4" /></button>}
+                          <input className={`${saisie} text-right tabular-nums text-[#1E90FF]`} value={l.numero} disabled={gele} aria-label="Numéro de patient ou de reçu" onChange={(e) => changer(l.id, "numero", e.target.value)}
+                                 onKeyDown={(e) => e.key === "Enter" && !gele && origineDe(l.id) && appliquer(l, l.numero)} />
+                          {!gele && (actif === l.id || differe(l)) && origineDe(l.id) && <button type="button" className="shrink-0 rounded p-1.5 text-emerald-700 hover:bg-emerald-50 disabled:opacity-40" disabled={gele || !/^\d+$/.test(String(l.numero))} title="Chercher ce numéro dans le fichier Patient pour corriger l'identité (la ligne est enregistrée)" aria-label="Chercher le patient par son numéro" onClick={() => appliquer(l, l.numero)}><Search className="h-4 w-4" /></button>}
                         </span>
                       </td>
-                      <td className="w-28 p-1"><input className={`${saisie} text-right tabular-nums`} inputMode="numeric" value={l.montant ?? ""} disabled={fige} aria-label="Montant lu" onChange={(e) => changer(l.id, "montant", e.target.value)} /></td>
+                      <td className="w-28 p-1"><input className={`${saisie} text-right tabular-nums`} inputMode="numeric" value={l.montant ?? ""} disabled={gele} aria-label="Montant lu" onChange={(e) => changer(l.id, "montant", e.target.value)} /></td>
                       <td className="p-2">{l.patient_biolog}</td>
                       <td className="p-2">
                         {l.verdict === "plusieurs" ? (
-                          <select className={saisie} value="" disabled={fige || modifie} aria-label="Choisir le reçu" onChange={(e) => e.target.value && choisirRecu(l, e.target.value)}>
+                          <select className={saisie} value="" disabled={gele || modifie} aria-label="Choisir le reçu" onChange={(e) => e.target.value && choisirRecu(l, e.target.value)}>
                             <option value="">— Choisir —</option>
                             {l.recus.map((r) => <option key={r.reference} value={r.reference}>{`${r.reference} · ${NATURES[r.nature || "recu"].libelle} · ${jour(r.date)} · ${fr(r.montant)} F`}</option>)}
                           </select>
@@ -396,14 +471,18 @@ export default function PointageConsultationsAdmin() {
                         {v && <span className={`flex items-center gap-1 font-semibold ${v.couleur}`}><Icone className="h-4 w-4" aria-hidden="true" />{v.libelle}</span>}
                         {motif(l) && <span className="block text-xs text-orange-700">{motif(l)}</span>}
                       </td>
-                      <td className="p-1"><button type="button" className="rounded p-1.5 text-red-700 hover:bg-red-50 disabled:opacity-40" disabled={fige} title="Retirer la ligne" aria-label="Retirer la ligne" onClick={() => retirer(l.id)}><Trash2 className="h-4 w-4" aria-hidden="true" /></button></td>
+                      <td className="whitespace-nowrap p-1">
+                        {origineDe(l.id) && <button type="button" className={`rounded p-1.5 disabled:opacity-60 ${l.verrou ? "text-[#0A1E3D]" : "text-slate-400 hover:bg-slate-100"}`} disabled={fige || modifie || close}
+                                                   title={close ? "Page clôturée" : l.verrou ? "Verrouillée : cliquer pour déverrouiller" : "Cliquer pour verrouiller"} aria-label={l.verrou ? "Déverrouiller la ligne" : "Verrouiller la ligne"}
+                                                   onClick={() => verrouiller([l.id], !l.verrou)}>{l.verrou ? <Lock className="h-4 w-4" aria-hidden="true" /> : <LockOpen className="h-4 w-4" aria-hidden="true" />}</button>}
+                        <button type="button" className="rounded p-1.5 text-red-700 hover:bg-red-50 disabled:opacity-40" disabled={gele} title="Retirer la ligne" aria-label="Retirer la ligne" onClick={() => retirer(l.id)}><Trash2 className="h-4 w-4" aria-hidden="true" /></button></td>
                     </tr>
                   );
                 })}
               </tbody>
               <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-semibold">
                 <tr>
-                  <td className="p-2" colSpan={3}>{triees.length} ligne(s) · {triees.filter((l) => l.reference).length} pièce(s) retrouvée(s)</td>
+                  <td className="p-2" colSpan={4}>{triees.length} ligne(s) · {triees.filter((l) => l.reference).length} pièce(s) retrouvée(s)</td>
                   <td className="p-2 text-right tabular-nums">{fr(somme("montant"))}</td>
                   <td colSpan={3} />
                   <td className="p-2 text-right tabular-nums">{fr(somme("montant_recu"))}</td>
@@ -412,6 +491,7 @@ export default function PointageConsultationsAdmin() {
               </tfoot>
             </table>
           </div>
+          </>}
         </div>
       )}
     </div>

@@ -317,3 +317,46 @@ def test_recherche_du_patient_sur_la_ligne():
         # Page lue avant l'archivage : on efface sa référence.
         c.portal.call(db.pointage_consultations.update_one, {"id": ident}, {"$set": {"pages.0.photo": ""}})
         assert c.post(f"{base}/{ident}/pages/1/photo", files={"photo": ("p.jpg", photo.getvalue(), "image/jpeg")}).json()["pages"][0]["photo"].startswith("PH-")
+
+
+def test_verrouillage_et_cloture():
+    """Lot 618 — une ligne verrouillée ne change plus (saisie, retrait, relecture) ; page clôturée seulement si tout est verrouillé."""
+    async def lire_image(_b64):
+        return json.dumps({"date": "15/12/2026", "lignes": [{"patient": "Essai Un", "numero": "118001"}, {"patient": "Essai Deux", "numero": "118002"}]})
+
+    async def interroger(_client, sql, _auteur):
+        if "[Patient]" in sql:
+            return [["118001", "NOUVEAU", "Un"], ["118002", "NOUVEAU", "Deux"]]
+        return []
+
+    app, api = FastAPI(), APIRouter(prefix="/api")
+    setup_pointage_consultations_routes(db=AsyncMongoMockClient()["essai"], api=api, get_current_user=lambda: {"role": "admin", "email": "a@b.c"}, lire_image=lire_image, interroger=interroger)
+    app.include_router(api)
+    photo = io.BytesIO()
+    Image.new("RGB", (60, 40), "white").save(photo, "JPEG")
+    base = "/api/admin/pointage-consultations"
+    with TestClient(app) as c:
+        def attendre():
+            for _ in range(200):
+                d = c.get(f"{base}/{ident}").json()
+                if d["etat"] not in ("lecture", "recherche"):
+                    return d
+                time.sleep(0.05)
+        ident = c.post(base, files=[("photos", ("p.jpg", photo.getvalue(), "image/jpeg"))]).json()["id"]
+        un, deux = [l["id"] for l in attendre()["lignes"]]
+        assert c.put(f"{base}/{ident}/pages/1/cloture", json={"cloturer": True}).status_code == 409
+        assert c.put(f"{base}/{ident}/verrous", json={"ids": [un], "verrouiller": True}).json()["lignes"][0]["verrou"]["par"] == "a@b.c"
+        d = c.put(f"{base}/{ident}/lignes", json={"lignes": [{"id": deux, "page": 1, "patient": "ESSAI DEUX", "dossier": "118002"}]}).json()
+        assert [l["id"] for l in d["lignes"]] == [deux, un] and d["lignes"][1]["patient"] == "ESSAI UN"      # non retirée
+        assert c.post(f"{base}/{ident}/lignes/{un}/patient", json={"client": "cmc", "numero": "118002"}).status_code == 409
+        c.post(f"{base}/{ident}/rechercher", json={"client": "cmc"})
+        noms = {l["id"]: l["patient"] for l in attendre()["lignes"]}
+        assert noms == {un: "ESSAI UN", deux: "NOUVEAU DEUX"}                                                # la relecture l'ignore
+        c.put(f"{base}/{ident}/verrous", json={"ids": [deux], "verrouiller": True})
+        assert c.put(f"{base}/{ident}/pages/1/cloture", json={"cloturer": True}).json()["pages"][0]["close"]
+        assert c.put(f"{base}/{ident}/verrous", json={"ids": [un], "verrouiller": False}).status_code == 409
+        assert c.put(f"{base}/{ident}/pages/1", json={"date": "2026-12-16"}).status_code == 409
+        assert c.delete(f"{base}/{ident}").status_code == 409
+        assert "close" not in c.put(f"{base}/{ident}/pages/1/cloture", json={"cloturer": False}).json()["pages"][0]
+        actions = {m["action"] for m in c.get(f"{base}/{ident}/historique").json()["modifications"]}
+        assert {"Verrouillage", "Clôture de page", "Réouverture de page"} <= actions

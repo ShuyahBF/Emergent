@@ -79,7 +79,7 @@ def nouvelle_ligne(page: int, ordre: int, brut: Dict[str, Any]) -> Dict[str, Any
     return {"id": str(brut.get("id") or uuid.uuid4().hex[:12])[:40], "page": page, "ordre": ordre,
             "patient": _texte(brut.get("patient")).upper(), "dossier": n["dossier"], "reference_lue": n["reference_lue"],
             "montant": nombre(brut.get("montant")), "doute": _texte(brut.get("doute"), 200),
-            "verdict": "", "remarques": [], "patient_biolog": "", "recus": [], "reference": "", "montant_recu": None, "date_recu": ""}
+            "verdict": "", "remarques": [], "patient_biolog": "", "recus": [], "reference": "", "montant_recu": None, "date_recu": "", "nature": ""}
 
 
 def lire_reponse_ia(texte: str) -> Dict[str, Any]:
@@ -129,7 +129,7 @@ def depart_deduit(numeros: List[str]) -> str:
 
 
 # Diagnostic quand AUCUN reçu n'est retrouvé : quelques reçus récents, SANS nom, pour voir ce que contient la colonne Dossier.
-SQL_EXEMPLES_RECUS = "SELECT TOP 5 [Référence], [Matricule], [Date Vente] FROM [VenteClinique] WHERE [Caisse] = 'NTC' AND [Référence] LIKE 'R-%' ORDER BY [Référence] DESC"
+SQL_EXEMPLES_RECUS = "SELECT TOP 5 [Référence], [Matricule], [Date Vente] FROM [VenteClinique] WHERE [Référence] LIKE 'R-%' ORDER BY [Référence] DESC"
 
 
 # ------------------------------------------------------------------ requêtes (lecture seule)
@@ -150,29 +150,32 @@ def sql_patients(codes: List[str]) -> str:
     return f"SELECT [Numéro_Enreg], [Nom], [Prénoms] FROM [Patient] WHERE [Numéro_Enreg] IN ({_entiers(codes)})"
 
 
-_COLONNES_RECU = "[Référence], [Date Vente], [Dossier], [Montant], [PArtAssuré], [PArtAssureur], [Matricule]"
+_COLONNES_RECU = "[Référence], [Date Vente], [Dossier], [Montant], [PArtAssuré], [PArtAssureur], [Matricule], [Caisse]"
 _NON_SUPPRIME = "(Mag <> 'SUP' OR Mag IS NULL)"
-# Lot 608 — « Caisse » : NTC = reçu de caisse, FCT = facture d'hospitalisation (jamais retenue pour une consultation).
-_RECU_DE_CAISSE = "[Caisse] = 'NTC'"
+# Lot 609 — « Caisse » : NTC = reçu de caisse (référence « R-… »), FCT = facture d'hospitalisation (référence « numéro/année »).
+# Les deux sont cherchés et la nature est affichée ; les brouillons (autres références) restent écartés.
+_PIECES = "(([Caisse] = 'NTC' AND [Référence] LIKE 'R-%') OR ([Caisse] = 'FCT' AND [Référence] LIKE '%/%'))"
+NATURES = {"recu": "Reçu de caisse", "facture": "Facture d'hospitalisation"}
 
 
 def sql_recus_des_patients(codes: List[str]) -> str:
     """Lot 607 — le numéro écrit par les médecins est la colonne « Matricule » de VenteClinique (le n° du patient), un TEXTE :
     les numéros (chiffres seuls, contrôlés) sont mis entre apostrophes."""
     liste = ", ".join(f"'{int(v)}'" for v in codes if str(v).isdigit())
-    return f"SELECT {_COLONNES_RECU} FROM [VenteClinique] WHERE [Matricule] IN ({liste}) AND {_RECU_DE_CAISSE} AND [Référence] LIKE 'R-%' AND {_NON_SUPPRIME}"
+    return f"SELECT {_COLONNES_RECU} FROM [VenteClinique] WHERE [Matricule] IN ({liste}) AND {_PIECES} AND {_NON_SUPPRIME}"
 
 
 def sql_recus_par_reference(references: List[str]) -> str:
     liste = ", ".join(f"'{r}'" for r in references if re.fullmatch(r"R-\d{3,20}", r))
-    return f"SELECT {_COLONNES_RECU} FROM [VenteClinique] WHERE [Référence] IN ({liste}) AND {_RECU_DE_CAISSE} AND {_NON_SUPPRIME}"
+    return f"SELECT {_COLONNES_RECU} FROM [VenteClinique] WHERE [Référence] IN ({liste}) AND {_NON_SUPPRIME}"
 
 
 def recu_de(ligne: List[Any]) -> Dict[str, Any]:
-    c = list(ligne) + [""] * 7
+    c = list(ligne) + [""] * 8
     return {"reference": str(c[0] or "").strip(), "date": date_iso(c[1]), "dossier": str(c[2] or "").strip(),
             "montant": nombre(c[3]), "part_assure": nombre(c[4]), "part_assureur": nombre(c[5]),
-            "matricule": str(c[6] or "").strip()}
+            "matricule": str(c[6] or "").strip(),
+            "nature": "facture" if str(c[7] or "").strip().upper() == "FCT" else "recu"}
 
 
 # ------------------------------------------------------------------ rapprochement
@@ -198,11 +201,12 @@ def choisir(recu: Dict[str, Any], ligne: Dict[str, Any]) -> None:
     ligne["reference"] = recu["reference"]
     ligne["montant_recu"] = recu["montant"]
     ligne["date_recu"] = recu.get("date") or ""
+    ligne["nature"] = recu.get("nature") or "recu"
 
 
 def rapprocher(ligne: Dict[str, Any], recus: List[Dict[str, Any]], dossier_connu: bool, patient_biolog: str, date_page: str) -> Dict[str, Any]:
     """Verdict d'une ligne : « trouve », « a_verifier », « plusieurs », « sans_recu », « dossier_inconnu » ou « sans_numero »."""
-    ligne.update(patient_biolog=patient_biolog, recus=recus[:20], reference="", montant_recu=None, date_recu="", remarques=[])
+    ligne.update(patient_biolog=patient_biolog, recus=recus[:20], reference="", montant_recu=None, date_recu="", nature="", remarques=[])
     if ligne.get("reference_lue"):
         trouve = [r for r in recus if r["reference"] == ligne["reference_lue"]]
         if not trouve:
@@ -324,12 +328,20 @@ def construire_pdf(doc: Dict[str, Any], traite_le: str) -> bytes:
             return _fr_montant(l["montant_recu"])
         return f"{_fr_montant(l['montant'])} *" if l.get("montant") is not None else ""
 
-    donnees = [["Page", "Patient", "ID patient", "N° de reçu", "Date du reçu", "Montant"]]
+    def piece(l: Dict[str, Any]):
+        """Numéro de la pièce, puis sa nature (les factures d'hospitalisation ressortent en violet)."""
+        if not l.get("reference"):
+            return p("")
+        nature = l.get("nature") or "recu"
+        couleur = "#6D28D9" if nature == "facture" else "#047857"
+        return [p(l["reference"]), Paragraph(f'<font size="7" color="{couleur}">{escape(NATURES[nature])}</font>', cellule)]
+
+    donnees = [["Page", "Patient", "ID patient", "Reçu ou facture", "Date du reçu", "Montant"]]
     for l in lignes:
-        donnees.append([p(l["page"], droite), patient(l), p(l.get("dossier"), droite), p(l.get("reference")),
+        donnees.append([p(l["page"], droite), patient(l), p(l.get("dossier"), droite), piece(l),
                         p(_fr_date(l.get("date_recu", ""))), p(montant(l), droite)])
     total = sum((l["montant_recu"] if l.get("montant_recu") is not None else l.get("montant")) or 0 for l in lignes)
-    donnees.append([p(f"{len(lignes)} ligne(s) · {len(trouves)} reçu(s) retrouvé(s)"), "", "", "", "", p(_fr_montant(total), droite)])
+    donnees.append([p(f"{len(lignes)} ligne(s) · {len(trouves)} pièce(s) retrouvée(s)"), "", "", "", "", p(_fr_montant(total), droite)])
     table = Table(donnees, colWidths=[12 * mm, 150 * mm, 28 * mm, 36 * mm, 25 * mm, 26 * mm], repeatRows=1)
     table.setStyle(TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0E1F3D")),
@@ -342,5 +354,5 @@ def construire_pdf(doc: Dict[str, Any], traite_le: str) -> bytes:
         Paragraph(escape(f"Pointage des consultations — {doc.get('client', '')}"), base["Title"]),
         Paragraph(escape(f"Médecin : {medecins or 'non lu'} — Date(s) des pages : {dates or 'non lue'} — Traité le {traite_le} (heure du Burkina Faso)"), base["Normal"]),
         Spacer(1, 4 * mm), table, Spacer(1, 2 * mm),
-        Paragraph("* montant écrit sur la page de pointage, sans reçu retrouvé. Le total additionne la colonne « Montant ».", cellule)])
+        Paragraph("* montant écrit sur la page de pointage, sans reçu ni facture retrouvé. Le total additionne la colonne « Montant ».", cellule)])
     return sortie.getvalue()

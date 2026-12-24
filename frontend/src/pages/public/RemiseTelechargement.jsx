@@ -155,7 +155,7 @@ export default function RemiseTelechargement() {
                 <tr key={f.id} className="border-t border-slate-100">
                   <td className="break-all p-2">{f.nom}<span className="block break-all font-mono text-[10px] text-slate-400">SHA-256 : {f.sha256}</span></td>
                   <td className="p-2">{f.table}</td>
-                  <td className="p-2 text-right tabular-nums">{Number(f.nb_lignes || 0).toLocaleString("fr-FR")}</td>
+                  <td className="p-2 text-right tabular-nums">{f.nature === "structure" ? "structure seule" : Number(f.nb_lignes || 0).toLocaleString("fr-FR")}</td>
                   <td className="p-2 text-right tabular-nums">{f.taille_lisible}</td>
                   <td className="p-2">
                     <button type="button" onClick={() => telecharger(f)} title={`Télécharger ${f.nom}`} aria-label={`Télécharger ${f.nom}`} className="rounded-full bg-[#1E90FF] p-2.5 text-white"><Download className="h-4 w-4" aria-hidden="true" /></button>

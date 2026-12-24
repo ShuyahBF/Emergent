@@ -499,4 +499,6 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   (`backend/loois_schemas`, `charger_schema`) avec leurs colonnes, et tous les clients connus (clés Loois, synchro). Les données restent celles des tables remontées ; « Demander la synchronisation » ajoute la table à la liste
   du CLIENT (surcharge `loois_synchro_config`, 60 tables au plus ; le client ne suit alors plus la liste commune). Schéma d'Aizenta désormais COMPLET (549 tables, `schemas/aizenta/structure.json` de la branche `main` de Loois) :
   après une nouvelle publication par l'Explorateur, relancer `python backend/outils/maj_schemas_loois.py <dépôt loois>`.
+- Lot 598 (24/12/2026, propriétaire : « que cela soit possible pour au moins avoir la structure ») : bouton « Exporter la structure » à côté de « Créer les fichiers » (colonnes cochées : type, taille, décimales, sensible ;
+  Excel et / ou JSON), possible sans aucune ligne remontée. Fichier conservé et partageable comme les autres (`nature = "structure"`), route `POST /admin/remise-donnees/structure`.
 

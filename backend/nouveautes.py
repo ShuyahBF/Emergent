@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "598", "date": "2026-12-24",
+        "titre": "🧱 Remise des données : exporter la structure",
+        "description": "Bouton « Exporter la structure » (Excel et/ou JSON), même quand la table n'a encore aucune ligne remontée.",
+        "rubrique": "📦 Remise des données (Aizenta, Biolog, e-Kol)",
+    },
+    {
         "lot": "597", "date": "2026-12-23",
         "titre": "🗂️ Remise des données : toutes les tables du schéma",
         "description": "La liste des tables et leurs colonnes viennent de l'Explorateur de schéma de Loois ; une table pas encore remontée se demande d'un clic.",

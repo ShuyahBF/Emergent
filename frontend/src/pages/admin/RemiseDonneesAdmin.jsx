@@ -90,7 +90,7 @@ export default function RemiseDonneesAdmin() {
         <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#0A1E3D] text-white"><Package className="h-5 w-5" aria-hidden="true" /></span>
         <div>
           <h1 className="text-xl font-bold text-[#0A1E3D]">Remise Des Données</h1>
-          <p className="text-sm text-slate-600">Exporter les données d'un client Aizenta, Biolog ou e-Kol, les conserver, les partager par lien sécurisé. Seules les données sortent, jamais la structure de la base.</p>
+          <p className="text-sm text-slate-600">Exporter les données d'un client Aizenta, Biolog ou e-Kol, les conserver, les partager par lien sécurisé. La structure d'une table ne sort que sur demande (« Exporter la structure »).</p>
         </div>
       </div>
       <div role="tablist" className="flex flex-wrap gap-1 border-b border-slate-200">
@@ -174,6 +174,20 @@ function Exporter({ surCree }) {
   };
   const actualiser = async () => { await charger(true); if (table) await chargerColonnes(table, true); };
   const basculer = (cle) => setCoches((s) => { const n = new Set(s); if (n.has(cle)) n.delete(cle); else n.add(cle); return n; });
+
+  // Structure seule (colonnes, types, tailles) : possible même sans aucune ligne remontée
+  const exporterStructure = async () => {
+    const choix = Object.keys(formats).filter((k) => formats[k]);
+    if (!coches.size || !choix.length) { toast.error("Cochez au moins une colonne et un format."); return; }
+    setOccupe(true);
+    const attente = toast.loading("Export de la structure en cours…");
+    try {
+      const { data } = await apiClient.post(`${API}/structure`, { plateforme, site, table, colonnes: cols.filter((c) => coches.has(c.cle)).map((c) => c.cle), formats: choix });
+      toast.success(`${data.fichiers.length} fichier(s) de structure créé(s) et conservé(s)`, { id: attente });
+      surCree();
+    } catch (e) { toast.error(erreurDe(e, "Export de la structure impossible"), { id: attente }); }
+    setOccupe(false);
+  };
 
   const lancer = async (forcer = false) => {
     const choix = Object.keys(formats).filter((k) => formats[k]);
@@ -267,8 +281,12 @@ function Exporter({ surCree }) {
                 <input type="checkbox" checked={!!formats[f.code]} onChange={(e) => setFormats((x) => ({ ...x, [f.code]: e.target.checked }))} />{f.libelle}
               </label>
             ))}
-            <Bouton plein icone={Save} disabled={occupe || !coches.size || !etat?.lignes} onClick={() => lancer()} testid="remise-creer">Créer les fichiers</Bouton>
+            <div className="boutons-distincts flex flex-wrap items-center gap-2">
+              <Bouton plein icone={Save} disabled={occupe || !coches.size || !etat?.lignes} onClick={() => lancer()} testid="remise-creer">Créer les fichiers</Bouton>
+              <Bouton icone={Table2} disabled={occupe || !coches.size} onClick={exporterStructure} testid="remise-structure">Exporter la structure</Bouton>
+            </div>
           </div>
+          {!etat?.lignes && <p className="text-xs text-amber-800">« Créer les fichiers » est grisé : aucune ligne de cette table n'est encore remontée. « Exporter la structure » reste disponible.</p>}
         </div>
       )}
     </div>
@@ -352,7 +370,7 @@ function Fichiers({ surPartage }) {
                 <td className="p-2 font-semibold text-[#0A1E3D]">{f.plateforme}</td><td className="p-2">{f.client_nom || f.site}</td><td className="p-2">{f.table}</td>
                 <td className="p-2"><span className="inline-flex items-center gap-1">{f.format === "xlsx" ? <FileSpreadsheet className="h-4 w-4 text-emerald-600" aria-hidden="true" /> : <FileJson className="h-4 w-4 text-sky-600" aria-hidden="true" />}{f.format.toUpperCase()}</span></td>
                 <td className="break-all p-2" title={f.sha256 ? `Empreinte SHA-256 : ${f.sha256}` : ""}>{f.nom}</td>
-                <td className="p-2 text-right tabular-nums">{nb(f.nb_lignes)}</td><td className="p-2 text-right tabular-nums">{(f.colonnes || []).length}</td>
+                <td className="p-2 text-right tabular-nums">{f.nature === "structure" ? <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] text-violet-800">structure</span> : nb(f.nb_lignes)}</td><td className="p-2 text-right tabular-nums">{(f.colonnes || []).length}</td>
                 <td className="p-2 text-right tabular-nums">{f.taille_lisible}</td><td className="whitespace-nowrap p-2">{dateHeure(f.cree_le)}</td>
                 <td className="whitespace-nowrap p-2">{f.nb_partages ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">le {jour(f.partage_le)}{f.nb_partages > 1 ? ` (×${f.nb_partages})` : ""}</span> : <span className="text-xs text-slate-500">jamais</span>}</td>
                 <td className="whitespace-nowrap p-2">

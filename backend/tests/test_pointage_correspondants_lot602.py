@@ -123,6 +123,12 @@ def test_parcours_whatsapp_puis_lien(tmp_path):
         vus = {l["evenement"] for l in j["lignes"]}
         assert {"lien_envoye", "lien_ouvert", "code_refuse_numero_non_autorise", "code_envoye", "code_refuse", "connexion", "photos_lien",
                 "photos_whatsapp", "pdf_envoye", "pdf_telecharge"} <= vus, vus
+        # Lot 613 — refaire : relecture chez le client puis renvoi du PDF au même numéro, sans photo.
+        avant = len(documents)
+        refaire = f"/api/admin/pointage-consultations/{liste[0]['id']}/refaire"
+        assert c.post(refaire).json() == {"etat": "recherche", "renvoi": True}
+        attendre(lambda: len(documents) > avant)
+        assert documents[-1][0] == "+22670112233"
         # Blocage du numéro : session fermée, photos WhatsApp ignorées, message non envoyé ; puis déblocage.
         assert c.post("/api/admin/correspondants-pointages-blocages", json={"nature": "numero", "valeur": "22670112233"}).status_code == 200
         assert c.get(f"{base}/envois", headers=h).status_code == 401 and recevoir("22670112233") is False
@@ -131,6 +137,11 @@ def test_parcours_whatsapp_puis_lien(tmp_path):
         assert c.delete(f"/api/admin/correspondants-pointages-blocages/{bid}").status_code == 200
         # Révocation : le lien ne marche plus, les photos WhatsApp ne sont plus prises.
         assert c.post(f"/api/admin/correspondants-pointages/{a['id']}/revoquer").status_code == 200
+        # Lot 613 — accès révoqué : la relecture se fait mais rien n'est renvoyé.
+        avant = len(documents)
+        assert c.post(refaire).status_code == 200
+        attendre(lambda: "plus autorisé" in c.get(f"/api/admin/pointage-consultations/{liste[0]['id']}").json().get("erreur", ""))
+        assert len(documents) == avant
         assert c.get(base).status_code == 410 and recevoir("22670112233") is False
 
 

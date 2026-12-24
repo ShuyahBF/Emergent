@@ -6,7 +6,7 @@
   API : /admin/pointage-consultations (backend/routes/pointage_consultations.py).
 */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, BedDouble, CheckCircle2, Download, FileImage, FileText, HelpCircle, ListFilter, Plus, ReceiptText, RefreshCw, Save, Search, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, BedDouble, CheckCircle2, Download, FileImage, FileText, HelpCircle, ListFilter, Plus, ReceiptText, RefreshCw, Save, Search, Trash2, XCircle, Send } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import ThTri from "@/components/ThTri";
@@ -187,6 +187,17 @@ export default function PointageConsultationsAdmin() {
     } catch (e) { toast.error(erreurDe(e, "PDF impossible"), { id: t }); }
   };
 
+  // Lot 613 — relit les reçus, refait le PDF et le renvoie à l'expéditeur (la photo n'est plus nécessaire).
+  const refaire = async () => {
+    if (!window.confirm(`Relire les reçus, puis renvoyer le nouveau PDF par WhatsApp au +${doc.numero} ?`)) return;
+    const t = toast.loading("Relecture en cours…");
+    try {
+      await apiClient.post(`${API}/${doc.id}/refaire`);
+      toast.success("Relecture lancée : le PDF partira à la fin", { id: t });
+      ouvrir(doc.id);
+    } catch (e) { toast.error(erreurDe(e, "Impossible de refaire le PDF"), { id: t }); }
+  };
+
   const exporter = () => {
     const cellule = (v) => {
       const t = String(v ?? "");
@@ -278,6 +289,7 @@ export default function PointageConsultationsAdmin() {
               <button type="button" className={`${bouton} border border-slate-300 bg-white`} disabled={fige} onClick={ajouter}><Plus className="h-4 w-4" aria-hidden="true" />Ajouter Une Ligne</button>
               <button type="button" className={`${bouton} border border-slate-300 bg-white`} disabled={!lignes.length} onClick={exporter}><Download className="h-4 w-4" aria-hidden="true" />Exporter (CSV)</button>
               <button type="button" className={`${bouton} border border-slate-300 bg-white`} disabled={fige || modifie || !lignes.length} onClick={ouvrirPdf}><FileText className="h-4 w-4" aria-hidden="true" />PDF</button>
+              {doc.numero && doc.client && <button type="button" className={`${bouton} border border-emerald-600 bg-white text-emerald-700`} disabled={fige || modifie || !lignes.length} onClick={refaire} data-testid="refaire"><Send className="h-4 w-4" aria-hidden="true" />Refaire Et Renvoyer</button>}
               <button type="button" className={`${bouton} border border-red-300 bg-white text-red-700`} disabled={fige} onClick={supprimer}><Trash2 className="h-4 w-4" aria-hidden="true" />Supprimer</button>
             </div>
             {modifie && <span className="text-sm font-semibold text-orange-700">Modifié, non enregistré</span>}

@@ -259,6 +259,29 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         if not await _envoyer_pdf(doc):
             await _prevenir(doc, f"{bilan} Le PDF n'a pas pu être envoyé : ouvrez votre lien d'accès pour le télécharger.")
 
+    # ---- Lot 613 : refaire le PDF d'un envoi déjà reçu (les lignes transcrites suffisent, la photo n'est plus nécessaire) ----
+    async def _refaire(ident: str, auteur: str) -> None:
+        """Relit les reçus chez le client, puis renvoie le PDF à l'expéditeur. Relecture en échec : rien n'est envoyé."""
+        doc = await envois.find_one({"id": ident}, {"_id": 0})
+        await INTERNE_POINTAGES["recherche"](ident, doc["client"], f"Pointages {auteur}"[:120])
+        doc = await envois.find_one({"id": ident}, {"_id": 0})
+        numero = doc.get("numero") or ""
+        if doc.get("erreur") or not numero:
+            return
+        # L'expéditeur doit être ENCORE autorisé pour ce client, et non bloqué
+        if not any(a["client"] == doc["client"] for a in await _acces_du_numero(numero)) or R.bloque("", numero, await _liste_blocages()):
+            await envois.update_one({"id": ident}, {"$set": {"erreur": "PDF refait mais non renvoyé : ce numéro n'est plus autorisé."}})
+            return
+        from routes.liluvine_send_webhook import fenetre_ouverte
+        corrige = f"Le tableau de votre pointage {doc['client']} a été corrigé."
+        # Comme au premier envoi : hors de la fenêtre de 24 h, WhatsApp peut refuser le document, on prévient donc par le modèle.
+        if not await fenetre_ouverte(db, numero, _maintenant()):
+            await _prevenir(doc, f"{corrige} Ouvrez votre lien d'accès pour télécharger le nouveau PDF.")
+        if not await _envoyer_pdf(doc):
+            await _prevenir(doc, f"{corrige} Le PDF n'a pas pu être envoyé : ouvrez votre lien d'accès pour le télécharger.")
+
+    INTERNE_WA["refaire"] = _refaire
+
     # ------------------------------------------------------------------------------------------------ photos reçues sur WhatsApp
     async def _vider(numero: str, delai: float) -> None:
         await asyncio.sleep(delai)
@@ -672,6 +695,21 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         if not doc:
             raise HTTPException(status_code=404, detail="Document indisponible")
         return _pdf(doc)
+
+    @api.post("/admin/pointage-consultations/{ident}/refaire", tags=["Pointages des consultations"])
+    async def refaire_pdf(ident: str, user: dict = Depends(_admin)):
+        doc = await envois.find_one({"id": ident}, {"_id": 0})
+        if not doc:
+            raise HTTPException(status_code=404, detail="Lecture introuvable")
+        if not doc.get("client") or not doc.get("lignes"):
+            raise HTTPException(status_code=422, detail="Cette lecture n'a jamais été recherchée chez un client : ouvrez-la et choisissez le client.")
+        # Mise en « recherche » en une seule opération : deux clics ne lancent pas deux travaux
+        pris = await envois.update_one({"id": ident, "etat": {"$nin": ["lecture", "recherche"]}},
+                                       {"$set": {"etat": "recherche", "erreur": "", "travail_le": _maintenant().isoformat(), "avancement": 50, "etape": "Relecture des reçus"}})
+        if not pris.modified_count:
+            raise HTTPException(status_code=409, detail="Un traitement est déjà en cours sur cette lecture.")
+        INTERNE_POINTAGES["lancer"](_refaire(ident, user.get("email") or user.get("id") or ""))
+        return {"etat": "recherche", "renvoi": bool(doc.get("numero"))}
 
     @api.get("/admin/pointage-consultations/{ident}/pdf", tags=["Pointages des consultations"])
     async def pdf_admin(ident: str, _: dict = Depends(_admin)):

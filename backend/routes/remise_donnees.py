@@ -123,6 +123,7 @@ def setup_remise_donnees_routes(*, db, api, get_current_user, wa_send_text=None,
     fichiers, morceaux, partages = db.remise_fichiers, db.remise_morceaux, db.remise_partages
     messages, codes, sessions = db.remise_messages, db.remise_codes, db.remise_sessions
     journal, blocages = db.remise_journal, db.remise_blocages
+    selections = db.remise_selections               # colonnes du dernier export, par plateforme / client / table
 
     if envoyer_code is None:
         from routes.ressaisie_recus import _envoyer_code_whatsapp
@@ -337,6 +338,11 @@ def setup_remise_donnees_routes(*, db, api, get_current_user, wa_send_text=None,
                      fichier=fid, taille=fiche["taille"], format=fmt)
         return _publique(fiche)
 
+    async def _memoriser(plateforme: str, site: str, table: str, colonnes: List[str], user: dict) -> None:
+        """Lot 599 — retient les colonnes exportées, pour les recocher à la prochaine sélection de la même table."""
+        cle = {"plateforme": plateforme, "site": site, "table": normaliser(table)}
+        await selections.update_one(cle, {"$set": {**cle, "colonnes": colonnes, "le": _iso(), "par": _qui(user)}}, upsert=True)
+
     # -------------------------------------------------------------------------------------------------------------------
     # A. ADMINISTRATION
     # -------------------------------------------------------------------------------------------------------------------
@@ -399,9 +405,14 @@ def setup_remise_donnees_routes(*, db, api, get_current_user, wa_send_text=None,
     @api.get("/admin/remise-donnees/colonnes", tags=["Remise des données"])
     async def colonnes(plateforme: str, site: str, table: str, user: dict = Depends(admin)):
         ref = _reference(plateforme, table)
-        fiche, config = await asyncio.gather(_synchronisee(plateforme, site, ref["nom"]), _config(plateforme, site))
+        fiche, config, choix = await asyncio.gather(
+            _synchronisee(plateforme, site, ref["nom"]), _config(plateforme, site),
+            selections.find_one({"plateforme": plateforme, "site": site, "table": normaliser(ref["nom"])}, {"_id": 0}))
         demandee = bool(config.get("actif")) and any(normaliser(t.get("nom") or "") == normaliser(ref["nom"]) for t in config.get("tables") or [])
-        return {"colonnes": await _colonnes_table(plateforme, site, ref, fiche), "lignes": int((fiche or {}).get("nb_documents") or 0),
+        disponibles = await _colonnes_table(plateforme, site, ref, fiche)
+        return {"colonnes": disponibles, "lignes": int((fiche or {}).get("nb_documents") or 0),
+                "memorisees": R.colonnes_valides((choix or {}).get("colonnes"), [c["cle"] for c in disponibles]),
+                "memorisees_le": (choix or {}).get("le") or "",
                 "synchro_le": (fiche or {}).get("derniere_synchro") or "", "demandee": demandee}
 
     @api.post("/admin/remise-donnees/synchro", tags=["Remise des données"])
@@ -470,6 +481,7 @@ def setup_remise_donnees_routes(*, db, api, get_current_user, wa_send_text=None,
                     raise HTTPException(status_code=413, detail="Fichier trop volumineux : choisissez moins de colonnes")
                 crees.append(await _conserver(d.plateforme, d.site, client_nom, table, fmt, choisies, octets, len(lignes),
                                               LIBELLES_PLATEFORMES[d.plateforme], table, user))
+            await _memoriser(d.plateforme, d.site, table, choisies, user)
         return {"fichiers": crees}
 
     @api.post("/admin/remise-donnees/structure", tags=["Remise des données"])
@@ -494,6 +506,7 @@ def setup_remise_donnees_routes(*, db, api, get_current_user, wa_send_text=None,
             octets = await asyncio.to_thread(construire, R.ENTETES_STRUCTURE, lignes)
             crees.append(await _conserver(d.plateforme, site, noms.get(site) or site, table, fmt, choisies, octets, 0,
                                           LIBELLES_PLATEFORMES[d.plateforme], f"{table}_structure", user, nature="structure"))
+        await _memoriser(d.plateforme, site, table, choisies, user)
         return {"fichiers": crees}
 
     @api.get("/admin/remise-donnees/exports", tags=["Remise des données"])

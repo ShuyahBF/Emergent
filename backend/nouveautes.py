@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "599", "date": "2026-12-24",
+        "titre": "☑️ Remise des données : colonnes mémorisées",
+        "description": "Les colonnes exportées sont recochées à la prochaine sélection de la même plateforme, du même client et de la même table.",
+        "rubrique": "📦 Remise des données (Aizenta, Biolog, e-Kol)",
+    },
+    {
         "lot": "598", "date": "2026-12-24",
         "titre": "🧱 Remise des données : exporter la structure",
         "description": "Bouton « Exporter la structure » (Excel et/ou JSON), même quand la table n'a encore aucune ligne remontée.",

@@ -174,3 +174,53 @@ def test_numero_ecrit_est_le_matricule():
     r = P.rapprocher(ligne, [facture], True, "ESSAI FICTIF", "")
     assert (r["reference"], r["nature"], r["verdict"]) == ("0001/2026", "facture", "trouve")
     assert P.construire_pdf({"client": "CMC", "lignes": [r], "pages": []}, "").startswith(b"%PDF")
+
+
+def test_pdf_par_client_et_periode():
+    """Lot 611 — plusieurs envois relus dans VenteClinique puis réunis ; photo renvoyée comptée une seule fois ; période respectée."""
+    lecture = {"v": json.dumps({"medecin": "Dr Essai", "date": "15/12/2026", "lignes": [{"patient": "Essai Fictif", "numero": "118000", "montant": 5000}]})}
+    sqls = []
+
+    async def lire_image(_b64):
+        return lecture["v"]
+
+    async def interroger(_client, sql, _auteur):
+        sqls.append(sql)
+        if "[Patient]" in sql:
+            return [["118000", "ESSAI", "Fictif"]]
+        if "[DOSSIER EXAMEN]" in sql:
+            return []
+        return [["R-202600001", "20261215090000000", "", "5000", "5000", "0", "118000", "NTC"]] if "[Matricule] IN" in sql else []
+
+    db = AsyncMongoMockClient()["essai"]
+    app, api = FastAPI(), APIRouter(prefix="/api")
+    setup_pointage_consultations_routes(db=db, api=api, get_current_user=lambda: {"role": "admin", "email": "a@b.c"}, lire_image=lire_image, interroger=interroger)
+    app.include_router(api)
+    photo = io.BytesIO()
+    Image.new("RGB", (60, 40), "white").save(photo, "JPEG")
+    base = "/api/admin/pointage-consultations"
+    with TestClient(app) as c:
+        def attendre(url):
+            for _ in range(200):
+                d = c.get(url).json()
+                if d["etat"] not in ("lecture", "recherche"):
+                    return d
+                time.sleep(0.05)
+            raise AssertionError("travail jamais fini")
+
+        for _ in range(2):                              # la même page envoyée deux fois
+            ident = c.post(base, files=[("photos", ("p.jpg", photo.getvalue(), "image/jpeg"))]).json()["id"]
+            attendre(f"{base}/{ident}")
+            c.post(f"{base}/{ident}/rechercher", json={"client": "cmc"})
+            attendre(f"{base}/{ident}")
+        sqls.clear()
+        corps = {"client": "cmc", "du": "2026-12-01", "au": "2026-12-31"}
+        g = c.post("/api/admin/pointage-globaux", json=corps).json()
+        assert g["lectures"] == 2
+        g = attendre(f"/api/admin/pointage-globaux/{g['id']}")
+        assert g["etat"] == "pret" and g["bilan"] == "1 ligne(s), 1 pièce(s) retrouvée(s), 1 doublon(s) écarté(s)"
+        assert any("[Matricule] IN" in s for s in sqls)          # relu chez le client, pas repris de la mémoire
+        r = c.get(f"/api/admin/pointage-globaux/{g['id']}/pdf")
+        assert r.content.startswith(b"%PDF") and "pointages-CMC-2026-12-01-au-2026-12-31.pdf" in r.headers["content-disposition"]
+        assert c.post("/api/admin/pointage-globaux", json={**corps, "du": "2027-01-01", "au": "2027-01-31"}).status_code == 404
+        assert c.post("/api/admin/pointage-globaux", json={**corps, "au": "2026-11-01"}).status_code == 422

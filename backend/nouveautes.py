@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "611", "date": "2026-12-24",
+        "titre": "🗂️ Pointages : un seul PDF par client et par période",
+        "description": "Tous les envois de la période sont relus dans VenteClinique puis réunis en un PDF ; une photo renvoyée n'est comptée qu'une fois.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "610", "date": "2026-12-24",
         "titre": "🔋 ShuMaint : batterie et mesures de maintenance par client",
         "description": "Rattachez une machine à un client : ses mesures (batterie avec graphiques, disques, opérations) sont transmises et gardées.",

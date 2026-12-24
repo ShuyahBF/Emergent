@@ -129,7 +129,7 @@ def depart_deduit(numeros: List[str]) -> str:
 
 
 # Diagnostic quand AUCUN reçu n'est retrouvé : quelques reçus récents, SANS nom, pour voir ce que contient la colonne Dossier.
-SQL_EXEMPLES_RECUS = "SELECT TOP 5 [Référence], [Matricule], [Date Vente] FROM [VenteClinique] WHERE [Référence] LIKE 'R-%' ORDER BY [Référence] DESC"
+SQL_EXEMPLES_RECUS = "SELECT TOP 5 [Référence], [Matricule], [Date Vente] FROM [VenteClinique] WHERE [Caisse] = 'NTC' AND [Référence] LIKE 'R-%' ORDER BY [Référence] DESC"
 
 
 # ------------------------------------------------------------------ requêtes (lecture seule)
@@ -152,18 +152,20 @@ def sql_patients(codes: List[str]) -> str:
 
 _COLONNES_RECU = "[Référence], [Date Vente], [Dossier], [Montant], [PArtAssuré], [PArtAssureur], [Matricule]"
 _NON_SUPPRIME = "(Mag <> 'SUP' OR Mag IS NULL)"
+# Lot 608 — « Caisse » : NTC = reçu de caisse, FCT = facture d'hospitalisation (jamais retenue pour une consultation).
+_RECU_DE_CAISSE = "[Caisse] = 'NTC'"
 
 
 def sql_recus_des_patients(codes: List[str]) -> str:
     """Lot 607 — le numéro écrit par les médecins est la colonne « Matricule » de VenteClinique (le n° du patient), un TEXTE :
     les numéros (chiffres seuls, contrôlés) sont mis entre apostrophes."""
     liste = ", ".join(f"'{int(v)}'" for v in codes if str(v).isdigit())
-    return f"SELECT {_COLONNES_RECU} FROM [VenteClinique] WHERE [Matricule] IN ({liste}) AND [Référence] LIKE 'R-%' AND {_NON_SUPPRIME}"
+    return f"SELECT {_COLONNES_RECU} FROM [VenteClinique] WHERE [Matricule] IN ({liste}) AND {_RECU_DE_CAISSE} AND [Référence] LIKE 'R-%' AND {_NON_SUPPRIME}"
 
 
 def sql_recus_par_reference(references: List[str]) -> str:
     liste = ", ".join(f"'{r}'" for r in references if re.fullmatch(r"R-\d{3,20}", r))
-    return f"SELECT {_COLONNES_RECU} FROM [VenteClinique] WHERE [Référence] IN ({liste}) AND {_NON_SUPPRIME}"
+    return f"SELECT {_COLONNES_RECU} FROM [VenteClinique] WHERE [Référence] IN ({liste}) AND {_RECU_DE_CAISSE} AND {_NON_SUPPRIME}"
 
 
 def recu_de(ligne: List[Any]) -> Dict[str, Any]:

@@ -3,7 +3,7 @@
   corriger la date ou le médecin d'une page, et relire l'historique de toutes les modifications.
 */
 import React, { useEffect, useState } from "react";
-import { History, Image as ImageIcon, Paperclip, Save, UserCheck, X, ZoomIn, ZoomOut } from "lucide-react";
+import { History, Image as ImageIcon, Lock, Paperclip, Save, UserCheck, X, ZoomIn, ZoomOut } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import { useTri } from "@/lib/tri";
@@ -64,6 +64,25 @@ export function PhotosPointage({ envoi, page, onClose }) {
   );
 }
 
+/** Bouton « Joindre La Photo » d'une page lue avant l'archivage (en-tête de page et onglet « Photo/Image »). */
+function JoindrePhoto({ envoi, page, onEnregistre }) {
+  const joindre = async (fichier) => {
+    if (!fichier) return;
+    const corps = new FormData();
+    corps.append("photo", fichier);
+    const t = toast.loading("Envoi de la photo en cours…");
+    try {
+      const { data } = await apiClient.post(`${API}/${envoi}/pages/${page}/photo`, corps, { headers: { "Content-Type": "multipart/form-data" } });
+      onEnregistre(data);
+      toast.success("Photo jointe et numérotée", { id: t });
+    } catch (e) { toast.error(erreurDe(e, "Envoi impossible"), { id: t }); }
+  };
+  return (
+    <label className={`${bouton} cursor-pointer border border-violet-400 bg-white text-violet-700`}><Paperclip className="h-4 w-4" aria-hidden="true" />Joindre La Photo
+      <input type="file" accept="image/*" className="sr-only" onChange={(e) => { joindre(e.target.files?.[0]); e.target.value = ""; }} /></label>
+  );
+}
+
 /** En-tête d'une page : date et médecin modifiables (bouton actif seulement après un changement), et sa photo. */
 export function PageEntete({ doc, page, nbLignes, fige, onVoir, onEnregistre }) {
   const [date, setDate] = useState(page.date || "");
@@ -80,27 +99,15 @@ export function PageEntete({ doc, page, nbLignes, fige, onVoir, onEnregistre }) 
     } catch (e) { toast.error(erreurDe(e, "Enregistrement impossible"), { id: t }); }
   };
 
-  const joindre = async (fichier) => {
-    if (!fichier) return;
-    const corps = new FormData();
-    corps.append("photo", fichier);
-    const t = toast.loading("Envoi de la photo en cours…");
-    try {
-      const { data } = await apiClient.post(`${API}/${doc.id}/pages/${page.page}/photo`, corps, { headers: { "Content-Type": "multipart/form-data" } });
-      onEnregistre(data);
-      toast.success("Photo jointe et numérotée", { id: t });
-    } catch (e) { toast.error(erreurDe(e, "Envoi impossible"), { id: t }); }
-  };
-
   return (
     <div className="flex flex-wrap items-end gap-2 text-sm" data-testid={`page-${page.page}`}>
       <b className="pb-1.5">Page {page.page}</b>
+      {page.close && <span className="inline-flex items-center gap-1 pb-1.5 font-semibold text-emerald-700"><Lock className="h-4 w-4" aria-hidden="true" />Clôturée</span>}
       <label><span className="block text-xs font-semibold text-slate-700">Médecin</span><input className={`${saisie} w-56`} value={medecin} disabled={fige} onChange={(e) => setMedecin(e.target.value.toUpperCase())} /></label>
       <label><span className="block text-xs font-semibold text-slate-700">Date de la page</span><input type="date" className={saisie} value={date} disabled={fige} onChange={(e) => setDate(e.target.value)} /></label>
       <button type="button" className={`${bouton} bg-[#1E90FF] text-white`} disabled={fige || !change} onClick={enregistrer}><Save className="h-4 w-4" aria-hidden="true" />Enregistrer La Page</button>
       {page.photo && <button type="button" className={`${bouton} border border-slate-300 bg-white`} onClick={() => onVoir(page.page)}><ImageIcon className="h-4 w-4 text-violet-700" aria-hidden="true" />{page.photo}</button>}
-      {!page.photo && !fige && <label className={`${bouton} cursor-pointer border border-violet-400 bg-white text-violet-700`}><Paperclip className="h-4 w-4" aria-hidden="true" />Joindre La Photo
-        <input type="file" accept="image/*" className="sr-only" onChange={(e) => { joindre(e.target.files?.[0]); e.target.value = ""; }} /></label>}
+      {!page.photo && !fige && <JoindrePhoto envoi={doc.id} page={page.page} onEnregistre={onEnregistre} />}
       <span className="pb-1.5 text-slate-600">{nbLignes} ligne(s){page.total_ecrit ? <span className="text-orange-700"> · total écrit sur la page : {Number(page.total_ecrit).toLocaleString("fr-FR")}</span> : null}</span>
       {change && <span className="pb-1.5 font-semibold text-orange-700">Modifié, non enregistré</span>}
     </div>
@@ -149,27 +156,33 @@ export function HistoriquePointage({ envoi, onClose }) {
   );
 }
 
-/** Lot 616 — la photo d'une page affichée en bas à droite, à côté du tableau : on la lit tout en corrigeant. */
-export function PhotoFlottante({ envoi, page, onClose }) {
+/** La photo archivée d'une page, chargée en mémoire du navigateur (libérée en quittant). */
+function usePhotoPage(envoi, page, onAbsente) {
   const [photo, setPhoto] = useState(null);
-  const [zoom, setZoom] = useState(false);
-
   useEffect(() => {
     if (!envoi) return undefined;
     let actif = true;
     let adresse = "";
-    setPhoto(null); setZoom(false);
+    setPhoto(null);
     (async () => {
       try {
         const { data } = await apiClient.get(`${API}/${envoi}/photos`);
         const p = data.photos.find((x) => x.page === page);
-        if (!p) { toast.error("Aucune photo archivée pour cette page"); onClose(); return; }
+        if (!p) { toast.error("Aucune photo archivée pour cette page"); setPhoto(false); onAbsente?.(); return; }
         adresse = URL.createObjectURL((await apiClient.get(`/admin/pointage-photos/${p.ref}`, { responseType: "blob" })).data);
         if (actif) setPhoto({ ...p, url: adresse });
-      } catch (e) { toast.error(erreurDe(e, "Photo indisponible")); onClose(); }
+      } catch (e) { toast.error(erreurDe(e, "Photo indisponible")); setPhoto(false); onAbsente?.(); }
     })();
     return () => { actif = false; if (adresse) URL.revokeObjectURL(adresse); };
   }, [envoi, page]); // eslint-disable-line react-hooks/exhaustive-deps
+  return photo;
+}
+
+/** Lot 616 — la photo d'une page affichée en bas à droite, à côté du tableau : on la lit tout en corrigeant. */
+export function PhotoFlottante({ envoi, page, onClose }) {
+  const [zoom, setZoom] = useState(false);
+  const photo = usePhotoPage(envoi, page, onClose);
+  useEffect(() => { setZoom(false); }, [envoi, page]);
 
   if (!envoi) return null;
   return (
@@ -181,6 +194,30 @@ export function PhotoFlottante({ envoi, page, onClose }) {
       </div>
       <div className="flex-1 overflow-auto">{photo && <img src={photo.url} alt={`Photo ${photo.ref}`} onClick={() => setZoom(!zoom)} className={zoom ? "w-[200%] max-w-none cursor-zoom-out" : "w-full cursor-zoom-in"} />}</div>
     </aside>
+  );
+}
+
+/** Lot 618 — onglet « Photo/Image » : la page d'origine en pleine largeur, pour la comparer aux lignes. */
+export function OngletPhoto({ doc, page, onPage, onEnregistre }) {
+  const [zoom, setZoom] = useState(false);
+  const fiche = doc.pages.find((p) => p.page === page) || doc.pages[0];
+  const photo = usePhotoPage(fiche?.photo ? doc.id : null, fiche?.page);
+  return (
+    <div className="space-y-2" data-testid="onglet-photo">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <label className="inline-flex items-center gap-2 font-semibold text-slate-700">Page
+          <select className={`${saisie} w-56`} value={fiche?.page || ""} onChange={(e) => onPage(Number(e.target.value))}>
+            {doc.pages.map((p) => <option key={p.page} value={p.page}>{`Page ${p.page}${p.photo ? ` · ${p.photo}` : " · sans photo"}`}</option>)}
+          </select>
+        </label>
+        {fiche?.photo && <button type="button" className={`${bouton} border border-slate-300 bg-white`} onClick={() => setZoom(!zoom)}>{zoom ? <ZoomOut className="h-4 w-4" aria-hidden="true" /> : <ZoomIn className="h-4 w-4" aria-hidden="true" />}{zoom ? "Réduire" : "Agrandir"}</button>}
+        {fiche && !fiche.photo && !fiche.close && <JoindrePhoto envoi={doc.id} page={fiche.page} onEnregistre={onEnregistre} />}
+      </div>
+      {fiche && !fiche.photo && <p className="text-sm text-slate-600">Aucune photo archivée pour cette page (lecture faite avant l'archivage).</p>}
+      {fiche?.photo && <div className="max-h-[80dvh] overflow-auto rounded-md border border-slate-300 bg-white">
+        {photo ? <img src={photo.url} alt={`Photo ${photo.ref}`} onClick={() => setZoom(!zoom)} className={zoom ? "w-[200%] max-w-none cursor-zoom-out" : "w-full cursor-zoom-in"} /> : <p className="p-3 text-sm">{photo === false ? "Photo indisponible." : "Chargement de la photo…"}</p>}
+      </div>}
+    </div>
   );
 }
 

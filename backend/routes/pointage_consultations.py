@@ -65,6 +65,15 @@ class CorpsPatient(BaseModel):
     montant: Any = None
 
 
+class CorpsVerrous(BaseModel):
+    ids: List[str] = Field(min_length=1, max_length=2000)
+    verrouiller: bool
+
+
+class CorpsCloture(BaseModel):
+    cloturer: bool
+
+
 class CorpsChoix(BaseModel):
     reference: str = Field(min_length=3, max_length=30)
 
@@ -318,8 +327,9 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         """Arrière-plan : identifier chaque numéro (dossier ou patient, complété au besoin) par le nom, puis les reçus."""
         debut = time.monotonic()
         doc = await col.find_one({"id": ident}, {"_id": 0})
-        lignes = doc.get("lignes") or []
-        await _tracer(ident, etape="recherche", etat="en_cours", client=client, lignes=len(lignes))
+        toutes = doc.get("lignes") or []
+        lignes = [l for l in toutes if not l.get("verrou")]    # lot 618 : une ligne verrouillée n'est jamais relue ni modifiée
+        await _tracer(ident, etape="recherche", etat="en_cours", client=client, lignes=len(toutes))
         anciens = {l["id"]: l["reference"] for l in lignes if l.get("reference")}
         avant_relecture = [dict(l) for l in lignes]
         for l in lignes:                                       # lot 614 : on compare toujours avec le nom LU sur la page
@@ -329,7 +339,7 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
             await _avancer(ident, 55, "Recherche des patients dans la base")
             a_dossier = [l for l in lignes if l.get("dossier") and not l.get("reference_lue")]
             depart = P.numero_depart(doc.get("depart"))
-            deduit = depart or P.depart_deduit([l["dossier"] for l in a_dossier])
+            deduit = depart or P.depart_deduit([l["dossier"] for l in toutes if l.get("dossier") and not l.get("reference_lue")])
             candidats = {l["id"]: P.candidats_numero(l["dossier"], depart, deduit) for l in a_dossier}
             refs = [l["reference_lue"] for l in lignes if l.get("reference_lue")]
             (code_de, nom_de), l_refs = await asyncio.gather(
@@ -370,15 +380,15 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
             champs = ("patient", "numero", "reference") if doc.get("cherche_le") else ("patient", "numero")
             await _historiser(ident, auteur, "Relecture Biolog", P.differences(avant_relecture, lignes, champs))
             diagnostic = None
-            if a_dossier and not nb_recus and not any(l.get("reference") for l in lignes):
+            if a_dossier and not nb_recus and not any(l.get("reference") for l in toutes):
                 try:
                     exemples = await interroger_(client, P.SQL_EXEMPLES_RECUS, auteur)
                 except Exception as e:  # noqa: BLE001
                     exemples = str(e)[:200]
                 diagnostic = {"dossiers_lus": len(code_de), "patients_lus": len(nom_de), "exemples_recus": exemples}
-            await col.update_one({"id": ident}, {"$set": {"etat": "pret", "erreur": "", "lignes": lignes, "cherche_le": _maintenant().isoformat(),
+            await col.update_one({"id": ident}, {"$set": {"etat": "pret", "erreur": "", "lignes": toutes, "cherche_le": _maintenant().isoformat(),
                                                           "diagnostic": diagnostic, "avancement": 100, "etape": "Terminé"}})
-            trouves = sum(1 for l in lignes if l.get("reference"))
+            trouves = sum(1 for l in toutes if l.get("reference"))
             await _duree(ident, debut, etat="termine", trouves=trouves, motif="" if trouves else "Aucun reçu retrouvé")
         except Exception as e:  # noqa: BLE001
             logger.warning("[pointage-consultations] recherche interrompue : %s", e)
@@ -394,6 +404,13 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
             doc.update(etat="pret" if doc.get("lignes") else "echec", erreur="Travail interrompu (serveur redémarré) : relancez.")
             await col.update_one({"id": ident}, {"$set": {"etat": doc["etat"], "erreur": doc["erreur"]}})
         return doc
+
+    def _page_close(doc: dict, page: int) -> bool:
+        return any(p.get("close") for p in doc.get("pages") or [] if p["page"] == page)
+
+    def _non_verrouillee(ligne: Optional[dict]) -> None:
+        if ligne and ligne.get("verrou"):
+            raise HTTPException(status_code=409, detail="Ligne verrouillée : déverrouillez-la d'abord.")
 
     def _libre(doc: dict) -> None:
         if doc.get("etat") in ("lecture", "recherche"):
@@ -542,11 +559,18 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
             numero = brut.get("reference_lue") or brut.get("dossier") or ""
             l = P.nouvelle_ligne(page, ordre, {**brut, "numero": numero})
             a = anciennes.get(l["id"])
+            if a and a.get("verrou"):                            # lot 618 : verrouillée = gardée telle quelle
+                nouvelles.append({**a, "ordre": ordre})
+                continue
+            if _page_close(doc, l["page"]):
+                raise HTTPException(status_code=409, detail=f"La page {l['page']} est clôturée.")
             if a and all(a.get(k) == l.get(k) for k in ("patient", "dossier", "reference_lue", "montant")):
                 l = {**a, "ordre": ordre}
             elif a and a.get("patient_lu") and a.get("patient") == l.get("patient"):
                 l["patient_lu"] = a["patient_lu"]                # lot 614 : numéro corrigé, le nom lu sur la page est gardé
             nouvelles.append(l)
+        gardees = {l["id"] for l in nouvelles}                    # une ligne verrouillée ne se retire pas non plus
+        nouvelles += [a for a in anciennes.values() if a.get("verrou") and a["id"] not in gardees]
         await col.update_one({"id": ident}, {"$set": {"lignes": nouvelles}})
         await _historiser(ident, user.get("email") or user.get("id") or "", "Correction", P.differences(list(anciennes.values()), nouvelles))
         return await _lire_doc(ident)
@@ -560,6 +584,8 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         cible = next((p for p in pages if p["page"] == page), None)
         if not cible:
             raise HTTPException(status_code=404, detail="Page introuvable.")
+        if cible.get("close"):
+            raise HTTPException(status_code=409, detail="Page clôturée : rouvrez-la d'abord.")
         date = P.date_iso(corps.date)
         if corps.date and not date:
             raise HTTPException(status_code=422, detail="Date invalide.")
@@ -612,6 +638,7 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         ligne = next((l for l in lignes if l["id"] == ligne_id), None)
         if not ligne:
             raise HTTPException(status_code=404, detail="Ligne introuvable : enregistrez d'abord.")
+        _non_verrouillee(ligne)
         avant = dict(ligne)
         auteur = f"Pointages {user.get('email') or ''}"[:120]
         patients, recus = await asyncio.gather(_chez_le_client(client, P.sql_patients([numero]), auteur),
@@ -636,6 +663,8 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         cible = next((p for p in pages if p["page"] == page), None)
         if not cible:
             raise HTTPException(status_code=404, detail="Page introuvable.")
+        if cible.get("close"):
+            raise HTTPException(status_code=409, detail="Page clôturée : rouvrez-la d'abord.")
         if cible.get("photo"):
             raise HTTPException(status_code=409, detail="Cette page a déjà sa photo.")
         octets = await photo.read()
@@ -688,6 +717,7 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         _libre(doc)
         lignes = doc.get("lignes") or []
         ligne = next((l for l in lignes if l["id"] == ligne_id), None)
+        _non_verrouillee(ligne)
         ancien = (ligne or {}).get("reference") or ""
         recu = next((r for r in (ligne or {}).get("recus") or [] if r["reference"] == corps.reference), None)
         if not recu:
@@ -699,9 +729,57 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
                           [{"repere": f"page {ligne.get('page')} · {ligne.get('patient') or ''}", "champ": "Reçu ou facture", "avant": ancien, "apres": corps.reference}])
         return ligne
 
+    # ---- Lot 618 : verrouillage des lignes et clôture des pages ----------------------------------------------------
+    @api.put("/admin/pointage-consultations/{ident}/verrous", tags=["Pointages des consultations"])
+    async def verrouiller(ident: str, corps: CorpsVerrous, user: dict = Depends(_admin)):
+        doc = await _lire_doc(ident)
+        _libre(doc)
+        lignes, voulues, par = doc.get("lignes") or [], set(corps.ids), user.get("email") or user.get("id") or ""
+        changees = [l for l in lignes if l["id"] in voulues and bool(l.get("verrou")) != corps.verrouiller]
+        closes = sorted({l["page"] for l in changees if _page_close(doc, l["page"])})
+        if closes:
+            raise HTTPException(status_code=409, detail=f"Page {closes[0]} clôturée : rouvrez-la d'abord.")
+        for l in changees:
+            if corps.verrouiller:
+                l["verrou"] = {"par": par, "le": _maintenant().isoformat()}
+            else:
+                l.pop("verrou", None)
+        await col.update_one({"id": ident}, {"$set": {"lignes": lignes}})
+        await _historiser(ident, par, "Verrouillage" if corps.verrouiller else "Déverrouillage",
+                          [{"repere": f"page {l['page']} · {l.get('patient') or ''}", "champ": "Verrou",
+                            "avant": "" if corps.verrouiller else "verrouillée", "apres": "verrouillée" if corps.verrouiller else ""} for l in changees])
+        return await _lire_doc(ident)
+
+    @api.put("/admin/pointage-consultations/{ident}/pages/{page}/cloture", tags=["Pointages des consultations"])
+    async def cloturer_page(ident: str, page: int, corps: CorpsCloture, user: dict = Depends(_admin)):
+        """Clôture : seulement quand toutes les lignes de la page sont verrouillées. La réouverture est possible et tracée."""
+        doc = await _lire_doc(ident)
+        _libre(doc)
+        pages = doc.get("pages") or []
+        cible = next((p for p in pages if p["page"] == page), None)
+        if not cible:
+            raise HTTPException(status_code=404, detail="Page introuvable.")
+        de_la_page = [l for l in doc.get("lignes") or [] if l["page"] == page]
+        if corps.cloturer and (not de_la_page or not all(l.get("verrou") for l in de_la_page)):
+            raise HTTPException(status_code=409, detail="Verrouillez d'abord toutes les lignes de la page.")
+        if bool(cible.get("close")) == corps.cloturer:
+            return doc
+        par = user.get("email") or user.get("id") or ""
+        if corps.cloturer:
+            cible["close"] = {"par": par, "le": _maintenant().isoformat()}
+        else:
+            cible.pop("close", None)
+        await col.update_one({"id": ident}, {"$set": {"pages": pages}})
+        await _historiser(ident, par, "Clôture de page" if corps.cloturer else "Réouverture de page",
+                          [{"repere": f"page {page}", "champ": "État", "avant": "ouverte" if corps.cloturer else "clôturée",
+                            "apres": "clôturée" if corps.cloturer else "ouverte"}])
+        return await _lire_doc(ident)
+
     @api.delete("/admin/pointage-consultations/{ident}", tags=["Pointages des consultations"])
     async def supprimer(ident: str, user: dict = Depends(_admin)):
-        ancienne = await col.find_one({"id": ident}, {"_id": 0, "lignes": 1})
+        ancienne = await col.find_one({"id": ident}, {"_id": 0, "lignes": 1, "pages": 1})
+        if any(p.get("close") for p in (ancienne or {}).get("pages") or []):
+            raise HTTPException(status_code=409, detail="Une page est clôturée : cette lecture ne se supprime plus sans la rouvrir.")
         r = await col.delete_one({"id": ident})
         if not r.deleted_count:
             raise HTTPException(status_code=404, detail="Lecture introuvable")

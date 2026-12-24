@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "618", "date": "2026-12-24",
+        "titre": "🔒 Pointages : verrouiller les lignes et clôturer les pages",
+        "description": "Onglets Contenu et Photo/Image, verrouillage d'une sélection de lignes, clôture d'une page, filtre par page.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "617", "date": "2026-12-24",
         "titre": "🖊️ Pointages : la ligne en cours d'édition est encadrée",
         "description": "Un cadre fin entoure la ligne sur laquelle on travaille.",

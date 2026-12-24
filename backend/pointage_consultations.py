@@ -250,6 +250,24 @@ def rapprocher(ligne: Dict[str, Any], recus: List[Dict[str, Any]], dossier_connu
     return ligne
 
 
+# ------------------------------------------------------------------ lot 614 : le numéro fait foi, le nom vient du fichier Patient
+def reprendre_identite(ligne: Dict[str, Any], date_page: str) -> None:
+    """Remplace le nom lu (souvent mal déchiffré) par celui du fichier « Patient » pour le numéro lu ; le nom de la page reste dans `patient_lu`.
+    Si le nom lu ne ressemble pas ET que ni le montant ni la date ne recoupent le reçu, la ligne reste « à vérifier » (chiffre mal lu possible)."""
+    biolog, lu = ligne.get("patient_biolog") or "", ligne.get("patient_lu") or ""
+    if not biolog or not (ligne.get("numero_type") == "patient" or noms_proches(lu, biolog)):
+        return
+    ligne["patient"] = biolog
+    remarques = [r for r in ligne.get("remarques") or [] if "nom ne correspond" not in r]
+    montant_ok = ligne.get("montant") is not None and "montant différent" not in remarques
+    date_ok = bool(date_page) and ligne.get("date_recu") == date_page
+    if ligne.get("reference") and not noms_proches(lu, biolog) and not (montant_ok or date_ok):
+        remarques.append("nom repris de Biolog : confirmez le numéro (rien d'autre ne le recoupe)")
+    ligne["remarques"] = remarques
+    if ligne.get("verdict") in ("trouve", "a_verifier"):
+        ligne["verdict"] = "a_verifier" if remarques else "trouve"
+
+
 # ------------------------------------------------------------------ lot 602 : numéro mal lu retrouvé par l'identité, motif, PDF
 def variantes(numero: str) -> List[str]:
     """Numéros de dossier voisins d'une lecture douteuse : un chiffre différent, ou deux chiffres voisins inversés."""

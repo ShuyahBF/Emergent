@@ -226,8 +226,8 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         await _duree(ident, debut, lignes=len(lignes), etat="termine" if lignes and not erreurs else "erreur", motif=" · ".join(erreurs)[:600])
 
     async def _corriger_par_identite(client: str, lignes: List[dict], date_de: Dict[int, str], auteur: str) -> None:
-        """Numéro inconnu ou au nom d'un autre : on cherche, parmi les numéros voisins, LE patient ou LE dossier qui porte le nom écrit (un seul, sinon rien)."""
-        douteuses = [l for l in lignes if l.get("dossier") and (l["verdict"] == "dossier_inconnu" or any("nom ne correspond" in r for r in l.get("remarques") or []))][:CORRECTIONS_MAX]
+        """Numéro INCONNU seulement (lot 614 : un numéro qui existe dans « Patient » n'est jamais changé à cause du nom lu) : on cherche, parmi les numéros voisins, LE patient ou LE dossier qui porte le nom écrit (un seul, sinon rien)."""
+        douteuses = [l for l in lignes if l.get("dossier") and l["verdict"] == "dossier_inconnu"][:CORRECTIONS_MAX]
         voisins = {l["id"]: P.variantes(l["dossier"]) for l in douteuses}
         tous = [n for v in voisins.values() for n in v]
         if not tous:
@@ -277,6 +277,9 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         lignes = doc.get("lignes") or []
         await _tracer(ident, etape="recherche", etat="en_cours", client=client, lignes=len(lignes))
         anciens = {l["id"]: l["reference"] for l in lignes if l.get("reference")}
+        for l in lignes:                                       # lot 614 : on compare toujours avec le nom LU sur la page
+            l["patient"] = l.setdefault("patient_lu", l.get("patient") or "")
+            l.pop("numero_type", None)
         try:
             await _avancer(ident, 55, "Recherche des patients dans la base")
             a_dossier = [l for l in lignes if l.get("dossier") and not l.get("reference_lue")]
@@ -292,7 +295,9 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
             for l in a_dossier:
                 essais = [(n, nature) for n in candidats[l["id"]] for nature in ("patient", "dossier")]
                 concorde = lambda n, nature: P.meme_identite(l["patient"], nom_de.get(n if nature == "patient" else code_de.get(n, ""), ""))
-                bon = next((e for e in essais if concorde(*e)), None)
+                # Lot 614 : un numéro complet qui existe dans « Patient » est retenu tel quel, quel que soit le nom lu
+                entier = l["dossier"] in nom_de and len(l["dossier"]) >= len(deduit)
+                bon = (l["dossier"], "patient") if entier else next((e for e in essais if concorde(*e)), None)
                 if not bon and l["dossier"] in nom_de:             # nom illisible ou d'un seul mot : le n° de patient écrit
                     bon = (l["dossier"], "patient")
                 elif not bon and l["dossier"] in code_de:
@@ -315,6 +320,8 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
                 if l.get("verdict") == "plusieurs" and deja:
                     P.choisir(deja, l)
                     l["verdict"] = "trouve"
+            for l in lignes:                                   # lot 614 : nom repris du fichier « Patient »
+                P.reprendre_identite(l, date_de.get(l["page"], ""))
             diagnostic = None
             if a_dossier and not nb_recus and not any(l.get("reference") for l in lignes):
                 try:
@@ -489,6 +496,8 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
             a = anciennes.get(l["id"])
             if a and all(a.get(k) == l.get(k) for k in ("patient", "dossier", "reference_lue", "montant")):
                 l = {**a, "ordre": ordre}
+            elif a and a.get("patient_lu") and a.get("patient") == l.get("patient"):
+                l["patient_lu"] = a["patient_lu"]                # lot 614 : numéro corrigé, le nom lu sur la page est gardé
             nouvelles.append(l)
         await col.update_one({"id": ident}, {"$set": {"lignes": nouvelles}})
         return await _lire_doc(ident)

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "614", "date": "2026-12-24",
+        "titre": "🪪 Pointages : le nom vient du fichier Patient",
+        "description": "Le numéro lu sur la page fait foi ; le nom mal déchiffré est remplacé par celui de Biolog et reste visible en petit.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "613", "date": "2026-12-24",
         "titre": "🔁 Pointages : refaire et renvoyer un PDF",
         "description": "Un envoi déjà reçu est relu chez le client et son PDF renvoyé à l'expéditeur, sans redemander la photo.",

@@ -224,3 +224,18 @@ def test_pdf_par_client_et_periode():
         assert r.content.startswith(b"%PDF") and "pointages-CMC-2026-12-01-au-2026-12-31.pdf" in r.headers["content-disposition"]
         assert c.post("/api/admin/pointage-globaux", json={**corps, "du": "2027-01-01", "au": "2027-01-31"}).status_code == 404
         assert c.post("/api/admin/pointage-globaux", json={**corps, "au": "2026-11-01"}).status_code == 422
+
+
+def test_nom_repris_du_fichier_patient():
+    """Lot 614 — le numéro fait foi : le nom mal lu est remplacé ; sans rien pour recouper, la ligne reste à vérifier."""
+    base = {"patient": "NOM MAL LU", "patient_lu": "NOM MAL LU", "patient_biolog": "ESSAI FICTIF", "numero_type": "patient", "reference": "R-1",
+            "date_recu": "2026-12-15", "verdict": "a_verifier", "remarques": ["le nom ne correspond pas : vérifiez le numéro"]}
+    l = {**base, "montant": 5000, "remarques": list(base["remarques"])}
+    P.reprendre_identite(l, "2026-12-15")
+    assert l["patient"] == "ESSAI FICTIF" and l["patient_lu"] == "NOM MAL LU" and l["verdict"] == "trouve" and not l["remarques"]
+    l = {**base, "montant": None, "remarques": list(base["remarques"])}
+    P.reprendre_identite(l, "2026-12-01")
+    assert l["patient"] == "ESSAI FICTIF" and l["verdict"] == "a_verifier" and "confirmez le numéro" in l["remarques"][0]
+    l = {**base, "numero_type": "dossier", "montant": 5000, "remarques": list(base["remarques"])}
+    P.reprendre_identite(l, "2026-12-15")
+    assert l["patient"] == "NOM MAL LU" and l["verdict"] == "a_verifier"      # pas un n° de patient : le nom lu reste

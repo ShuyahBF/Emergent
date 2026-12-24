@@ -54,6 +54,7 @@ export default function PointageConsultationsAdmin() {
   const [apercus, setApercus] = useState({});        // id → adresses locales des photos (mémoire du navigateur seulement)
   const minuteur = useRef(null);
 
+  const [relire, setRelire] = useState(0);   // lot 603.1 : « Actualiser » relit aussi les correspondants et leur suivi
   const poser = useCallback((d) => {
     setDoc(d);
     setLignes(d.lignes.map((l) => ({ ...l, numero: numeroDe(l) })));
@@ -205,12 +206,12 @@ export default function PointageConsultationsAdmin() {
             <FileImage className="h-4 w-4" aria-hidden="true" />Lire Des Photos
             <input type="file" accept="image/*" multiple className="sr-only" data-testid="photos" onChange={(e) => { deposer(Array.from(e.target.files || [])); e.target.value = ""; }} />
           </label>
-          <button type="button" className={`${bouton} border border-slate-300 bg-white`} onClick={() => { lister(true); if (doc && !modifie) ouvrir(doc.id); }}><RefreshCw className="h-4 w-4" aria-hidden="true" />Actualiser</button>
+          <button type="button" className={`${bouton} border border-slate-300 bg-white`} onClick={() => { lister(true); setRelire((n) => n + 1); if (doc && !modifie) ouvrir(doc.id); }}><RefreshCw className="h-4 w-4" aria-hidden="true" />Actualiser</button>
         </div>
       </div>
       <p className="text-xs text-muted-foreground">Les photos (noms de patients) sont envoyées au service d'IA d'Anthropic pour être transcrites ; SAWALI ne les garde pas. La recherche des reçus lit la base du client sans rien y écrire.</p>
 
-      <AccesPointagesRecus clients={clients} />
+      <AccesPointagesRecus clients={clients} relire={relire} />
 
       {lectures && lectures.length > 0 && (
         <label className="block max-w-xl text-sm">

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "612", "date": "2026-12-24",
+        "titre": "📱 Téléphone : les pages à tableaux ne débordent plus",
+        "description": "La page ne glisse plus de côté : seul le tableau défile dans son cadre.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "611", "date": "2026-12-24",
         "titre": "🗂️ Pointages : un seul PDF par client et par période",
         "description": "Tous les envois de la période sont relus dans VenteClinique puis réunis en un PDF ; une photo renvoyée n'est comptée qu'une fois.",

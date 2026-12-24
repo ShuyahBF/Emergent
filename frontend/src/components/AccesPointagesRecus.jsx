@@ -1,10 +1,12 @@
 /*
-  Lot 602 — « Correspondants Autorisés » des pointages : par client, les numéros WhatsApp qui peuvent envoyer des photos à Liluvine, et le lien à leur partager.
-  Créer / modifier dans une fenêtre ; copier le lien ; révoquer. Modifier donne un NOUVEAU lien (l'ancien ne marche plus).
-  API : /admin/correspondants-pointages (backend/routes/pointage_correspondants.py).
+  Lot 602 / 603 — « Correspondants Autorisés » des pointages, en trois onglets :
+    Accès               : par client, numéros WhatsApp autorisés et lien ; envoyer le lien par Liluvine, copier, modifier, révoquer.
+    Messages            : suivi de remise (envoyé, remis, lu, non remis) et renvoi du lien.
+    Journal Et Blocages : chaque accès (lien ouvert, code, connexion, photos, PDF) ; blocage d'adresses IP et de numéros.
+  API : /admin/correspondants-pointages… (backend/routes/pointage_correspondants.py).
 */
 import React, { useCallback, useEffect, useState } from "react";
-import { Ban, Copy, Pencil, Save, UserPlus, X } from "lucide-react";
+import { Ban, Copy, MessageCircle, Pencil, RefreshCw, Save, ScrollText, Send, Unlock, UserPlus, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api";
@@ -14,15 +16,56 @@ import { useTri } from "@/lib/tri";
 const API = "/admin/correspondants-pointages";
 const erreurDe = (e, defaut) => (typeof e?.response?.data?.detail === "string" ? e.response.data.detail : defaut);
 const jour = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "");
+const quand = (iso) => (iso ? new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "");
 const saisie = "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1E90FF]";
+const bouton = "inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold disabled:opacity-40";
+
+const ONGLETS = [["acces", "Accès", Users], ["messages", "Messages", MessageCircle], ["journal", "Journal Et Blocages", ScrollText]];
+const EVENEMENTS = {
+  acces_cree: "Accès créé", acces_modifie: "Accès modifié", acces_revoque: "Accès révoqué", lien_envoye: "Lien envoyé", lien_ouvert: "Lien ouvert",
+  code_envoye: "Code envoyé", code_echec_envoi: "Échec d'envoi du code", code_refuse: "Code refusé", code_refuse_numero_non_autorise: "Numéro non autorisé",
+  connexion: "Connexion", photos_lien: "Photos reçues (lien)", photos_whatsapp: "Photos reçues (WhatsApp)", pdf_envoye: "PDF envoyé", pdf_echec: "Échec d'envoi du PDF",
+  pdf_telecharge: "PDF téléchargé", refus_bloque: "Refus (blocage)", blocage_ajoute: "Blocage ajouté", blocage_retire: "Blocage retiré",
+};
+const COULEUR_ETAT = { lu: "text-emerald-700", remis: "text-emerald-700", envoye: "text-[#1E90FF]", accepte: "text-[#1E90FF]", en_cours: "text-orange-700", refuse: "text-red-700", echec: "text-red-700", bloque: "text-red-700" };
+
+/** Bouton d'une ligne : pictogramme seul, avec info-bulle. */
+function Picto({ icone: Icone, titre, couleur, ...reste }) {
+  return <button type="button" title={titre} aria-label={titre} className={`rounded p-1.5 disabled:opacity-40 ${couleur}`} {...reste}><Icone className="h-4 w-4" aria-hidden="true" /></button>;
+}
+
+function Tableau({ colonnes, tri, vide, nb, children }) {
+  return (
+    <div className="mt-2 overflow-x-auto">
+      <table className="w-full min-w-[40rem] text-sm">
+        <thead className="bg-slate-100 text-left">
+          <tr>{colonnes.map(([c, l]) => (c ? <ThTri key={c} cle={c} tri={tri.tri} onTri={tri.basculer}>{l}</ThTri> : <th key={l} className="p-2">{l}</th>))}</tr>
+        </thead>
+        <tbody>{nb ? children : <tr><td colSpan={colonnes.length} className="p-4 text-center text-slate-500">{vide}</td></tr>}</tbody>
+      </table>
+    </div>
+  );
+}
 
 export default function AccesPointagesRecus({ clients }) {
+  const [onglet, setOnglet] = useState("acces");
   const [acces, setAcces] = useState([]);
-  const [fiche, setFiche] = useState(null);          // fenêtre : { id?, client, numeros, duree_jours, libelle }
+  const [messages, setMessages] = useState([]);
+  const [modele, setModele] = useState("");
+  const [journal, setJournal] = useState([]);
+  const [blocages, setBlocages] = useState([]);
+  const [fiche, setFiche] = useState(null);          // fenêtre créer / modifier
   const [initiale, setInitiale] = useState("");
+  const [envoi, setEnvoi] = useState(null);          // fenêtre message : { a, choix: Set, texte }
+  const [blocage, setBlocage] = useState(null);      // fenêtre blocage : { nature, valeur, motif }
 
-  const lire = useCallback(async () => {
-    try { setAcces((await apiClient.get(API)).data.acces); } catch (e) { toast.error(erreurDe(e, "Accès illisibles")); }
+  const lire = useCallback(async (avecToast = false) => {
+    const t = avecToast ? toast.loading("Actualisation en cours…") : null;
+    try {
+      const [a, m, j] = await Promise.all([apiClient.get(API), apiClient.get(`${API}-messages`), apiClient.get(`${API}-journal`)]);
+      setAcces(a.data.acces); setMessages(m.data.messages); setModele(m.data.modele_defaut); setJournal(j.data.lignes); setBlocages(j.data.blocages);
+      if (t) toast.success(`${a.data.acces.length} accès, ${m.data.messages.length} message(s), ${j.data.lignes.length} ligne(s) de journal`, { id: t });
+    } catch (e) { toast.error(erreurDe(e, "Accès illisibles"), { id: t || undefined }); }
   }, []);
   useEffect(() => { lire(); }, [lire]);
 
@@ -37,7 +80,7 @@ export default function AccesPointagesRecus({ clients }) {
     const t = toast.loading("Enregistrement en cours…");
     try {
       await (fiche.id ? apiClient.put(`${API}/${fiche.id}`, corps) : apiClient.post(API, corps));
-      toast.success(fiche.id ? "Accès modifié : partagez le NOUVEAU lien" : "Accès créé : copiez le lien et partagez-le", { id: t });
+      toast.success(fiche.id ? "Accès modifié : envoyez le NOUVEAU lien" : "Accès créé : envoyez le lien au correspondant", { id: t });
       setFiche(null);
       lire();
     } catch (e) { toast.error(erreurDe(e, "Enregistrement impossible"), { id: t }); }
@@ -53,43 +96,124 @@ export default function AccesPointagesRecus({ clients }) {
     try { await apiClient.post(`${API}/${a.id}/revoquer`); toast.success("Accès révoqué"); lire(); } catch (e) { toast.error(erreurDe(e, "Révocation impossible")); }
   };
 
-  const { lignes, tri, basculer } = useTri(acces, { client: (a) => a.client, numeros: (a) => a.numeros[0] || "", libelle: (a) => a.libelle, expire: (a) => a.expire_le });
+  const preparerEnvoi = (a, numeros) => setEnvoi({ a, choix: new Set(numeros || a.numeros), texte: a.modele_message || modele });
+  const envoyer = async () => {
+    const t = toast.loading("Envoi en cours…");
+    try {
+      const { data } = await apiClient.post(`${API}/${envoi.a.id}/messages`, { numeros: [...envoi.choix], texte: envoi.texte });
+      toast.success(`${data.nb - data.bloques} message(s) en cours d'envoi${data.bloques ? `, ${data.bloques} numéro(s) bloqué(s)` : ""} : suivez la remise dans « Messages »`, { id: t });
+      setEnvoi(null);
+      setOnglet("messages");
+      lire();
+    } catch (e) { toast.error(erreurDe(e, "Envoi impossible"), { id: t }); }
+  };
+  const renvoyer = (m) => {
+    const a = acces.find((x) => x.id === m.acces);
+    if (!a || !a.actif) return toast.error("Cet accès est révoqué ou expiré : modifiez-le pour le renouveler.");
+    return preparerEnvoi(a, [m.numero]);
+  };
+
+  const bloquer = async () => {
+    try {
+      await apiClient.post(`${API}-blocages`, blocage);
+      toast.success(`${blocage.nature === "ip" ? "Adresse IP" : "Numéro"} bloqué`);
+      setBlocage(null);
+      lire();
+    } catch (e) { toast.error(erreurDe(e, "Blocage impossible")); }
+  };
+  const debloquer = async (b) => {
+    if (!window.confirm(`Débloquer ${b.valeur} ?`)) return;
+    try { await apiClient.delete(`${API}-blocages/${b.id}`); toast.success("Débloqué"); lire(); } catch (e) { toast.error(erreurDe(e, "Déblocage impossible")); }
+  };
+
+  const tAcces = useTri(acces, { client: (a) => a.client, numeros: (a) => a.numeros[0] || "", libelle: (a) => a.libelle, expire: (a) => a.expire_le });
+  const tMessages = useTri(messages, { le: (m) => m.cree_le, numero: (m) => m.numero, client: (m) => m.client, etat: (m) => m.libelle_etat, detail: (m) => m.erreur });
+  const tJournal = useTri(journal, { le: (l) => l.le, evenement: (l) => EVENEMENTS[l.evenement] || l.evenement, client: (l) => l.client || "", numero: (l) => l.numero || "", ip: (l) => l.ip || "", detail: (l) => l.detail || "" });
 
   return (
     <section className="rounded-md border border-slate-200 bg-white p-3" data-testid="acces-pointages">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-bold text-[#0E1F3D]">Correspondants Autorisés (WhatsApp Et Lien)</h2>
-        <button type="button" onClick={() => ouvrir(null)} className="inline-flex items-center gap-2 rounded-md bg-[#1E90FF] px-3 py-2 text-sm font-semibold text-white"><UserPlus className="h-4 w-4" aria-hidden="true" />Nouvel Accès</button>
-      </div>
-      {!acces.length ? <p className="mt-2 text-sm text-muted-foreground">Aucun accès : créez-en un pour qu'un correspondant envoie les pages à Liluvine.</p> : (
-        <div className="mt-2 overflow-x-auto">
-          <table className="w-full min-w-[40rem] text-sm">
-            <thead className="bg-slate-100 text-left">
-              <tr>
-                <ThTri cle="client" tri={tri} onTri={basculer}>Client</ThTri>
-                <ThTri cle="numeros" tri={tri} onTri={basculer}>Numéros autorisés</ThTri>
-                <ThTri cle="libelle" tri={tri} onTri={basculer}>Libellé</ThTri>
-                <ThTri cle="expire" tri={tri} onTri={basculer}>Valable jusqu'au</ThTri>
-                <th className="p-2">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {lignes.map((a) => (
-                <tr key={a.id} className="border-t border-slate-200">
-                  <td className="p-2 font-semibold text-[#1E90FF]">{a.client}</td>
-                  <td className="p-2">{a.numeros.map((n) => `+${n}`).join(", ")}</td>
-                  <td className="p-2">{a.libelle}</td>
-                  <td className={`p-2 ${a.actif ? "text-emerald-700" : "text-red-700"}`}>{jour(a.expire_le)}{a.revoque ? " · révoqué" : a.actif ? "" : " · expiré"}</td>
-                  <td className="whitespace-nowrap p-2">
-                    <button type="button" disabled={!a.actif} onClick={() => copier(a)} title="Copier le lien à partager" aria-label="Copier le lien à partager" className="rounded p-1.5 text-[#1E90FF] hover:bg-sky-100 disabled:opacity-40"><Copy className="h-4 w-4" aria-hidden="true" /></button>
-                    <button type="button" onClick={() => ouvrir(a)} title="Modifier ou renouveler" aria-label="Modifier ou renouveler" className="rounded p-1.5 text-orange-700 hover:bg-orange-50"><Pencil className="h-4 w-4" aria-hidden="true" /></button>
-                    <button type="button" disabled={!a.actif} onClick={() => revoquer(a)} title="Révoquer" aria-label="Révoquer" className="rounded p-1.5 text-red-700 hover:bg-red-50 disabled:opacity-40"><Ban className="h-4 w-4" aria-hidden="true" /></button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="boutons-distincts flex flex-wrap gap-2">
+          <button type="button" onClick={() => ouvrir(null)} className={`${bouton} bg-[#1E90FF] text-white`}><UserPlus className="h-4 w-4" aria-hidden="true" />Nouvel Accès</button>
+          <button type="button" onClick={() => lire(true)} className={`${bouton} border border-slate-300 bg-white`}><RefreshCw className="h-4 w-4" aria-hidden="true" />Actualiser</button>
         </div>
+      </div>
+
+      <div role="tablist" className="mt-2 flex flex-wrap gap-1 border-b border-slate-200">
+        {ONGLETS.map(([id, libelle, Icone]) => (
+          <button key={id} type="button" role="tab" aria-selected={onglet === id} onClick={() => setOnglet(id)} data-testid={`pointage-onglet-${id}`}
+                  className={`inline-flex items-center gap-2 rounded-t-md px-4 py-2 text-sm ${onglet === id ? "bg-[#0A1E3D] font-bold text-white" : "text-slate-700 hover:bg-slate-100"}`}>
+            <Icone className="h-4 w-4" aria-hidden="true" /><span className={onglet === id ? "border-b-2 border-[#1E90FF]" : ""}>{libelle}</span>
+          </button>
+        ))}
+      </div>
+
+      {onglet === "acces" && (
+        <Tableau tri={tAcces} nb={acces.length} vide="Aucun accès : créez-en un pour qu'un correspondant envoie les pages à Liluvine."
+                 colonnes={[["client", "Client"], ["numeros", "Numéros autorisés"], ["libelle", "Libellé"], ["expire", "Valable jusqu'au"], [null, "Actions"]]}>
+          {tAcces.lignes.map((a) => (
+            <tr key={a.id} className="border-t border-slate-200">
+              <td className="p-2 font-semibold text-[#1E90FF]">{a.client}</td>
+              <td className="p-2">{a.numeros.map((n) => `+${n}`).join(", ")}</td>
+              <td className="p-2">{a.libelle}</td>
+              <td className={`p-2 ${a.actif ? "text-emerald-700" : "text-red-700"}`}>{jour(a.expire_le)}{a.revoque ? " · révoqué" : a.actif ? "" : " · expiré"}</td>
+              <td className="whitespace-nowrap p-2">
+                <Picto icone={Send} titre="Envoyer le lien par Liluvine (WhatsApp)" disabled={!a.actif} onClick={() => preparerEnvoi(a)} couleur="text-emerald-700 hover:bg-emerald-50" />
+                <Picto icone={Copy} titre="Copier le lien à partager" disabled={!a.actif} onClick={() => copier(a)} couleur="text-[#1E90FF] hover:bg-sky-100" />
+                <Picto icone={Pencil} titre="Modifier ou renouveler" onClick={() => ouvrir(a)} couleur="text-orange-700 hover:bg-orange-50" />
+                <Picto icone={Ban} titre="Révoquer" disabled={!a.actif} onClick={() => revoquer(a)} couleur="text-red-700 hover:bg-red-50" />
+              </td>
+            </tr>
+          ))}
+        </Tableau>
+      )}
+
+      {onglet === "messages" && (
+        <Tableau tri={tMessages} nb={messages.length} vide="Aucun message : envoyez un lien depuis l'onglet Accès."
+                 colonnes={[["le", "Envoyé le"], ["numero", "Numéro"], ["client", "Client"], ["etat", "État de remise"], ["detail", "Détail"], [null, "Actions"]]}>
+          {tMessages.lignes.map((m) => (
+            <tr key={m.id} className="border-t border-slate-200">
+              <td className="p-2">{quand(m.cree_le)}</td>
+              <td className="p-2">+{m.numero}</td>
+              <td className="p-2 font-semibold text-[#1E90FF]">{m.client}</td>
+              <td className={`p-2 font-semibold ${COULEUR_ETAT[m.etat] || ""}`}>{m.libelle_etat}</td>
+              <td className="p-2 text-red-700">{m.erreur}</td>
+              <td className="p-2"><Picto icone={Send} titre="Renvoyer le lien" onClick={() => renvoyer(m)} couleur="text-emerald-700 hover:bg-emerald-50" /></td>
+            </tr>
+          ))}
+        </Tableau>
+      )}
+
+      {onglet === "journal" && (
+        <>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button type="button" className={`${bouton} border border-red-300 text-red-700`} onClick={() => setBlocage({ nature: "numero", valeur: "", motif: "" })}><Ban className="h-4 w-4" aria-hidden="true" />Bloquer Un Numéro Ou Une IP</button>
+            {blocages.map((b) => (
+              <span key={b.id} className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700">
+                {b.nature === "ip" ? "IP" : "Numéro"} {b.valeur}{b.motif ? ` · ${b.motif}` : ""}
+                <Picto icone={Unlock} titre={`Débloquer ${b.valeur}`} onClick={() => debloquer(b)} couleur="text-emerald-700 hover:bg-emerald-100" />
+              </span>
+            ))}
+          </div>
+          <Tableau tri={tJournal} nb={journal.length} vide="Aucun accès pour le moment."
+                   colonnes={[["le", "Date et heure"], ["evenement", "Événement"], ["client", "Client"], ["numero", "Numéro"], ["ip", "Adresse IP"], ["detail", "Détail"], [null, "Actions"]]}>
+            {tJournal.lignes.map((l) => (
+              <tr key={l.id} className="border-t border-slate-200">
+                <td className="p-2">{quand(l.le)}</td>
+                <td className={`p-2 font-semibold ${l.ok ? "text-emerald-700" : "text-red-700"}`}>{EVENEMENTS[l.evenement] || l.evenement}</td>
+                <td className="p-2 text-[#1E90FF]">{l.client}</td>
+                <td className="p-2">{l.numero ? `+${l.numero}` : ""}</td>
+                <td className="p-2">{l.ip}</td>
+                <td className="p-2">{l.detail}</td>
+                <td className="whitespace-nowrap p-2">
+                  {l.numero && <Picto icone={Ban} titre={`Bloquer le numéro +${l.numero}`} onClick={() => setBlocage({ nature: "numero", valeur: l.numero, motif: "" })} couleur="text-red-700 hover:bg-red-50" />}
+                  {l.ip && <Picto icone={Ban} titre={`Bloquer l'adresse IP ${l.ip}`} onClick={() => setBlocage({ nature: "ip", valeur: l.ip, motif: "" })} couleur="text-orange-700 hover:bg-orange-50" />}
+                </td>
+              </tr>
+            ))}
+          </Tableau>
+        </>
       )}
 
       <Dialog open={!!fiche} onOpenChange={(o) => !o && setFiche(null)}>
@@ -113,8 +237,53 @@ export default function AccesPointagesRecus({ clients }) {
                 <input className={saisie} value={fiche.libelle} placeholder="Secrétariat de la clinique" onChange={(e) => setFiche({ ...fiche, libelle: e.target.value })} /></label>
               <div className="flex flex-wrap items-center justify-end gap-2">
                 {JSON.stringify(fiche) !== initiale && <span className="mr-auto font-semibold text-orange-700">Modifié, non enregistré</span>}
-                <button type="button" onClick={() => setFiche(null)} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 font-semibold"><X className="h-4 w-4" aria-hidden="true" />Fermer</button>
-                <button type="button" onClick={enregistrer} disabled={!fiche.client || !fiche.numeros.trim()} className="inline-flex items-center gap-2 rounded-md bg-[#1E90FF] px-3 py-2 font-semibold text-white disabled:opacity-40"><Save className="h-4 w-4" aria-hidden="true" />Enregistrer</button>
+                <button type="button" onClick={() => setFiche(null)} className={`${bouton} border border-slate-300`}><X className="h-4 w-4" aria-hidden="true" />Fermer</button>
+                <button type="button" onClick={enregistrer} disabled={!fiche.client || !fiche.numeros.trim()} className={`${bouton} bg-[#1E90FF] text-white`}><Save className="h-4 w-4" aria-hidden="true" />Enregistrer</button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!envoi} onOpenChange={(o) => !o && setEnvoi(null)}>
+        <DialogContent className="max-h-[85dvh] max-w-md overflow-y-auto">
+          <DialogHeader><DialogTitle>Envoyer Le Lien Par Liluvine</DialogTitle></DialogHeader>
+          {envoi && (
+            <div className="space-y-3 text-sm">
+              <fieldset>
+                <legend className="text-xs font-semibold">Destinataires (numéros autorisés de {envoi.a.client}) *</legend>
+                {envoi.a.numeros.map((n) => (
+                  <label key={n} className="mt-1 flex items-center gap-2">
+                    <input type="checkbox" checked={envoi.choix.has(n)} onChange={() => { const c = new Set(envoi.choix); if (c.has(n)) c.delete(n); else c.add(n); setEnvoi({ ...envoi, choix: c }); }} />+{n}
+                  </label>
+                ))}
+              </fieldset>
+              <label className="block"><span className="text-xs font-semibold">Message</span>
+                <textarea className={`${saisie} min-h-[120px]`} maxLength={900} value={envoi.texte} onChange={(e) => setEnvoi({ ...envoi, texte: e.target.value })} />
+                <span className="text-xs text-slate-500">%l = lien sécurisé (obligatoire), %e = client. {envoi.texte.length} / 900</span></label>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setEnvoi(null)} className={`${bouton} border border-slate-300`}><X className="h-4 w-4" aria-hidden="true" />Fermer</button>
+                <button type="button" onClick={envoyer} disabled={!envoi.choix.size || !/%l/i.test(envoi.texte)} className={`${bouton} bg-emerald-600 text-white`}><Send className="h-4 w-4" aria-hidden="true" />Envoyer</button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!blocage} onOpenChange={(o) => !o && setBlocage(null)}>
+        <DialogContent className="max-h-[85dvh] max-w-md overflow-y-auto">
+          <DialogHeader><DialogTitle>Bloquer Un Accès</DialogTitle></DialogHeader>
+          {blocage && (
+            <div className="space-y-3 text-sm">
+              <label className="block"><span className="text-xs font-semibold">Quoi *</span>
+                <select className={saisie} value={blocage.nature} onChange={(e) => setBlocage({ ...blocage, nature: e.target.value })}>
+                  <option value="numero">Numéro WhatsApp</option><option value="ip">Adresse IP</option>
+                </select></label>
+              <label className="block"><span className="text-xs font-semibold">Valeur *</span><input className={saisie} value={blocage.valeur} onChange={(e) => setBlocage({ ...blocage, valeur: e.target.value })} /></label>
+              <label className="block"><span className="text-xs font-semibold">Motif</span><input className={saisie} value={blocage.motif} onChange={(e) => setBlocage({ ...blocage, motif: e.target.value })} /></label>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setBlocage(null)} className={`${bouton} border border-slate-300`}><X className="h-4 w-4" aria-hidden="true" />Fermer</button>
+                <button type="button" onClick={bloquer} disabled={blocage.valeur.trim().length < 3} className={`${bouton} bg-red-600 text-white`}><Ban className="h-4 w-4" aria-hidden="true" />Bloquer</button>
               </div>
             </div>
           )}

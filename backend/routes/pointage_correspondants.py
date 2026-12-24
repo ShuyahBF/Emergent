@@ -5,6 +5,7 @@ Par client, l'administrateur choisit les numéros WhatsApp autorisés et obtient
   - par le lien : numéro, code reçu par WhatsApp, puis dépôt des photos.
 Dans les deux cas SAWALI lit les pages, cherche les reçus chez le client (lecture seule) et RENVOIE au numéro d'origine un PDF du tableau complété.
 Collections : `pointage_acces_recus` (clients et numéros), `pointage_recus_codes`, `pointage_recus_sessions` ; les envois sont des `pointage_consultations`.
+Lot 603 : envoi du lien par Liluvine (`pointage_recus_messages`, suivi de remise et renvoi), journal des accès (`pointage_recus_journal`) et blocages d'adresses IP ou de numéros (`pointage_recus_blocages`).
 """
 from __future__ import annotations
 
@@ -33,6 +34,8 @@ logger = logging.getLogger("uvicorn.error")
 ATTENTE_AUTRES_PHOTOS_S = 45          # WhatsApp envoie les photos une à une : on attend la suite avant de traiter
 PHOTOS_PAR_JOUR = 40                  # par client (chaque photo coûte une lecture par l'IA)
 DUREE_CODE_MIN, DELAI_RENVOI_S, MAX_ESSAIS, DUREE_SESSION_MIN = 5, 60, 5, 120
+MESSAGE_DEFAUT = ("Bonjour, voici votre lien pour envoyer les pages de pointage des consultations de %e et recevoir le tableau des reçus :\n%l\n"
+                  "Ouvrez-le, saisissez ce numéro WhatsApp puis le code reçu.")
 
 INTERNE_WA: Dict[str, Any] = {}       # `photo_recue` : appelée par le webhook WhatsApp (server_parts/p12)
 
@@ -50,6 +53,17 @@ class CorpsNumero(BaseModel):
 
 class CorpsVerification(CorpsNumero):
     code: str = Field(min_length=4, max_length=10)
+
+
+class CorpsMessage(BaseModel):
+    numeros: List[str] = Field(min_length=1, max_length=30)
+    texte: str = Field(default="", max_length=900)
+
+
+class CorpsBlocage(BaseModel):
+    nature: str = Field(pattern="^(ip|numero)$")
+    valeur: str = Field(min_length=3, max_length=64)
+    motif: str = Field(default="", max_length=200)
 
 
 def _maintenant() -> datetime:
@@ -78,10 +92,11 @@ async def photo_recue(*, numero: str, chemin: str, mime: str, legende: str = "")
 
 
 def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_text, wa_send_media,
-                                         envoyer_code: Optional[Callable[..., Awaitable[bool]]] = None,
+                                         envoyer_code: Optional[Callable[..., Awaitable[bool]]] = None, wa_send_template=None,
                                          attente_s: float = ATTENTE_AUTRES_PHOTOS_S) -> None:
     acces_col, envois = db.pointage_acces_recus, db.pointage_consultations
     codes, sessions = db.pointage_recus_codes, db.pointage_recus_sessions
+    messages, journal, blocages = db.pointage_recus_messages, db.pointage_recus_journal, db.pointage_recus_blocages
     lots: Dict[str, Dict[str, Any]] = {}          # numéro → photos WhatsApp en attente de la suite
     demandes: Dict[str, List[float]] = {}         # limites anti-abus (mémoire du serveur)
 
@@ -90,6 +105,21 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
 
         async def envoyer_code(numero: str, code: str) -> bool:  # noqa: F811
             return await _envoyer_code_whatsapp(db, numero, code, objet="Pointages des consultations")
+
+    async def _noter(evenement: str, ok: bool = True, **champs: Any) -> None:
+        """Une ligne du journal des accès ; ne lève jamais (le journal ne casse pas une action)."""
+        try:
+            await journal.insert_one({"id": uuid.uuid4().hex, "evenement": evenement, "ok": ok, "le": _maintenant().isoformat(), **champs})
+        except Exception:  # noqa: BLE001
+            logger.warning("[pointage-recus] journal non écrit", exc_info=True)
+
+    async def _liste_blocages() -> List[dict]:
+        return await blocages.find({}, {"_id": 0}).sort("cree_le", -1).to_list(2000)
+
+    async def _refuser_si_bloque(ip: str, numero: str, client: str) -> None:
+        if R.bloque(ip, numero, await _liste_blocages()):
+            await _noter("refus_bloque", ok=False, client=client, numero=numero, ip=ip)
+            raise HTTPException(status_code=403, detail="Accès refusé.")
 
     def _secret() -> str:
         s = os.environ.get("JWT_SECRET") or ""
@@ -136,6 +166,7 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         except Exception:  # noqa: BLE001
             ok = False
         await envois.update_one({"id": doc["id"]}, {"$set": {"pdf_envoye": ok, "pdf_envoye_le": _maintenant().isoformat()}})
+        await _noter("pdf_envoye" if ok else "pdf_echec", ok=ok, client=doc["client"], numero=doc["numero"])
         return ok
 
     async def _nouvel_envoi(acces: dict, numero: str, origine: str, nb: int) -> str:
@@ -168,12 +199,16 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         lot = lots.pop(numero, None)
         if not lot:
             return
+        await _noter("photos_whatsapp", client=lot["acces"]["client"], numero=numero, detail=f"{len(lot['photos'])} photo(s)")
         ident = await _nouvel_envoi(lot["acces"], numero, "whatsapp", len(lot["photos"]))
         await _traiter(ident, lot["photos"])
 
     async def _photo_recue(*, numero: str, chemin: str, mime: str, legende: str = "") -> bool:
         numero = re.sub(r"\D", "", numero or "")
         permis = await _acces_du_numero(numero)
+        if permis and R.bloque("", numero, await _liste_blocages()):
+            await _noter("refus_bloque", ok=False, client=permis[0]["client"], numero=numero)
+            return False
         if not permis:
             return False                                              # numéro non autorisé : traitement habituel de Liluvine
         if not (mime or "").startswith("image/"):
@@ -242,6 +277,7 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
     async def creer_acces(d: CorpsAcces, _: dict = Depends(_admin)):
         a = {"id": uuid.uuid4().hex[:16], "cree_le": _maintenant().isoformat(), "revoque": False, **_champs(d)}
         await acces_col.insert_one(dict(a))
+        await _noter("acces_cree", client=a["client"])
         return _public(a)
 
     @api.put("/admin/correspondants-pointages/{aid}", tags=["Pointages des consultations"])
@@ -249,14 +285,123 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         """Modifie numéros et durée ; la nouvelle échéance donne un NOUVEAU lien (l'ancien cesse de fonctionner)."""
         await _fiche(aid)
         await acces_col.update_one({"id": aid}, {"$set": {**_champs(d), "revoque": False}})
-        return _public(await _fiche(aid))
+        a = await _fiche(aid)
+        await _noter("acces_modifie", client=a["client"])
+        return _public(a)
 
     @api.post("/admin/correspondants-pointages/{aid}/revoquer", tags=["Pointages des consultations"])
     async def revoquer(aid: str, _: dict = Depends(_admin)):
         await _fiche(aid)
         await acces_col.update_one({"id": aid}, {"$set": {"revoque": True}})
         await sessions.delete_many({"acces": aid})
-        return _public(await _fiche(aid))
+        a = await _fiche(aid)
+        await _noter("acces_revoque", client=a["client"])
+        return _public(a)
+
+    # ---- Lot 603 : le lien envoyé par Liluvine, avec suivi de remise ----------------------------------------------------
+    async def _envoyer_messages(ids: List[str]) -> None:
+        """EN ARRIÈRE-PLAN : texte libre si le destinataire a écrit depuis moins de 24 h, sinon le modèle de la Transmission universelle."""
+        from routes.liluvine_send_webhook import date_heure_affichee, fenetre_ouverte, texte_variable
+        reglages = await db.settings.find_one({"_id": "global"}) or {}
+        modele = (reglages.get("liluvine_transmission_modele") or "").strip()
+        langue = (reglages.get("liluvine_transmission_langue") or "fr").strip() or "fr"
+        limite = asyncio.Semaphore(4)
+
+        async def un(mid: str) -> None:
+            async with limite:
+                m = await messages.find_one({"id": mid}, {"_id": 0})
+                canal = "texte"
+                try:
+                    if modele and wa_send_template and not await fenetre_ouverte(db, m["numero"], _maintenant()):
+                        canal = "modele"
+                        res = await wa_send_template(f"+{m['numero']}", modele, langue, [{"type": "body", "parameters": [
+                            {"type": "text", "text": date_heure_affichee(_maintenant())}, {"type": "text", "text": "Pointages des consultations"},
+                            {"type": "text", "text": texte_variable(m["texte_envoye"])}]}])
+                    else:
+                        res = await wa_send_text(f"+{m['numero']}", m["texte_envoye"])
+                    res = res or {}
+                except Exception as exc:  # noqa: BLE001 — jamais d'exception perdue dans une tâche de fond
+                    res = {"ok": False, "error": type(exc).__name__}
+                await messages.update_one({"id": mid}, {"$set": {
+                    "statut": "accepte" if res.get("ok") else "refuse", "message_id": res.get("message_id"), "canal": canal,
+                    "erreur": "" if res.get("ok") else str(res.get("error") or "Refusé par WhatsApp")[:300]}})
+
+        await asyncio.gather(*(un(i) for i in ids), return_exceptions=True)
+
+    @api.post("/admin/correspondants-pointages/{aid}/messages", tags=["Pointages des consultations"])
+    async def envoyer_lien(aid: str, d: CorpsMessage, _: dict = Depends(_admin)):
+        """Envoie (ou renvoie) le lien aux numéros choisis PARMI les numéros autorisés de l'accès (jamais à un autre)."""
+        a = await _fiche(aid)
+        if not _actif(a):
+            raise HTTPException(status_code=409, detail="Cet accès est révoqué ou expiré : modifiez-le pour le renouveler.")
+        choisis = list(dict.fromkeys(re.sub(r"\D", "", n) for n in d.numeros))
+        if any(n not in a["numeros"] for n in choisis):
+            raise HTTPException(status_code=422, detail="Un des numéros n'est pas autorisé sur cet accès")
+        texte = d.texte.strip() or a.get("modele_message") or MESSAGE_DEFAUT
+        if "%l" not in texte.lower():
+            raise HTTPException(status_code=422, detail="Le message doit contenir %l (le lien)")
+        site = (os.environ.get("FRONTEND_PUBLIC_URL") or "https://sawalismartsystems.com").rstrip("/")
+        envoye = R.appliquer_modele(texte, f"{site}{_lien(a)}", a["client"])
+        liste, ids = await _liste_blocages(), []
+        for n in choisis:
+            doc = {"id": uuid.uuid4().hex, "acces": aid, "client": a["client"], "numero": n, "texte": texte, "texte_envoye": envoye,
+                   "cree_le": _maintenant().isoformat(), "statut": "en_cours", "message_id": None, "erreur": ""}
+            if R.bloque("", n, liste):
+                doc.update({"statut": "bloque", "erreur": "Numéro bloqué par l'administrateur"})
+            else:
+                ids.append(doc["id"])
+            await messages.insert_one(doc)
+            await _noter("lien_envoye", ok=doc["statut"] != "bloque", client=a["client"], numero=n)
+        await acces_col.update_one({"id": aid}, {"$set": {"modele_message": texte}})
+        INTERNE_POINTAGES["lancer"](_envoyer_messages(ids))
+        return {"nb": len(choisis), "bloques": len(choisis) - len(ids)}
+
+    @api.get("/admin/correspondants-pointages-messages", tags=["Pointages des consultations"])
+    async def lister_messages(_: dict = Depends(_admin)):
+        docs = await messages.find({}, {"_id": 0, "texte_envoye": 0}).sort("cree_le", -1).to_list(500)
+        ids = [m["message_id"] for m in docs if m.get("message_id")]
+        statuts: Dict[str, dict] = {}
+        if ids:
+            suivis, attente = await asyncio.gather(
+                db.whatsapp_messages.find({"message_id": {"$in": ids}}, {"_id": 0, "message_id": 1, "wa_status": 1, "wa_error_message": 1}).to_list(1000),
+                db.wa_pending_statuses.find({"message_id": {"$in": ids}}, {"_id": 0}).to_list(1000))
+            statuts = {s["message_id"]: s for s in attente + suivis if s.get("wa_status")}
+        sortie = []
+        for m in docs:
+            s = statuts.get(m.get("message_id") or "", {})
+            etat = R.etat_message(m.get("statut"), s.get("wa_status"))
+            sortie.append({"id": m["id"], "acces": m["acces"], "client": m["client"], "numero": m["numero"], "cree_le": m["cree_le"], "etat": etat,
+                           "libelle_etat": R.LIBELLES_ETAT[etat], "erreur": (s.get("wa_error_message") if etat == "echec" else m.get("erreur")) or ""})
+        return {"messages": sortie, "modele_defaut": MESSAGE_DEFAUT}
+
+    # ---- Lot 603 : journal des accès et blocages -------------------------------------------------------------------------
+    @api.get("/admin/correspondants-pointages-journal", tags=["Pointages des consultations"])
+    async def lire_journal(_: dict = Depends(_admin)):
+        lignes, liste = await asyncio.gather(journal.find({}, {"_id": 0}).sort("le", -1).to_list(1000), _liste_blocages())
+        return {"lignes": lignes, "blocages": liste}
+
+    @api.post("/admin/correspondants-pointages-blocages", tags=["Pointages des consultations"])
+    async def ajouter_blocage(d: CorpsBlocage, _: dict = Depends(_admin)):
+        """Bloque une adresse IP ou un numéro : plus de code, plus d'envoi de photos, sessions fermées."""
+        valeur = d.valeur.strip()
+        if d.nature == "numero" and len(R.cle_numero(valeur)) < 6:
+            raise HTTPException(status_code=422, detail="Numéro trop court")
+        if not await blocages.find_one({"nature": d.nature, "valeur": valeur}):
+            await blocages.insert_one({"id": uuid.uuid4().hex, "nature": d.nature, "valeur": valeur, "motif": d.motif.strip(), "cree_le": _maintenant().isoformat()})
+            async for s in sessions.find({}):
+                if (d.nature == "ip" and s.get("ip") == valeur) or (d.nature == "numero" and R.cle_numero(s["numero"]) == R.cle_numero(valeur)):
+                    await sessions.delete_one({"_id": s["_id"]})
+            await _noter("blocage_ajoute", detail=f"{d.nature} : {valeur}")
+        return {"ok": True}
+
+    @api.delete("/admin/correspondants-pointages-blocages/{bid}", tags=["Pointages des consultations"])
+    async def retirer_blocage(bid: str, _: dict = Depends(_admin)):
+        b = await blocages.find_one({"id": bid}, {"_id": 0})
+        if not b:
+            raise HTTPException(status_code=404, detail="Blocage introuvable")
+        await blocages.delete_one({"id": bid})
+        await _noter("blocage_retire", detail=f"{b['nature']} : {b['valeur']}")
+        return {"ok": True}
 
     # ------------------------------------------------------------------------------------------------ lien public
     async def _acces_du_lien(jeton: str) -> dict:
@@ -282,8 +427,10 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         return ip_client.ip_reelle(request) or "?"
 
     @api.get("/public/pointage-recus/{jeton}", tags=["Pointages (public)"])
-    async def infos(jeton: str):
+    async def infos(jeton: str, request: Request):
         a = await _acces_du_lien(jeton)
+        await _refuser_si_bloque(_ip(request), "", a["client"])
+        await _noter("lien_ouvert", client=a["client"], ip=_ip(request))
         return {"client": a["client"], "libelle": a.get("libelle", ""), "expire_le": a["expire_le"], "photos_max": P.MAX_PHOTOS}
 
     @api.post("/public/pointage-recus/{jeton}/code", tags=["Pointages (public)"])
@@ -293,6 +440,8 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         numero = _normaliser(d.telephone)
         if not numero:
             raise HTTPException(status_code=422, detail="Numéro WhatsApp invalide (8 chiffres suffisent au Burkina Faso)")
+        commun = {"client": a["client"], "numero": numero, "ip": _ip(request)}
+        await _refuser_si_bloque(commun["ip"], numero, a["client"])
         if _trop(f"delai:{numero}", 1, DELAI_RENVOI_S):
             raise HTTPException(status_code=429, detail=f"Patientez {DELAI_RENVOI_S} secondes avant de redemander un code")
         if _trop(f"ip:{_ip(request)}", 15, 900) or _trop(f"tel:{numero}", 10, 3600):
@@ -302,7 +451,17 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
             await codes.delete_many({"acces": a["id"], "numero": numero})
             await codes.insert_one({"acces": a["id"], "numero": numero, "empreinte": _sha(f"{_secret()}:{a['id']}:{numero}:{code}"), "essais": 0,
                                     "expire_le": (_maintenant() + timedelta(minutes=DUREE_CODE_MIN)).isoformat()})
-            INTERNE_POINTAGES["lancer"](envoyer_code(numero, code))
+
+            async def envoi() -> None:
+                try:
+                    ok = bool(await envoyer_code(numero, code))
+                except Exception:  # noqa: BLE001
+                    ok = False
+                await _noter("code_envoye" if ok else "code_echec_envoi", ok=ok, **commun)
+
+            INTERNE_POINTAGES["lancer"](envoi())
+        else:
+            await _noter("code_refuse_numero_non_autorise", ok=False, **commun)
         return {"envoye": True, "duree_min": DUREE_CODE_MIN}
 
     @api.post("/public/pointage-recus/{jeton}/verification", tags=["Pointages (public)"])
@@ -311,15 +470,19 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         numero = _normaliser(d.telephone) or ""
         if _trop(f"essai:{_ip(request)}", 30, 900):
             raise HTTPException(status_code=429, detail="Trop d'essais : réessayez dans 15 minutes")
+        commun = {"client": a["client"], "numero": numero, "ip": _ip(request)}
+        await _refuser_si_bloque(commun["ip"], numero, a["client"])
         c = await codes.find_one({"acces": a["id"], "numero": numero})
         bon = bool(c) and datetime.fromisoformat(c["expire_le"]) > _maintenant() and c["essais"] < MAX_ESSAIS and R.numero_autorise(numero, a["numeros"])
         if not bon or not secrets.compare_digest(c["empreinte"], _sha(f"{_secret()}:{a['id']}:{numero}:{d.code.strip()}")):
             if c:
                 await codes.update_one({"_id": c["_id"]}, {"$inc": {"essais": 1}})
+            await _noter("code_refuse", ok=False, **commun)
             raise HTTPException(status_code=401, detail="Code incorrect ou expiré")
         await codes.delete_many({"acces": a["id"], "numero": numero})
         jeton_session = secrets.token_urlsafe(32)
-        await sessions.insert_one({"acces": a["id"], "numero": numero, "empreinte": _sha(jeton_session),
+        await _noter("connexion", **commun)
+        await sessions.insert_one({"acces": a["id"], "numero": numero, "ip": commun["ip"], "empreinte": _sha(jeton_session),
                                    "expire_le": (_maintenant() + timedelta(minutes=DUREE_SESSION_MIN)).isoformat()})
         return {"session": jeton_session}
 
@@ -328,6 +491,7 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         s = await sessions.find_one({"acces": a["id"], "empreinte": _sha((request.headers.get("x-pointage-session") or "").strip())})
         if not s or datetime.fromisoformat(s["expire_le"]) <= _maintenant() or not R.numero_autorise(s["numero"], a["numeros"]):
             raise HTTPException(status_code=401, detail="Session expirée : redemandez un code")
+        await _refuser_si_bloque(_ip(request), s["numero"], a["client"])
         return a, s["numero"]
 
     async def _mon_envoi(jeton: str, ident: str, request: Request) -> dict:
@@ -361,6 +525,7 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
                 pretes.append(await asyncio.to_thread(preparer_photo, octets))
             except ValueError as e:
                 raise HTTPException(status_code=422, detail=f"Photo refusée : {e}.") from e
+        await _noter("photos_lien", client=a["client"], numero=numero, ip=_ip(request), detail=f"{len(pretes)} photo(s)")
         ident = await _nouvel_envoi(a, numero, "lien", len(pretes))
         INTERNE_POINTAGES["lancer"](_traiter(ident, pretes))
         return {"id": ident}
@@ -372,7 +537,9 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
 
     @api.get("/public/pointage-recus/{jeton}/envois/{ident}/pdf", tags=["Pointages (public)"])
     async def pdf_session(jeton: str, ident: str, request: Request):
-        return _pdf(await _mon_envoi(jeton, ident, request))
+        doc = await _mon_envoi(jeton, ident, request)
+        await _noter("pdf_telecharge", client=doc["client"], numero=doc["numero"], ip=_ip(request))
+        return _pdf(doc)
 
     @api.post("/public/pointage-recus/{jeton}/envois/{ident}/renvoyer", tags=["Pointages (public)"])
     async def renvoyer(jeton: str, ident: str, request: Request):

@@ -1,13 +1,13 @@
 /*
   Lot 602 — page du lien partagé au correspondant : /pointage-recus/:jeton
     1. Son numéro WhatsApp → code reçu par WhatsApp.
-    2. Dépôt des photos des pages de pointage.
+    2. Prise de photo (ou choix dans la galerie) des pages de pointage, puis envoi.
     3. Le tableau complété lui revient en PDF sur WhatsApp ; il peut aussi l'ouvrir ici ou le faire renvoyer.
   API : /public/pointage-recus/{jeton} (backend/routes/pointage_correspondants.py).
 */
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { FileImage, FileText, KeyRound, LogIn, RefreshCw, Send, Smartphone } from "lucide-react";
+import { Camera, FileImage, FileText, KeyRound, LogIn, RefreshCw, Send, Smartphone, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 
@@ -27,6 +27,7 @@ export default function PointageRecus() {
   const [session, setSession] = useState("");
   const [envois, setEnvois] = useState([]);
   const [occupe, setOccupe] = useState(false);
+  const [photos, setPhotos] = useState([]);           // photos prises, pas encore envoyées : { fichier, apercu }
 
   useEffect(() => {
     apiClient.get(base).then((r) => setInfos(r.data)).catch((e) => setErreur(erreurDe(e, "Lien inutilisable")));
@@ -62,10 +63,17 @@ export default function PointageRecus() {
     setSession(data.session);
     return "Accès ouvert";
   });
-  const deposer = (fichiers) => fichiers.length && faire("Envoi des photos en cours…", async () => {
+  const ajouter = (fichiers) => setPhotos((p) => {
+    const place = infos.photos_max - p.length;
+    if (fichiers.length > place) toast.error(`${infos.photos_max} photos au plus par envoi`);
+    return [...p, ...fichiers.slice(0, place).map((f) => ({ fichier: f, apercu: URL.createObjectURL(f) }))];
+  });
+  const retirer = (i) => setPhotos((p) => p.filter((_, k) => k !== i));
+  const deposer = () => faire("Envoi des photos en cours…", async () => {
     const corps = new FormData();
-    fichiers.forEach((f) => corps.append("photos", f));
+    photos.forEach((p) => corps.append("photos", p.fichier));
     await apiClient.post(`${base}/envois`, corps, entetes({ "Content-Type": "multipart/form-data" }));
+    setPhotos([]);
     await lire();
     return "Photos reçues : le PDF vous sera envoyé sur WhatsApp dans quelques minutes";
   });
@@ -107,9 +115,28 @@ export default function PointageRecus() {
       {session && (
         <div className="space-y-3">
           <label className={`${plein} cursor-pointer ${occupe ? "pointer-events-none opacity-40" : ""}`}>
-            <FileImage className="h-5 w-5" aria-hidden="true" />Envoyer Les Photos ({infos.photos_max} au plus)
-            <input type="file" accept="image/*" multiple className="sr-only" data-testid="photos" onChange={(e) => { deposer(Array.from(e.target.files || [])); e.target.value = ""; }} />
+            <Camera className="h-5 w-5" aria-hidden="true" />Prendre Une Photo
+            <input type="file" accept="image/*" capture="environment" className="sr-only" data-testid="appareil" onChange={(e) => { ajouter(Array.from(e.target.files || [])); e.target.value = ""; }} />
           </label>
+          <label className={`inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-md border border-[#1E90FF] px-4 py-3 font-semibold text-[#1E90FF] ${occupe ? "pointer-events-none opacity-40" : ""}`}>
+            <FileImage className="h-5 w-5" aria-hidden="true" />Choisir Dans La Galerie
+            <input type="file" accept="image/*" multiple className="sr-only" data-testid="photos" onChange={(e) => { ajouter(Array.from(e.target.files || [])); e.target.value = ""; }} />
+          </label>
+          {photos.length > 0 && (
+            <>
+              <ul className="grid grid-cols-3 gap-2">
+                {photos.map((p, i) => (
+                  <li key={p.apercu} className="relative">
+                    <img src={p.apercu} alt={`Page ${i + 1}`} className="h-28 w-full rounded-md border border-slate-300 object-cover" />
+                    <button type="button" onClick={() => retirer(i)} title={`Retirer la page ${i + 1}`} aria-label={`Retirer la page ${i + 1}`} className="absolute right-1 top-1 rounded-full bg-white p-2 text-red-700 shadow"><Trash2 className="h-4 w-4" aria-hidden="true" /></button>
+                  </li>
+                ))}
+              </ul>
+              <button type="button" disabled={occupe} onClick={deposer} data-testid="envoyer" className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 py-3 font-semibold text-white disabled:opacity-40">
+                <Send className="h-5 w-5" aria-hidden="true" />Envoyer {photos.length} Page(s)
+              </button>
+            </>
+          )}
           <p className="text-xs text-slate-500">Photographiez chaque page à plat, entière et nette. Les photos sont transcrites par un service d'IA.</p>
           <button type="button" className="inline-flex items-center gap-2 text-sm font-semibold text-[#1E90FF]" onClick={() => { lire(); toast.success("Liste actualisée"); }}><RefreshCw className="h-4 w-4" aria-hidden="true" />Actualiser</button>
           <ul className="space-y-2">
@@ -120,7 +147,7 @@ export default function PointageRecus() {
                 {e.erreur && <p className="text-red-700">{e.erreur}</p>}
                 {e.etat === "pret" && e.lignes > 0 && (
                   <div className="boutons-distincts mt-2 flex flex-wrap gap-2">
-                    <button type="button" disabled={occupe} onClick={() => ouvrirPdf(e.id)} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 font-semibold"><FileText className="h-4 w-4" aria-hidden="true" />Ouvrir Le PDF</button>
+                    <button type="button" disabled={occupe} onClick={() => ouvrirPdf(e.id)} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 font-semibold"><FileText className="h-4 w-4" aria-hidden="true" />Télécharger Le PDF</button>
                     <button type="button" disabled={occupe} onClick={() => renvoyer(e.id)} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 font-semibold"><Send className="h-4 w-4" aria-hidden="true" />Renvoyer Sur WhatsApp</button>
                   </div>
                 )}

@@ -184,3 +184,59 @@ def test_code_visible_par_l_administrateur_tant_qu_il_est_valable():
 
         c.portal.call(vieillir)
         assert "code" not in ligne() and ligne()["code_etat"] == "expiré"
+
+
+def test_pdf_nomme_suivi_et_purge_du_journal():
+    """Lot 606 — téléchargement sur téléphone avec nom daté, suivi dans le journal, montant lu reporté, purge."""
+    codes = []
+
+    async def envoyer_code(numero, code):
+        codes.append(code)
+        return True
+
+    async def rien(*_a, **_k):
+        return {"ok": True}
+
+    async def lire_image(_b64):
+        return json.dumps({"date": "15/12/2026", "lignes": [{"patient": "Essai Fictif", "numero": "454000", "montant": 5000}]})
+
+    async def interroger(*_a):
+        return []
+
+    db = AsyncMongoMockClient()["essai"]
+    app, api = FastAPI(), APIRouter(prefix="/api")
+    admin = lambda: {"role": "admin", "email": "a@b.c"}
+    setup_pointage_consultations_routes(db=db, api=api, get_current_user=admin, lire_image=lire_image, interroger=interroger)
+    C.setup_pointage_correspondants_routes(db=db, api=api, get_current_user=admin, wa_send_text=rien, wa_send_media=rien, envoyer_code=envoyer_code)
+    app.include_router(api)
+    url = "/api/admin/correspondants-pointages"
+    photo = io.BytesIO()
+    Image.new("RGB", (60, 40), "white").save(photo, "JPEG")
+    with TestClient(app) as c:
+        def attendre(condition):
+            for _ in range(200):
+                if condition():
+                    return
+                time.sleep(0.05)
+            raise AssertionError("travail jamais fini")
+
+        a = c.post(url, json={"client": "cmc", "numeros": ["+226 70 00 00 02"], "duree_jours": 30}).json()
+        base = f"/api/public/pointage-recus/{a['lien'].rsplit('/', 1)[-1]}"
+        c.post(f"{base}/code", json={"telephone": "22670000002"})
+        attendre(lambda: codes)
+        h = {"X-Pointage-Session": c.post(f"{base}/verification", json={"telephone": "22670000002", "code": codes[0]}).json()["session"]}
+        ident = c.post(f"{base}/envois", headers=h, files=[("photos", ("p.jpg", photo.getvalue(), "image/jpeg"))]).json()["id"]
+        attendre(lambda: c.get(f"{base}/envois", headers=h).json()["envois"][0]["etat"] == "pret")
+        journal = lambda: c.get(f"{url}-journal").json()["lignes"]
+        ligne = next(l for l in journal() if l["evenement"] == "photos_lien")
+        assert ligne["envoi"] == ident and ligne["pdf"]["pret"] and not ligne["pdf"]["telecharge_le"]
+        r = c.post(f"{base}/envois/{ident}/pdf", headers=h).json()
+        assert r["nom"].startswith("pointage-CMC-") and r["nom"].endswith(".pdf") and len(r["nom"].split("-")) == 5
+        f = c.get(f"/api{r['chemin']}")
+        assert f.status_code == 200 and f.content[:4] == b"%PDF" and f.headers["content-disposition"] == f'attachment; filename="{r["nom"]}"'
+        assert c.get("/api/public/pointage-recus-fichier/faux/x.pdf").status_code == 404
+        assert next(l for l in journal() if l["evenement"] == "photos_lien")["pdf"]["telecharge_le"]
+        n = len(journal())
+        assert c.delete(f"{url}-journal?jours=7").json()["effacees"] == 0
+        assert c.delete(f"{url}-journal").json()["effacees"] >= n
+        assert [l["evenement"] for l in journal()] == ["journal_purge"]

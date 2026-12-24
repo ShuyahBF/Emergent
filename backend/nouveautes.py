@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "606", "date": "2026-12-24",
+        "titre": "📄 Pointages : PDF complété et suivi des téléchargements",
+        "description": "Purge du journal, colonne Montant remplie, motifs en rouge sous le patient, nom du fichier daté sur téléphone, téléchargement depuis le journal.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "605.1", "date": "2026-12-24",
         "titre": "🔑 Pointages : code visible jusqu'à son expiration",
         "description": "Le code reste affiché 5 minutes, avec la mention « utilisé » ou « remplacé ».",

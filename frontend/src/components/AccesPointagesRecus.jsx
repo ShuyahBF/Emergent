@@ -6,12 +6,13 @@
   API : /admin/correspondants-pointages… (backend/routes/pointage_correspondants.py).
 */
 import React, { useCallback, useEffect, useState } from "react";
-import { Ban, Copy, History, MessageCircle, Pencil, RefreshCw, Save, ScrollText, Send, Unlock, UserPlus, Users, X } from "lucide-react";
+import { Ban, Copy, Download, Eraser, History, MessageCircle, Pencil, RefreshCw, Save, ScrollText, Send, Unlock, UserPlus, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api";
 import ThTri from "@/components/ThTri";
 import { useTri } from "@/lib/tri";
+import { nomPdf } from "@/lib/pointagePdf";
 
 const API = "/admin/correspondants-pointages";
 const erreurDe = (e, defaut) => (typeof e?.response?.data?.detail === "string" ? e.response.data.detail : defaut);
@@ -26,12 +27,20 @@ const EVENEMENTS = {
   acces_cree: "Accès créé", acces_modifie: "Accès modifié", acces_revoque: "Accès révoqué", lien_envoye: "Lien envoyé", lien_ouvert: "Lien ouvert",
   code_envoye: "Code envoyé", code_echec_envoi: "Échec d'envoi du code", code_refuse: "Code refusé", code_refuse_numero_non_autorise: "Numéro non autorisé",
   connexion: "Connexion", photos_lien: "Photos reçues (lien)", photos_whatsapp: "Photos reçues (WhatsApp)", pdf_envoye: "PDF envoyé", pdf_echec: "Échec d'envoi du PDF",
-  pdf_telecharge: "PDF téléchargé", refus_bloque: "Refus (blocage)", blocage_ajoute: "Blocage ajouté", blocage_retire: "Blocage retiré",
+  pdf_telecharge: "PDF téléchargé", journal_purge: "Journal purgé", refus_bloque: "Refus (blocage)", blocage_ajoute: "Blocage ajouté", blocage_retire: "Blocage retiré",
 };
 const COULEUR_ETAT = { lu: "text-emerald-700", remis: "text-emerald-700", envoye: "text-[#1E90FF]", accepte: "text-[#1E90FF]", en_cours: "text-orange-700", refuse: "text-red-700", echec: "text-red-700", bloque: "text-red-700" };
 
 const ORIGINES = { admin: "Écran", lien: "Lien", whatsapp: "WhatsApp" };
 const ETATS_TRAITEMENT = { en_cours: "En cours", termine: "Terminé", erreur: "Erreur" };
+
+// Détail d'une ligne du journal : le texte noté, puis l'état du PDF de l'envoi concerné.
+const detailDe = (l) => {
+  const p = l.pdf;
+  const etat = !p ? "" : !p.pret ? "PDF pas encore prêt" : p.telecharge_le ? `PDF téléchargé le ${quand(p.telecharge_le)}` : "PDF non téléchargé";
+  const wa = p?.whatsapp === true ? "envoyé sur WhatsApp" : p?.whatsapp === false ? "échec de l'envoi WhatsApp" : "";
+  return [l.detail, etat, wa].filter(Boolean).join(" · ");
+};
 
 /** Bouton d'une ligne : pictogramme seul, avec info-bulle. */
 function Picto({ icone: Icone, titre, couleur, ...reste }) {
@@ -62,6 +71,7 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
   const [fiche, setFiche] = useState(null);          // fenêtre créer / modifier
   const [initiale, setInitiale] = useState("");
   const [envoi, setEnvoi] = useState(null);          // fenêtre message : { a, choix: Set, texte }
+  const [purge, setPurge] = useState(null);          // lot 606 : fenêtre de purge du journal { jours }
   const [blocage, setBlocage] = useState(null);      // fenêtre blocage : { nature, valeur, motif }
 
   const lire = useCallback(async (avecToast = false) => {
@@ -128,6 +138,28 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
     return preparerEnvoi(a, [m.numero]);
   };
 
+  const purger = async () => {
+    const t = toast.loading("Purge en cours…");
+    try {
+      const { data } = await apiClient.delete(`${API}-journal?jours=${purge.jours}`);
+      toast.success(`${data.effacees} ligne(s) effacée(s)`, { id: t });
+      setPurge(null);
+      lire();
+    } catch (e) { toast.error(erreurDe(e, "Purge impossible"), { id: t }); }
+  };
+  // PDF d'un envoi, depuis le journal ou l'historique des traitements.
+  const telecharger = async (id, client, quandIso) => {
+    const t = toast.loading("Préparation du PDF…");
+    try {
+      const { data } = await apiClient.get(`/admin/pointage-consultations/${id}/pdf`, { responseType: "blob" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(data);
+      a.download = nomPdf(client, id, quandIso);
+      a.click();
+      toast.success("PDF téléchargé", { id: t });
+    } catch (e) { toast.error(erreurDe(e, "PDF indisponible (lecture supprimée ?)"), { id: t }); }
+  };
+
   const bloquer = async () => {
     try {
       await apiClient.post(`${API}-blocages`, blocage);
@@ -146,7 +178,7 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
   const total = (cle) => tTraitements.lignes.reduce((s, h) => s + (Number(h[cle]) || 0), 0);
   const tAcces = useTri(acces, { client: (a) => a.client, numeros: (a) => a.numeros[0] || "", libelle: (a) => a.libelle, expire: (a) => a.expire_le });
   const tMessages = useTri(messages, { le: (m) => m.cree_le, numero: (m) => m.numero, client: (m) => m.client, etat: (m) => m.libelle_etat, detail: (m) => m.erreur });
-  const tJournal = useTri(journal, { le: (l) => l.le, evenement: (l) => EVENEMENTS[l.evenement] || l.evenement, client: (l) => l.client || "", numero: (l) => l.numero || "", ip: (l) => l.ip || "", detail: (l) => l.detail || "" });
+  const tJournal = useTri(journal, { le: (l) => l.le, evenement: (l) => EVENEMENTS[l.evenement] || l.evenement, client: (l) => l.client || "", numero: (l) => l.numero || "", ip: (l) => l.ip || "", detail: (l) => detailDe(l) });
 
   return (
     <section className="rounded-md border border-slate-200 bg-white p-3" data-testid="acces-pointages">
@@ -209,6 +241,7 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
         <>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className={`${bouton} border border-red-300 text-red-700`} onClick={() => setBlocage({ nature: "numero", valeur: "", motif: "" })}><Ban className="h-4 w-4" aria-hidden="true" />Bloquer Un Numéro Ou Une IP</button>
+            <button type="button" className={`${bouton} border border-slate-300 bg-white`} onClick={() => setPurge({ jours: 30 })}><Eraser className="h-4 w-4" aria-hidden="true" />Purger Le Journal</button>
             {blocages.map((b) => (
               <span key={b.id} className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700">
                 {b.nature === "ip" ? "IP" : "Numéro"} {b.valeur}{b.motif ? ` · ${b.motif}` : ""}
@@ -234,8 +267,9 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
                     </span>
                   ) : <span className="text-xs text-slate-500">{l.code_etat}</span>}
                 </td>
-                <td className="p-2">{l.detail}</td>
+                <td className={`p-2 ${l.pdf?.telecharge_le ? "text-emerald-700" : ""}`}>{detailDe(l)}</td>
                 <td className="whitespace-nowrap p-2">
+                  {l.pdf?.pret && <Picto icone={Download} titre="Télécharger le PDF" onClick={() => telecharger(l.envoi, l.client, l.le)} couleur="text-[#1E90FF] hover:bg-sky-100" />}
                   {l.numero && <Picto icone={Ban} titre={`Bloquer le numéro +${l.numero}`} onClick={() => setBlocage({ nature: "numero", valeur: l.numero, motif: "" })} couleur="text-red-700 hover:bg-red-50" />}
                   {l.ip && <Picto icone={Ban} titre={`Bloquer l'adresse IP ${l.ip}`} onClick={() => setBlocage({ nature: "ip", valeur: l.ip, motif: "" })} couleur="text-orange-700 hover:bg-orange-50" />}
                 </td>
@@ -252,6 +286,7 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
               <tr>
                 {[["le", "Date et heure"], ["origine", "Origine"], ["client", "Client"], ["numero", "Numéro"], ["photos", "Photos", true], ["lignes", "Lignes", true], ["trouves", "Reçus trouvés", true], ["duree", "Durée (s)", true], ["etat", "État"], ["motif", "Motif"]]
                   .map(([c, l, droite]) => <ThTri key={c} cle={c} tri={tTraitements.tri} onTri={tTraitements.basculer} droite={droite}>{l}</ThTri>)}
+                <th className="p-2">PDF</th>
               </tr>
             </thead>
             <tbody>
@@ -267,9 +302,10 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
                   <td className="p-2 text-right tabular-nums">{h.duree_s ?? ""}</td>
                   <td className={`p-2 font-semibold ${h.etat === "erreur" ? "text-red-700" : h.etat === "termine" ? "text-emerald-700" : "text-orange-700"}`}>{ETATS_TRAITEMENT[h.etat] || ""}</td>
                   <td className="p-2 text-red-700">{h.motif}</td>
+                  <td className="p-1">{h.lignes > 0 && <Picto icone={Download} titre="Télécharger le PDF" onClick={() => telecharger(h.id, h.client, h.termine_le || h.le)} couleur="text-[#1E90FF] hover:bg-sky-100" />}</td>
                 </tr>
               ))}
-              {!traitements.length && <tr><td colSpan={10} className="p-4 text-center text-slate-500">Aucun traitement pour le moment.</td></tr>}
+              {!traitements.length && <tr><td colSpan={11} className="p-4 text-center text-slate-500">Aucun traitement pour le moment.</td></tr>}
             </tbody>
             <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-semibold">
               <tr>
@@ -278,7 +314,7 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
                 <td className="p-2 text-right tabular-nums">{total("lignes")}</td>
                 <td className="p-2 text-right tabular-nums">{total("trouves")}</td>
                 <td className="p-2 text-right tabular-nums">{Math.round(total("duree_s"))}</td>
-                <td colSpan={2} />
+                <td colSpan={3} />
               </tr>
             </tfoot>
           </table>
@@ -333,6 +369,25 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setEnvoi(null)} className={`${bouton} border border-slate-300`}><X className="h-4 w-4" aria-hidden="true" />Fermer</button>
                 <button type="button" onClick={envoyer} disabled={!envoi.choix.size || !/%l/i.test(envoi.texte)} className={`${bouton} bg-emerald-600 text-white`}><Send className="h-4 w-4" aria-hidden="true" />Envoyer</button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!purge} onOpenChange={(o) => !o && setPurge(null)}>
+        <DialogContent className="max-h-[85dvh] max-w-md overflow-y-auto">
+          <DialogHeader><DialogTitle>Purger Le Journal Des Accès</DialogTitle></DialogHeader>
+          {purge && (
+            <div className="space-y-3 text-sm">
+              <label className="block"><span className="text-xs font-semibold">Effacer *</span>
+                <select className={saisie} value={purge.jours} onChange={(e) => setPurge({ jours: Number(e.target.value) })}>
+                  <option value={30}>Les lignes de plus de 30 jours</option><option value={7}>Les lignes de plus de 7 jours</option><option value={1}>Les lignes de plus d'un jour</option><option value={0}>Tout le journal</option>
+                </select></label>
+              <p className="font-semibold text-red-700">Les lignes effacées ne peuvent pas être récupérées. Les blocages et les traitements sont gardés.</p>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setPurge(null)} className={`${bouton} border border-slate-300`}><X className="h-4 w-4" aria-hidden="true" />Fermer</button>
+                <button type="button" onClick={purger} className={`${bouton} bg-red-600 text-white`}><Eraser className="h-4 w-4" aria-hidden="true" />Purger</button>
               </div>
             </div>
           )}

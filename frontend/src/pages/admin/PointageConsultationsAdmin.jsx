@@ -260,7 +260,7 @@ export default function PointageConsultationsAdmin() {
             </label>
             <label className="text-sm">
               <span className="block text-xs font-semibold text-slate-700">Numéro de départ (facultatif)</span>
-              <input className={`${saisie} w-44 text-right tabular-nums`} inputMode="numeric" value={depart} placeholder="455000" onChange={(e) => setDepart(e.target.value.replace(/\D/g, "").slice(0, 9))} data-testid="depart" />
+              <input className={`${saisie} w-44 text-right tabular-nums`} inputMode="numeric" value={depart} placeholder="6 chiffres" onChange={(e) => setDepart(e.target.value.replace(/\D/g, "").slice(0, 9))} data-testid="depart" />
             </label>
             <div className="boutons-distincts flex flex-wrap gap-2">
               <button type="button" className={`${bouton} bg-emerald-600 text-white`} disabled={fige || modifie || !client || !lignes.length} onClick={chercher} data-testid="chercher"

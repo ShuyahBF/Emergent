@@ -11,6 +11,8 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import ThTri from "@/components/ThTri";
 import AccesPointagesRecus from "@/components/AccesPointagesRecus";
+import JaugeTraitement from "@/components/JaugeTraitement";
+import { nomPdf } from "@/lib/pointagePdf";
 import { useTri } from "@/lib/tri";
 
 const API = "/admin/pointage-consultations";
@@ -51,6 +53,7 @@ export default function PointageConsultationsAdmin() {
   const [clients, setClients] = useState([]);
   const [client, setClient] = useState("");
   const [occupe, setOccupe] = useState(false);
+  const [depart, setDepart] = useState("");           // lot 604 : numéro de départ, facultatif
   const [apercus, setApercus] = useState({});        // id → adresses locales des photos (mémoire du navigateur seulement)
   const minuteur = useRef(null);
 
@@ -60,6 +63,7 @@ export default function PointageConsultationsAdmin() {
     setLignes(d.lignes.map((l) => ({ ...l, numero: numeroDe(l) })));
     setModifie(false);
     if (d.client) setClient(d.client);
+    if (d.depart) setDepart(d.depart);
   }, []);
 
   const lister = useCallback(async (avecToast = false) => {
@@ -106,6 +110,7 @@ export default function PointageConsultationsAdmin() {
     if (!fichiers.length) return;
     const corps = new FormData();
     fichiers.forEach((f) => corps.append("photos", f));
+    corps.append("depart", depart);
     setOccupe(true);
     const t = toast.loading("Envoi des photos en cours…");
     try {
@@ -139,8 +144,8 @@ export default function PointageConsultationsAdmin() {
 
   const chercher = async () => {
     try {
-      await apiClient.post(`${API}/${doc.id}/rechercher`, { client });
-      poser({ ...doc, etat: "recherche", client, erreur: "" });
+      await apiClient.post(`${API}/${doc.id}/rechercher`, { client, depart });
+      poser({ ...doc, etat: "recherche", client, erreur: "", avancement: 50, etape: "Recherche demandée", travail_le: new Date().toISOString() });
       toast.info(`Recherche chez ${client} en cours…`);
     } catch (e) { toast.error(erreurDe(e, "Recherche impossible")); }
   };
@@ -169,7 +174,7 @@ export default function PointageConsultationsAdmin() {
       const { data } = await apiClient.get(`${API}/${doc.id}/pdf`, { responseType: "blob" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(data);
-      a.download = `pointage-${doc.id.slice(0, 6)}.pdf`;
+      a.download = nomPdf(doc.client, doc.id, doc.cherche_le || doc.cree_le);
       a.click();
       toast.success("PDF téléchargé", { id: t });
     } catch (e) { toast.error(erreurDe(e, "PDF impossible"), { id: t }); }
@@ -241,11 +246,7 @@ export default function PointageConsultationsAdmin() {
                 {p.total_ecrit ? <span className="text-orange-700"> · total écrit sur la page : {fr(p.total_ecrit)}</span> : null}</p>
             );
           })}
-          {enCours(doc.etat) && (
-            <p className="flex items-center gap-2 text-sm font-semibold text-[#1E90FF]" role="status">
-              <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />{doc.etat === "lecture" ? "Lecture des photos en cours… Patientez." : `Recherche des reçus chez ${doc.client} en cours… Patientez.`}
-            </p>
-          )}
+          {enCours(doc.etat) && <JaugeTraitement avancement={doc.avancement} etape={doc.etape} depuis={doc.travail_le} />}
           {doc.erreur && <p className="text-sm font-semibold text-red-700" role="alert">{doc.erreur}</p>}
 
           <div className="flex flex-wrap items-end gap-2">
@@ -256,6 +257,10 @@ export default function PointageConsultationsAdmin() {
                 {client && !clients.some((c) => c.code === client) && <option value={client}>{client}</option>}
                 {clients.map((c) => <option key={c.code} value={c.code}>{`${c.code} — ${c.en_ligne ? "en ligne" : "hors ligne"}`}</option>)}
               </select>
+            </label>
+            <label className="text-sm">
+              <span className="block text-xs font-semibold text-slate-700">Numéro de départ (facultatif)</span>
+              <input className={`${saisie} w-44 text-right tabular-nums`} inputMode="numeric" value={depart} placeholder="455000" onChange={(e) => setDepart(e.target.value.replace(/\D/g, "").slice(0, 9))} data-testid="depart" />
             </label>
             <div className="boutons-distincts flex flex-wrap gap-2">
               <button type="button" className={`${bouton} bg-emerald-600 text-white`} disabled={fige || modifie || !client || !lignes.length} onClick={chercher} data-testid="chercher"

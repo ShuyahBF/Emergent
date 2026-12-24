@@ -107,3 +107,54 @@ def test_parcours_complet():
         assert c.get(base).status_code == 403
         utilisateur["role"] = "admin"
         assert c.delete(f"{base}/{ident}").status_code == 200 and c.get(f"{base}/{ident}").status_code == 404
+
+
+def test_numero_de_depart_et_numero_de_patient():
+    """Lot 604 — « 55221 » avec le départ 455000 = 455221 ; un numéro de patient mène aux reçus de ses dossiers."""
+    assert P.completer_numero("55221", "455000") == "455221" and P.completer_numero("454912", "455000") == "454912"
+    assert P.completer_numero("998", "455000") == "454998" and P.numero_depart("départ 455 000") == "455000" and P.numero_depart("cmc") == ""
+    ia = json.dumps({"date": "15/12/2026", "lignes": [{"patient": "Essai Fictif", "numero": "55221"}, {"patient": "Total Absent", "numero": "454000"}]})
+    avis = []
+
+    async def lire_image(_b64):
+        return ia
+
+    async def interroger(_client, sql, _auteur):
+        if "[Patient]" in sql:
+            return [["455221", "ESSAI", "Fictif"]] if "455221" in sql else []
+        if "[DOSSIER EXAMEN]" in sql:
+            return [["5001", "455221"]] if "[Numéro_Enreg] IN (455221)" in sql else []
+        if "TOP 5" in sql:
+            return []
+        return [["R-202600050", "20261215090000000", "5001", "3000", "3000", "0"]] if "'5001'" in sql else []
+
+    async def texte(to, t):
+        avis.append((to, t))
+
+    db = AsyncMongoMockClient()["essai"]
+    app, api = FastAPI(), APIRouter(prefix="/api")
+    setup_pointage_consultations_routes(db=db, api=api, get_current_user=lambda: {"role": "admin", "phone": "+226 70 00 00 00"}, lire_image=lire_image,
+                                        interroger=interroger, wa_send_text=texte)
+    app.include_router(api)
+    photo = io.BytesIO()
+    Image.new("RGB", (60, 40), "white").save(photo, "JPEG")
+    base = "/api/admin/pointage-consultations"
+    with TestClient(app) as c:
+        def attendre(ident, n):
+            for _ in range(100):
+                d = c.get(f"{base}/{ident}").json()
+                if d["etat"] not in ("lecture", "recherche") and len(avis) >= n:
+                    return d
+                time.sleep(0.05)
+            raise AssertionError("travail jamais fini")
+
+        ident = c.post(base, files=[("photos", ("p.jpg", photo.getvalue(), "image/jpeg"))], data={"depart": "455000"}).json()["id"]
+        attendre(ident, 1)
+        assert c.post(f"{base}/{ident}/rechercher", json={"client": "cmc", "depart": "455000"}).status_code == 200
+        d = attendre(ident, 2)
+        a = d["lignes"][0]
+        assert (a["dossier"], a["numero_type"], a["reference"], a["patient_biolog"]) == ("455221", "patient", "R-202600050", "ESSAI FICTIF"), a
+        assert "complété" in a["remarques"][0] and d["avancement"] == 100
+        h = c.get("/api/admin/pointage-traitements").json()["traitements"][0]
+        assert (h["origine"], h["photos"], h["lignes"], h["trouves"], h["etat"]) == ("admin", 1, 2, 1, "termine") and h["duree_s"] >= 0
+        assert "1 reçu(s)" in avis[-1][1] and avis[-1][0] == "+22670000000"

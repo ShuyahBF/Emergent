@@ -28,6 +28,7 @@ puis parfois un montant en francs CFA (souvent au crayon, dans la marge de droit
 Réponds UNIQUEMENT par un objet JSON, sans texte autour :
 {"medecin": "", "date": "jj/mm/aaaa", "total_ecrit": null,
  "lignes": [{"patient": "NOM Prénoms", "numero": "117912", "montant": null, "doute": ""}]}
+Recopie TOUS les chiffres du numéro : un « 1 » de tête est souvent fin ou collé au nom, ne l'omets pas ; les numéros d'une même page ont en général le même nombre de chiffres.
 Règles : une entrée par ligne écrite, dans l'ordre ; ne devine jamais un montant absent (null) ; si un chiffre ou un nom est incertain, donne ta meilleure lecture et dis lequel dans "doute"."""
 
 
@@ -92,6 +93,47 @@ def lire_reponse_ia(texte: str) -> Dict[str, Any]:
         raise ValueError("aucune ligne lue sur la photo")
     total = nombre(d.get("total_ecrit"))
     return {"medecin": _texte(d.get("medecin")).upper(), "date": date_iso(d.get("date")), "total_ecrit": total, "lignes": lignes[:MAX_LIGNES]}
+
+
+# ------------------------------------------------------------------ lot 604 : numéro de départ et chiffres perdus
+def numero_depart(v: Any) -> str:
+    """Numéro de départ saisi par l'utilisateur (ou écrit en légende WhatsApp) : 4 à 9 chiffres, sinon vide."""
+    m = re.search(r"(?<!\d)\d{4,9}(?!\d)", re.sub(r"(?<=\d)\s(?=\d)", "", str(v or "")))
+    return m.group(0) if m else ""
+
+
+def completer_numero(lu: str, depart: str) -> str:
+    """Chiffres de tête perdus : « 55221 » avec le départ « 455000 » → « 455221 » (le complément le plus proche du départ)."""
+    if not (str(lu).isdigit() and str(depart).isdigit()) or len(lu) >= len(depart):
+        return lu
+    tete = int(depart[:len(depart) - len(lu)])
+    return min((f"{t}{lu}" for t in (tete - 1, tete, tete + 1) if t > 0), key=lambda n: abs(int(n) - int(depart)))
+
+
+def candidats_numero(lu: str, depart: str, deduit: str) -> List[str]:
+    """Le numéro tel qu'écrit, puis complété d'après le départ saisi ou déduit des autres lignes, puis avec un « 1 » de tête."""
+    liste = [lu, completer_numero(lu, depart), completer_numero(lu, deduit)]
+    if deduit and len(lu) < len(deduit):
+        liste.append("1" + lu)
+    return [n for n in dict.fromkeys(liste) if n and len(n) <= 9]
+
+
+def depart_deduit(numeros: List[str]) -> str:
+    """Sans numéro de départ : le numéro médian parmi les plus longs (au moins 3) ; vide si rien ne s'en dégage."""
+    chiffres = [n for n in numeros if str(n).isdigit()]
+    if not chiffres:
+        return ""
+    longueur = max(len(n) for n in chiffres)
+    longs = sorted((n for n in chiffres if len(n) == longueur), key=int)
+    return longs[len(longs) // 2] if len(longs) >= 3 else ""
+
+
+def sql_dossiers_des_patients(codes: List[str]) -> str:
+    return f"SELECT [Dos_num], [Numéro_Enreg] FROM [DOSSIER EXAMEN] WHERE [Numéro_Enreg] IN ({_entiers(codes)})"
+
+
+# Diagnostic quand AUCUN reçu n'est retrouvé : quelques reçus récents, SANS nom, pour voir ce que contient la colonne Dossier.
+SQL_EXEMPLES_RECUS = "SELECT TOP 5 [Référence], [Dossier], [Date Vente] FROM [VenteClinique] WHERE [Référence] LIKE 'R-%' ORDER BY [Référence] DESC"
 
 
 # ------------------------------------------------------------------ requêtes (lecture seule)

@@ -1722,7 +1722,7 @@ _setup_remise_donnees(db=db, api=api, get_current_user=get_current_user, wa_send
 
 # Lot 601 — pointages des consultations : lecture des photos par l'IA et recherche des reçus Biolog
 from routes.pointage_consultations import setup_pointage_consultations_routes as _setup_pointage_consultations  # noqa: E402
-_setup_pointage_consultations(db=db, api=api, get_current_user=get_current_user)
+_setup_pointage_consultations(db=db, api=api, get_current_user=get_current_user, wa_send_text=_wa_send_text, wa_send_template=_wa_send_template)
 # Lot 602 — photos de pointage envoyées à Liluvine par des numéros autorisés (WhatsApp ou lien), PDF renvoyé à l'expéditeur
 from routes.pointage_correspondants import setup_pointage_correspondants_routes as _setup_pointage_correspondants  # noqa: E402
 _setup_pointage_correspondants(db=db, api=api, get_current_user=get_current_user, wa_send_text=_wa_send_text, wa_send_media=_wa_send_media, wa_send_template=_wa_send_template)

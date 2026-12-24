@@ -21,7 +21,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
-from fastapi import Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi import Form, Depends, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
 import pointage_consultations as P
@@ -154,13 +154,19 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
     def _jeton_pdf(ident: str) -> str:
         return R.fabriquer_jeton(_secret() + ":pdf", ident, _maintenant() + timedelta(hours=24))
 
+    def _nom_pdf(doc: dict) -> str:
+        """pointage-CLIENT-xxxxxx-AAAAMMJJ-HHMM.pdf : date et heure du traitement (heure du Burkina Faso)."""
+        quand = doc.get("cherche_le") or doc.get("cree_le") or _maintenant().isoformat()
+        client = re.sub(r"[^A-Za-z0-9_-]", "", doc.get("client") or "") or "client"
+        return f"pointage-{client}-{doc['id'][:6]}-{datetime.fromisoformat(quand).strftime('%Y%m%d-%H%M')}.pdf"
+
     async def _envoyer_pdf(doc: dict) -> bool:
         """WhatsApp vient chercher le PDF à une adresse signée, valable 24 heures (rien n'est stocké : il est refabriqué)."""
         base = (os.environ.get("SAWALI_API_PUBLIQUE") or "https://api.sawalismartsystems.com").rstrip("/")
         trouves = sum(1 for l in doc.get("lignes") or [] if l.get("reference"))
         try:
             res = await wa_send_media(f"+{doc['numero']}", "document", public_url=f"{base}/api/public/pointage-recus-pdf/{_jeton_pdf(doc['id'])}",
-                                      filename=f"pointage-{doc['client']}-{doc['id'][:6]}.pdf",
+                                      filename=_nom_pdf(doc),
                                       caption=f"Pointage {doc['client']} : {trouves} reçu(s) retrouvé(s) sur {len(doc['lignes'])} ligne(s). Les motifs sont dans la colonne « Observation ».")
             ok = bool((res or {}).get("ok"))
         except Exception:  # noqa: BLE001
@@ -169,29 +175,52 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         await _noter("pdf_envoye" if ok else "pdf_echec", ok=ok, client=doc["client"], numero=doc["numero"])
         return ok
 
-    async def _nouvel_envoi(acces: dict, numero: str, origine: str, nb: int) -> str:
+    async def _nouvel_envoi(acces: dict, numero: str, origine: str, nb: int, depart: str = "") -> str:
         maintenant = _maintenant().isoformat()
         ident = uuid.uuid4().hex[:16]
         await envois.insert_one({"id": ident, "cree_le": maintenant, "travail_le": maintenant, "cree_par": f"+{numero}", "numero": numero, "origine": origine,
-                                 "acces": acces["id"], "nb_photos": nb, "etat": "lecture", "client": acces["client"], "pages": [], "lignes": [], "erreur": ""})
+                                 "acces": acces["id"], "nb_photos": nb, "etat": "lecture", "client": acces["client"], "pages": [], "lignes": [], "erreur": "",
+                                 "depart": P.numero_depart(depart), "avancement": 0, "etape": "Photos reçues"})
+        await INTERNE_POINTAGES["tracer"](ident, origine=origine, numero=numero, client=acces["client"], photos=nb, etat="en_cours")
         return ident
 
+    async def _prevenir(doc: dict, texte: str) -> None:
+        """Fin du traitement, réussi ou non : toujours un message WhatsApp (la personne a pu quitter la page)."""
+        await INTERNE_POINTAGES["notifier"](doc["numero"], texte)
+
     async def _traiter(ident: str, photos: List[str]) -> None:
-        """Lecture → recherche des reçus → PDF renvoyé au numéro d'origine."""
+        """Lecture → recherche des reçus → PDF renvoyé au numéro d'origine ; toute panne est notée et signalée."""
+        try:
+            await _derouler(ident, photos)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[pointage-recus] traitement interrompu : %s", type(exc).__name__, exc_info=True)
+            motif = f"Traitement interrompu ({type(exc).__name__})"
+            await envois.update_one({"id": ident}, {"$set": {"etat": "echec", "erreur": motif, "avancement": 100, "etape": "Interrompu"}})
+            await INTERNE_POINTAGES["tracer"](ident, etat="erreur", motif=motif)
+            doc = await envois.find_one({"id": ident}, {"_id": 0})
+            await _prevenir(doc, "Le traitement de vos photos a échoué. Renvoyez-les un peu plus tard.")
+
+    async def _derouler(ident: str, photos: List[str]) -> None:
         await INTERNE_POINTAGES["lecture"](ident, photos)
         doc = await envois.find_one({"id": ident}, {"_id": 0})
         if not doc.get("lignes"):
-            await _texte(doc["numero"], "Je n'ai reconnu aucune ligne de pointage sur vos photos. Reprenez-les bien à plat, nettes et entières, puis renvoyez-les.")
+            await _prevenir(doc, "Je n'ai reconnu aucune ligne de pointage sur vos photos. Reprenez-les bien à plat, nettes et entières, puis renvoyez-les.")
             return
         await envois.update_one({"id": ident}, {"$set": {"etat": "recherche", "travail_le": _maintenant().isoformat()}})
         await INTERNE_POINTAGES["recherche"](ident, doc["client"], f"Pointages +{doc['numero']}"[:120])
         doc = await envois.find_one({"id": ident}, {"_id": 0})
         if doc.get("erreur", "").startswith("Recherche interrompue"):
-            await _texte(doc["numero"], f"{len(doc['lignes'])} ligne(s) lue(s), mais la recherche dans la base {doc['client']} n'a pas abouti. "
-                                        "Vérifiez que le poste de la clinique est allumé, puis renvoyez les photos un peu plus tard.")
+            await _prevenir(doc, f"{len(doc['lignes'])} ligne(s) lue(s), mais la recherche dans la base {doc['client']} n'a pas abouti. "
+                                 "Vérifiez que le poste de la clinique est allumé, puis renvoyez les photos un peu plus tard.")
             return
+        trouves = sum(1 for l in doc.get("lignes") or [] if l.get("reference"))
+        bilan = f"Pointage {doc['client']} terminé : {trouves} reçu(s) retrouvé(s) sur {len(doc['lignes'])} ligne(s)."
+        from routes.liluvine_send_webhook import fenetre_ouverte
+        # Hors de la fenêtre de 24 h, WhatsApp refuse un document libre : on prévient d'abord par le modèle.
+        if not await fenetre_ouverte(db, doc["numero"], _maintenant()):
+            await _prevenir(doc, f"{bilan} Ouvrez votre lien d'accès pour télécharger le PDF.")
         if not await _envoyer_pdf(doc):
-            await _texte(doc["numero"], "Votre tableau est prêt mais le PDF n'a pas pu être envoyé. Ouvrez votre lien d'accès pour le télécharger.")
+            await _prevenir(doc, f"{bilan} Le PDF n'a pas pu être envoyé : ouvrez votre lien d'accès pour le télécharger.")
 
     # ------------------------------------------------------------------------------------------------ photos reçues sur WhatsApp
     async def _vider(numero: str, delai: float) -> None:
@@ -200,7 +229,7 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         if not lot:
             return
         await _noter("photos_whatsapp", client=lot["acces"]["client"], numero=numero, detail=f"{len(lot['photos'])} photo(s)")
-        ident = await _nouvel_envoi(lot["acces"], numero, "whatsapp", len(lot["photos"]))
+        ident = await _nouvel_envoi(lot["acces"], numero, "whatsapp", len(lot["photos"]), lot.get("depart", ""))
         await _traiter(ident, lot["photos"])
 
     async def _photo_recue(*, numero: str, chemin: str, mime: str, legende: str = "") -> bool:
@@ -237,6 +266,7 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         elif lot["tache"]:
             lot["tache"].cancel()
         lot["photos"].append(photo)
+        lot["depart"] = P.numero_depart(legende) or lot.get("depart", "")          # « 455000 » écrit en légende
         delai = 0 if len(lot["photos"]) >= P.MAX_PHOTOS else attente_s
         lot["tache"] = asyncio.create_task(_vider(numero, delai))
         if premiere:
@@ -507,33 +537,39 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         a, numero = await _session(jeton, request)
         docs = [d async for d in envois.find({"acces": a["id"], "numero": numero}, {"_id": 0}).sort("cree_le", -1).limit(20)]
         return {"envois": [{"id": d["id"], "cree_le": d["cree_le"], "etat": d["etat"], "erreur": d.get("erreur", ""), "lignes": len(d.get("lignes") or []),
-                            "trouves": sum(1 for l in d.get("lignes") or [] if l.get("reference")), "pdf_envoye": d.get("pdf_envoye")} for d in docs]}
+                            "trouves": sum(1 for l in d.get("lignes") or [] if l.get("reference")), "pdf_envoye": d.get("pdf_envoye"),
+                            "avancement": d.get("avancement", 0), "etape": d.get("etape", ""), "cherche_le": d.get("cherche_le")} for d in docs]}
 
     @api.post("/public/pointage-recus/{jeton}/envois", tags=["Pointages (public)"], status_code=201)
-    async def deposer(jeton: str, request: Request, photos: List[UploadFile] = File(...)):
+    async def deposer(jeton: str, request: Request, photos: List[UploadFile] = File(...), depart: str = Form("")):
         a, numero = await _session(jeton, request)
         if not 1 <= len(photos) <= P.MAX_PHOTOS:
             raise HTTPException(status_code=422, detail=f"Choisissez de 1 à {P.MAX_PHOTOS} photos.")
         if await _photos_du_jour(a["client"]) + len(photos) > PHOTOS_PAR_JOUR:
             raise HTTPException(status_code=429, detail=f"Limite de {PHOTOS_PAR_JOUR} photos par jour atteinte.")
+        async def refuser(code_http: int, motif: str):
+            """Un envoi refusé figure aussi dans l'historique, avec son motif."""
+            await INTERNE_POINTAGES["tracer"](uuid.uuid4().hex[:16], origine="lien", numero=numero, client=a["client"], photos=len(photos), etat="erreur", motif=motif, duree_s=0)
+            raise HTTPException(status_code=code_http, detail=motif)
+
         pretes = []
         for f in photos:
             octets = await f.read()
             if len(octets) > P.MAX_OCTETS_PHOTO:
-                raise HTTPException(status_code=413, detail="Une photo dépasse 12 Mo.")
+                await refuser(413, "Une photo dépasse 12 Mo.")
             try:
                 pretes.append(await asyncio.to_thread(preparer_photo, octets))
             except ValueError as e:
-                raise HTTPException(status_code=422, detail=f"Photo refusée : {e}.") from e
+                await refuser(422, f"Photo refusée : {e}.")
         await _noter("photos_lien", client=a["client"], numero=numero, ip=_ip(request), detail=f"{len(pretes)} photo(s)")
-        ident = await _nouvel_envoi(a, numero, "lien", len(pretes))
+        ident = await _nouvel_envoi(a, numero, "lien", len(pretes), depart)
         INTERNE_POINTAGES["lancer"](_traiter(ident, pretes))
         return {"id": ident}
 
     def _pdf(doc: dict) -> Response:
         octets = P.construire_pdf(doc, _maintenant().strftime("%d/%m/%Y %H:%M"))
         return Response(content=octets, media_type="application/pdf", headers={
-            "Content-Disposition": f'inline; filename="pointage-{doc["id"][:6]}.pdf"', "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+            "Content-Disposition": f'inline; filename="{_nom_pdf(doc)}"', "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     @api.get("/public/pointage-recus/{jeton}/envois/{ident}/pdf", tags=["Pointages (public)"])
     async def pdf_session(jeton: str, ident: str, request: Request):

@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
-from fastapi import Depends, File, HTTPException, UploadFile
+from fastapi import Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 import pointage_consultations as P
@@ -38,6 +38,7 @@ class CorpsLignes(BaseModel):
 
 class CorpsRecherche(BaseModel):
     client: str = Field(min_length=1, max_length=20)
+    depart: str = Field(default="", max_length=12)         # lot 604 : numéro de départ, facultatif
 
 
 class CorpsChoix(BaseModel):
@@ -73,9 +74,10 @@ def _maintenant() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image: Optional[Callable] = None, interroger: Optional[Callable] = None) -> None:
+def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image: Optional[Callable] = None, interroger: Optional[Callable] = None,
+                                        wa_send_text: Optional[Callable] = None, wa_send_template: Optional[Callable] = None) -> None:
     """`lire_image` et `interroger` sont injectables pour les tests (aucun réseau)."""
-    col = db.pointage_consultations
+    col, historique = db.pointage_consultations, db.pointage_traitements
     taches: set = set()                                   # références gardées : une tâche sans référence peut être abandonnée
     lire_image = lire_image or _lire_par_ia
 
@@ -137,13 +139,70 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         resultats = await asyncio.gather(*[un(p) for p in P.paquets(valeurs, taille)])
         return [l for r in resultats for l in r]
 
+    # ---- Lot 604 : historique des traitements (durée, motif), avancement et notification WhatsApp -------------------------
+    async def _tracer(ident: str, **champs: Any) -> None:
+        """Une ligne d'historique par envoi de photos (jamais les photos ni les noms). Ne lève jamais."""
+        try:
+            await historique.update_one({"id": ident}, {"$set": champs, "$setOnInsert": {"le": _maintenant().isoformat()}}, upsert=True)
+        except Exception:  # noqa: BLE001
+            logger.warning("[pointage-consultations] historique non écrit", exc_info=True)
+
+    async def _duree(ident: str, debut: float, **champs: Any) -> None:
+        """Ajoute la durée de cette étape à la durée totale de traitement."""
+        ligne = await historique.find_one({"id": ident}, {"_id": 0, "duree_s": 1}) or {}
+        await _tracer(ident, duree_s=round((ligne.get("duree_s") or 0) + time.monotonic() - debut, 1), termine_le=_maintenant().isoformat(), **champs)
+
+    async def _avancer(ident: str, pourcent: int, etape: str) -> None:
+        await col.update_one({"id": ident}, {"$set": {"avancement": pourcent, "etape": etape}})
+
+    async def _notifier(numero: str, texte: str) -> bool:
+        """WhatsApp : texte libre si le destinataire a écrit depuis moins de 24 h, sinon le modèle de la Transmission universelle."""
+        chiffres = "".join(c for c in str(numero or "") if c.isdigit())
+        if len(chiffres) < 8 or not wa_send_text:
+            return False
+        try:
+            from routes.liluvine_send_webhook import date_heure_affichee, fenetre_ouverte, texte_variable
+            reglages = await db.settings.find_one({"_id": "global"}) or {}
+            modele = (reglages.get("liluvine_transmission_modele") or "").strip()
+            if modele and wa_send_template and not await fenetre_ouverte(db, chiffres, _maintenant()):
+                res = await wa_send_template(f"+{chiffres}", modele, (reglages.get("liluvine_transmission_langue") or "fr").strip() or "fr", [{"type": "body", "parameters": [
+                    {"type": "text", "text": date_heure_affichee(_maintenant())}, {"type": "text", "text": "Pointages des consultations"},
+                    {"type": "text", "text": texte_variable(texte)}]}])
+            else:
+                res = await wa_send_text(f"+{chiffres}", texte)
+            return bool((res or {}).get("ok", True))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[pointage-consultations] notification non envoyée : %s", type(exc).__name__)
+            return False
+
+    async def _prevenir_admin(ident: str) -> None:
+        """Fin d'une étape lancée à l'écran : l'administrateur est prévenu sur son WhatsApp (il a pu quitter la page)."""
+        doc = await col.find_one({"id": ident}, {"_id": 0})
+        if not doc or not doc.get("notifier"):
+            return
+        lignes = doc.get("lignes") or []
+        if doc.get("cherche_le") or doc.get("client"):
+            bilan = f"recherche chez {doc['client']} terminée : {sum(1 for l in lignes if l.get('reference'))} reçu(s) retrouvé(s) sur {len(lignes)} ligne(s)."
+        else:
+            bilan = f"lecture des photos terminée : {len(lignes)} ligne(s) lue(s)."
+        erreur = f" Erreur : {doc['erreur']}" if doc.get("erreur") else ""
+        await _notifier(doc["notifier"], f"Pointages : {bilan}{erreur}")
+
     async def _lecture(ident: str, photos: List[str]) -> None:
         """Arrière-plan : transcrit les photos (3 à la fois) puis range les lignes."""
         porte = asyncio.Semaphore(3)
+        debut, faites = time.monotonic(), 0
+        await _avancer(ident, 5, f"Lecture de {len(photos)} photo(s) par l'IA")
+        await _tracer(ident, photos=len(photos), etape="lecture", etat="en_cours")
 
         async def une(b64: str) -> Dict[str, Any]:
-            async with porte:
-                return P.lire_reponse_ia(await lire_image(b64))
+            nonlocal faites
+            try:
+                async with porte:
+                    return P.lire_reponse_ia(await lire_image(b64))
+            finally:
+                faites += 1
+                await _avancer(ident, 5 + round(45 * faites / len(photos)), f"Photos lues : {faites} / {len(photos)}")
 
         resultats = await asyncio.gather(*[une(b) for b in photos], return_exceptions=True)
         pages, lignes, erreurs = [], [], []
@@ -156,63 +215,113 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
             pages.append({"page": n, "medecin": r["medecin"], "date": r["date"], "total_ecrit": r["total_ecrit"]})
             lignes += [P.nouvelle_ligne(n, i, l) for i, l in enumerate(r["lignes"], 1)]
         await col.update_one({"id": ident}, {"$set": {"etat": "pret" if lignes else "echec", "pages": pages, "lignes": lignes[:P.MAX_LIGNES],
-                                                      "erreur": " · ".join(erreurs)[:600]}})
+                                                      "erreur": " · ".join(erreurs)[:600], "avancement": 50, "etape": "Lecture terminée"}})
+        await _duree(ident, debut, lignes=len(lignes), etat="termine" if lignes and not erreurs else "erreur", motif=" · ".join(erreurs)[:600])
 
     async def _corriger_par_identite(client: str, lignes: List[dict], date_de: Dict[int, str], auteur: str) -> None:
-        """Numéro inconnu ou au nom d'un autre : on cherche, parmi les numéros voisins, LE dossier qui porte le nom écrit (un seul, sinon rien)."""
+        """Numéro inconnu ou au nom d'un autre : on cherche, parmi les numéros voisins, LE patient ou LE dossier qui porte le nom écrit (un seul, sinon rien)."""
         douteuses = [l for l in lignes if l.get("dossier") and (l["verdict"] == "dossier_inconnu" or any("nom ne correspond" in r for r in l.get("remarques") or []))][:CORRECTIONS_MAX]
         voisins = {l["id"]: P.variantes(l["dossier"]) for l in douteuses}
         tous = [n for v in voisins.values() for n in v]
         if not tous:
             return
-        code_de = {str(x[0]).strip(): str(x[1]).strip() for x in await _par_paquets(client, tous, P.sql_dossiers, auteur, PAQUET_UNIQUE) if len(x) > 1}
-        patients = await _par_paquets(client, [c for c in code_de.values() if c.isdigit()], P.sql_patients, auteur, PAQUET_UNIQUE)
-        nom_de = {str(x[0]).strip(): f"{x[1]} {x[2]}".strip().upper() for x in patients if len(x) > 2}
+        code_de, nom_de = await _lire_identites(client, tous, auteur)
         choisis = {}
         for l in douteuses:
-            bons = [n for n in voisins[l["id"]] if n in code_de and P.meme_identite(l["patient"], nom_de.get(code_de[n], ""))]
+            bons = [(n, "patient") for n in voisins[l["id"]] if P.meme_identite(l["patient"], nom_de.get(n, ""))]
+            bons += [(n, "dossier") for n in voisins[l["id"]] if n in code_de and P.meme_identite(l["patient"], nom_de.get(code_de[n], ""))]
             if len(bons) == 1:
                 choisis[l["id"]] = bons[0]
-        if not choisis:
-            return
-        recus = [P.recu_de(x) for x in await _par_paquets(client, list(choisis.values()), P.sql_recus_des_dossiers, auteur)]
-        for l in douteuses:
-            numero = choisis.get(l["id"])
-            if not numero:
+        await _rapprocher_choisis(client, douteuses, choisis, code_de, nom_de, date_de, auteur, "d'après le nom")
+
+    async def _lire_identites(client: str, numeros: List[str], auteur: str):
+        """Chaque numéro peut être un N° DE DOSSIER ou un N° DE PATIENT : on lit les deux. Rend (dossier → code patient, code → nom)."""
+        dossiers = await _par_paquets(client, numeros, P.sql_dossiers, auteur, PAQUET_UNIQUE)
+        code_de = {str(x[0]).strip(): str(x[1]).strip() for x in dossiers if len(x) > 1}
+        codes = [c for c in [*numeros, *code_de.values()] if c.isdigit()]
+        patients = await _par_paquets(client, codes, P.sql_patients, auteur, PAQUET_UNIQUE)
+        return code_de, {str(x[0]).strip(): f"{x[1]} {x[2]}".strip().upper() for x in patients if len(x) > 2}
+
+    async def _rapprocher_choisis(client, lignes, choisis, code_de, nom_de, date_de, auteur, raison) -> int:
+        """Lignes dont le numéro est identifié (dossier, ou patient dont on lit les dossiers) : reçus puis verdict. Rend le nombre de reçus lus."""
+        codes = [n for n, nature in choisis.values() if nature == "patient"]
+        dossiers_de: Dict[str, List[str]] = {}
+        if codes:
+            for x in await _par_paquets(client, codes, P.sql_dossiers_des_patients, auteur):
+                if len(x) > 1:
+                    dossiers_de.setdefault(str(x[1]).strip(), []).append(str(x[0]).strip())
+        numeros_de = {i: (dossiers_de.get(n, []) if nature == "patient" else [n]) for i, (n, nature) in choisis.items()}
+        tous = [d for v in numeros_de.values() for d in v]
+        recus = [P.recu_de(x) for x in await _par_paquets(client, tous, P.sql_recus_des_dossiers, auteur)] if tous else []
+        for l in lignes:
+            if l["id"] not in choisis:
                 continue
+            numero, nature = choisis[l["id"]]
             ecrit, l["dossier"] = l["dossier"], numero
-            P.rapprocher(l, [r for r in recus if r["dossier"] == numero], True, nom_de[code_de[numero]], date_de.get(l["page"], ""))
-            l["remarques"].insert(0, f"n° corrigé d'après le nom (lu : {ecrit})")
-            if l["verdict"] == "trouve":
-                l["verdict"] = "a_verifier"
+            l["numero_type"] = nature
+            nom = nom_de.get(numero if nature == "patient" else code_de.get(numero, ""), "")
+            P.rapprocher(l, [r for r in recus if r["dossier"] in numeros_de[l["id"]]], True, nom, date_de.get(l["page"], ""))
+            if nature == "patient" and l["verdict"] == "sans_recu":
+                l["remarques"].append("patient trouvé par son numéro, sans reçu de caisse")
+            if ecrit != numero:
+                l["remarques"].insert(0, f"n° {'complété' if numero.endswith(ecrit) else 'corrigé'} {raison} (lu : {ecrit})")
+                if l["verdict"] == "trouve":
+                    l["verdict"] = "a_verifier"
+        return len(recus)
 
     async def _recherche(ident: str, client: str, auteur: str) -> None:
-        """Arrière-plan : dossiers et reçus en parallèle, puis les noms des patients, puis le rapprochement."""
+        """Arrière-plan : identifier chaque numéro (dossier ou patient, complété au besoin) par le nom, puis les reçus."""
+        debut = time.monotonic()
         doc = await col.find_one({"id": ident}, {"_id": 0})
         lignes = doc.get("lignes") or []
+        await _tracer(ident, etape="recherche", etat="en_cours", client=client, lignes=len(lignes))
         try:
-            dossiers = [l["dossier"] for l in lignes if l.get("dossier")]
+            await _avancer(ident, 55, "Recherche des patients dans la base")
+            a_dossier = [l for l in lignes if l.get("dossier") and not l.get("reference_lue")]
+            depart = P.numero_depart(doc.get("depart"))
+            deduit = depart or P.depart_deduit([l["dossier"] for l in a_dossier])
+            candidats = {l["id"]: P.candidats_numero(l["dossier"], depart, deduit) for l in a_dossier}
             refs = [l["reference_lue"] for l in lignes if l.get("reference_lue")]
-            l_dossiers, l_recus, l_refs = await asyncio.gather(
-                _par_paquets(client, dossiers, P.sql_dossiers, auteur, PAQUET_UNIQUE),
-                _par_paquets(client, dossiers, P.sql_recus_des_dossiers, auteur),
+            (code_de, nom_de), l_refs = await asyncio.gather(
+                _lire_identites(client, [n for v in candidats.values() for n in v], auteur),
                 _par_paquets(client, refs, P.sql_recus_par_reference, auteur))
-            code_de = {str(x[0]).strip(): str(x[1]).strip() for x in l_dossiers if len(x) > 1}
-            patients = await _par_paquets(client, [c for c in code_de.values() if c.isdigit()], P.sql_patients, auteur, PAQUET_UNIQUE)
-            nom_de = {str(x[0]).strip(): f"{x[1]} {x[2]}".strip().upper() for x in patients if len(x) > 2}
-            par_dossier: Dict[str, List[dict]] = {}
-            for r in map(P.recu_de, l_recus):
-                par_dossier.setdefault(r["dossier"], []).append(r)
-            par_ref = [P.recu_de(x) for x in l_refs]
             date_de = {p["page"]: p.get("date") or "" for p in doc.get("pages") or []}
+            choisis = {}
+            for l in a_dossier:
+                essais = [(n, nature) for n in candidats[l["id"]] for nature in ("dossier", "patient")]
+                concorde = lambda n, nature: P.meme_identite(l["patient"], nom_de.get(n if nature == "patient" else code_de.get(n, ""), ""))
+                bon = next((e for e in essais if concorde(*e)), None)
+                if not bon and l["dossier"] in code_de:            # nom illisible ou d'un seul mot : le dossier écrit, comme avant
+                    bon = (l["dossier"], "dossier")
+                if bon:
+                    choisis[l["id"]] = bon
+            await _avancer(ident, 70, "Recherche des reçus")
+            nb_recus = await _rapprocher_choisis(client, a_dossier, choisis, code_de, nom_de, date_de, auteur,
+                                                 "avec le numéro de départ" if depart else "d'après les autres lignes")
+            par_ref = [P.recu_de(x) for x in l_refs]
             for l in lignes:
-                recus = par_ref if l.get("reference_lue") else par_dossier.get(l.get("dossier"), [])
-                P.rapprocher(l, recus, l.get("dossier") in code_de, nom_de.get(code_de.get(l.get("dossier"), ""), ""), date_de.get(l["page"], ""))
+                if l.get("reference_lue"):
+                    P.rapprocher(l, par_ref, True, "", date_de.get(l["page"], ""))
+                elif l["id"] not in choisis:
+                    P.rapprocher(l, [], False, "", date_de.get(l["page"], ""))
+            await _avancer(ident, 85, "Vérification des numéros douteux")
             await _corriger_par_identite(client, lignes, date_de, auteur)
-            await col.update_one({"id": ident}, {"$set": {"etat": "pret", "erreur": "", "lignes": lignes, "cherche_le": _maintenant().isoformat()}})
+            diagnostic = None
+            if a_dossier and not nb_recus and not any(l.get("reference") for l in lignes):
+                try:
+                    exemples = await interroger_(client, P.SQL_EXEMPLES_RECUS, auteur)
+                except Exception as e:  # noqa: BLE001
+                    exemples = str(e)[:200]
+                diagnostic = {"dossiers_lus": len(code_de), "patients_lus": len(nom_de), "exemples_recus": exemples}
+            await col.update_one({"id": ident}, {"$set": {"etat": "pret", "erreur": "", "lignes": lignes, "cherche_le": _maintenant().isoformat(),
+                                                          "diagnostic": diagnostic, "avancement": 100, "etape": "Terminé"}})
+            trouves = sum(1 for l in lignes if l.get("reference"))
+            await _duree(ident, debut, etat="termine", trouves=trouves, motif="" if trouves else "Aucun reçu retrouvé")
         except Exception as e:  # noqa: BLE001
             logger.warning("[pointage-consultations] recherche interrompue : %s", e)
-            await col.update_one({"id": ident}, {"$set": {"etat": "pret", "erreur": f"Recherche interrompue : {str(e)[:300]}"}})
+            erreur = f"Recherche interrompue : {str(e)[:300]}"
+            await col.update_one({"id": ident}, {"$set": {"etat": "pret", "erreur": erreur, "avancement": 100, "etape": "Interrompu"}})
+            await _duree(ident, debut, etat="erreur", motif=erreur)
 
     async def _lire_doc(ident: str) -> dict:
         doc = await col.find_one({"id": ident}, {"_id": 0})
@@ -227,7 +336,15 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         if doc.get("etat") in ("lecture", "recherche"):
             raise HTTPException(status_code=409, detail="Un travail est déjà en cours sur cette lecture : patientez.")
 
-    INTERNE_POINTAGES.update(lecture=_lecture, recherche=_recherche, lancer=_lancer)
+    INTERNE_POINTAGES.update(lecture=_lecture, recherche=_recherche, lancer=_lancer, tracer=_tracer, notifier=_notifier)
+
+    async def _puis_prevenir(travail, ident: str) -> None:
+        await travail
+        await _prevenir_admin(ident)
+
+    @api.get("/admin/pointage-traitements", tags=["Pointages des consultations"])
+    async def traitements(_: dict = Depends(_admin)):
+        return {"traitements": await historique.find({}, {"_id": 0}).sort("le", -1).to_list(500)}
 
     @api.get("/admin/pointage-consultations", tags=["Pointages des consultations"])
     async def lister(_: dict = Depends(_admin)):
@@ -247,7 +364,7 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         return {"clients": sorted(({"code": c.get("code"), "en_ligne": bool(c.get("en_ligne"))} for c in liste), key=lambda c: (not c["en_ligne"], str(c["code"])))}
 
     @api.post("/admin/pointage-consultations", tags=["Pointages des consultations"], status_code=201)
-    async def deposer(photos: List[UploadFile] = File(...), user: dict = Depends(_admin)):
+    async def deposer(photos: List[UploadFile] = File(...), depart: str = Form(""), user: dict = Depends(_admin)):
         if not 1 <= len(photos) <= P.MAX_PHOTOS:
             raise HTTPException(status_code=422, detail=f"Choisissez de 1 à {P.MAX_PHOTOS} photos.")
         pretes: List[str] = []
@@ -262,8 +379,10 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         maintenant = _maintenant().isoformat()
         ident = uuid.uuid4().hex[:16]
         await col.insert_one({"id": ident, "cree_le": maintenant, "travail_le": maintenant, "cree_par": user.get("email") or user.get("id") or "",
-                              "etat": "lecture", "client": "", "pages": [], "lignes": [], "erreur": ""})
-        _lancer(_lecture(ident, pretes))
+                              "etat": "lecture", "client": "", "pages": [], "lignes": [], "erreur": "", "depart": P.numero_depart(depart),
+                              "avancement": 0, "etape": "Photos reçues", "notifier": user.get("phone") or ""})
+        await _tracer(ident, origine="admin", numero="", client="", photos=len(pretes), etat="en_cours")
+        _lancer(_puis_prevenir(_lecture(ident, pretes), ident))
         return {"id": ident}
 
     @api.get("/admin/pointage-consultations/{ident}", tags=["Pointages des consultations"])
@@ -301,8 +420,10 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         _libre(doc)
         if not doc.get("lignes"):
             raise HTTPException(status_code=422, detail="Aucune ligne à chercher.")
-        await col.update_one({"id": ident}, {"$set": {"etat": "recherche", "client": client, "erreur": "", "travail_le": _maintenant().isoformat()}})
-        _lancer(_recherche(ident, client, f"Pointages {user.get('email') or user.get('id') or ''}"[:120]))
+        await col.update_one({"id": ident}, {"$set": {"etat": "recherche", "client": client, "erreur": "", "travail_le": _maintenant().isoformat(),
+                                                      "depart": P.numero_depart(corps.depart), "avancement": 50, "etape": "Recherche demandée",
+                                                      "notifier": user.get("phone") or ""}})
+        _lancer(_puis_prevenir(_recherche(ident, client, f"Pointages {user.get('email') or user.get('id') or ''}"[:120]), ident))
         return {"etat": "recherche"}
 
     @api.put("/admin/pointage-consultations/{ident}/lignes/{ligne_id}/recu", tags=["Pointages des consultations"])

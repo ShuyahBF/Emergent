@@ -6,7 +6,7 @@
   API : /admin/correspondants-pointages… (backend/routes/pointage_correspondants.py).
 */
 import React, { useCallback, useEffect, useState } from "react";
-import { Ban, Copy, MessageCircle, Pencil, RefreshCw, Save, ScrollText, Send, Unlock, UserPlus, Users, X } from "lucide-react";
+import { Ban, Copy, History, MessageCircle, Pencil, RefreshCw, Save, ScrollText, Send, Unlock, UserPlus, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api";
@@ -20,7 +20,7 @@ const quand = (iso) => (iso ? new Date(iso).toLocaleString("fr-FR", { dateStyle:
 const saisie = "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1E90FF]";
 const bouton = "inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold disabled:opacity-40";
 
-const ONGLETS = [["acces", "Accès", Users], ["messages", "Messages", MessageCircle], ["journal", "Journal Et Blocages", ScrollText]];
+const ONGLETS = [["acces", "Accès", Users], ["messages", "Messages", MessageCircle], ["journal", "Journal Et Blocages", ScrollText], ["traitements", "Traitements", History]];
 const EVENEMENTS = {
   acces_cree: "Accès créé", acces_modifie: "Accès modifié", acces_revoque: "Accès révoqué", lien_envoye: "Lien envoyé", lien_ouvert: "Lien ouvert",
   code_envoye: "Code envoyé", code_echec_envoi: "Échec d'envoi du code", code_refuse: "Code refusé", code_refuse_numero_non_autorise: "Numéro non autorisé",
@@ -28,6 +28,9 @@ const EVENEMENTS = {
   pdf_telecharge: "PDF téléchargé", refus_bloque: "Refus (blocage)", blocage_ajoute: "Blocage ajouté", blocage_retire: "Blocage retiré",
 };
 const COULEUR_ETAT = { lu: "text-emerald-700", remis: "text-emerald-700", envoye: "text-[#1E90FF]", accepte: "text-[#1E90FF]", en_cours: "text-orange-700", refuse: "text-red-700", echec: "text-red-700", bloque: "text-red-700" };
+
+const ORIGINES = { admin: "Écran", lien: "Lien", whatsapp: "WhatsApp" };
+const ETATS_TRAITEMENT = { en_cours: "En cours", termine: "Terminé", erreur: "Erreur" };
 
 /** Bouton d'une ligne : pictogramme seul, avec info-bulle. */
 function Picto({ icone: Icone, titre, couleur, ...reste }) {
@@ -54,6 +57,7 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
   const [modele, setModele] = useState("");
   const [journal, setJournal] = useState([]);
   const [blocages, setBlocages] = useState([]);
+  const [traitements, setTraitements] = useState([]);   // lot 604 : historique des envois de photos
   const [fiche, setFiche] = useState(null);          // fenêtre créer / modifier
   const [initiale, setInitiale] = useState("");
   const [envoi, setEnvoi] = useState(null);          // fenêtre message : { a, choix: Set, texte }
@@ -62,7 +66,8 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
   const lire = useCallback(async (avecToast = false) => {
     const t = avecToast ? toast.loading("Actualisation en cours…") : null;
     try {
-      const [a, m, j] = await Promise.all([apiClient.get(API), apiClient.get(`${API}-messages`), apiClient.get(`${API}-journal`)]);
+      const [a, m, j, h] = await Promise.all([apiClient.get(API), apiClient.get(`${API}-messages`), apiClient.get(`${API}-journal`), apiClient.get("/admin/pointage-traitements")]);
+      setTraitements(h.data.traitements);
       setAcces(a.data.acces); setMessages(m.data.messages); setModele(m.data.modele_defaut); setJournal(j.data.lignes); setBlocages(j.data.blocages);
       if (t) toast.success(`${a.data.acces.length} accès, ${m.data.messages.length} message(s), ${j.data.lignes.length} ligne(s) de journal`, { id: t });
     } catch (e) { toast.error(erreurDe(e, "Accès illisibles"), { id: t || undefined }); }
@@ -135,6 +140,9 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
     try { await apiClient.delete(`${API}-blocages/${b.id}`); toast.success("Débloqué"); lire(); } catch (e) { toast.error(erreurDe(e, "Déblocage impossible")); }
   };
 
+  const tTraitements = useTri(traitements, { le: (h) => h.le, origine: (h) => ORIGINES[h.origine] || "", client: (h) => h.client || "", numero: (h) => h.numero || "",
+    photos: (h) => h.photos ?? "", lignes: (h) => h.lignes ?? "", trouves: (h) => h.trouves ?? "", duree: (h) => h.duree_s ?? "", etat: (h) => ETATS_TRAITEMENT[h.etat] || "", motif: (h) => h.motif || "" });
+  const total = (cle) => tTraitements.lignes.reduce((s, h) => s + (Number(h[cle]) || 0), 0);
   const tAcces = useTri(acces, { client: (a) => a.client, numeros: (a) => a.numeros[0] || "", libelle: (a) => a.libelle, expire: (a) => a.expire_le });
   const tMessages = useTri(messages, { le: (m) => m.cree_le, numero: (m) => m.numero, client: (m) => m.client, etat: (m) => m.libelle_etat, detail: (m) => m.erreur });
   const tJournal = useTri(journal, { le: (l) => l.le, evenement: (l) => EVENEMENTS[l.evenement] || l.evenement, client: (l) => l.client || "", numero: (l) => l.numero || "", ip: (l) => l.ip || "", detail: (l) => l.detail || "" });
@@ -225,6 +233,46 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
             ))}
           </Tableau>
         </>
+      )}
+
+      {onglet === "traitements" && (
+        <div className="mt-2 overflow-x-auto">
+          <table className="w-full min-w-[60rem] text-sm">
+            <thead className="bg-slate-100 text-left">
+              <tr>
+                {[["le", "Date et heure"], ["origine", "Origine"], ["client", "Client"], ["numero", "Numéro"], ["photos", "Photos", true], ["lignes", "Lignes", true], ["trouves", "Reçus trouvés", true], ["duree", "Durée (s)", true], ["etat", "État"], ["motif", "Motif"]]
+                  .map(([c, l, droite]) => <ThTri key={c} cle={c} tri={tTraitements.tri} onTri={tTraitements.basculer} droite={droite}>{l}</ThTri>)}
+              </tr>
+            </thead>
+            <tbody>
+              {tTraitements.lignes.map((h) => (
+                <tr key={h.id} className="border-t border-slate-200 align-top">
+                  <td className="p-2">{quand(h.le)}</td>
+                  <td className="p-2">{ORIGINES[h.origine] || ""}</td>
+                  <td className="p-2 font-semibold text-[#1E90FF]">{h.client}</td>
+                  <td className="p-2">{h.numero ? `+${h.numero}` : ""}</td>
+                  <td className="p-2 text-right tabular-nums">{h.photos ?? ""}</td>
+                  <td className="p-2 text-right tabular-nums">{h.lignes ?? ""}</td>
+                  <td className="p-2 text-right tabular-nums text-emerald-700">{h.trouves ?? ""}</td>
+                  <td className="p-2 text-right tabular-nums">{h.duree_s ?? ""}</td>
+                  <td className={`p-2 font-semibold ${h.etat === "erreur" ? "text-red-700" : h.etat === "termine" ? "text-emerald-700" : "text-orange-700"}`}>{ETATS_TRAITEMENT[h.etat] || ""}</td>
+                  <td className="p-2 text-red-700">{h.motif}</td>
+                </tr>
+              ))}
+              {!traitements.length && <tr><td colSpan={10} className="p-4 text-center text-slate-500">Aucun traitement pour le moment.</td></tr>}
+            </tbody>
+            <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-semibold">
+              <tr>
+                <td className="p-2" colSpan={4}>{traitements.length} traitement(s)</td>
+                <td className="p-2 text-right tabular-nums">{total("photos")}</td>
+                <td className="p-2 text-right tabular-nums">{total("lignes")}</td>
+                <td className="p-2 text-right tabular-nums">{total("trouves")}</td>
+                <td className="p-2 text-right tabular-nums">{Math.round(total("duree_s"))}</td>
+                <td colSpan={2} />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
       )}
 
       <Dialog open={!!fiche} onOpenChange={(o) => !o && setFiche(null)}>

@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 import pointage_consultations as P
@@ -39,6 +40,12 @@ class CorpsLignes(BaseModel):
 class CorpsRecherche(BaseModel):
     client: str = Field(min_length=1, max_length=20)
     depart: str = Field(default="", max_length=12)         # lot 604 : numéro de départ, facultatif
+
+
+class CorpsPeriode(BaseModel):
+    client: str = Field(min_length=1, max_length=20)
+    du: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    au: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
 class CorpsChoix(BaseModel):
@@ -269,6 +276,7 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         doc = await col.find_one({"id": ident}, {"_id": 0})
         lignes = doc.get("lignes") or []
         await _tracer(ident, etape="recherche", etat="en_cours", client=client, lignes=len(lignes))
+        anciens = {l["id"]: l["reference"] for l in lignes if l.get("reference")}
         try:
             await _avancer(ident, 55, "Recherche des patients dans la base")
             a_dossier = [l for l in lignes if l.get("dossier") and not l.get("reference_lue")]
@@ -302,6 +310,11 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
                     P.rapprocher(l, [], False, "", date_de.get(l["page"], ""))
             await _avancer(ident, 85, "Vérification des numéros douteux")
             await _corriger_par_identite(client, lignes, date_de, auteur)
+            for l in lignes:                                   # lot 611 : le choix fait à la main survit à une relecture
+                deja = next((r for r in l.get("recus") or [] if r["reference"] == anciens.get(l["id"])), None)
+                if l.get("verdict") == "plusieurs" and deja:
+                    P.choisir(deja, l)
+                    l["verdict"] = "trouve"
             diagnostic = None
             if a_dossier and not nb_recus and not any(l.get("reference") for l in lignes):
                 try:
@@ -337,6 +350,80 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
     async def _puis_prevenir(travail, ident: str) -> None:
         await travail
         await _prevenir_admin(ident)
+
+    # ---- Lot 611 : un seul PDF par client et par période, après relecture de tous les envois concernés -----------------
+    globaux = db.pointage_globaux
+
+    async def _envois_de_la_periode(client: str, du: str, au: str) -> List[dict]:
+        docs = await col.find({"client": client}, {"_id": 0}).sort("cree_le", 1).to_list(2000)
+        return [d for d in docs if P.regrouper_periode([d], du, au)[0]]
+
+    async def _relire(ident: str, client: str, du: str, au: str, ids: List[str], auteur: str) -> None:
+        """Arrière-plan : relit chaque envoi (2 à la fois) ; un envoi non relu arrête tout : jamais de PDF avec des données périmées."""
+        porte, faits, echecs = asyncio.Semaphore(2), 0, []
+
+        async def un(envoi: str) -> None:
+            nonlocal faits
+            async with porte:
+                await col.update_one({"id": envoi}, {"$set": {"etat": "recherche", "erreur": "", "travail_le": _maintenant().isoformat()}})
+                await _recherche(envoi, client, auteur)
+                d = await col.find_one({"id": envoi}, {"_id": 0, "erreur": 1}) or {}
+                if d.get("erreur"):
+                    echecs.append(d["erreur"])
+            faits += 1
+            await globaux.update_one({"id": ident}, {"$set": {"avancement": round(100 * faits / len(ids)), "etape": f"Envois relus : {faits} / {len(ids)}"}})
+
+        try:
+            await asyncio.gather(*[un(i) for i in ids])
+            if echecs:
+                raise RuntimeError(f"{len(echecs)} envoi(s) sur {len(ids)} non relu(s). {echecs[0]}")
+            lignes, ecartees, _ = P.regrouper_periode(await _envois_de_la_periode(client, du, au), du, au)
+            bilan = f"{len(lignes)} ligne(s), {sum(1 for l in lignes if l.get('reference'))} pièce(s) retrouvée(s)" + (f", {len(ecartees)} doublon(s) écarté(s)" if ecartees else "")
+            await globaux.update_one({"id": ident}, {"$set": {"etat": "pret", "bilan": bilan, "avancement": 100, "etape": "Terminé"}})
+        except Exception as e:  # noqa: BLE001
+            logger.warning("[pointage-consultations] PDF de période : %s", e)
+            await globaux.update_one({"id": ident}, {"$set": {"etat": "echec", "erreur": str(e)[:400]}})
+
+    async def _global(ident: str) -> dict:
+        g = await globaux.find_one({"id": ident}, {"_id": 0})
+        if not g:
+            raise HTTPException(status_code=404, detail="Demande introuvable")
+        if g["etat"] == "recherche" and _maintenant() - datetime.fromisoformat(g["cree_le"]) > TRAVAIL_MAX * 2:
+            g.update(etat="echec", erreur="Travail interrompu (serveur redémarré) : relancez.")
+        return g
+
+    @api.post("/admin/pointage-globaux", tags=["Pointages des consultations"], status_code=201)
+    async def preparer_periode(corps: CorpsPeriode, user: dict = Depends(_admin)):
+        from routes.loois_sql_distant import code_client
+        client = code_client(corps.client)
+        if not client or corps.au < corps.du:
+            raise HTTPException(status_code=422, detail="Client ou période invalide.")
+        docs = await _envois_de_la_periode(client, corps.du, corps.au)
+        if not docs:
+            raise HTTPException(status_code=404, detail=f"Aucun envoi de {client} avec des consultations sur cette période.")
+        for d in docs:
+            _libre(await _lire_doc(d["id"]))
+        g = {"id": uuid.uuid4().hex[:16], "client": client, "du": corps.du, "au": corps.au, "cree_le": _maintenant().isoformat(), "etat": "recherche",
+             "avancement": 0, "etape": "Relecture des reçus", "erreur": "", "bilan": "", "lectures": len(docs), "cree_par": user.get("email") or ""}
+        await globaux.insert_one(dict(g))
+        _lancer(_relire(g["id"], client, corps.du, corps.au, [d["id"] for d in docs], f"Pointages {user.get('email') or ''}"[:120]))
+        return g
+
+    @api.get("/admin/pointage-globaux/{ident}", tags=["Pointages des consultations"])
+    async def etat_periode(ident: str, _: dict = Depends(_admin)):
+        return await _global(ident)
+
+    @api.get("/admin/pointage-globaux/{ident}/pdf", tags=["Pointages des consultations"])
+    async def pdf_periode(ident: str, _: dict = Depends(_admin)):
+        g = await _global(ident)
+        if g["etat"] != "pret":
+            raise HTTPException(status_code=409, detail="Le PDF n'est pas prêt.")
+        lignes, ecartees, pages = P.regrouper_periode(await _envois_de_la_periode(g["client"], g["du"], g["au"]), g["du"], g["au"])
+        jj = lambda d: "/".join(reversed(d.split("-")))
+        octets = P.construire_pdf({"client": g["client"], "lignes": lignes, "pages": pages}, _maintenant().strftime("%d/%m/%Y %H:%M"),
+                                  periode=f"du {jj(g['du'])} au {jj(g['au'])}", ecartees=ecartees)
+        return Response(content=octets, media_type="application/pdf", headers={
+            "Content-Disposition": f'attachment; filename="pointages-{g["client"]}-{g["du"]}-au-{g["au"]}.pdf"', "Cache-Control": "no-store"})
 
     @api.get("/admin/pointage-traitements", tags=["Pointages des consultations"])
     async def traitements(_: dict = Depends(_admin)):

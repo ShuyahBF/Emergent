@@ -13,6 +13,7 @@ import ThTri from "@/components/ThTri";
 import AccesPointagesRecus from "@/components/AccesPointagesRecus";
 import JaugeTraitement from "@/components/JaugeTraitement";
 import { nomPdf } from "@/lib/pointagePdf";
+import PdfPeriodePointages from "@/components/PdfPeriodePointages";
 import { useTri } from "@/lib/tri";
 
 const API = "/admin/pointage-consultations";
@@ -223,6 +224,8 @@ export default function PointageConsultationsAdmin() {
       <p className="text-xs text-muted-foreground">Les photos (noms de patients) sont envoyées au service d'IA d'Anthropic pour être transcrites ; SAWALI ne les garde pas. La recherche des reçus lit la base du client sans rien y écrire.</p>
 
       <AccesPointagesRecus clients={clients} relire={relire} />
+
+      <PdfPeriodePointages clients={clients} apresRelecture={() => { if (doc?.id) ouvrir(doc.id); }} />
 
       {lectures && lectures.length > 0 && (
         <label className="block max-w-xl text-sm">

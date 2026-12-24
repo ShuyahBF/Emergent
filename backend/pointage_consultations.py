@@ -294,7 +294,37 @@ def _fr_montant(n: Any) -> str:
     return "" if n is None else f"{n:,.0f}".replace(",", " ")
 
 
-def construire_pdf(doc: Dict[str, Any], traite_le: str) -> bytes:
+def regrouper_periode(docs: List[Dict[str, Any]], du: str, au: str):
+    """Lot 611 — lignes de plusieurs envois dont la consultation tombe entre `du` et `au` (AAAA-MM-JJ) : date de la page, à défaut celle de l'envoi.
+    Une même pièce n'est comptée qu'une fois ; sans pièce, seule la répétition dans un AUTRE envoi (photo renvoyée) est écartée.
+    Rend (lignes gardées, lignes écartées, pages retenues)."""
+    lignes: List[Dict[str, Any]] = []
+    ecartees: List[Dict[str, Any]] = []
+    pages: List[Dict[str, Any]] = []
+    vues: Dict[tuple, str] = {}
+    for d in sorted(docs, key=lambda x: str(x.get("cree_le") or "")):
+        de_page = {p["page"]: p for p in d.get("pages") or []}
+        retenues = set()
+        for l in d.get("lignes") or []:
+            page = de_page.get(l.get("page")) or {}
+            jour = page.get("date") or str(d.get("cree_le") or "")[:10]
+            if not du <= jour <= au:
+                continue
+            copie = {**l, "jour": jour, "medecin": page.get("medecin") or ""}
+            cle = (("piece", l["reference"]) if l.get("reference")
+                   else ("ligne", jour, l.get("dossier") or "", l.get("patient") or "", l.get("montant")))
+            if cle in vues and (cle[0] == "piece" or vues[cle] != d.get("id")):
+                ecartees.append(copie)
+                continue
+            vues[cle] = d.get("id")
+            lignes.append(copie)
+            retenues.add(l.get("page"))
+        pages.extend(p for n, p in de_page.items() if n in retenues)
+    lignes.sort(key=lambda l: (l["jour"], l["medecin"], str(l.get("patient") or "")))
+    return lignes, ecartees, pages
+
+
+def construire_pdf(doc: Dict[str, Any], traite_le: str, periode: str = "", ecartees: Optional[List[Dict[str, Any]]] = None) -> bytes:
     """Le tableau complété (A4 paysage) : numéro de reçu, date, montant, et le motif des lignes non retrouvées."""
     from xml.sax.saxutils import escape
     from reportlab.lib import colors
@@ -336,23 +366,33 @@ def construire_pdf(doc: Dict[str, Any], traite_le: str) -> bytes:
         couleur = "#6D28D9" if nature == "facture" else "#047857"
         return [p(l["reference"]), Paragraph(f'<font size="7" color="{couleur}">{escape(NATURES[nature])}</font>', cellule)]
 
-    donnees = [["Page", "Patient", "ID patient", "Reçu ou facture", "Date du reçu", "Montant"]]
+    def repere(l: Dict[str, Any]):
+        """Première colonne : la page d'un envoi ; sur une période, la date de la consultation et le médecin."""
+        if not periode:
+            return p(l["page"], droite)
+        return [p(_fr_date(l.get("jour", ""))), Paragraph(f'<font size="6">{escape(l.get("medecin") or "")}</font>', cellule)]
+
+    donnees = [["Date" if periode else "Page", "Patient", "ID patient", "Reçu ou facture", "Date du reçu", "Montant"]]
     for l in lignes:
-        donnees.append([p(l["page"], droite), patient(l), p(l.get("dossier"), droite), piece(l),
+        donnees.append([repere(l), patient(l), p(l.get("dossier"), droite), piece(l),
                         p(_fr_date(l.get("date_recu", ""))), p(montant(l), droite)])
     total = sum((l["montant_recu"] if l.get("montant_recu") is not None else l.get("montant")) or 0 for l in lignes)
     donnees.append([p(f"{len(lignes)} ligne(s) · {len(trouves)} pièce(s) retrouvée(s)"), "", "", "", "", p(_fr_montant(total), droite)])
-    table = Table(donnees, colWidths=[12 * mm, 150 * mm, 28 * mm, 36 * mm, 25 * mm, 26 * mm], repeatRows=1)
+    table = Table(donnees, colWidths=[(24 if periode else 12) * mm, (138 if periode else 150) * mm, 28 * mm, 36 * mm, 25 * mm, 26 * mm], repeatRows=1)
     table.setStyle(TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0E1F3D")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, 0), 8),
         ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#F1F5F9")), ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("SPAN", (0, -1), (1, -1)), ("ALIGN", (0, 0), (0, 0), "RIGHT"), ("ALIGN", (2, 0), (2, 0), "RIGHT"), ("ALIGN", (5, 0), (5, 0), "RIGHT")]))
+    notes = []
+    if ecartees:
+        doubles = " ; ".join(f"{l.get('patient') or ''} {l.get('reference') or l.get('dossier') or ''} ({_fr_date(l.get('jour', ''))})".strip() for l in ecartees[:60])
+        notes = [Spacer(1, 2 * mm), Paragraph(escape(f"{len(ecartees)} ligne(s) en double écartée(s), non comptée(s) : {doubles}"), cellule)]
     sortie = io.BytesIO()
     SimpleDocTemplate(sortie, pagesize=landscape(A4), leftMargin=10 * mm, rightMargin=10 * mm, topMargin=10 * mm, bottomMargin=10 * mm,
                       title="Pointage des consultations").build([
-        Paragraph(escape(f"Pointage des consultations — {doc.get('client', '')}"), base["Title"]),
+        Paragraph(escape(f"Pointage des consultations — {doc.get('client', '')}" + (f" — {periode}" if periode else "")), base["Title"]),
         Paragraph(escape(f"Médecin : {medecins or 'non lu'} — Date(s) des pages : {dates or 'non lue'} — Traité le {traite_le} (heure du Burkina Faso)"), base["Normal"]),
         Spacer(1, 4 * mm), table, Spacer(1, 2 * mm),
-        Paragraph("* montant écrit sur la page de pointage, sans reçu ni facture retrouvé. Le total additionne la colonne « Montant ».", cellule)])
+        Paragraph("* montant écrit sur la page de pointage, sans reçu ni facture retrouvé. Le total additionne la colonne « Montant ».", cellule), *notes])
     return sortie.getvalue()

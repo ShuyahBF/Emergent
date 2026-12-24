@@ -94,6 +94,7 @@ def test_parcours_whatsapp_puis_lien(tmp_path):
 
         # Lien : un numéro non autorisé reçoit la même réponse mais aucun code.
         base = "/api/public/pointage-recus/" + a["lien"].rsplit("/", 1)[-1]
+        assert c.get(base).json()["client"] == "CMC"
         assert c.post(f"{base}/code", json={"telephone": "22699999999"}).status_code == 200 and not codes
         assert c.post(f"{base}/code", json={"telephone": "70112233"}).status_code == 200
         attendre(lambda: codes)
@@ -105,6 +106,26 @@ def test_parcours_whatsapp_puis_lien(tmp_path):
         attendre(lambda: len(documents) == 2)
         assert c.get(f"{base}/envois/{ident}/pdf", headers=h).content.startswith(b"%PDF")
         assert c.get(f"{base}/envois", headers=h).json()["envois"][0]["id"] in (ident, liste[0]["id"])
+        # Lot 603 — le lien envoyé par Liluvine (seulement aux numéros autorisés), puis suivi et renvoi.
+        url = f"/api/admin/correspondants-pointages/{a['id']}/messages"
+        assert c.post(url, json={"numeros": ["22699999999"]}).status_code == 422
+        assert c.post(url, json={"numeros": ["22670112233"], "texte": "sans lien"}).status_code == 422
+        avant = len(textes)
+        assert c.post(url, json={"numeros": ["22670112233"]}).json() == {"nb": 1, "bloques": 0}
+        attendre(lambda: len(textes) > avant)
+        assert "/pointage-recus/" in textes[-1][1] and "CMC" in textes[-1][1]
+        suivi = lambda: c.get("/api/admin/correspondants-pointages-messages").json()["messages"]
+        attendre(lambda: suivi()[0]["etat"] != "en_cours")
+        j = c.get("/api/admin/correspondants-pointages-journal").json()
+        vus = {l["evenement"] for l in j["lignes"]}
+        assert {"lien_envoye", "lien_ouvert", "code_refuse_numero_non_autorise", "code_envoye", "code_refuse", "connexion", "photos_lien",
+                "photos_whatsapp", "pdf_envoye", "pdf_telecharge"} <= vus, vus
+        # Blocage du numéro : session fermée, photos WhatsApp ignorées, message non envoyé ; puis déblocage.
+        assert c.post("/api/admin/correspondants-pointages-blocages", json={"nature": "numero", "valeur": "22670112233"}).status_code == 200
+        assert c.get(f"{base}/envois", headers=h).status_code == 401 and recevoir("22670112233") is False
+        assert c.post(url, json={"numeros": ["22670112233"]}).json()["bloques"] == 1 and suivi()[0]["etat"] == "bloque"
+        bid = c.get("/api/admin/correspondants-pointages-journal").json()["blocages"][0]["id"]
+        assert c.delete(f"/api/admin/correspondants-pointages-blocages/{bid}").status_code == 200
         # Révocation : le lien ne marche plus, les photos WhatsApp ne sont plus prises.
         assert c.post(f"/api/admin/correspondants-pointages/{a['id']}/revoquer").status_code == 200
         assert c.get(base).status_code == 410 and recevoir("22670112233") is False

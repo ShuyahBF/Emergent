@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "603", "date": "2026-12-24",
+        "titre": "🔗 Pointages : lien envoyé par Liluvine et suivi des accès",
+        "description": "Envoi et renvoi du lien avec état de remise, journal des accès, blocage d'adresses IP et de numéros, prise de photo sur la page.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "602", "date": "2026-12-24",
         "titre": "📲 Pointages envoyés à Liluvine, PDF des reçus en retour",
         "description": "Par client, des numéros autorisés envoient les photos (WhatsApp ou lien) et reçoivent le tableau avec n° de reçu, date, montant et motifs.",

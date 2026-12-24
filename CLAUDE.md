@@ -517,3 +517,6 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   Numéro mal lu : recherche parmi les numéros voisins du seul dossier au même nom (au moins deux mots), toujours signalée « à vérifier ». 40 photos par client et par jour. Sur WhatsApp, la photo reste dans la conversation comme tout média reçu.
   Code : `backend/routes/pointage_correspondants.py`, tests `tests/test_pointage_correspondants_lot602.py`.
 - Règle du propriétaire (24/12/2026) : « À la fin de tout travail d'implémentation fusionne et pousse toujours ».
+
+- Lot 603 (24/12/2026) : « Correspondants Autorisés » comme la Remise des données, en onglets : envoi et RENVOI du lien par Liluvine (%l = lien, %e = client ; numéros autorisés seulement) avec état de remise,
+  journal des accès (`pointage_recus_journal`), blocage d'IP et de numéros (code, session, photos et messages refusés), page `/pointage-recus` avec prise de photo directe. Mêmes fichiers et tests que le lot 602.

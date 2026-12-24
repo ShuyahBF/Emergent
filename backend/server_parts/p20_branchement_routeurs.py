@@ -1725,7 +1725,7 @@ from routes.pointage_consultations import setup_pointage_consultations_routes as
 _setup_pointage_consultations(db=db, api=api, get_current_user=get_current_user)
 # Lot 602 — photos de pointage envoyées à Liluvine par des numéros autorisés (WhatsApp ou lien), PDF renvoyé à l'expéditeur
 from routes.pointage_correspondants import setup_pointage_correspondants_routes as _setup_pointage_correspondants  # noqa: E402
-_setup_pointage_correspondants(db=db, api=api, get_current_user=get_current_user, wa_send_text=_wa_send_text, wa_send_media=_wa_send_media)
+_setup_pointage_correspondants(db=db, api=api, get_current_user=get_current_user, wa_send_text=_wa_send_text, wa_send_media=_wa_send_media, wa_send_template=_wa_send_template)
 # Lot 589 — licences et codes d'activation de ShuMaint (logiciel Windows de maintenance des disques) : activation publique, preuve signée
 from routes.shumaint_licences import setup_shumaint_licences_routes as _setup_shumaint_licences  # noqa: E402
 _setup_shumaint_licences(db=db, api=api, get_current_user=get_current_user)

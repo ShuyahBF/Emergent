@@ -1,0 +1,195 @@
+# shumaint_machines.py — Lot 610 : MACHINES ShuMaint rattachées à un client, et leurs MESURES DE MAINTENANCE.
+#
+# Demande du propriétaire (24/12/2026) : « toutes ces mesures de maintenance seront transmises à SAWALI si du côté de SAWALI,
+# un client/tenant est associé à la machine ».
+#
+# En résumé (pour un développeur WinDev) :
+#   1. ShuMaint annonce le poste (nom, système, version, empreinte) : POST /shumaint/machine. SAWALI répond « associe » oui / non.
+#   2. L'administrateur rattache la machine à un client (rubrique ShuMaint des Paramètres).
+#   3. Seulement alors, les mesures envoyées (état des disques, batterie, opérations) sont gardées : POST /shumaint/mesures.
+# Ce que le poste dit de lui est DÉCLARÉ : nettoyé, borné, jamais exécuté. Rien n'est gardé d'une machine non rattachée, hormis son annonce.
+from __future__ import annotations
+
+import asyncio
+import time
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, List, Optional
+
+from fastapi import Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+import shumaint_licences as SL
+
+MACHINES_MAX = 5000              # au-delà, les nouvelles annonces sont refusées (protège la base)
+MESURES_PAR_MACHINE = 500        # les plus anciennes sont effacées
+APPELS_PAR_HEURE = 240           # par adresse IP
+CATEGORIES = ("etat", "batterie", "operation")
+
+
+class Annonce(BaseModel):
+    empreinte: str = Field(min_length=64, max_length=64)
+    machine: str = Field(default="", max_length=80)
+    systeme: str = Field(default="", max_length=120)
+    version: str = Field(default="", max_length=20)
+
+
+class Mesure(Annonce):
+    categorie: str = Field(max_length=20)
+    donnees: Dict[str, Any] = Field(default_factory=dict)
+
+
+class Rattachement(BaseModel):
+    client_id: str = Field(default="", max_length=80)
+
+
+def _nombre(v: Any, mini: float, maxi: float) -> Optional[float]:
+    """Nombre borné ou None : une mesure absente ou absurde reste absente (jamais zéro)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not mini <= v <= maxi:
+        return None
+    return round(float(v), 2) if isinstance(v, float) else v
+
+
+def nettoyer_mesure(categorie: str, donnees: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Ce qu'on garde d'une mesure ; None si elle est inexploitable."""
+    if categorie == "etat":
+        propre = SL.nettoyer_etat(donnees.get("disques"), donnees.get("volumes"), None)
+        if not propre["disques"] and not propre["volumes"]:
+            return None
+        return {"disques": propre["disques"], "volumes": propre["volumes"], "verdict": SL.pire_verdict(propre["disques"])}
+    if categorie == "batterie":
+        niveau = _nombre(donnees.get("niveau"), 0, 100)
+        if niveau is None:
+            return None
+        paliers = []
+        for p in (donnees.get("paliers") if isinstance(donnees.get("paliers"), list) else [])[-200:]:
+            if not isinstance(p, dict):
+                continue
+            de, a, minutes = _nombre(p.get("de"), 1, 100), _nombre(p.get("a"), 0, 99), _nombre(p.get("min"), 0, 10000)
+            if de is not None and a is not None and minutes is not None and de > a:
+                paliers.append({"t": SL.nettoyer_texte(p.get("t"), 19), "de": de, "a": a, "min": minutes})
+        return {"niveau": niveau, "secteur": donnees.get("secteur") is True, "sante": _nombre(donnees.get("sante"), 0, 100),
+                "cycles": _nombre(donnees.get("cycles"), 0, 100000), "autonomie_min": _nombre(donnees.get("autonomie_min"), 0, 100000),
+                "capacite_origine": _nombre(donnees.get("capacite_origine"), 1, 10 ** 9),
+                "capacite_actuelle": _nombre(donnees.get("capacite_actuelle"), 1, 10 ** 9), "paliers": paliers}
+    nom = SL.nettoyer_texte(donnees.get("nom"), 200)
+    return {"nom": nom, "resultat": SL.nettoyer_texte(donnees.get("resultat"), 300)} if nom else None
+
+
+def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Optional[Callable[[], datetime]] = None) -> None:
+    maintenant = horloge or (lambda: datetime.now(timezone.utc))
+    machines, mesures = db.shumaint_machines, db.shumaint_mesures
+    appels: Dict[str, List[float]] = {}
+    etat = {"index": False}
+
+    async def index_prets() -> None:
+        if etat["index"]:
+            return
+        etat["index"] = True
+        try:
+            await asyncio.gather(machines.create_index("empreinte", unique=True), machines.create_index("id", unique=True),
+                                 mesures.create_index([("machine_id", 1), ("le", -1)]))
+        except Exception:  # noqa: BLE001 — un index refusé ne bloque jamais une mesure
+            pass
+
+    def admin(user: dict) -> None:
+        if user.get("role") not in ("admin", "super_admin"):
+            raise HTTPException(status_code=403, detail="Réservé aux administrateurs")
+
+    def limiter(request: Request) -> None:
+        ip = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip() or (request.client.host if request.client else "")
+        recents = [t for t in appels.get(ip, []) if t > time.time() - 3600]
+        if len(recents) >= APPELS_PAR_HEURE:
+            raise HTTPException(status_code=429, detail="Trop d'envois : réessayez plus tard.")
+        appels[ip] = recents + [time.time()]
+
+    async def noter(d: Annonce) -> dict:
+        """Enregistre ou rafraîchit l'annonce d'un poste et rend sa fiche."""
+        if not SL.empreinte_valide(d.empreinte):
+            raise HTTPException(status_code=422, detail="Empreinte du poste invalide")
+        await index_prets()
+        champs = {"machine": SL.nettoyer_texte(d.machine, 60), "systeme": SL.nettoyer_texte(d.systeme, 100),
+                  "version": SL.nettoyer_texte(d.version, 20), "vu_le": maintenant().isoformat()}
+        fiche = await machines.find_one({"empreinte": d.empreinte}, {"_id": 0})
+        if fiche:
+            await machines.update_one({"id": fiche["id"]}, {"$set": champs})
+            return {**fiche, **champs}
+        if await machines.count_documents({}) >= MACHINES_MAX:
+            raise HTTPException(status_code=429, detail="Trop de postes annoncés")
+        fiche = {"id": uuid.uuid4().hex[:16], "empreinte": d.empreinte, "client_id": "", "cree_le": champs["vu_le"], **champs}
+        await machines.insert_one(dict(fiche))
+        return fiche
+
+    # ---- routes de ShuMaint (publiques)
+    @api.post("/shumaint/machine", tags=["ShuMaint"])
+    async def annoncer(d: Annonce, request: Request):
+        limiter(request)
+        fiche = await noter(d)
+        return {"associe": bool(fiche.get("client_id"))}
+
+    @api.post("/shumaint/mesures", tags=["ShuMaint"])
+    async def recevoir(d: Mesure, request: Request):
+        limiter(request)
+        if d.categorie not in CATEGORIES:
+            raise HTTPException(status_code=422, detail="Catégorie inconnue")
+        fiche = await noter(d)
+        if not fiche.get("client_id"):
+            return {"associe": False}
+        propre = nettoyer_mesure(d.categorie, d.donnees)
+        if propre is None:
+            raise HTTPException(status_code=422, detail="Mesure inexploitable")
+        await mesures.insert_one({"id": uuid.uuid4().hex, "machine_id": fiche["id"], "client_id": fiche["client_id"],
+                                  "categorie": d.categorie, "donnees": propre, "le": maintenant().isoformat()})
+        trop = await mesures.find({"machine_id": fiche["id"]}, {"_id": 0, "id": 1}).sort("le", -1).skip(MESURES_PAR_MACHINE).to_list(50)
+        if trop:
+            await mesures.delete_many({"id": {"$in": [m["id"] for m in trop]}})
+        return {"associe": True}
+
+    # ---- écran d'administration
+    @api.get("/admin/shumaint-machines", tags=["ShuMaint"])
+    async def lire(user: dict = Depends(get_current_user)):
+        """Machines, clients à qui les rattacher et nombre de mesures : trois lectures EN PARALLÈLE."""
+        admin(user)
+        liste, comptes, nombres = await asyncio.gather(
+            machines.find({}, {"_id": 0, "empreinte": 0}).sort("vu_le", -1).to_list(2000),
+            db.users.find({"role": "client", "parent_client_id": {"$in": [None, ""]}, "tracked_user_id": {"$in": [None, ""]}},
+                          {"_id": 0, "id": 1, "full_name": 1, "company": 1}).to_list(3000),
+            mesures.aggregate([{"$group": {"_id": "$machine_id", "n": {"$sum": 1}}}]).to_list(5000))
+        clients = sorted(({"id": c["id"], "nom": c.get("company") or c.get("full_name") or "(sans nom)"} for c in comptes), key=lambda c: c["nom"].lower())
+        noms = {c["id"]: c["nom"] for c in clients}
+        total = {n["_id"]: n["n"] for n in nombres}
+        for m in liste:
+            m["client"] = noms.get(m.get("client_id"), "")
+            m["mesures"] = total.get(m["id"], 0)
+        return {"machines": liste, "clients": clients}
+
+    async def _machine(ident: str) -> dict:
+        fiche = await machines.find_one({"id": ident}, {"_id": 0, "empreinte": 0})
+        if not fiche:
+            raise HTTPException(status_code=404, detail="Machine inconnue")
+        return fiche
+
+    @api.put("/admin/shumaint-machines/{ident}", tags=["ShuMaint"])
+    async def rattacher(ident: str, d: Rattachement, user: dict = Depends(get_current_user)):
+        admin(user)
+        await _machine(ident)
+        if d.client_id and not await db.users.find_one({"id": d.client_id, "role": "client"}, {"_id": 0, "id": 1}):
+            raise HTTPException(status_code=422, detail="Client inconnu")
+        await machines.update_one({"id": ident}, {"$set": {"client_id": d.client_id, "rattache_le": maintenant().isoformat(),
+                                                           "rattache_par": user.get("email") or ""}})
+        return {"ok": True}
+
+    @api.get("/admin/shumaint-machines/{ident}/mesures", tags=["ShuMaint"])
+    async def lire_mesures(ident: str, user: dict = Depends(get_current_user)):
+        """Mesures du client ACTUEL seulement : une machine qui change de client ne montre pas les mesures de l'ancien."""
+        admin(user)
+        fiche = await _machine(ident)
+        lignes = await mesures.find({"machine_id": ident, "client_id": fiche.get("client_id") or "-"}, {"_id": 0, "machine_id": 0}).sort("le", -1).to_list(MESURES_PAR_MACHINE)
+        return {"mesures": lignes}
+
+    @api.delete("/admin/shumaint-machines/{ident}", tags=["ShuMaint"])
+    async def supprimer(ident: str, user: dict = Depends(get_current_user)):
+        admin(user)
+        await _machine(ident)
+        await asyncio.gather(machines.delete_one({"id": ident}), mesures.delete_many({"machine_id": ident}))
+        return {"ok": True}

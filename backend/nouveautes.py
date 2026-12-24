@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "610", "date": "2026-12-24",
+        "titre": "🔋 ShuMaint : batterie et mesures de maintenance par client",
+        "description": "Rattachez une machine à un client : ses mesures (batterie avec graphiques, disques, opérations) sont transmises et gardées.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "609", "date": "2026-12-24",
         "titre": "🧾 Pointages : reçu de caisse ou facture d'hospitalisation",
         "description": "La recherche retient les reçus de caisse (NTC) et les factures d'hospitalisation (FCT) ; chaque ligne dit sa nature, à l'écran, dans le PDF et le CSV.",

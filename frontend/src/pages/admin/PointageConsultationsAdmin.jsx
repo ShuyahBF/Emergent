@@ -6,7 +6,7 @@
   API : /admin/pointage-consultations (backend/routes/pointage_consultations.py).
 */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, BedDouble, CheckCircle2, Download, FileImage, FileText, HelpCircle, ListFilter, Plus, ReceiptText, RefreshCw, Save, Search, Trash2, XCircle, Send, History } from "lucide-react";
+import { AlertTriangle, BedDouble, CheckCircle2, Download, FileImage, FileText, HelpCircle, ListFilter, Plus, ReceiptText, RefreshCw, Save, Search, Trash2, XCircle, Send, History, UserSearch } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import ThTri from "@/components/ThTri";
@@ -14,7 +14,7 @@ import AccesPointagesRecus from "@/components/AccesPointagesRecus";
 import JaugeTraitement from "@/components/JaugeTraitement";
 import { nomPdf } from "@/lib/pointagePdf";
 import PdfPeriodePointages from "@/components/PdfPeriodePointages";
-import { HistoriquePointage, PageEntete, PhotosPointage } from "@/components/PreuvesPointage";
+import { ChoixPatient, HistoriquePointage, PageEntete, PhotoFlottante } from "@/components/PreuvesPointage";
 import { useTri } from "@/lib/tri";
 
 const API = "/admin/pointage-consultations";
@@ -64,6 +64,9 @@ export default function PointageConsultationsAdmin() {
   const [depart, setDepart] = useState("");           // lot 604 : numéro de départ, facultatif
   const [photos, setPhotos] = useState(null);        // lot 615 : { envoi, page } dont les photos sont affichées
   const [historique, setHistorique] = useState(null);
+  const [actif, setActif] = useState("");            // lot 616 : ligne en cours d'édition
+  const [filtre, setFiltre] = useState("");          // lot 616 : verdict affiché ("" = tous)
+  const [choix, setChoix] = useState(null);          // lot 616 : patients proposés pour un nom
   const minuteur = useRef(null);
 
   const [relire, setRelire] = useState(0);   // lot 603.1 : « Actualiser » relit aussi les correspondants et leur suivi
@@ -136,6 +139,7 @@ export default function PointageConsultationsAdmin() {
     setModifie(true);
   };
   const ajouter = () => {
+    setFiltre("");
     setLignes((ls) => [...ls, { id: `n${Date.now()}`, page: ls.length ? ls[ls.length - 1].page : 1, patient: "", numero: "", montant: "", verdict: "", remarques: [], recus: [] }]);
     setModifie(true);
   };
@@ -164,6 +168,36 @@ export default function PointageConsultationsAdmin() {
       setLignes((ls) => ls.map((x) => (x.id === l.id ? { ...data, numero: numeroDe(data) } : x)));
       toast.success(`Reçu ${reference} retenu`);
     } catch (e) { toast.error(erreurDe(e, "Choix impossible")); }
+  };
+
+  // Lot 616 — ce qui a été tapé sur une ligne et pas encore enregistré.
+  const origineDe = (id) => doc?.lignes.find((x) => x.id === id);
+  const differe = (l) => { const o = origineDe(l.id); return !o || l.patient !== o.patient || String(l.numero) !== String(numeroDe(o)) || String(l.montant ?? "") !== String(o.montant ?? ""); };
+
+  // Le numéro donne l'identité et les reçus : la ligne est rapprochée et enregistrée tout de suite (annoncé par le message).
+  const appliquer = async (l, numero) => {
+    if (!client) { toast.error("Choisissez d'abord le client (base Biolog)"); return; }
+    const t = toast.loading(`Recherche du patient n° ${numero} en cours…`);
+    try {
+      const { data } = await apiClient.post(`${API}/${doc.id}/lignes/${l.id}/patient`, { client, numero: String(numero), montant: l.montant });
+      const neuve = { ...data, numero: numeroDe(data) };
+      const suivantes = lignes.map((x) => (x.id === l.id ? neuve : x));
+      setLignes(suivantes);
+      setDoc((d) => ({ ...d, lignes: d.lignes.map((x) => (x.id === l.id ? data : x)) }));
+      setModifie(suivantes.some((x) => x.id !== l.id && differe(x)) || suivantes.length !== doc.lignes.length);
+      toast.success(`${data.patient} : ligne enregistrée (${VERDICTS[data.verdict]?.libelle || "à vérifier"})`, { id: t });
+    } catch (e) { toast.error(erreurDe(e, "Recherche impossible"), { id: t }); }
+  };
+
+  const chercherNom = async (l) => {
+    if (!client) { toast.error("Choisissez d'abord le client (base Biolog)"); return; }
+    const t = toast.loading("Recherche du nom en cours…");
+    try {
+      const { data } = await apiClient.post(`${API}/patients`, { client, nom: l.patient });
+      if (!data.patients.length) { toast.error("Aucun patient ne ressemble à ce nom", { id: t }); return; }
+      toast.success(`${data.patients.length} patient(s) trouvé(s)`, { id: t });
+      setChoix({ ligne: l, nom: l.patient, patients: data.patients });
+    } catch (e) { toast.error(erreurDe(e, "Recherche impossible"), { id: t }); }
   };
 
   const supprimer = async () => {
@@ -214,7 +248,8 @@ export default function PointageConsultationsAdmin() {
     URL.revokeObjectURL(a.href);
   };
 
-  const { lignes: triees, tri, basculer } = useTri(lignes, {
+  const affichees = filtre ? lignes.filter((l) => l.verdict === filtre) : lignes;
+  const { lignes: triees, tri, basculer } = useTri(affichees, {
     page: (l) => l.page, patient: (l) => l.patient, numero: (l) => Number(String(l.numero).replace(/\D/g, "")) || "", montant: (l) => (l.montant === "" || l.montant === null ? "" : Number(l.montant)),
     biolog: (l) => l.patient_biolog, reference: (l) => l.reference, montant_recu: (l) => l.montant_recu ?? "", date_recu: (l) => l.date_recu || "", verdict: (l) => VERDICTS[l.verdict]?.libelle || "",
   });
@@ -237,7 +272,8 @@ export default function PointageConsultationsAdmin() {
 
       <AccesPointagesRecus clients={clients} relire={relire} />
 
-      <PhotosPointage envoi={photos?.envoi} page={photos?.page} onClose={() => setPhotos(null)} />
+      <PhotoFlottante envoi={photos?.envoi} page={photos?.page} onClose={() => setPhotos(null)} />
+      <ChoixPatient choix={choix} onClose={() => setChoix(null)} onChoisir={(p) => { const l = choix.ligne; setChoix(null); appliquer(l, p.numero); }} />
       <HistoriquePointage envoi={historique} onClose={() => setHistorique(null)} />
 
       <PdfPeriodePointages clients={clients} apresRelecture={() => { if (doc?.id) ouvrir(doc.id); }} />
@@ -290,6 +326,14 @@ export default function PointageConsultationsAdmin() {
             {modifie && <span className="text-sm font-semibold text-orange-700">Modifié, non enregistré</span>}
           </div>
 
+          <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+            <ListFilter className="h-4 w-4 text-violet-700" aria-hidden="true" />Afficher
+            <select className={`${saisie} w-64`} value={filtre} onChange={(e) => setFiltre(e.target.value)} data-testid="filtre-verdict">
+              <option value="">{`Toutes les lignes (${lignes.length})`}</option>
+              {Object.entries(VERDICTS).map(([cle, v]) => <option key={cle} value={cle}>{`${v.libelle} (${lignes.filter((l) => l.verdict === cle).length})`}</option>)}
+            </select>
+          </label>
+
           <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
             <table className="w-full min-w-[68rem] text-sm">
               <thead className="bg-slate-100 text-left">
@@ -312,16 +356,28 @@ export default function PointageConsultationsAdmin() {
                   const Icone = v?.icone;
                   const piece = natureDe(l);
                   return (
-                    <tr key={l.id} className="border-t border-slate-200 align-top">
-                      <td className="p-2 text-right tabular-nums">{l.page}
+                    <tr key={l.id} className="border-t border-slate-200 align-top" onFocus={() => setActif(l.id)} onClick={() => setActif(l.id)} data-selected={actif === l.id ? "true" : undefined}>
+                      <td className="whitespace-nowrap p-2 text-right tabular-nums">
+                        {actif === l.id && v && <span className={`mr-1 inline-block align-middle ${v.couleur}`} title={v.libelle}><Icone className="h-4 w-4" aria-label={v.libelle} /></span>}
+                        {l.page}
                         {doc.pages.some((p) => p.page === l.page && p.photo) && <button type="button" className="ml-1 rounded p-1 text-violet-700 hover:bg-violet-50" title="Voir la photo de cette page" aria-label="Voir la photo de cette page" onClick={() => setPhotos({ envoi: doc.id, page: l.page })}><FileImage className="h-4 w-4" aria-hidden="true" /></button>}
                       </td>
                       <td className="p-1">
-                        <input className={saisie} value={l.patient} disabled={fige} aria-label="Patient lu" onChange={(e) => changer(l.id, "patient", e.target.value)} />
+                        <span className="flex items-center gap-1">
+                          <input className={saisie} value={l.patient} disabled={fige} aria-label="Patient lu" onChange={(e) => changer(l.id, "patient", e.target.value)}
+                                 onKeyDown={(e) => e.key === "Enter" && origineDe(l.id) && chercherNom(l)} />
+                          {(actif === l.id || differe(l)) && origineDe(l.id) && <button type="button" className="shrink-0 rounded p-1.5 text-[#1E90FF] hover:bg-sky-100 disabled:opacity-40" disabled={fige} title="Chercher ce nom dans le fichier Patient pour corriger le numéro" aria-label="Chercher le patient par son nom" onClick={() => chercherNom(l)}><UserSearch className="h-4 w-4" /></button>}
+                        </span>
                         {l.patient_lu && l.patient_lu !== l.patient && <span className="mt-0.5 block text-xs text-slate-500">lu sur la page : {l.patient_lu}</span>}
                         {l.doute && <span className="mt-0.5 flex items-start gap-1 text-xs text-orange-700"><HelpCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{l.doute}</span>}
                       </td>
-                      <td className="w-32 p-1"><input className={`${saisie} text-right tabular-nums text-[#1E90FF]`} value={l.numero} disabled={fige} aria-label="Numéro de patient ou de reçu" onChange={(e) => changer(l.id, "numero", e.target.value)} /></td>
+                      <td className="w-40 p-1">
+                        <span className="flex items-center gap-1">
+                          <input className={`${saisie} text-right tabular-nums text-[#1E90FF]`} value={l.numero} disabled={fige} aria-label="Numéro de patient ou de reçu" onChange={(e) => changer(l.id, "numero", e.target.value)}
+                                 onKeyDown={(e) => e.key === "Enter" && origineDe(l.id) && appliquer(l, l.numero)} />
+                          {(actif === l.id || differe(l)) && origineDe(l.id) && <button type="button" className="shrink-0 rounded p-1.5 text-emerald-700 hover:bg-emerald-50 disabled:opacity-40" disabled={fige || !/^\d+$/.test(String(l.numero))} title="Chercher ce numéro dans le fichier Patient pour corriger l'identité (la ligne est enregistrée)" aria-label="Chercher le patient par son numéro" onClick={() => appliquer(l, l.numero)}><Search className="h-4 w-4" /></button>}
+                        </span>
+                      </td>
                       <td className="w-28 p-1"><input className={`${saisie} text-right tabular-nums`} inputMode="numeric" value={l.montant ?? ""} disabled={fige} aria-label="Montant lu" onChange={(e) => changer(l.id, "montant", e.target.value)} /></td>
                       <td className="p-2">{l.patient_biolog}</td>
                       <td className="p-2">

@@ -559,3 +559,6 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 615 (24/12/2026, propriétaire : PDF utilisé pour payer les honoraires, « l'image soit archivée et référencée » ; « Toute modification doit être historisée ») : chaque photo reçue (écran, lien, WhatsApp) est ARCHIVÉE
   dans `pointage_photos` sous « PH-année-numéro » (REMPLACE « les photos ne sont pas gardées » des lots 601-602), jamais supprimée par l'écran ; numéro par ligne et photos en annexe du PDF. Date et médecin de page corrigeables ;
   historique `pointage_modifications` (corrections, page, choix du reçu, relecture, suppression : avant / après, qui, quand). Composant `components/PreuvesPointage.jsx`.
+
+- Lot 616 (24/12/2026) : sur la ligne en cours d'édition, pictogramme du verdict, recherche par NOM (`POST /api/admin/pointage-consultations/patients`, 4 premières lettres de chaque mot, choix dans une fenêtre) et par NUMÉRO
+  (`…/lignes/{ligne}/patient` : identité + reçus, ligne enregistrée et historisée) ; photo de la page affichée en flottant à côté du tableau ; « Joindre La Photo » aux pages lues avant l'archivage (jamais de remplacement) ; filtre par verdict.

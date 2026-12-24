@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "605", "date": "2026-12-24",
+        "titre": "🔑 Pointages : le code envoyé visible dans le journal",
+        "description": "Visible par l'administrateur tant qu'il est valable (5 minutes) ; la page du correspondant garde son numéro si elle se recharge.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "604", "date": "2026-12-24",
         "titre": "⏳ Pointages : numéros mieux lus, suivi du traitement",
         "description": "Numéro de départ facultatif, recherche par n° de dossier ou de patient, jauge, historique avec durée et motif, message WhatsApp, PDF daté.",

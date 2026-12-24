@@ -116,6 +116,9 @@ def test_parcours_whatsapp_puis_lien(tmp_path):
         assert "/pointage-recus/" in textes[-1][1] and "CMC" in textes[-1][1]
         suivi = lambda: c.get("/api/admin/correspondants-pointages-messages").json()["messages"]
         attendre(lambda: suivi()[0]["etat"] != "en_cours")
+        # Lot 605 : un code déjà utilisé n'est plus montré.
+        anciens = c.get("/api/admin/correspondants-pointages-journal").json()["lignes"]
+        assert all("code" not in l and "code_id" not in l for l in anciens)
         j = c.get("/api/admin/correspondants-pointages-journal").json()
         vus = {l["evenement"] for l in j["lignes"]}
         assert {"lien_envoye", "lien_ouvert", "code_refuse_numero_non_autorise", "code_envoye", "code_refuse", "connexion", "photos_lien",
@@ -129,3 +132,48 @@ def test_parcours_whatsapp_puis_lien(tmp_path):
         # Révocation : le lien ne marche plus, les photos WhatsApp ne sont plus prises.
         assert c.post(f"/api/admin/correspondants-pointages/{a['id']}/revoquer").status_code == 200
         assert c.get(base).status_code == 410 and recevoir("22670112233") is False
+
+
+def test_code_visible_par_l_administrateur_tant_qu_il_est_valable():
+    """Lot 605 — le journal montre le code en cours ; il disparaît une fois utilisé ; la base ne le garde pas en clair."""
+    codes = []
+
+    async def envoyer_code(numero, code):
+        codes.append(code)
+        return True
+
+    async def rien(*_a, **_k):
+        return {"ok": True}
+
+    db = AsyncMongoMockClient()["essai"]
+    app, api = FastAPI(), APIRouter(prefix="/api")
+    utilisateur = {"role": "admin", "email": "a@b.c"}
+    setup_pointage_consultations_routes(db=db, api=api, get_current_user=lambda: utilisateur)
+    C.setup_pointage_correspondants_routes(db=db, api=api, get_current_user=lambda: utilisateur, wa_send_text=rien, wa_send_media=rien, envoyer_code=envoyer_code)
+    app.include_router(api)
+    url = "/api/admin/correspondants-pointages"
+    with TestClient(app) as c:
+        a = c.post(url, json={"client": "cmc", "numeros": ["+226 70 00 00 01"], "duree_jours": 30}).json()
+        base = f"/api/public/pointage-recus/{a['lien'].rsplit('/', 1)[-1]}"
+        assert c.post(f"{base}/code", json={"telephone": "22670000001"}).status_code == 200
+
+        def ligne():
+            for _ in range(100):
+                trouve = [l for l in c.get(f"{url}-journal").json()["lignes"] if l["evenement"] == "code_envoye"]
+                if trouve:
+                    return trouve[0]
+                time.sleep(0.05)
+            raise AssertionError("code jamais journalisé")
+
+        assert ligne()["code"] == codes[0] and "code_id" not in ligne()
+
+        async def en_base():
+            return [await db.pointage_recus_codes.find_one({}, {"_id": 0}), await db.pointage_recus_journal.find({}, {"_id": 0}).to_list(50)]
+
+        assert codes[0] not in [str(v) for v in c.portal.call(en_base)[0].values()]
+        assert all(codes[0] not in [str(v) for v in l.values()] for l in c.portal.call(en_base)[1])
+        utilisateur["role"] = "client"
+        assert c.get(f"{url}-journal").status_code == 403
+        utilisateur["role"] = "admin"
+        assert c.post(f"{base}/verification", json={"telephone": "22670000001", "code": codes[0]}).status_code == 200
+        assert "code" not in ligne() and ligne()["code_etat"] == "utilisé ou remplacé"

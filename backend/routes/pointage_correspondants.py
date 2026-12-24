@@ -127,6 +127,32 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
             raise HTTPException(status_code=503, detail="Secret des sessions absent sur le serveur")
         return s + ":pointages-consultations"     # signature propre : un lien de la « Remise des données » ne vaut pas ici
 
+    # ---- Lot 605 : le code envoyé est montré à l'administrateur tant qu'il est valable (pour guider l'utilisateur) --------
+    def _coffre():
+        """Chiffrement du code en base : clé dérivée du secret des sessions (jamais le code en clair dans la base)."""
+        from cryptography.fernet import Fernet
+        return Fernet(base64.urlsafe_b64encode(hashlib.sha256(f"{_secret()}:codes-visibles".encode()).digest()))
+
+    async def _montrer_codes(lignes: List[dict]) -> None:
+        """Ajoute `code` / `code_etat` aux lignes « code envoyé » : le code seulement s'il peut encore servir."""
+        refs = [l["code_id"] for l in lignes if l.get("code_id")]
+        connus = {c["id"]: c async for c in codes.find({"id": {"$in": refs}}, {"_id": 0})} if refs else {}
+        for l in lignes:
+            ref = l.pop("code_id", None)
+            if not ref:
+                continue
+            c = connus.get(ref)
+            if not c:
+                l["code_etat"] = "utilisé ou remplacé"
+            elif datetime.fromisoformat(c["expire_le"]) <= _maintenant() or c["essais"] >= MAX_ESSAIS:
+                l["code_etat"] = "expiré"
+            else:
+                try:
+                    l["code"] = _coffre().decrypt(c["chiffre"].encode()).decode()
+                    l["code_expire_le"] = c["expire_le"]
+                except Exception:  # noqa: BLE001 — code illisible (secret changé) : rien n'est montré
+                    l["code_etat"] = "illisible"
+
     def _lien(a: dict) -> str:
         return f"/pointage-recus/{R.fabriquer_jeton(_secret(), a['id'], datetime.fromisoformat(a['expire_le']))}"
 
@@ -408,6 +434,7 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
     @api.get("/admin/correspondants-pointages-journal", tags=["Pointages des consultations"])
     async def lire_journal(_: dict = Depends(_admin)):
         lignes, liste = await asyncio.gather(journal.find({}, {"_id": 0}).sort("le", -1).to_list(1000), _liste_blocages())
+        await _montrer_codes(lignes)
         return {"lignes": lignes, "blocages": liste}
 
     @api.post("/admin/correspondants-pointages-blocages", tags=["Pointages des consultations"])
@@ -479,7 +506,9 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
         if R.numero_autorise(numero, a["numeros"]):
             code = f"{secrets.randbelow(1_000_000):06d}"
             await codes.delete_many({"acces": a["id"], "numero": numero})
-            await codes.insert_one({"acces": a["id"], "numero": numero, "empreinte": _sha(f"{_secret()}:{a['id']}:{numero}:{code}"), "essais": 0,
+            code_id = uuid.uuid4().hex
+            await codes.insert_one({"id": code_id, "chiffre": _coffre().encrypt(code.encode()).decode(),
+                                    "acces": a["id"], "numero": numero, "empreinte": _sha(f"{_secret()}:{a['id']}:{numero}:{code}"), "essais": 0,
                                     "expire_le": (_maintenant() + timedelta(minutes=DUREE_CODE_MIN)).isoformat()})
 
             async def envoi() -> None:
@@ -487,7 +516,7 @@ def setup_pointage_correspondants_routes(*, db, api, get_current_user, wa_send_t
                     ok = bool(await envoyer_code(numero, code))
                 except Exception:  # noqa: BLE001
                     ok = False
-                await _noter("code_envoye" if ok else "code_echec_envoi", ok=ok, **commun)
+                await _noter("code_envoye" if ok else "code_echec_envoi", ok=ok, code_id=code_id, **commun)
 
             INTERNE_POINTAGES["lancer"](envoi())
         else:

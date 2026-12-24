@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "604", "date": "2026-12-24",
+        "titre": "⏳ Pointages : numéros mieux lus, suivi du traitement",
+        "description": "Numéro de départ facultatif, recherche par n° de dossier ou de patient, jauge, historique avec durée et motif, message WhatsApp, PDF daté.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "603.1", "date": "2026-12-24",
         "titre": "🔄 Pointages : suivi des messages mis à jour tout seul",
         "description": "État de remise et journal relus toutes les 10 secondes et par les boutons Actualiser ; « Nouvel Accès » en rouge.",

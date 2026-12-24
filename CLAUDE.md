@@ -520,3 +520,7 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 
 - Lot 603 (24/12/2026) : « Correspondants Autorisés » comme la Remise des données, en onglets : envoi et RENVOI du lien par Liluvine (%l = lien, %e = client ; numéros autorisés seulement) avec état de remise,
   journal des accès (`pointage_recus_journal`), blocage d'IP et de numéros (code, session, photos et messages refusés), page `/pointage-recus` avec prise de photo directe. Mêmes fichiers et tests que le lot 602.
+
+- Lot 604 (24/12/2026) : pointages. Le numéro écrit peut être un N° DE DOSSIER ou un N° DE PATIENT (`Numéro_Enreg`) : les deux sont essayés, seul celui dont le nom concorde est retenu (reçus = dossiers de ce patient) ;
+  numéro de départ facultatif (écran, lien, légende WhatsApp) pour les chiffres de tête perdus ; historique `pointage_traitements` (durée, motif) ; jauge et sablier (`JaugeTraitement`) ; message WhatsApp à la fin,
+  réussie ou non ; date et heure dans le nom du PDF. Aucun reçu retrouvé = `diagnostic` enregistré sur la lecture (5 références récentes et leur colonne Dossier, sans nom).

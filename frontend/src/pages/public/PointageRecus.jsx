@@ -10,6 +10,8 @@ import { useParams } from "react-router-dom";
 import { Camera, FileImage, FileText, KeyRound, LogIn, RefreshCw, Send, Smartphone, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
+import JaugeTraitement from "@/components/JaugeTraitement";
+import { nomPdf } from "@/lib/pointagePdf";
 
 const erreurDe = (e, defaut) => (typeof e?.response?.data?.detail === "string" ? e.response.data.detail : defaut);
 const quand = (iso) => new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
@@ -27,6 +29,8 @@ export default function PointageRecus() {
   const [session, setSession] = useState("");
   const [envois, setEnvois] = useState([]);
   const [occupe, setOccupe] = useState(false);
+  const [depart, setDepart] = useState("");             // lot 604 : numéro de départ, facultatif
+  const [montee, setMontee] = useState(null);         // envoi des photos vers le serveur : { pct, depuis }
   const [photos, setPhotos] = useState([]);           // photos prises, pas encore envoyées : { fichier, apercu }
 
   useEffect(() => {
@@ -72,16 +76,21 @@ export default function PointageRecus() {
   const deposer = () => faire("Envoi des photos en cours…", async () => {
     const corps = new FormData();
     photos.forEach((p) => corps.append("photos", p.fichier));
-    await apiClient.post(`${base}/envois`, corps, entetes({ "Content-Type": "multipart/form-data" }));
+    corps.append("depart", depart);
+    const depuis = new Date().toISOString();
+    setMontee({ pct: 3, depuis });
+    try {
+      await apiClient.post(`${base}/envois`, corps, { ...entetes({ "Content-Type": "multipart/form-data" }), onUploadProgress: (e) => setMontee({ pct: e.total ? (100 * e.loaded) / e.total : 50, depuis }) });
+    } finally { setMontee(null); }
     setPhotos([]);
     await lire();
-    return "Photos reçues : le PDF vous sera envoyé sur WhatsApp dans quelques minutes";
+    return "Photos reçues : vous serez prévenu sur WhatsApp, vous pouvez quitter la page";
   });
-  const ouvrirPdf = (id) => faire("Préparation du PDF…", async () => {
-    const { data } = await apiClient.get(`${base}/envois/${id}/pdf`, { ...entetes(), responseType: "blob" });
+  const ouvrirPdf = (envoi) => faire("Préparation du PDF…", async () => {
+    const { data } = await apiClient.get(`${base}/envois/${envoi.id}/pdf`, { ...entetes(), responseType: "blob" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(data);
-    a.download = "pointage.pdf";
+    a.download = nomPdf(infos.client, envoi.id, envoi.cherche_le || envoi.cree_le);
     a.click();
     return "PDF téléchargé";
   });
@@ -122,6 +131,10 @@ export default function PointageRecus() {
             <FileImage className="h-5 w-5" aria-hidden="true" />Choisir Dans La Galerie
             <input type="file" accept="image/*" multiple className="sr-only" data-testid="photos" onChange={(e) => { ajouter(Array.from(e.target.files || [])); e.target.value = ""; }} />
           </label>
+          <label className="block text-sm font-semibold">Numéro de départ (facultatif)
+            <input className={saisie} inputMode="numeric" value={depart} onChange={(e) => setDepart(e.target.value.replace(/\D/g, "").slice(0, 9))} placeholder="455000" data-testid="depart" />
+            <span className="text-xs font-normal text-slate-500">Un n° de dossier proche de ceux des pages : il aide à relire un chiffre perdu.</span></label>
+          {montee && <JaugeTraitement avancement={montee.pct} etape="Envoi des photos…" depuis={montee.depuis} />}
           {photos.length > 0 && (
             <>
               <ul className="grid grid-cols-3 gap-2">
@@ -143,11 +156,13 @@ export default function PointageRecus() {
             {envois.map((e) => (
               <li key={e.id} className="rounded-md border border-slate-200 bg-white p-3 text-sm">
                 <p className="font-semibold">{quand(e.cree_le)}</p>
-                <p>{e.etat === "pret" ? `${e.trouves} reçu(s) retrouvé(s) sur ${e.lignes} ligne(s)` : e.etat === "echec" ? "Aucune ligne reconnue : reprenez les photos" : "Traitement en cours… Patientez."}</p>
+                {e.etat === "pret" || e.etat === "echec"
+                  ? <p>{e.etat === "pret" ? `${e.trouves} reçu(s) retrouvé(s) sur ${e.lignes} ligne(s)` : "Aucune ligne reconnue : reprenez les photos"}</p>
+                  : <div className="mt-1"><JaugeTraitement avancement={e.avancement} etape={e.etape} depuis={e.cree_le} /></div>}
                 {e.erreur && <p className="text-red-700">{e.erreur}</p>}
                 {e.etat === "pret" && e.lignes > 0 && (
                   <div className="boutons-distincts mt-2 flex flex-wrap gap-2">
-                    <button type="button" disabled={occupe} onClick={() => ouvrirPdf(e.id)} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 font-semibold"><FileText className="h-4 w-4" aria-hidden="true" />Télécharger Le PDF</button>
+                    <button type="button" disabled={occupe} onClick={() => ouvrirPdf(e)} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 font-semibold"><FileText className="h-4 w-4" aria-hidden="true" />Télécharger Le PDF</button>
                     <button type="button" disabled={occupe} onClick={() => renvoyer(e.id)} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 font-semibold"><Send className="h-4 w-4" aria-hidden="true" />Renvoyer Sur WhatsApp</button>
                   </div>
                 )}

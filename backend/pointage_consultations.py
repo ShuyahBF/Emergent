@@ -1,6 +1,6 @@
 """pointage_consultations.py — LECTURE DES PAGES DE POINTAGE DES CONSULTATIONS ET RECHERCHE DES REÇUS (lot 601, propriétaire 24/12/2026).
 
-Les médecins notent sur une page : identité du patient, numéro (souvent le N° DE DOSSIER au lieu du reçu « R-… ») et, en fin de ligne, le montant.
+Les médecins notent sur une page : identité du patient, numéro (le N° DU PATIENT, colonne « Matricule » de VenteClinique, au lieu du reçu « R-… ») et le montant.
 Ici la LOGIQUE PURE (aucune base, aucun réseau) :
   - comprendre la réponse de l'IA qui transcrit une photo ;
   - fabriquer les requêtes Biolog en lecture seule (DOSSIER EXAMEN → Patient, VenteClinique) ;
@@ -23,7 +23,7 @@ PAQUET = 30                       # numéros par requête distante (une réponse
 LIGNES_REPONSE_MAX = 200
 
 PROMPT_LECTURE = """Tu transcris une page manuscrite de pointage des consultations d'une clinique (Burkina Faso).
-En tête : le nom du médecin et la date (jj/mm/aa). Chaque ligne : identité du patient, puis un numéro (numéro de dossier, ou numéro de reçu s'il commence par « R- »),
+En tête : le nom du médecin et la date (jj/mm/aa). Chaque ligne : identité du patient, puis un numéro (numéro du patient, ou numéro de reçu s'il commence par « R- »),
 puis parfois un montant en francs CFA (souvent au crayon, dans la marge de droite ; la page est penchée : suis bien chaque ligne).
 Réponds UNIQUEMENT par un objet JSON, sans texte autour :
 {"medecin": "", "date": "jj/mm/aaaa", "total_ecrit": null,
@@ -128,12 +128,8 @@ def depart_deduit(numeros: List[str]) -> str:
     return longs[len(longs) // 2] if len(longs) >= 3 else ""
 
 
-def sql_dossiers_des_patients(codes: List[str]) -> str:
-    return f"SELECT [Dos_num], [Numéro_Enreg] FROM [DOSSIER EXAMEN] WHERE [Numéro_Enreg] IN ({_entiers(codes)})"
-
-
 # Diagnostic quand AUCUN reçu n'est retrouvé : quelques reçus récents, SANS nom, pour voir ce que contient la colonne Dossier.
-SQL_EXEMPLES_RECUS = "SELECT TOP 5 [Référence], [Dossier], [Date Vente] FROM [VenteClinique] WHERE [Référence] LIKE 'R-%' ORDER BY [Référence] DESC"
+SQL_EXEMPLES_RECUS = "SELECT TOP 5 [Référence], [Matricule], [Date Vente] FROM [VenteClinique] WHERE [Référence] LIKE 'R-%' ORDER BY [Référence] DESC"
 
 
 # ------------------------------------------------------------------ requêtes (lecture seule)
@@ -154,14 +150,15 @@ def sql_patients(codes: List[str]) -> str:
     return f"SELECT [Numéro_Enreg], [Nom], [Prénoms] FROM [Patient] WHERE [Numéro_Enreg] IN ({_entiers(codes)})"
 
 
-_COLONNES_RECU = "[Référence], [Date Vente], [Dossier], [Montant], [PArtAssuré], [PArtAssureur]"
+_COLONNES_RECU = "[Référence], [Date Vente], [Dossier], [Montant], [PArtAssuré], [PArtAssureur], [Matricule]"
 _NON_SUPPRIME = "(Mag <> 'SUP' OR Mag IS NULL)"
 
 
-def sql_recus_des_dossiers(numeros: List[str]) -> str:
-    """VenteClinique.Dossier est un TEXTE : les numéros (chiffres seuls, contrôlés) sont mis entre apostrophes."""
-    liste = ", ".join(f"'{int(v)}'" for v in numeros if str(v).isdigit())
-    return f"SELECT {_COLONNES_RECU} FROM [VenteClinique] WHERE [Dossier] IN ({liste}) AND [Référence] LIKE 'R-%' AND {_NON_SUPPRIME}"
+def sql_recus_des_patients(codes: List[str]) -> str:
+    """Lot 607 — le numéro écrit par les médecins est la colonne « Matricule » de VenteClinique (le n° du patient), un TEXTE :
+    les numéros (chiffres seuls, contrôlés) sont mis entre apostrophes."""
+    liste = ", ".join(f"'{int(v)}'" for v in codes if str(v).isdigit())
+    return f"SELECT {_COLONNES_RECU} FROM [VenteClinique] WHERE [Matricule] IN ({liste}) AND [Référence] LIKE 'R-%' AND {_NON_SUPPRIME}"
 
 
 def sql_recus_par_reference(references: List[str]) -> str:
@@ -170,9 +167,10 @@ def sql_recus_par_reference(references: List[str]) -> str:
 
 
 def recu_de(ligne: List[Any]) -> Dict[str, Any]:
-    c = list(ligne) + [""] * 6
+    c = list(ligne) + [""] * 7
     return {"reference": str(c[0] or "").strip(), "date": date_iso(c[1]), "dossier": str(c[2] or "").strip(),
-            "montant": nombre(c[3]), "part_assure": nombre(c[4]), "part_assureur": nombre(c[5])}
+            "montant": nombre(c[3]), "part_assure": nombre(c[4]), "part_assureur": nombre(c[5]),
+            "matricule": str(c[6] or "").strip()}
 
 
 # ------------------------------------------------------------------ rapprochement
@@ -273,10 +271,10 @@ def motif(ligne: Dict[str, Any]) -> str:
     if verdict == "plusieurs":
         return "Plusieurs reçus possibles : " + ", ".join(r["reference"] for r in (ligne.get("recus") or [])[:4])
     if verdict == "sans_recu":
-        texte = f"Reçu {ligne['reference_lue']} introuvable" if ligne.get("reference_lue") else "Aucun reçu au nom de ce dossier"
+        texte = f"Reçu {ligne['reference_lue']} introuvable" if ligne.get("reference_lue") else "Aucun reçu pour ce patient"
         return f"{texte} ; {remarques}" if remarques else texte
     if verdict == "dossier_inconnu":
-        return "N° de dossier introuvable dans Biolog"
+        return "N° de patient introuvable dans Biolog"
     if verdict == "sans_numero":
         return "N° absent ou illisible"
     return "Non recherché"
@@ -324,7 +322,7 @@ def construire_pdf(doc: Dict[str, Any], traite_le: str) -> bytes:
             return _fr_montant(l["montant_recu"])
         return f"{_fr_montant(l['montant'])} *" if l.get("montant") is not None else ""
 
-    donnees = [["Page", "Patient", "N° dossier", "N° de reçu", "Date du reçu", "Montant"]]
+    donnees = [["Page", "Patient", "ID patient", "N° de reçu", "Date du reçu", "Montant"]]
     for l in lignes:
         donnees.append([p(l["page"], droite), patient(l), p(l.get("dossier"), droite), p(l.get("reference")),
                         p(_fr_date(l.get("date_recu", ""))), p(montant(l), droite)])

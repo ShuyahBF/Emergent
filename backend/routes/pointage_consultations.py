@@ -243,24 +243,18 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         return code_de, {str(x[0]).strip(): f"{x[1]} {x[2]}".strip().upper() for x in patients if len(x) > 2}
 
     async def _rapprocher_choisis(client, lignes, choisis, code_de, nom_de, date_de, auteur, raison) -> int:
-        """Lignes dont le numéro est identifié (dossier, ou patient dont on lit les dossiers) : reçus puis verdict. Rend le nombre de reçus lus."""
-        codes = [n for n, nature in choisis.values() if nature == "patient"]
-        dossiers_de: Dict[str, List[str]] = {}
-        if codes:
-            for x in await _par_paquets(client, codes, P.sql_dossiers_des_patients, auteur):
-                if len(x) > 1:
-                    dossiers_de.setdefault(str(x[1]).strip(), []).append(str(x[0]).strip())
-        numeros_de = {i: (dossiers_de.get(n, []) if nature == "patient" else [n]) for i, (n, nature) in choisis.items()}
-        tous = [d for v in numeros_de.values() for d in v]
-        recus = [P.recu_de(x) for x in await _par_paquets(client, tous, P.sql_recus_des_dossiers, auteur)] if tous else []
+        """Lignes dont le numéro est identifié (n° de patient, ou n° de dossier qui mène à son patient) : reçus par « Matricule », puis verdict."""
+        patient_de = {i: (n if nature == "patient" else code_de.get(n, "")) for i, (n, nature) in choisis.items()}
+        tous = [c for c in patient_de.values() if c]
+        recus = [P.recu_de(x) for x in await _par_paquets(client, tous, P.sql_recus_des_patients, auteur)] if tous else []
         for l in lignes:
             if l["id"] not in choisis:
                 continue
             numero, nature = choisis[l["id"]]
             ecrit, l["dossier"] = l["dossier"], numero
             l["numero_type"] = nature
-            nom = nom_de.get(numero if nature == "patient" else code_de.get(numero, ""), "")
-            P.rapprocher(l, [r for r in recus if r["dossier"] in numeros_de[l["id"]]], True, nom, date_de.get(l["page"], ""))
+            code = patient_de[l["id"]]
+            P.rapprocher(l, [r for r in recus if r["matricule"] == code], True, nom_de.get(code, ""), date_de.get(l["page"], ""))
             if nature == "patient" and l["verdict"] == "sans_recu":
                 l["remarques"].append("patient trouvé par son numéro, sans reçu de caisse")
             if ecrit != numero:
@@ -288,10 +282,12 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
             date_de = {p["page"]: p.get("date") or "" for p in doc.get("pages") or []}
             choisis = {}
             for l in a_dossier:
-                essais = [(n, nature) for n in candidats[l["id"]] for nature in ("dossier", "patient")]
+                essais = [(n, nature) for n in candidats[l["id"]] for nature in ("patient", "dossier")]
                 concorde = lambda n, nature: P.meme_identite(l["patient"], nom_de.get(n if nature == "patient" else code_de.get(n, ""), ""))
                 bon = next((e for e in essais if concorde(*e)), None)
-                if not bon and l["dossier"] in code_de:            # nom illisible ou d'un seul mot : le dossier écrit, comme avant
+                if not bon and l["dossier"] in nom_de:             # nom illisible ou d'un seul mot : le n° de patient écrit
+                    bon = (l["dossier"], "patient")
+                elif not bon and l["dossier"] in code_de:
                     bon = (l["dossier"], "dossier")
                 if bon:
                     choisis[l["id"]] = bon

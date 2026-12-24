@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "607", "date": "2026-12-24",
+        "titre": "🔎 Pointages : reçus retrouvés par le matricule du patient",
+        "description": "Le numéro écrit par les médecins est la colonne « Matricule » de VenteClinique : les reçus sont cherchés par elle. Relancez « Chercher Les Reçus ».",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "606", "date": "2026-12-24",
         "titre": "📄 Pointages : PDF complété et suivi des téléchargements",
         "description": "Purge du journal, colonne Montant remplie, motifs en rouge sous le patient, nom du fichier daté sur téléphone, téléchargement depuis le journal.",

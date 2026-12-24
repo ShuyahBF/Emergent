@@ -196,7 +196,7 @@ const NEW_LOTS = {
   "🛰️ Équipements — découverte du réseau": "80",   // lot 80 : menu Équipements et découverte du réseau par Loois
   "📸 Captures d'écran annotées dans les suivis": "465",   // lot 465 : collage, annotation et insertion dans le suivi
   "📊 Volumétrie des tables HFSQL — cache Atlas": "482",   // lot 482 : comptages en lecture seule pour dimensionner le cache Atlas
-  "🧾 Pointages des consultations (lecture de photos)": "606",
+  "🧾 Pointages des consultations (lecture de photos)": "607",
   "📦 Remise des données (Aizenta, Biolog, e-Kol)": "599",
   "Liluvine PRO — Auto-réponse WhatsApp (sans n8n)": "600",
   "🛠️ ShuMaint — licences et codes d'activation": "592",   // lot 592 : sondage réseau interprété par l'IA ;   // lot 591 : tarifs des formules et des mises à niveau ;   // lot 590 : suivi des postes (santé des disques) ;   // lot 589 : formules Basic / Pro / Entreprise, licence au poste ou à la clé USB

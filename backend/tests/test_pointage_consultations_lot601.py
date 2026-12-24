@@ -32,7 +32,7 @@ def test_lecture_de_l_ia_et_numeros():
 
 
 def test_requetes_en_lecture_seule_et_acceptees_par_les_controles():
-    for sql in (P.sql_dossiers(["117912", "x'; DROP"]), P.sql_patients(["4"]), P.sql_recus_des_dossiers(["117912"]), P.sql_recus_par_reference(["R-202600043", "R-'x"])):
+    for sql in (P.sql_dossiers(["117912", "x'; DROP"]), P.sql_patients(["4"]), P.sql_recus_des_patients(["117912"]), P.sql_recus_par_reference(["R-202600043", "R-'x"])):
         ok, nature, raison = verifier(sql)
         assert ok and nature == "SELECT", raison
         assert "DROP" not in sql and "R-'x" not in sql
@@ -68,7 +68,7 @@ def test_parcours_complet():
             return [["117912", "42"]]
         if "[Patient]" in sql:
             return [["42", "COULIBALY", "Ahmed"]]
-        return [["R-202600043", "20261215101500000", "117912", "5000", "5000", "0"]]
+        return [["R-202600043", "20261215101500000", "117912", "5000", "5000", "0", "42"]]
 
     db = AsyncMongoMockClient()["essai"]
     app, api = FastAPI(), APIRouter(prefix="/api")
@@ -110,7 +110,7 @@ def test_parcours_complet():
 
 
 def test_numero_de_depart_et_numero_de_patient():
-    """Lot 604 — « 55221 » avec le départ 455000 = 455221 ; un numéro de patient mène aux reçus de ses dossiers."""
+    """Lot 604 — « 55221 » avec le départ 455000 = 455221 ; les reçus se cherchent par « Matricule » (n° du patient)."""
     assert P.completer_numero("55221", "455000") == "455221" and P.completer_numero("454912", "455000") == "454912"
     assert P.completer_numero("998", "455000") == "454998" and P.numero_depart("départ 455 000") == "455000" and P.numero_depart("cmc") == ""
     ia = json.dumps({"date": "15/12/2026", "lignes": [{"patient": "Essai Fictif", "numero": "55221"}, {"patient": "Total Absent", "numero": "454000"}]})
@@ -123,10 +123,10 @@ def test_numero_de_depart_et_numero_de_patient():
         if "[Patient]" in sql:
             return [["455221", "ESSAI", "Fictif"]] if "455221" in sql else []
         if "[DOSSIER EXAMEN]" in sql:
-            return [["5001", "455221"]] if "[Numéro_Enreg] IN (455221)" in sql else []
+            return []
         if "TOP 5" in sql:
             return []
-        return [["R-202600050", "20261215090000000", "5001", "3000", "3000", "0"]] if "'5001'" in sql else []
+        return [["R-202600050", "20261215090000000", "5001", "3000", "3000", "0", "455221"]] if "[Matricule] IN" in sql and "'455221'" in sql else []
 
     async def texte(to, t):
         avis.append((to, t))
@@ -158,3 +158,11 @@ def test_numero_de_depart_et_numero_de_patient():
         h = c.get("/api/admin/pointage-traitements").json()["traitements"][0]
         assert (h["origine"], h["photos"], h["lignes"], h["trouves"], h["etat"]) == ("admin", 1, 2, 1, "termine") and h["duree_s"] >= 0
         assert "1 reçu(s)" in avis[-1][1] and avis[-1][0] == "+22670000000"
+
+
+def test_numero_ecrit_est_le_matricule():
+    """Lot 607 — le numéro écrit est « Matricule » : les reçus sont lus par cette colonne, jamais par « Dossier »."""
+    sql = P.sql_recus_des_patients(["118000", "x'; DROP"])
+    assert "[Matricule] IN ('118000')" in sql and "[Dossier] IN" not in sql
+    r = P.recu_de(["R-202600001", "20261215090000000", "357000", "5000", "5000", "0", " 118000 "])
+    assert r["matricule"] == "118000" and r["dossier"] == "357000"

@@ -23,7 +23,7 @@ def test_variantes_identite_et_motifs():
     assert "117942" in v and "117192" in v and "117912" not in v and not any(x.startswith("0") for x in v)
     assert P.meme_identite("Coulibali Ahmed", "COULIBALY AHMED")
     assert not P.meme_identite("Coulibaly Ahmed", "COULIBALY AWA") and not P.meme_identite("Ahmed", "COULIBALY AHMED")
-    assert P.motif({"verdict": "dossier_inconnu"}) == "N° de dossier introuvable dans Biolog"
+    assert P.motif({"verdict": "dossier_inconnu"}) == "N° de patient introuvable dans Biolog"
     assert P.motif({"verdict": "trouve"}) == "" and "R-9" in P.motif({"verdict": "sans_recu", "reference_lue": "R-9"})
 
 
@@ -41,7 +41,7 @@ def test_parcours_whatsapp_puis_lien(tmp_path):
             return [["117912", "42"]] if "117912" in sql else []
         if "[Patient]" in sql:
             return [["42", "COULIBALY", "Ahmed"]]
-        return [["R-202600043", "20261215101500000", "117912", "5000", "5000", "0"]] if "'117912'" in sql else []
+        return [["R-202600043", "20261215101500000", "117912", "5000", "5000", "0", "42"]] if "[Matricule] IN" in sql and "'42'" in sql else []
 
     async def texte(to, t):
         textes.append((to, t))

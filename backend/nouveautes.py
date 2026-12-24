@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "617", "date": "2026-12-24",
+        "titre": "🖊️ Pointages : la ligne en cours d'édition est encadrée",
+        "description": "Un cadre fin entoure la ligne sur laquelle on travaille.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "616", "date": "2026-12-24",
         "titre": "🔎 Pointages : corriger une ligne en cherchant le patient",
         "description": "Recherche par nom ou par numéro sur la ligne, photo affichée à côté du tableau, filtre par verdict.",

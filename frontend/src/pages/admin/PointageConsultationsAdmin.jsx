@@ -356,7 +356,8 @@ export default function PointageConsultationsAdmin() {
                   const Icone = v?.icone;
                   const piece = natureDe(l);
                   return (
-                    <tr key={l.id} className="border-t border-slate-200 align-top" onFocus={() => setActif(l.id)} onClick={() => setActif(l.id)} data-selected={actif === l.id ? "true" : undefined}>
+                    <tr key={l.id} // Lot 617 — la ligne en cours d'édition est entourée d'un cadre fin bleu nuit (en plus du fond de sélection).
+                        className={`border-t border-slate-200 align-top ${actif === l.id ? "outline outline-2 -outline-offset-2 outline-[#0A1E3D]" : ""}`} onFocus={() => setActif(l.id)} onClick={() => setActif(l.id)} data-selected={actif === l.id ? "true" : undefined}>
                       <td className="whitespace-nowrap p-2 text-right tabular-nums">
                         {actif === l.id && v && <span className={`mr-1 inline-block align-middle ${v.couleur}`} title={v.libelle}><Icone className="h-4 w-4" aria-label={v.libelle} /></span>}
                         {l.page}

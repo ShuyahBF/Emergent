@@ -525,4 +525,4 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   numéro de départ facultatif (écran, lien, légende WhatsApp) pour les chiffres de tête perdus ; historique `pointage_traitements` (durée, motif) ; jauge et sablier (`JaugeTraitement`) ; message WhatsApp à la fin,
   réussie ou non ; date et heure dans le nom du PDF. Aucun reçu retrouvé = `diagnostic` enregistré sur la lecture (5 références récentes et leur colonne Dossier, sans nom).
 
-- Lot 605 (24/12/2026) : le journal des pointages montre à l'ADMINISTRATEUR le code envoyé, tant qu'il est valable (demande du propriétaire, pour guider l'utilisateur) ; code gardé chiffré dans `pointage_recus_codes`, jamais écrit dans le journal.
+- Lot 605 (24/12/2026) : le journal des pointages montre à l'ADMINISTRATEUR le code envoyé, jusqu'à son expiration, même utilisé ou remplacé (demande du propriétaire, pour guider l'utilisateur ; l'usage reste unique) ; code gardé chiffré dans `pointage_recus_codes`, jamais écrit dans le journal.

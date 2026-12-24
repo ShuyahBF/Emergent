@@ -230,7 +230,7 @@ export default function AccesPointagesRecus({ clients, relire = 0 }) {
                     <span className="inline-flex items-center gap-1">
                       <span className="rounded bg-orange-100 px-2 py-0.5 font-mono text-base font-bold tracking-widest text-orange-800" data-testid="code-visible">{l.code}</span>
                       <Picto icone={Copy} titre="Copier le code" onClick={() => navigator.clipboard.writeText(l.code).then(() => toast.success("Code copié"), () => toast.error("Copie impossible"))} couleur="text-[#1E90FF] hover:bg-sky-100" />
-                      <span className="text-xs text-slate-500">jusqu'à {heure(l.code_expire_le)}</span>
+                      <span className="text-xs text-slate-500">jusqu'à {heure(l.code_expire_le)}{l.code_etat ? ` · ${l.code_etat}` : ""}</span>
                     </span>
                   ) : <span className="text-xs text-slate-500">{l.code_etat}</span>}
                 </td>

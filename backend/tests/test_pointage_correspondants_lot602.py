@@ -116,9 +116,9 @@ def test_parcours_whatsapp_puis_lien(tmp_path):
         assert "/pointage-recus/" in textes[-1][1] and "CMC" in textes[-1][1]
         suivi = lambda: c.get("/api/admin/correspondants-pointages-messages").json()["messages"]
         attendre(lambda: suivi()[0]["etat"] != "en_cours")
-        # Lot 605 : un code déjà utilisé n'est plus montré.
-        anciens = c.get("/api/admin/correspondants-pointages-journal").json()["lignes"]
-        assert all("code" not in l and "code_id" not in l for l in anciens)
+        # Lot 605.1 : le code déjà utilisé reste montré jusqu'à son expiration, avec la mention « utilisé ».
+        envoyes = [l for l in c.get("/api/admin/correspondants-pointages-journal").json()["lignes"] if l["evenement"] == "code_envoye"]
+        assert envoyes and all(l["code"] and l["code_etat"] == "utilisé" and "code_id" not in l for l in envoyes)
         j = c.get("/api/admin/correspondants-pointages-journal").json()
         vus = {l["evenement"] for l in j["lignes"]}
         assert {"lien_envoye", "lien_ouvert", "code_refuse_numero_non_autorise", "code_envoye", "code_refuse", "connexion", "photos_lien",
@@ -135,7 +135,7 @@ def test_parcours_whatsapp_puis_lien(tmp_path):
 
 
 def test_code_visible_par_l_administrateur_tant_qu_il_est_valable():
-    """Lot 605 — le journal montre le code en cours ; il disparaît une fois utilisé ; la base ne le garde pas en clair."""
+    """Lot 605 — le journal montre le code jusqu'à son expiration, même utilisé (usage unique) ; la base ne le garde pas en clair."""
     codes = []
 
     async def envoyer_code(numero, code):
@@ -176,4 +176,11 @@ def test_code_visible_par_l_administrateur_tant_qu_il_est_valable():
         assert c.get(f"{url}-journal").status_code == 403
         utilisateur["role"] = "admin"
         assert c.post(f"{base}/verification", json={"telephone": "22670000001", "code": codes[0]}).status_code == 200
-        assert "code" not in ligne() and ligne()["code_etat"] == "utilisé ou remplacé"
+        assert ligne()["code"] == codes[0] and ligne()["code_etat"] == "utilisé"
+        assert c.post(f"{base}/verification", json={"telephone": "22670000001", "code": codes[0]}).status_code == 401      # pas deux fois
+
+        async def vieillir():
+            await db.pointage_recus_codes.update_many({}, {"$set": {"expire_le": "2000-01-01T00:00:00+00:00"}})
+
+        c.portal.call(vieillir)
+        assert "code" not in ligne() and ligne()["code_etat"] == "expiré"

@@ -548,3 +548,6 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 
 - Lot 612 (24/12/2026, capture du propriétaire : « mauvais alignement de la page » sur téléphone) : un `sr-only` au bout d'un tableau large échappait au cadre `overflow-x-auto` et élargissait la page
   (1089 px au lieu de 393). Règle globale dans `index.css` : `:where(th, td, label, button, a):has(> .sr-only) { position: relative }`.
+
+- Lot 613 (24/12/2026, propriétaire : PDF faux à cause du rapprochement, à refaire sans redemander la photo) : bouton « Refaire Et Renvoyer » → `POST /api/admin/pointage-consultations/{id}/refaire` : relecture chez le client
+  puis renvoi du PDF au numéro d'origine (encore autorisé et non bloqué ; hors fenêtre de 24 h : message invitant à ouvrir le lien). Relecture en échec : rien n'est envoyé.

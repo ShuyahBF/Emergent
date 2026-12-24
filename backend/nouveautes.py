@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "613", "date": "2026-12-24",
+        "titre": "🔁 Pointages : refaire et renvoyer un PDF",
+        "description": "Un envoi déjà reçu est relu chez le client et son PDF renvoyé à l'expéditeur, sans redemander la photo.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "612", "date": "2026-12-24",
         "titre": "📱 Téléphone : les pages à tableaux ne débordent plus",
         "description": "La page ne glisse plus de côté : seul le tableau défile dans son cadre.",

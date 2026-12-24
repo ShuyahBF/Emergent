@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "614"
-LOT_LIBELLE = "Pointages : le nom du patient vient du fichier Patient, le numéro fait foi"
+LOT = "615"
+LOT_LIBELLE = "Pointages : photos archivées et numérotées comme preuves, date de page corrigeable, historique"

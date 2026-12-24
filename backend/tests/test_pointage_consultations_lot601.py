@@ -239,3 +239,40 @@ def test_nom_repris_du_fichier_patient():
     l = {**base, "numero_type": "dossier", "montant": 5000, "remarques": list(base["remarques"])}
     P.reprendre_identite(l, "2026-12-15")
     assert l["patient"] == "NOM MAL LU" and l["verdict"] == "a_verifier"      # pas un n° de patient : le nom lu reste
+
+
+def test_preuves_date_de_page_et_historique():
+    """Lot 615 — photo archivée et numérotée, jointe au PDF ; date corrigée et tracée ; la preuve survit à la suppression de la lecture."""
+    async def lire_image(_b64):
+        return json.dumps({"medecin": "Dr Essai", "date": "15/12/2026", "lignes": [{"patient": "Essai Fictif", "numero": "118000", "montant": 5000}]})
+
+    db = AsyncMongoMockClient()["essai"]
+    app, api = FastAPI(), APIRouter(prefix="/api")
+    setup_pointage_consultations_routes(db=db, api=api, get_current_user=lambda: {"role": "admin", "email": "a@b.c"}, lire_image=lire_image)
+    app.include_router(api)
+    photo = io.BytesIO()
+    Image.new("RGB", (60, 40), "white").save(photo, "JPEG")
+    base = "/api/admin/pointage-consultations"
+    with TestClient(app) as c:
+        ident = c.post(base, files=[("photos", ("p.jpg", photo.getvalue(), "image/jpeg"))]).json()["id"]
+        for _ in range(200):
+            d = c.get(f"{base}/{ident}").json()
+            if d["etat"] != "lecture":
+                break
+            time.sleep(0.05)
+        ref = d["pages"][0]["photo"]
+        assert ref.startswith("PH-") and ref.endswith("-000001")
+        assert [p["ref"] for p in c.get(f"{base}/{ident}/photos").json()["photos"]] == [ref]
+        assert c.get(f"/api/admin/pointage-photos/{ref}").content[:2] == b"\xff\xd8"
+        d = c.put(f"{base}/{ident}/pages/1", json={"date": "2026-07-20", "medecin": "dr essai"}).json()
+        assert d["pages"][0]["date"] == "2026-07-20" and d["pages"][0]["photo"] == ref
+        l = d["lignes"][0]
+        c.put(f"{base}/{ident}/lignes", json={"lignes": [{"id": l["id"], "page": 1, "patient": l["patient"], "dossier": "118001", "montant": 6000}]})
+        changes = [x for m in c.get(f"{base}/{ident}/historique").json()["modifications"] for x in m["details"]]
+        vus = {(x["champ"], str(x["avant"]), str(x["apres"])) for x in changes}
+        assert {("Date de la page", "2026-12-15", "2026-07-20"), ("ID patient / reçu", "118000", "118001"), ("Montant lu", "5000", "6000")} <= vus
+        pdf = P.construire_pdf(d, "24/12/2026 10:00", photos={ref: {"octets": photo.getvalue(), "sha256": "ab" * 32, "le": "2026-12-24"}})
+        assert b"/Image" in pdf                                                  # la photo est bien dans le PDF
+        assert c.delete(f"{base}/{ident}").status_code == 200
+        assert c.get(f"/api/admin/pointage-photos/{ref}").status_code == 200     # preuve conservée
+        assert c.get(f"{base}/{ident}/historique").json()["modifications"][0]["action"] == "Suppression"

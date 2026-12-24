@@ -312,6 +312,32 @@ def _fr_montant(n: Any) -> str:
     return "" if n is None else f"{n:,.0f}".replace(",", " ")
 
 
+# ------------------------------------------------------------------ lot 615 : historique des modifications
+CHAMPS_SUIVIS = {"patient": "Patient", "numero": "ID patient / reçu", "montant": "Montant lu", "reference": "Reçu ou facture"}
+
+
+def differences(anciennes: List[Dict[str, Any]], nouvelles: List[Dict[str, Any]], champs=("patient", "numero", "montant")) -> List[Dict[str, Any]]:
+    """Ce qui a changé entre deux états des lignes : champ, valeur avant, valeur après ; lignes ajoutées et retirées comprises."""
+    def valeurs(l: Dict[str, Any]) -> Dict[str, Any]:
+        return {"patient": l.get("patient") or "", "numero": l.get("reference_lue") or l.get("dossier") or "",
+                "montant": "" if l.get("montant") is None else l["montant"], "reference": l.get("reference") or ""}
+
+    def repere(l: Dict[str, Any]) -> str:
+        return f"page {l.get('page')} · {l.get('patient') or l.get('dossier') or ''}".strip()
+
+    avant = {l["id"]: l for l in anciennes}
+    details: List[Dict[str, Any]] = []
+    for l in nouvelles:
+        a = avant.pop(l["id"], None)
+        if a is None:
+            details.append({"repere": repere(l), "champ": "Ligne", "avant": "", "apres": f"ajoutée : {valeurs(l)['numero']} {valeurs(l)['montant']}".strip()})
+            continue
+        va, vn = valeurs(a), valeurs(l)
+        details += [{"repere": repere(a), "champ": CHAMPS_SUIVIS[c], "avant": va[c], "apres": vn[c]} for c in champs if va[c] != vn[c]]
+    details += [{"repere": repere(a), "champ": "Ligne", "avant": f"{valeurs(a)['numero']} {valeurs(a)['montant']}".strip(), "apres": "retirée"} for a in avant.values()]
+    return details
+
+
 def regrouper_periode(docs: List[Dict[str, Any]], du: str, au: str):
     """Lot 611 — lignes de plusieurs envois dont la consultation tombe entre `du` et `au` (AAAA-MM-JJ) : date de la page, à défaut celle de l'envoi.
     Une même pièce n'est comptée qu'une fois ; sans pièce, seule la répétition dans un AUTRE envoi (photo renvoyée) est écartée.
@@ -328,7 +354,7 @@ def regrouper_periode(docs: List[Dict[str, Any]], du: str, au: str):
             jour = page.get("date") or str(d.get("cree_le") or "")[:10]
             if not du <= jour <= au:
                 continue
-            copie = {**l, "jour": jour, "medecin": page.get("medecin") or ""}
+            copie = {**l, "jour": jour, "medecin": page.get("medecin") or "", "photo": page.get("photo") or ""}
             cle = (("piece", l["reference"]) if l.get("reference")
                    else ("ligne", jour, l.get("dossier") or "", l.get("patient") or "", l.get("montant")))
             if cle in vues and (cle[0] == "piece" or vues[cle] != d.get("id")):
@@ -342,14 +368,15 @@ def regrouper_periode(docs: List[Dict[str, Any]], du: str, au: str):
     return lignes, ecartees, pages
 
 
-def construire_pdf(doc: Dict[str, Any], traite_le: str, periode: str = "", ecartees: Optional[List[Dict[str, Any]]] = None) -> bytes:
+def construire_pdf(doc: Dict[str, Any], traite_le: str, periode: str = "", ecartees: Optional[List[Dict[str, Any]]] = None,
+                   photos: Optional[Dict[str, Dict[str, Any]]] = None) -> bytes:
     """Le tableau complété (A4 paysage) : numéro de reçu, date, montant, et le motif des lignes non retrouvées."""
     from xml.sax.saxutils import escape
     from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.pagesizes import A4, landscape, portrait
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import mm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import BaseDocTemplate, Frame, Image, NextPageTemplate, PageBreak, PageTemplate, Paragraph, Spacer, Table, TableStyle
 
     base = getSampleStyleSheet()
     cellule = ParagraphStyle("c", parent=base["Normal"], fontSize=8, leading=9.5)
@@ -384,19 +411,23 @@ def construire_pdf(doc: Dict[str, Any], traite_le: str, periode: str = "", ecart
         couleur = "#6D28D9" if nature == "facture" else "#047857"
         return [p(l["reference"]), Paragraph(f'<font size="7" color="{couleur}">{escape(NATURES[nature])}</font>', cellule)]
 
-    def repere(l: Dict[str, Any]):
-        """Première colonne : la page d'un envoi ; sur une période, la date de la consultation et le médecin."""
-        if not periode:
-            return p(l["page"], droite)
-        return [p(_fr_date(l.get("jour", ""))), Paragraph(f'<font size="6">{escape(l.get("medecin") or "")}</font>', cellule)]
+    photo_de = {x.get("page"): x.get("photo") for x in pages}
 
-    donnees = [["Date" if periode else "Page", "Patient", "ID patient", "Reçu ou facture", "Date du reçu", "Montant"]]
+    def repere(l: Dict[str, Any]):
+        """Première colonne : la page (ou la date et le médecin sur une période), puis le numéro de la photo qui sert de preuve."""
+        ref = l.get("photo") if periode else photo_de.get(l.get("page"))
+        preuve = [Paragraph(f'<font size="6" color="#6D28D9">{escape(ref)}</font>', cellule)] if ref else []
+        if not periode:
+            return [p(f"p. {l['page']}"), *preuve]
+        return [p(_fr_date(l.get("jour", ""))), Paragraph(f'<font size="6">{escape(l.get("medecin") or "")}</font>', cellule), *preuve]
+
+    donnees = [["Date · preuve" if periode else "Page · preuve", "Patient", "ID patient", "Reçu ou facture", "Date du reçu", "Montant"]]
     for l in lignes:
         donnees.append([repere(l), patient(l), p(l.get("dossier"), droite), piece(l),
                         p(_fr_date(l.get("date_recu", ""))), p(montant(l), droite)])
     total = sum((l["montant_recu"] if l.get("montant_recu") is not None else l.get("montant")) or 0 for l in lignes)
     donnees.append([p(f"{len(lignes)} ligne(s) · {len(trouves)} pièce(s) retrouvée(s)"), "", "", "", "", p(_fr_montant(total), droite)])
-    table = Table(donnees, colWidths=[(24 if periode else 12) * mm, (138 if periode else 150) * mm, 28 * mm, 36 * mm, 25 * mm, 26 * mm], repeatRows=1)
+    table = Table(donnees, colWidths=[32 * mm, 130 * mm, 28 * mm, 36 * mm, 25 * mm, 26 * mm], repeatRows=1)
     table.setStyle(TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0E1F3D")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, 0), 8),
@@ -406,11 +437,29 @@ def construire_pdf(doc: Dict[str, Any], traite_le: str, periode: str = "", ecart
     if ecartees:
         doubles = " ; ".join(f"{l.get('patient') or ''} {l.get('reference') or l.get('dossier') or ''} ({_fr_date(l.get('jour', ''))})".strip() for l in ecartees[:60])
         notes = [Spacer(1, 2 * mm), Paragraph(escape(f"{len(ecartees)} ligne(s) en double écartée(s), non comptée(s) : {doubles}"), cellule)]
+    # Lot 615 — annexe : chaque photo archivée sur sa page, avec son numéro (le report manuscrit sert de preuve)
+    annexe: List[Any] = []
+    for x in pages:
+        ref = x.get("photo")
+        photo = (photos or {}).get(ref)
+        if not photo:
+            continue
+        legende = (f"Pièce justificative {ref} — reçue le {_fr_date(str(photo.get('le') or '')[:10])} — médecin : {x.get('medecin') or 'non lu'} — "
+                   f"date de la page : {_fr_date(x.get('date') or '') or 'non lue'} — empreinte {str(photo.get('sha256') or '')[:16]}")
+        image = Image(io.BytesIO(photo["octets"]))
+        image._restrictSize(188 * mm, 250 * mm)          # feuille en hauteur : le manuscrit reste lisible imprimé
+        annexe += [NextPageTemplate("preuve"), PageBreak(), Paragraph(escape(legende), base["Heading4"]), image]
+    if pages and not annexe:
+        notes = [*notes, Spacer(1, 2 * mm), Paragraph("Photos non archivées (envoi antérieur à l'archivage des preuves).", cellule)]
     sortie = io.BytesIO()
-    SimpleDocTemplate(sortie, pagesize=landscape(A4), leftMargin=10 * mm, rightMargin=10 * mm, topMargin=10 * mm, bottomMargin=10 * mm,
-                      title="Pointage des consultations").build([
+    def gabarit(nom: str, format_page) -> PageTemplate:
+        largeur, hauteur = format_page
+        return PageTemplate(id=nom, pagesize=format_page, frames=[Frame(10 * mm, 10 * mm, largeur - 20 * mm, hauteur - 20 * mm, id=nom)])
+
+    BaseDocTemplate(sortie, pagesize=landscape(A4), title="Pointage des consultations",
+                    pageTemplates=[gabarit("tableau", landscape(A4)), gabarit("preuve", portrait(A4))]).build([
         Paragraph(escape(f"Pointage des consultations — {doc.get('client', '')}" + (f" — {periode}" if periode else "")), base["Title"]),
         Paragraph(escape(f"Médecin : {medecins or 'non lu'} — Date(s) des pages : {dates or 'non lue'} — Traité le {traite_le} (heure du Burkina Faso)"), base["Normal"]),
         Spacer(1, 4 * mm), table, Spacer(1, 2 * mm),
-        Paragraph("* montant écrit sur la page de pointage, sans reçu ni facture retrouvé. Le total additionne la colonne « Montant ».", cellule), *notes])
+        Paragraph("* montant écrit sur la page de pointage, sans reçu ni facture retrouvé. Le total additionne la colonne « Montant ».", cellule), *notes, *annexe])
     return sortie.getvalue()

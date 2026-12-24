@@ -1,12 +1,12 @@
 /*
   Lot 601 — « Pointages Des Consultations » (administrateur) : lire les photos des pages de pointage et retrouver les reçus.
-    1. Choisir les photos : l'IA transcrit (les photos ne sont pas gardées par SAWALI).
+    1. Choisir les photos : l'IA transcrit (chaque photo est archivée comme preuve, avec un numéro repris sur le PDF).
     2. Corriger les lignes (patient, n° de patient ou de reçu, montant), puis « Enregistrer ».
     3. Choisir le client et « Chercher Les Reçus » : lecture seule dans sa base Biolog, par le service Windows Loois.
   API : /admin/pointage-consultations (backend/routes/pointage_consultations.py).
 */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, BedDouble, CheckCircle2, Download, FileImage, FileText, HelpCircle, ListFilter, Plus, ReceiptText, RefreshCw, Save, Search, Trash2, XCircle, Send } from "lucide-react";
+import { AlertTriangle, BedDouble, CheckCircle2, Download, FileImage, FileText, HelpCircle, ListFilter, Plus, ReceiptText, RefreshCw, Save, Search, Trash2, XCircle, Send, History } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import ThTri from "@/components/ThTri";
@@ -14,6 +14,7 @@ import AccesPointagesRecus from "@/components/AccesPointagesRecus";
 import JaugeTraitement from "@/components/JaugeTraitement";
 import { nomPdf } from "@/lib/pointagePdf";
 import PdfPeriodePointages from "@/components/PdfPeriodePointages";
+import { HistoriquePointage, PageEntete, PhotosPointage } from "@/components/PreuvesPointage";
 import { useTri } from "@/lib/tri";
 
 const API = "/admin/pointage-consultations";
@@ -61,7 +62,8 @@ export default function PointageConsultationsAdmin() {
   const [client, setClient] = useState("");
   const [occupe, setOccupe] = useState(false);
   const [depart, setDepart] = useState("");           // lot 604 : numéro de départ, facultatif
-  const [apercus, setApercus] = useState({});        // id → adresses locales des photos (mémoire du navigateur seulement)
+  const [photos, setPhotos] = useState(null);        // lot 615 : { envoi, page } dont les photos sont affichées
+  const [historique, setHistorique] = useState(null);
   const minuteur = useRef(null);
 
   const [relire, setRelire] = useState(0);   // lot 603.1 : « Actualiser » relit aussi les correspondants et leur suivi
@@ -122,7 +124,6 @@ export default function PointageConsultationsAdmin() {
     const t = toast.loading("Envoi des photos en cours…");
     try {
       const { data } = await apiClient.post(API, corps, { headers: { "Content-Type": "multipart/form-data" } });
-      setApercus((a) => ({ ...a, [data.id]: fichiers.map((f) => URL.createObjectURL(f)) }));
       poser((await apiClient.get(`${API}/${data.id}`)).data);
       toast.success("Photos reçues : lecture en cours…", { id: t });
       lister();
@@ -232,9 +233,12 @@ export default function PointageConsultationsAdmin() {
           <button type="button" className={`${bouton} border border-slate-300 bg-white`} onClick={() => { lister(true); setRelire((n) => n + 1); if (doc && !modifie) ouvrir(doc.id); }}><RefreshCw className="h-4 w-4" aria-hidden="true" />Actualiser</button>
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">Les photos (noms de patients) sont envoyées au service d'IA d'Anthropic pour être transcrites ; SAWALI ne les garde pas. La recherche des reçus lit la base du client sans rien y écrire.</p>
+      <p className="text-xs text-muted-foreground">Les photos (noms de patients) sont envoyées au service d'IA d'Anthropic pour être transcrites ; SAWALI les archive, numérotées, comme preuves jointes au PDF. La recherche des reçus lit la base du client sans rien y écrire.</p>
 
       <AccesPointagesRecus clients={clients} relire={relire} />
+
+      <PhotosPointage envoi={photos?.envoi} page={photos?.page} onClose={() => setPhotos(null)} />
+      <HistoriquePointage envoi={historique} onClose={() => setHistorique(null)} />
 
       <PdfPeriodePointages clients={clients} apresRelecture={() => { if (doc?.id) ouvrir(doc.id); }} />
 
@@ -252,20 +256,10 @@ export default function PointageConsultationsAdmin() {
 
       {doc && (
         <div className="space-y-3">
-          {(apercus[doc.id] || []).length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {apercus[doc.id].map((src, i) => (
-                <a key={src} href={src} target="_blank" rel="noreferrer" title={`Agrandir la photo ${i + 1}`}><img src={src} alt={`Photo ${i + 1}`} className="h-40 rounded-md border border-slate-300" /></a>
-              ))}
-            </div>
-          )}
-          {doc.pages.map((p) => {
-            const n = lignes.filter((l) => l.page === p.page).length;
-            return (
-              <p key={p.page} className="text-sm"><b>Page {p.page}</b> : <span className="text-[#0E1F3D]">{p.medecin || "médecin non lu"}</span> · {jour(p.date) || "date non lue"} · {n} ligne(s)
-                {p.total_ecrit ? <span className="text-orange-700"> · total écrit sur la page : {fr(p.total_ecrit)}</span> : null}</p>
-            );
-          })}
+          {doc.pages.map((p) => (
+            <PageEntete key={`${doc.id}-${p.page}`} doc={doc} page={p} nbLignes={lignes.filter((l) => l.page === p.page).length} fige={fige || modifie}
+                        onVoir={(page) => setPhotos({ envoi: doc.id, page })} onEnregistre={poser} />
+          ))}
           {enCours(doc.etat) && <JaugeTraitement avancement={doc.avancement} etape={doc.etape} depuis={doc.travail_le} />}
           {doc.erreur && <p className="text-sm font-semibold text-red-700" role="alert">{doc.erreur}</p>}
 
@@ -289,6 +283,7 @@ export default function PointageConsultationsAdmin() {
               <button type="button" className={`${bouton} border border-slate-300 bg-white`} disabled={fige} onClick={ajouter}><Plus className="h-4 w-4" aria-hidden="true" />Ajouter Une Ligne</button>
               <button type="button" className={`${bouton} border border-slate-300 bg-white`} disabled={!lignes.length} onClick={exporter}><Download className="h-4 w-4" aria-hidden="true" />Exporter (CSV)</button>
               <button type="button" className={`${bouton} border border-slate-300 bg-white`} disabled={fige || modifie || !lignes.length} onClick={ouvrirPdf}><FileText className="h-4 w-4" aria-hidden="true" />PDF</button>
+              <button type="button" className={`${bouton} border border-slate-300 bg-white`} onClick={() => setHistorique(doc.id)} data-testid="historique"><History className="h-4 w-4" aria-hidden="true" />Historique</button>
               {doc.numero && doc.client && <button type="button" className={`${bouton} border border-emerald-600 bg-white text-emerald-700`} disabled={fige || modifie || !lignes.length} onClick={refaire} data-testid="refaire"><Send className="h-4 w-4" aria-hidden="true" />Refaire Et Renvoyer</button>}
               <button type="button" className={`${bouton} border border-red-300 bg-white text-red-700`} disabled={fige} onClick={supprimer}><Trash2 className="h-4 w-4" aria-hidden="true" />Supprimer</button>
             </div>
@@ -318,7 +313,9 @@ export default function PointageConsultationsAdmin() {
                   const piece = natureDe(l);
                   return (
                     <tr key={l.id} className="border-t border-slate-200 align-top">
-                      <td className="p-2 text-right tabular-nums">{l.page}</td>
+                      <td className="p-2 text-right tabular-nums">{l.page}
+                        {doc.pages.some((p) => p.page === l.page && p.photo) && <button type="button" className="ml-1 rounded p-1 text-violet-700 hover:bg-violet-50" title="Voir la photo de cette page" aria-label="Voir la photo de cette page" onClick={() => setPhotos({ envoi: doc.id, page: l.page })}><FileImage className="h-4 w-4" aria-hidden="true" /></button>}
+                      </td>
                       <td className="p-1">
                         <input className={saisie} value={l.patient} disabled={fige} aria-label="Patient lu" onChange={(e) => changer(l.id, "patient", e.target.value)} />
                         {l.patient_lu && l.patient_lu !== l.patient && <span className="mt-0.5 block text-xs text-slate-500">lu sur la page : {l.patient_lu}</span>}

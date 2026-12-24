@@ -136,6 +136,7 @@ export default function PointageRecus() {
             <FileImage className="h-5 w-5" aria-hidden="true" />Choisir Dans La Galerie
             <input type="file" accept="image/*" multiple className="sr-only" data-testid="photos" onChange={(e) => { ajouter(Array.from(e.target.files || [])); e.target.value = ""; }} />
           </label>
+          <p className="text-xs text-slate-600">Vos photos sont conservées par SAWALI, numérotées, comme pièces justificatives des honoraires.</p>
           <label className="block text-sm font-semibold">Numéro de départ (facultatif)
             <input className={saisie} inputMode="numeric" value={depart} onChange={(e) => setDepart(e.target.value.replace(/\D/g, "").slice(0, 9))} placeholder="6 chiffres" data-testid="depart" />
             <span className="text-xs font-normal text-slate-500">Un n° de patient proche de ceux des pages : il aide à relire un chiffre perdu.</span></label>

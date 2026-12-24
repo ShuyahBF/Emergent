@@ -419,3 +419,12 @@ table thead td {
   border-radius: 1px;
   background-color: #f6a35b;                  /* orange clair (ligne sélectionnée des tableaux) */
 }
+
+/* ===================================================================
+   Lot 612 — page qui déborde en largeur sur téléphone. Un libellé caché (`sr-only`, position absolue) placé au bout d'un
+   tableau large échappait au cadre défilant et élargissait toute la page. Son parent direct devient son repère.
+   `:where` = priorité nulle : les classes Tailwind (absolute, sticky, fixed) restent prioritaires.
+   =================================================================== */
+:where(th, td, label, button, a):has(> .sr-only) {
+  position: relative;
+}

@@ -545,3 +545,6 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 611 (24/12/2026, propriétaire : « un PDF unique par client et par période. La régénération se fait sur tout le PDF par relecture et comparaison avec la colonne de VenteClinique ») : `POST /api/admin/pointage-globaux`
   relit chaque envoi de la période (date de la page, sinon de l'envoi) puis fabrique le PDF ; un envoi non relu = échec (jamais de données périmées) ; doublons écartés et listés au pied du PDF ;
   un reçu choisi à la main est gardé à la relecture. Écran : `components/PdfPeriodePointages.jsx`.
+
+- Lot 612 (24/12/2026, capture du propriétaire : « mauvais alignement de la page » sur téléphone) : un `sr-only` au bout d'un tableau large échappait au cadre `overflow-x-auto` et élargissait la page
+  (1089 px au lieu de 393). Règle globale dans `index.css` : `:where(th, td, label, button, a):has(> .sr-only) { position: relative }`.

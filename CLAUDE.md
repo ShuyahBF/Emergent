@@ -569,3 +569,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 
 - Lot 620 (25/12/2026) : ARCHIVES DES SESSIONS ShuMaint (propriétaire : actions, résultats, notifications, datés / signés). `POST /api/shumaint/session` (même règle que le lot 610 : machine rattachée seulement ; signature RSA du poste vérifiée ; chemins déjà masqués par ShuMaint ;
   une clé différente de la première est signalée), collection `shumaint_sessions` (200 par machine). Écran : fenêtre des mesures → « Journaux Des Sessions ». La signature prouve que le texte vient de la clé du poste, pas qu'un administrateur du poste n'a rien retouché avant l'envoi.
+
+- Lot 621 (25/12/2026) : `POST /api/shumaint/analyse-processus` (mêmes contrôles que le sondage réseau : preuve signée, Entreprise ; contrôle commun `licence_entreprise`) : l'IA explique UN processus (`SL.texte_processus` : champs fixes, nom d'utilisateur retiré du chemin, jamais d'adresse IP), 30 par heure et par licence, rien n'est gardé.

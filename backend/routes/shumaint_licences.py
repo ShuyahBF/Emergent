@@ -152,6 +152,16 @@ async def _interpreter_par_ia(texte: str) -> str:
     return str(await chat.send_message(UserMessage(text=texte)))
 
 
+async def _expliquer_par_ia(texte: str) -> str:
+    """Lot 621 — appel de l'IA pour expliquer un processus."""
+    from ia_client import LlmChat, UserMessage, cle_ia
+    if not cle_ia("anthropic"):
+        raise RuntimeError("cle_absente")
+    chat = LlmChat(api_key="", session_id=f"shumaint-processus-{uuid.uuid4().hex[:8]}", system_message=SL.PROMPT_PROCESSUS)
+    chat = chat.with_model("anthropic", os.environ.get("SHUMAINT_IA_MODELE") or "claude-sonnet-5").with_params(max_tokens=600)
+    return str(await chat.send_message(UserMessage(text=texte)))
+
+
 class TarifsShuMaint(BaseModel):
     """Lot 591 — tarifs saisis dans l'écran ; le contenu est nettoyé par `SL.nettoyer_tarifs` (rien n'est cru tel quel)."""
     tarifs: Dict[str, Any]
@@ -161,6 +171,7 @@ def setup_shumaint_licences_routes(*, db, api, get_current_user,
                                    envoyer_code: Optional[Callable] = None,
                                    envoyer_alerte: Optional[Callable] = None,
                                    interpreter_reseau: Optional[Callable] = None,
+                                   expliquer_processus: Optional[Callable] = None,
                                    horloge: Optional[Callable[[], datetime]] = None) -> None:
     """Branche les routes. `envoyer_code` et `horloge` ne servent qu'aux tests (faux envoi WhatsApp, date choisie)."""
     maintenant = horloge or (lambda: datetime.now(timezone.utc))
@@ -339,10 +350,8 @@ def setup_shumaint_licences_routes(*, db, api, get_current_user,
     interpreter = interpreter_reseau or _interpreter_par_ia
     analyses: Dict[str, List[float]] = {}       # heures des analyses par licence (mémoire du serveur) : plafond par heure
 
-    @api.post("/shumaint/analyse-reseau", tags=["ShuMaint"])
-    async def analyse_reseau(d: AnalyseReseau):
-        """ShuMaint (formule Entreprise) envoie les mesures de son sondage réseau ; l'IA en donne l'interprétation.
-        Mêmes contrôles que le suivi des postes : preuve signée par nous, bon poste, licence active, formule Entreprise."""
+    async def licence_entreprise(d: AnalyseReseau, refus: str) -> dict:
+        """Contrôles communs aux appels à l'IA : preuve signée par nous, bon poste, licence active, formule Entreprise."""
         champs = SL.lire_preuve(d.preuve)
         if not champs or not SL.signature_valide(d.preuve, d.signature, await cle()):
             raise HTTPException(status_code=401, detail="Preuve d'abonnement refusée.")
@@ -355,7 +364,14 @@ def setup_shumaint_licences_routes(*, db, api, get_current_user,
         if SL.etat_licence(licence, maintenant().date()) != "active":
             raise HTTPException(status_code=409, detail={"code": "inactive", "message": "Cette licence n'est plus active."})
         if licence.get("formule") != "entreprise":
-            raise HTTPException(status_code=403, detail="L'interprétation du sondage réseau fait partie de la formule Entreprise.")
+            raise HTTPException(status_code=403, detail=refus)
+        return licence
+
+    @api.post("/shumaint/analyse-reseau", tags=["ShuMaint"])
+    async def analyse_reseau(d: AnalyseReseau):
+        """ShuMaint (formule Entreprise) envoie les mesures de son sondage réseau ; l'IA en donne l'interprétation.
+        Mêmes contrôles que le suivi des postes : preuve signée par nous, bon poste, licence active, formule Entreprise."""
+        licence = await licence_entreprise(d, "L'interprétation du sondage réseau fait partie de la formule Entreprise.")
         propre = SL.nettoyer_mesures_reseau(d.mesures)
         if not SL.mesures_suffisantes(propre):
             raise HTTPException(status_code=422, detail="Aucune mesure exploitable : relancez le sondage réseau.")
@@ -374,6 +390,31 @@ def setup_shumaint_licences_routes(*, db, api, get_current_user,
             raise HTTPException(status_code=503, detail="L'interprétation par l'IA est indisponible pour le moment. Les mesures et les constats de ShuMaint restent valables.")
         logger.info("[shumaint] sondage réseau interprété pour la licence %s", licence["id"])
         return {"interpretation": str(texte or "").strip()[:4000]}
+
+    # ============================================================ lot 621 : un processus expliqué par l'IA (formule Entreprise)
+    expliquer = expliquer_processus or _expliquer_par_ia
+    explications: Dict[str, List[float]] = {}
+
+    @api.post("/shumaint/analyse-processus", tags=["ShuMaint"])
+    async def analyse_processus(d: AnalyseReseau):
+        """`mesures` porte les faits relevés sur UN processus ; rien n'est gardé en base."""
+        licence = await licence_entreprise(d, "L'explication par l'IA fait partie de la formule Entreprise.")
+        texte = SL.texte_processus(d.mesures)
+        if not texte:
+            raise HTTPException(status_code=422, detail="Aucun processus à expliquer.")
+        limite = time.time() - 3600
+        faites = [t for t in explications.get(licence["id"], []) if t > limite]
+        if len(faites) >= SL.EXPLICATIONS_PAR_HEURE:
+            raise HTTPException(status_code=429, detail="Trop d'explications demandées pour cette licence : réessayez dans une heure.")
+        explications[licence["id"]] = faites + [time.time()]
+        try:
+            reponse = await asyncio.wait_for(expliquer(texte), timeout=45)
+        except asyncio.TimeoutError:
+            raise HTTPException(status_code=504, detail="L'explication a pris trop de temps : réessayez.")
+        except Exception as exc:  # noqa: BLE001 — clé absente ou IA en panne : la fiche locale reste valable
+            logger.warning("[shumaint] explication de processus : %s", type(exc).__name__)
+            raise HTTPException(status_code=503, detail="L'explication par l'IA est indisponible pour le moment.")
+        return {"interpretation": str(reponse or "").strip()[:3000]}
 
     # ============================================================ lot 591 : tarifs des formules et des mises à niveau
     cache_tarifs = {"t": 0.0, "valeur": None}     # la route publique est lue par chaque ShuMaint : réponse gardée 60 s (règle 7)

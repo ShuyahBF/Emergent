@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "620", "date": "2026-12-25",
+        "titre": "🗂️ ShuMaint : journaux des sessions de maintenance",
+        "description": "Actions, résultats et notifications de chaque session, signés par le poste, pour les machines rattachées à un client.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "619", "date": "2026-12-24",
         "titre": "➕ Remise des données : ajouter des fichiers à un lien",
         "description": "Un lien actif reçoit de nouveaux fichiers du même client : même lien, mêmes numéros, même échéance.",

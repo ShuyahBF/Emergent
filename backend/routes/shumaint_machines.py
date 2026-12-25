@@ -11,11 +11,14 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -37,6 +40,32 @@ class Annonce(BaseModel):
 class Mesure(Annonce):
     categorie: str = Field(max_length=20)
     donnees: Dict[str, Any] = Field(default_factory=dict)
+
+
+# Lot 620 — ARCHIVE D'UNE SESSION : tout ce qui a été fait pendant un lancement de ShuMaint, signé par la clé du poste.
+class Session(Annonce):
+    session: str = Field(pattern=r"^\d{8}-\d{6}-[0-9a-f]{6}$")
+    texte: str = Field(min_length=1, max_length=320000)
+    signature: str = Field(max_length=800)
+    module: str = Field(max_length=800)
+    exposant: str = Field(max_length=16)
+
+
+SESSIONS_PAR_MACHINE = 200
+
+
+def signature_de_session_valide(texte: str, signature: str, module: str, exposant: str) -> bool:
+    """RSA / SHA-256 : le texte reçu est bien celui que la clé annoncée a signé."""
+    try:
+        n = int.from_bytes(base64.b64decode(module, validate=True), "big")
+        e = int.from_bytes(base64.b64decode(exposant, validate=True), "big")
+        if n.bit_length() < 2048:
+            return False
+        rsa.RSAPublicNumbers(e, n).public_key().verify(base64.b64decode(signature, validate=True), texte.encode("utf-8"),
+                                                       padding.PKCS1v15(), hashes.SHA256())
+        return True
+    except Exception:  # noqa: BLE001 — signature fausse, clé ou base64 abîmés
+        return False
 
 
 class Rattachement(BaseModel):
@@ -78,7 +107,7 @@ def nettoyer_mesure(categorie: str, donnees: Dict[str, Any]) -> Optional[Dict[st
 
 def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Optional[Callable[[], datetime]] = None) -> None:
     maintenant = horloge or (lambda: datetime.now(timezone.utc))
-    machines, mesures = db.shumaint_machines, db.shumaint_mesures
+    machines, mesures, sessions = db.shumaint_machines, db.shumaint_mesures, db.shumaint_sessions
     appels: Dict[str, List[float]] = {}
     etat = {"index": False}
 
@@ -88,7 +117,8 @@ def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Option
         etat["index"] = True
         try:
             await asyncio.gather(machines.create_index("empreinte", unique=True), machines.create_index("id", unique=True),
-                                 mesures.create_index([("machine_id", 1), ("le", -1)]))
+                                 mesures.create_index([("machine_id", 1), ("le", -1)]),
+                                 sessions.create_index([("machine_id", 1), ("session", 1)], unique=True))
         except Exception:  # noqa: BLE001 — un index refusé ne bloque jamais une mesure
             pass
 
@@ -145,13 +175,38 @@ def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Option
             await mesures.delete_many({"id": {"$in": [m["id"] for m in trop]}})
         return {"associe": True}
 
+    @api.post("/shumaint/session", tags=["ShuMaint"])
+    async def recevoir_session(d: Session, request: Request):
+        """Lot 620 : archive signée d'une session. Gardée seulement pour une machine rattachée ; renvoyée, elle remplace la précédente."""
+        limiter(request)
+        fiche = await noter(d)
+        if not fiche.get("client_id"):
+            return {"associe": False}
+        if not signature_de_session_valide(d.texte, d.signature, d.module, d.exposant):
+            raise HTTPException(status_code=422, detail="Signature de la session refusée")
+        cle = d.module + ":" + d.exposant
+        if not fiche.get("cle_session"):
+            # La première clé reçue devient celle du poste ; une autre clé ensuite sera signalée (jamais refusée : disque réinstallé)
+            await machines.update_one({"id": fiche["id"]}, {"$set": {"cle_session": cle}})
+        heure = maintenant().isoformat()
+        await sessions.update_one(
+            {"machine_id": fiche["id"], "session": d.session},
+            {"$set": {"client_id": fiche["client_id"], "texte": d.texte, "lignes": d.texte.count("\n") + 1, "signature": d.signature,
+                      "cle_publique": cle, "cle_changee": bool(fiche.get("cle_session")) and fiche["cle_session"] != cle,
+                      "terminee": "|FIN|" in d.texte, "recue_le": heure},
+             "$setOnInsert": {"premiere_reception": heure}}, upsert=True)
+        trop = await sessions.find({"machine_id": fiche["id"]}, {"_id": 0, "session": 1}).sort("session", -1).skip(SESSIONS_PAR_MACHINE).to_list(50)
+        if trop:
+            await sessions.delete_many({"machine_id": fiche["id"], "session": {"$in": [s["session"] for s in trop]}})
+        return {"associe": True}
+
     # ---- écran d'administration
     @api.get("/admin/shumaint-machines", tags=["ShuMaint"])
     async def lire(user: dict = Depends(get_current_user)):
         """Machines, clients à qui les rattacher et nombre de mesures : trois lectures EN PARALLÈLE."""
         admin(user)
         liste, comptes, nombres = await asyncio.gather(
-            machines.find({}, {"_id": 0, "empreinte": 0}).sort("vu_le", -1).to_list(2000),
+            machines.find({}, {"_id": 0, "empreinte": 0, "cle_session": 0}).sort("vu_le", -1).to_list(2000),
             db.users.find({"role": "client", "parent_client_id": {"$in": [None, ""]}, "tracked_user_id": {"$in": [None, ""]}},
                           {"_id": 0, "id": 1, "full_name": 1, "company": 1}).to_list(3000),
             mesures.aggregate([{"$group": {"_id": "$machine_id", "n": {"$sum": 1}}}]).to_list(5000))
@@ -164,7 +219,7 @@ def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Option
         return {"machines": liste, "clients": clients}
 
     async def _machine(ident: str) -> dict:
-        fiche = await machines.find_one({"id": ident}, {"_id": 0, "empreinte": 0})
+        fiche = await machines.find_one({"id": ident}, {"_id": 0, "empreinte": 0, "cle_session": 0})
         if not fiche:
             raise HTTPException(status_code=404, detail="Machine inconnue")
         return fiche
@@ -187,9 +242,26 @@ def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Option
         lignes = await mesures.find({"machine_id": ident, "client_id": fiche.get("client_id") or "-"}, {"_id": 0, "machine_id": 0}).sort("le", -1).to_list(MESURES_PAR_MACHINE)
         return {"mesures": lignes}
 
+    @api.get("/admin/shumaint-machines/{ident}/sessions", tags=["ShuMaint"])
+    async def lire_sessions(ident: str, user: dict = Depends(get_current_user)):
+        admin(user)
+        fiche = await _machine(ident)
+        lignes = await sessions.find({"machine_id": ident, "client_id": fiche.get("client_id") or "-"},
+                                     {"_id": 0, "session": 1, "lignes": 1, "terminee": 1, "cle_changee": 1, "recue_le": 1}).sort("session", -1).to_list(SESSIONS_PAR_MACHINE)
+        return {"sessions": lignes}
+
+    @api.get("/admin/shumaint-machines/{ident}/sessions/{session}", tags=["ShuMaint"])
+    async def lire_session(ident: str, session: str, user: dict = Depends(get_current_user)):
+        admin(user)
+        fiche = await _machine(ident)
+        s = await sessions.find_one({"machine_id": ident, "session": session, "client_id": fiche.get("client_id") or "-"}, {"_id": 0, "machine_id": 0})
+        if not s:
+            raise HTTPException(status_code=404, detail="Session inconnue")
+        return s
+
     @api.delete("/admin/shumaint-machines/{ident}", tags=["ShuMaint"])
     async def supprimer(ident: str, user: dict = Depends(get_current_user)):
         admin(user)
         await _machine(ident)
-        await asyncio.gather(machines.delete_one({"id": ident}), mesures.delete_many({"machine_id": ident}))
+        await asyncio.gather(machines.delete_one({"id": ident}), mesures.delete_many({"machine_id": ident}), sessions.delete_many({"machine_id": ident}))
         return {"ok": True}

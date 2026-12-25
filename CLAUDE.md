@@ -566,3 +566,6 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 618 (24/12/2026) : pointages, onglets « Contenu » / « Photo/Image », filtre par page, verrouillage de lignes (`PUT …/verrous` ; verrouillée = jamais modifiée, ni par la saisie, ni par une relecture, ni par le PDF de période)
   et clôture d'une page quand toutes ses lignes sont verrouillées (`PUT …/pages/{page}/cloture` ; réouverture possible et historisée ; lecture avec page clôturée non supprimable).
 - Lot 619 (24/12/2026) : Remise des données, « Ajouter des fichiers » à un partage actif (`POST /admin/remise-donnees/partages/{id}/fichiers` : même client et plateforme, lien / numéros / échéance inchangés, journal `fichier_ajoute`).
+
+- Lot 620 (25/12/2026) : ARCHIVES DES SESSIONS ShuMaint (propriétaire : actions, résultats, notifications, datés / signés). `POST /api/shumaint/session` (même règle que le lot 610 : machine rattachée seulement ; signature RSA du poste vérifiée ; chemins déjà masqués par ShuMaint ;
+  une clé différente de la première est signalée), collection `shumaint_sessions` (200 par machine). Écran : fenêtre des mesures → « Journaux Des Sessions ». La signature prouve que le texte vient de la clé du poste, pas qu'un administrateur du poste n'a rien retouché avant l'envoi.

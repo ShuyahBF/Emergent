@@ -1,7 +1,7 @@
 // Lot 610 — Machines ShuMaint : rattacher un poste à un client et consulter ses mesures de maintenance (batterie, disques, opérations).
 // Les mesures ne sont gardées qu'à partir du rattachement. Tableau triable, détail en fenêtre, « Enregistrer » explicite par ligne.
 import React, { useCallback, useEffect, useState } from "react";
-import { BarChart3, RefreshCw, Save, Trash2, X } from "lucide-react";
+import { BarChart3, Download, FileText, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import { useTri } from "@/lib/tri";
@@ -39,6 +39,53 @@ function Graphiques({ batteries }) {
         </svg>
       )}
     </div>
+  );
+}
+
+// Lot 620 — archives des sessions d'une machine : liste, lecture dans la fenêtre, téléchargement.
+function Sessions({ machine }) {
+  const [liste, setListe] = useState(null);
+  const [ouverte, setOuverte] = useState(null);
+  useEffect(() => {
+    let actif = true;
+    apiClient.get(`${API}/${machine.id}/sessions`).then(({ data }) => actif && setListe(data.sessions || [])).catch(() => actif && setListe([]));
+    return () => { actif = false; };
+  }, [machine.id]);
+  const ouvrir = async (s) => {
+    const t = toast.loading("Lecture de la session en cours…");
+    try { const { data } = await apiClient.get(`${API}/${machine.id}/sessions/${s.session}`); setOuverte(data); toast.success(`${data.lignes} ligne(s)`, { id: t }); }
+    catch { toast.error("Session illisible", { id: t }); }
+  };
+  const telecharger = () => {
+    const url = URL.createObjectURL(new Blob([ouverte.texte], { type: "text/plain;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = `session-${machine.machine}-${ouverte.session}.log`; a.click();
+    URL.revokeObjectURL(url);
+  };
+  const nom = (s) => `${s.slice(6, 8)}/${s.slice(4, 6)}/${s.slice(0, 4)} ${s.slice(9, 11)}:${s.slice(11, 13)}:${s.slice(13, 15)}`;
+  if (!liste) return <p className="text-xs text-slate-500">Lecture des journaux…</p>;
+  return (
+    <section className="border-l-4 border-violet-500 pl-3" data-testid="shumaint-sessions">
+      <p className="font-semibold">Journaux Des Sessions</p>
+      {liste.length === 0 ? <p className="text-xs text-slate-500">Aucun journal reçu (ShuMaint 1.26.0 ou plus).</p> : (
+        <ul className="max-h-40 overflow-y-auto text-xs">
+          {liste.map((s) => (
+            <li key={s.session} className="flex items-center gap-2 border-t border-slate-100 py-1">
+              <button type="button" className={bouton} onClick={() => ouvrir(s)}><FileText className="h-4 w-4" aria-hidden="true" /> {nom(s.session)}</button>
+              <span>{s.lignes} ligne(s){s.terminee ? "" : " · non terminée"}</span>
+              {s.cle_changee && <span className="font-semibold text-red-700">clé du poste différente</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {ouverte && (
+        <div className="mt-2 space-y-1">
+          <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded border border-slate-200 bg-slate-50 p-2 text-[11px]">{ouverte.texte}</pre>
+          <button type="button" className={bouton} onClick={telecharger}><Download className="h-4 w-4" aria-hidden="true" /> Télécharger</button>
+          <p className="text-[11px] text-slate-500">Signature du poste vérifiée à la réception. Les chemins de dossiers sont masqués.</p>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -175,6 +222,7 @@ export default function ShuMaintMachinesSection() {
                   <ul className="max-h-48 overflow-y-auto text-xs">{operations.map((o) => <li key={o.id} className="border-t border-slate-100 py-1">{quand(o.le)} — <b>{o.donnees.nom}</b> : {o.donnees.resultat}</li>)}</ul>
                 </section>
               )}
+              <Sessions machine={detail.machine} />
               <div className="flex justify-end"><button type="button" onClick={() => setDetail(null)} className={bouton}><X className="h-4 w-4" aria-hidden="true" /> Fermer</button></div>
             </div>
           )}

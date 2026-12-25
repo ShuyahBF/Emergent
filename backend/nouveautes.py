@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "621", "date": "2026-12-25",
+        "titre": "🤖 ShuMaint : un processus expliqué par l'IA",
+        "description": "Depuis la fiche d'un processus, la formule Entreprise demande à l'IA à quoi il sert, son risque et quoi faire.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "620", "date": "2026-12-25",
         "titre": "🗂️ ShuMaint : journaux des sessions de maintenance",
         "description": "Actions, résultats et notifications de chaque session, signés par le poste, pour les machines rattachées à un client.",

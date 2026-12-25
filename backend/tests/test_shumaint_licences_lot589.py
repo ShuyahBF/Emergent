@@ -311,3 +311,16 @@ def test_sondage_reseau_refuse_hors_formule_entreprise(monde):
     r = c.post("/api/shumaint/analyse-reseau", json={**identite, "mesures": MESURES})
     assert r.status_code == 403 and not [e for e in envois if e[0] == "ia"]
 
+
+
+# ============================================================ lot 621 : un processus expliqué par l'IA
+def test_processus_explique_pour_la_formule_entreprise_seulement():
+    texte = SL.texte_processus({"nom": "x.exe", "chemin": "C:\\Users\\Awa\\AppData\\x.exe", "connexions": 2, "ports": [443, "abc", 99999], "secret": "s"})
+    assert "Awa" not in texte and "(utilisateur)" in texte and "Ports distants : 443" in texte and "secret" not in texte
+    assert SL.texte_processus({"chemin": "x"}) == ""
+
+
+def test_route_processus_refusee_hors_entreprise(monde):
+    c, db, temps, envois = monde
+    identite = _activer(c, envois, "pro")
+    assert c.post("/api/shumaint/analyse-processus", json={**identite, "mesures": {"nom": "chrome"}}).status_code == 403

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "629", "date": "2026-12-26",
+        "titre": "🔍 Pollen-i : lecture des pages de cours par l'IA",
+        "description": "Les photos de cours sont transcrites en texte. Nom de l'apprenant en gras dans l'invitation au parent.",
+        "rubrique": "Transmission WA Universelle Liluvine (webhook entrant)",
+    },
+    {
         "lot": "628", "date": "2026-12-26",
         "titre": "💬 Invitation WhatsApp : message libre quand c'est possible",
         "description": "Fenêtre de 24 h ouverte : boutons envoyés sans modèle. Le classement Meta du modèle est affiché.",

@@ -55,7 +55,7 @@ def test_envoi_de_l_invitation_avec_les_deux_boutons():
         assert r.status_code == 200, r.text
     to, nom, composants = envois[0]
     assert (to, nom) == ("+22670000000", "invitation_suivi")
-    assert [p["text"] for p in composants[0]["parameters"]] == ["BADINI Awa", "https://exemple.bf/suivre#a.b.c"]
+    assert [p["text"] for p in composants[0]["parameters"]] == ["*BADINI Awa*", "https://exemple.bf/suivre#a.b.c"]
     assert [b["parameters"][0]["payload"] for b in composants[1:]] == ["pfinv:oui:polleni:polleni-x-1",
                                                                       "pfinv:plus:polleni:polleni-x-1"]
 

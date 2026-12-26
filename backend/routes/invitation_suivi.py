@@ -48,7 +48,9 @@ def lire_invitation(invitation: dict) -> tuple:
 def message_libre_invitation(nom: str, lien: str, emetteur: str, id_externe: str) -> tuple:
     """Lot 628 : (texte, [(identifiant, titre)]) pour un message libre à boutons, utilisable quand la fenêtre de 24 h est
     ouverte. Aucun modèle, donc pas de refus « Marketing » de Meta. Les identifiants sont ceux des boutons du modèle."""
-    texte = CORPS_INVITATION.replace("{{1}}", nom).replace("{{2}}", lien)
+    # Lot 629 (propriétaire) : l'identité de l'apprenant est rappelée en GRAS juste au-dessus du lien
+    gras = nom.replace("*", "")
+    texte = CORPS_INVITATION.replace("{{1}}", f"*{gras}*").replace("{{2}}", f"\n\n👤 *{gras}*\n{lien}")
     boutons = [(f"{PREFIXE}{choix}:{emetteur}:{id_externe}", titre)
                for choix, titre in zip(CHOIX, (BOUTON_ACCEPTER, BOUTON_PLUS_TARD))]
     return texte, boutons
@@ -59,7 +61,9 @@ def composants_invitation(nom: str, lien: str, emetteur: str, id_externe: str) -
     boutons = [{"type": "button", "sub_type": "quick_reply", "index": str(i),
                 "parameters": [{"type": "payload", "payload": f"{PREFIXE}{choix}:{emetteur}:{id_externe}"}]}
                for i, choix in enumerate(CHOIX)]
-    return [{"type": "body", "parameters": [{"type": "text", "text": nom}, {"type": "text", "text": lien}]}] + boutons
+    # Lot 629 : dans le modèle approuvé, le nom (placé avant le lien) est envoyé en gras ; une variable n'admet pas de saut de ligne
+    gras = "*" + nom.replace("*", "") + "*"
+    return [{"type": "body", "parameters": [{"type": "text", "text": gras}, {"type": "text", "text": lien}]}] + boutons
 
 
 async def traiter_bouton(db, chiffres: str, payload: str, send_text) -> bool:

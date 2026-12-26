@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "631", "date": "2026-12-26",
+        "titre": "🎓 Pollen-i : Liluvine interroge l'apprenant",
+        "description": "Questions tirées des pages de cours lues, réponses écrites ou dictées, note sur 10.",
+        "rubrique": "Transmission WA Universelle Liluvine (webhook entrant)",
+    },
+    {
         "lot": "630", "date": "2026-12-26",
         "titre": "📅 ShuMaint : l'IA connaît la date des éléments lents",
         "description": "Elle n'accuse plus un programme vu seulement dans de vieux relevés du démarrage.",

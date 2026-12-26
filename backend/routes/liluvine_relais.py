@@ -182,7 +182,7 @@ def attach_liluvine_fichiers_route(*, api, db):
 # ---------------------------------------------------------------------------
 # 2. Retours signés vers la plateforme émettrice
 # ---------------------------------------------------------------------------
-async def _poster_retour(db, emetteur: Dict[str, Any], corps: Dict[str, Any]) -> bool:
+async def _poster_retour(db, emetteur: Dict[str, Any], corps: Dict[str, Any], delai: int = 10) -> bool:
     """POST signé vers l'URL de retour de l'émetteur ; un nouvel essai en cas d'échec réseau / 5xx."""
     url = (emetteur.get("url_retour") or "").strip()
     cle = (emetteur.get("secret") or "").encode()
@@ -193,7 +193,7 @@ async def _poster_retour(db, emetteur: Dict[str, Any], corps: Dict[str, Any]) ->
         ts = str(int(time.time()))
         signature = hmac.new(cle, f"{ts}.{brut}".encode(), hashlib.sha256).hexdigest()
         try:
-            async with httpx.AsyncClient(timeout=10) as http:
+            async with httpx.AsyncClient(timeout=delai) as http:
                 r = await http.post(url, content=brut.encode(), headers={
                     "Content-Type": "application/json", "X-Emetteur": "sawali",
                     "X-Timestamp": ts, "X-Signature": signature})

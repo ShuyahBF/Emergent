@@ -1994,6 +1994,14 @@ async def whatsapp_webhook_incoming(request: Request):
                         # the visible label, `button.payload` the data.
                         btn = msg.get("button") or {}
                         text_body = btn.get("text") or btn.get("payload")
+                        # Lot 627 — invitation d'une plateforme : boutons « Accepter » / « Plus tard »
+                        if (btn.get("payload") or "").startswith("pfinv:"):
+                            try:
+                                from routes.invitation_suivi import traiter_bouton as _bouton_invitation
+                                if await _bouton_invitation(db, digits_only, btn.get("payload"), _wa_send_text):
+                                    continue
+                            except Exception:  # noqa: BLE001
+                                logger.warning("[invitation_suivi] bouton non traité", exc_info=True)
                         # Lot 166 — bouton « NON, pas intéressé(e) » du modèle de demande d'accord : refus noté,
                         # confirmé, puis fin (la personne n'est plus sollicitée)
                         if (btn.get("payload") or "").startswith("accord_wa:"):

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "627", "date": "2026-12-26",
+        "titre": "✅ Invitation WhatsApp à 2 boutons : Accepter / Plus tard",
+        "description": "Pollen-i invite le parent d'un apprenant par un modèle à boutons. Créez-le puis attendez l'approbation de Meta.",
+        "rubrique": "Transmission WA Universelle Liluvine (webhook entrant)",
+    },
+    {
         "lot": "626", "date": "2026-12-26",
         "titre": "📣 Régie : emplacement « Pollen-i »",
         "description": "Des bannières peuvent être placées sur la page d'accueil de l'application Pollen-i (élèves et étudiants).",

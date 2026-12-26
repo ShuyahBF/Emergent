@@ -85,6 +85,31 @@ export default function LiluvineEmetteursSection() {
       window.dispatchEvent(new Event("sawali-reglages-modifies"));   // un modèle approuvé est activé : la page relit ses paramètres
     } catch (e) { toast.error(erreur(e), { id: attente }); } finally { setOccupeCab(""); }
   };
+  // Lot 627 : modèle d'invitation à 2 boutons « Accepter » / « Plus tard »
+  const [modeleInvit, setModeleInvit] = useState(null);
+  const [occupeInvit, setOccupeInvit] = useState(false);
+  const chargerInvit = useCallback(async () => {
+    try { const { data } = await apiClient.get("/admin/liluvine-modele-invitation"); setModeleInvit(data); return data; }
+    catch { setModeleInvit({ nom: "", statut_meta: null }); return null; }
+  }, []);
+  useEffect(() => { chargerInvit(); }, [chargerInvit]);
+  const creerInvit = async () => {
+    setOccupeInvit(true);
+    const attente = toast.loading("Patientez… envoi du modèle à Meta");
+    try {
+      const { data } = await apiClient.post("/admin/liluvine-modele-invitation/creer", {});
+      toast.success(`Modèle « ${data.nom} » envoyé à Meta (${data.statut_meta}).`, { id: attente });
+      chargerInvit();
+    } catch (e) { toast.error(erreur(e), { id: attente }); } finally { setOccupeInvit(false); }
+  };
+  const actualiserInvit = async () => {
+    setOccupeInvit(true);
+    const attente = toast.loading("Actualisation en cours…");
+    const data = await chargerInvit();
+    if (data) toast.success(`État Meta relu : ${data.statut_meta || (data.nom ? "inconnu" : "aucun modèle")}`, { id: attente });
+    else toast.error("Actualisation impossible", { id: attente });
+    setOccupeInvit(false);
+  };
   const [synthese, setSynthese] = useState([]);         // lot 104.1 : envois par plateforme (7 jours)
   const [filtre, setFiltre] = useState("");             // lot 104.1 : plateforme affichée dans le journal
 
@@ -217,6 +242,35 @@ export default function LiluvineEmetteursSection() {
         <code className="mx-1">LILUVINE_WA_EMETTEUR</code>(le code ci-dessous) et
         <code className="mx-1">LILUVINE_WA_HMAC</code>(la clé).
       </p>
+
+      {/* Lot 627 : modèle d'invitation à 2 boutons (Pollen-i : le parent d'un apprenant) */}
+      <div className="rounded-lg border border-sky-200 bg-sky-50/60 p-3 text-xs" data-testid="liluvine-modele-invitation">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="font-semibold text-slate-800">Invitations à suivre (boutons « Accepter » / « Plus tard »)</div>
+            <p className="mt-0.5 text-slate-600">Utilisé par Pollen-i pour inviter le parent d'un apprenant. La réponse revient à l'URL de retour de la plateforme.</p>
+            {modeleInvit?.corps && <p className="mt-1 whitespace-pre-line rounded bg-white/70 px-2 py-1 font-mono text-[11px] text-slate-600">{modeleInvit.corps}</p>}
+          </div>
+          <div className="flex gap-2">
+            <button type="button" onClick={actualiserInvit} disabled={occupeInvit}
+                    className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-3 py-1.5 text-slate-800 disabled:opacity-50">
+              <RefreshCw className="h-3.5 w-3.5" /> Actualiser
+            </button>
+            <button type="button" onClick={creerInvit} disabled={occupeInvit}
+                    className="inline-flex items-center gap-1 rounded bg-slate-900 px-3 py-1.5 text-white disabled:opacity-50">
+              <KeyRound className="h-3.5 w-3.5" /> {modeleInvit?.nom ? "Recréer / vérifier chez Meta" : "Créer le modèle chez Meta"}
+            </button>
+          </div>
+        </div>
+        <div className="mt-2 text-slate-700">
+          {modeleInvit === null ? "Lecture…" : modeleInvit.nom ? (
+            <>Modèle : <b className="font-mono">{modeleInvit.nom}</b> ({modeleInvit.langue}) — état Meta :{" "}
+              <b className={modeleInvit.statut_meta === "APPROVED" ? "text-emerald-700" : "text-amber-700"}>
+                {{ APPROVED: "✅ approuvé", PENDING: "⏳ en attente d'approbation", REJECTED: "❌ refusé", INTROUVABLE: "❌ introuvable chez Meta" }[modeleInvit.statut_meta] || modeleInvit.statut_meta || "inconnu"}
+              </b></>
+          ) : <>⚠️ Aucun modèle : les invitations à 2 boutons ne peuvent pas partir.</>}
+        </div>
+      </div>
 
       {/* Lot 104 : modèle d'authentification pour les codes de connexion (OTP) des plateformes */}
       <div className="rounded-lg border border-sky-200 bg-sky-50/60 p-3 text-xs" data-testid="liluvine-modele-otp">

@@ -369,6 +369,28 @@ def make_liluvine_emetteurs_router(*, db, get_current_admin) -> APIRouter:
                                        "liluvine_transmission_modele", "liluvine_transmission_langue")
 
 
+    # ------------------------------------------------------------------ lot 627 : modèle d'invitation à 2 boutons
+    @router.get("/liluvine-modele-invitation")
+    async def modele_invitation(admin: dict = Depends(get_current_admin)):
+        """Modèle « Accepter / Plus tard » avec son état chez Meta."""
+        from routes.invitation_suivi import CORPS_INVITATION
+        reg = await db.settings.find_one({"_id": "global"}, {"_id": 0, "liluvine_modele_invitation": 1,
+                                                             "liluvine_modele_invitation_langue": 1,
+                                                             "wa_access_token": 1, "wa_business_account_id": 1}) or {}
+        nom = (reg.get("liluvine_modele_invitation") or "").strip()
+        sortie = {"nom": nom, "langue": reg.get("liluvine_modele_invitation_langue") or "fr", "statut_meta": None,
+                  "corps": CORPS_INVITATION}
+        if nom and reg.get("wa_access_token") and reg.get("wa_business_account_id"):
+            sortie["statut_meta"] = await statut_modele_meta(reg, nom)
+        return sortie
+
+    @router.post("/liluvine-modele-invitation/creer")
+    async def creer_modele_invitation(admin: dict = Depends(get_current_admin)):
+        """Soumet le modèle à Meta et l'enregistre dans les Paramètres."""
+        from routes.invitation_suivi import NOM_MODELE_INVITATION, corps_modele_invitation
+        return await creer_modele_meta(db, corps_modele_invitation(NOM_MODELE_INVITATION),
+                                       "liluvine_modele_invitation", "liluvine_modele_invitation_langue")
+
     # ------------------------------------------------------------------ lot 253 : modèles du cabinet (ligne dédiée)
     async def _etat_modeles_cabinet(reg: dict) -> List[Dict[str, Any]]:
         """Les deux modèles avec leur dernier avis de Meta (enregistré à la soumission / à l'actualisation)."""

@@ -146,7 +146,7 @@ export default function ShuMaintMachinesSection() {
       </div>
       <p className="text-xs text-slate-600">
         Chaque poste où ShuMaint (1.16.0 ou plus) est lancé apparaît ici. Rattachez-le à un client : ses mesures (batterie, disques, opérations) sont alors gardées.
-        Sans client, rien n'est conservé. Le nom du poste est déclaré par le logiciel.
+        Sans client, rien n'est conservé. Une machine rattachée entre aussi au Parc informatique du client, avec une intervention par jour de maintenance. Le nom du poste est déclaré par le logiciel.
       </p>
       {lignes.length === 0 ? <p className="text-sm text-slate-500">Aucune machine pour l'instant.</p> : (
         <div className="overflow-x-auto">
@@ -176,6 +176,7 @@ export default function ShuMaintMachinesSection() {
                         {(donnees?.clients || []).map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
                       </select>
                       {modifie && <span className="mt-0.5 block text-orange-700">modifié, non enregistré</span>}
+                      {m.inventaire && <span className="mt-0.5 block text-emerald-700">Au parc : {m.inventaire}</span>}
                     </td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{m.mesures}</td>
                     <td className="px-2 py-1.5">{quand(m.vu_le)}</td>

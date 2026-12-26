@@ -207,7 +207,8 @@ def noter_modele_incompatible(modele: str, type_media: str, result: dict) -> Non
         logger.info("[liluvine_send_webhook] modèle média %s écarté pour le type %s (en-tête différent)", modele, type_media)
 
 
-def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_template=None, wa_send_media=None):
+def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_template=None, wa_send_media=None,
+                                        wa_send_interactive_button=None):
 
     @api.post("/webhook/liluvine-send", tags=["Liluvine — Webhook"])
     async def liluvine_send(
@@ -412,11 +413,21 @@ def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_templa
             if result is not None and media_mode in ("direct", "modele"):
                 pass  # déjà envoyé avec le média
             elif mode == "invitation":
-                from routes.invitation_suivi import composants_invitation
-                result = await wa_send_template(
-                    destinataire, reglages["liluvine_modele_invitation"].strip(),
-                    (reglages.get("liluvine_modele_invitation_langue") or "fr").strip() or "fr",
-                    composants_invitation(*invitation, code, id_externe))
+                from routes.invitation_suivi import composants_invitation, message_libre_invitation
+                # Lot 628 : fenêtre de 24 h ouverte → message libre à 2 boutons (Meta ne le limite pas comme un « Marketing »).
+                # Sinon, ou si ce message libre échoue, le modèle approuvé est utilisé comme avant.
+                result = None
+                if wa_send_interactive_button and await fenetre_ouverte(db, destinataire, maintenant, numero_ligne):
+                    texte, boutons = message_libre_invitation(*invitation, code, id_externe)
+                    result = await wa_send_interactive_button(destinataire, texte, boutons[0][0], boutons[0][1],
+                                                              extra_buttons=boutons[1:])
+                    if result.get("ok"):
+                        media_mode = "direct"
+                if not (result or {}).get("ok"):
+                    result = await wa_send_template(
+                        destinataire, reglages["liluvine_modele_invitation"].strip(),
+                        (reglages.get("liluvine_modele_invitation_langue") or "fr").strip() or "fr",
+                        composants_invitation(*invitation, code, id_externe))
             elif mode == "otp":
                 # Modèle d'authentification Meta : {{1}} = code dans le corps, même code pour le bouton « Copier le code »
                 langue_otp = (reglages.get("liluvine_modele_otp_langue") or "fr").strip() or "fr"

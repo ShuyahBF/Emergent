@@ -267,7 +267,17 @@ export default function LiluvineEmetteursSection() {
             <>Modèle : <b className="font-mono">{modeleInvit.nom}</b> ({modeleInvit.langue}) — état Meta :{" "}
               <b className={modeleInvit.statut_meta === "APPROVED" ? "text-emerald-700" : "text-amber-700"}>
                 {{ APPROVED: "✅ approuvé", PENDING: "⏳ en attente d'approbation", REJECTED: "❌ refusé", INTROUVABLE: "❌ introuvable chez Meta" }[modeleInvit.statut_meta] || modeleInvit.statut_meta || "inconnu"}
-              </b></>
+              </b>
+              {/* Lot 628 : classement Meta du modèle ; « Marketing » peut être refusé à la remise */}
+              {modeleInvit.categorie_meta && (
+                <> — classement : <b>{{ UTILITY: "Utilitaire", MARKETING: "Marketing" }[modeleInvit.categorie_meta] || modeleInvit.categorie_meta}</b></>
+              )}
+              {modeleInvit.categorie_meta === "MARKETING" && (
+                <div className="mt-1 text-amber-700" data-testid="invitation-marketing">
+                  ⚠️ Meta limite les messages « Marketing » et peut ne pas les remettre. Demandez au parent d'écrire d'abord un message
+                  à Liluvine : l'invitation partira alors en message libre, sans cette limite (fenêtre de 24 h).
+                </div>
+              )}</>
           ) : <>⚠️ Aucun modèle : les invitations à 2 boutons ne peuvent pas partir.</>}
         </div>
       </div>

@@ -2062,6 +2062,14 @@ async def whatsapp_webhook_incoming(request: Request):
                         # VIDAL riche — clic sur le bouton "Équivalences" affiché
                         # après une réponse `!doc`/`!rech` (voir vidal_riche.py).
                         btn_id = reply.get("id") or ""
+                        # Lot 628 : boutons « Accepter » / « Plus tard » d'une invitation envoyée en message libre
+                        if btn_id.startswith("pfinv:"):
+                            try:
+                                from routes.invitation_suivi import traiter_bouton as _bouton_invitation
+                                if await _bouton_invitation(db, digits_only, btn_id, _wa_send_text):
+                                    continue
+                            except Exception:  # noqa: BLE001
+                                logger.warning("[invitation_suivi] bouton non traité", exc_info=True)
                         # Lot 79 — réponse à la demande d'accord (« Oui, j'accepte » / « Non merci »)
                         if btn_id.startswith("accord_wa:"):
                             try:

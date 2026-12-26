@@ -86,3 +86,27 @@ def test_clic_accepter_seulement_du_bon_numero(monkeypatch):
     asyncio.run(scenario())
     assert [r["choix"] for r in retours] == ["accepter"] and retours[0]["de"] == "+22670000000"
     assert len(reponses) == 1 and "accepté" in reponses[0]
+
+
+# Lot 628 : message libre (fenêtre de 24 h ouverte) : mêmes identifiants de boutons que le modèle
+def test_message_libre_memes_boutons_que_le_modele():
+    from routes.invitation_suivi import composants_invitation, message_libre_invitation
+
+    texte, boutons = message_libre_invitation("BADINI Awa", "https://exemple.test/suivre#x", "polleni", "id-1")
+    assert "BADINI Awa" in texte and "https://exemple.test/suivre#x" in texte and "{{" not in texte
+    assert [titre for _, titre in boutons] == ["Accepter", "Plus tard"]
+    modele = composants_invitation("BADINI Awa", "https://exemple.test/suivre#x", "polleni", "id-1")
+    assert [b for b, _ in boutons] == [c["parameters"][0]["payload"] for c in modele[1:]]
+    assert len(texte) <= 1024      # limite WhatsApp d'un message à boutons
+
+
+# Lot 628 : message libre (fenêtre de 24 h ouverte) : mêmes identifiants de boutons que le modèle
+def test_message_libre_memes_boutons_que_le_modele():
+    from routes.invitation_suivi import composants_invitation, message_libre_invitation
+
+    texte, boutons = message_libre_invitation("BADINI Awa", "https://exemple.test/suivre#x", "polleni", "id-1")
+    assert "BADINI Awa" in texte and "https://exemple.test/suivre#x" in texte and "{{" not in texte
+    assert [titre for _, titre in boutons] == ["Accepter", "Plus tard"]
+    modele = composants_invitation("BADINI Awa", "https://exemple.test/suivre#x", "polleni", "id-1")
+    assert [b for b, _ in boutons] == [c["parameters"][0]["payload"] for c in modele[1:]]
+    assert len(texte) <= 1024      # limite WhatsApp d'un message à boutons

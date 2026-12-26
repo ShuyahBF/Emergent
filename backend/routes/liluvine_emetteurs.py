@@ -14,6 +14,7 @@ copiée dans la variable d'environnement LILUVINE_WA_HMAC de la plateforme.
 """
 from __future__ import annotations
 
+import asyncio
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -129,6 +130,20 @@ async def statut_modele_meta(reg: dict, nom: str) -> Optional[str]:
                                headers={"Authorization": f"Bearer {reg['wa_access_token']}"})
         donnees = (r.json() or {}).get("data") or [] if r.status_code < 300 else []
         return donnees[0].get("status") if donnees else "INTROUVABLE"
+    except (httpx.HTTPError, ValueError):
+        return None
+
+
+async def categorie_modele_meta(reg: dict, nom: str) -> Optional[str]:
+    """Lot 628 : classement du modèle chez Meta (UTILITY, MARKETING…). Meta peut reclasser un modèle soumis en
+    « utilitaire » ; un modèle « Marketing » est parfois refusé à la remise. None si Meta ne répond pas."""
+    try:
+        async with httpx.AsyncClient(timeout=10) as http:
+            r = await http.get(f"https://graph.facebook.com/{WA_GRAPH_VERSION}/{reg['wa_business_account_id']}/message_templates",
+                               params={"name": nom, "fields": "name,category"},
+                               headers={"Authorization": f"Bearer {reg['wa_access_token']}"})
+        donnees = (r.json() or {}).get("data") or [] if r.status_code < 300 else []
+        return donnees[0].get("category") if donnees else None
     except (httpx.HTTPError, ValueError):
         return None
 
@@ -379,9 +394,11 @@ def make_liluvine_emetteurs_router(*, db, get_current_admin) -> APIRouter:
                                                              "wa_access_token": 1, "wa_business_account_id": 1}) or {}
         nom = (reg.get("liluvine_modele_invitation") or "").strip()
         sortie = {"nom": nom, "langue": reg.get("liluvine_modele_invitation_langue") or "fr", "statut_meta": None,
-                  "corps": CORPS_INVITATION}
+                  "categorie_meta": None, "corps": CORPS_INVITATION}
         if nom and reg.get("wa_access_token") and reg.get("wa_business_account_id"):
-            sortie["statut_meta"] = await statut_modele_meta(reg, nom)
+            # Lot 628 : les deux lectures sont indépendantes, donc faites en parallèle
+            sortie["statut_meta"], sortie["categorie_meta"] = await asyncio.gather(
+                statut_modele_meta(reg, nom), categorie_modele_meta(reg, nom))
         return sortie
 
     @router.post("/liluvine-modele-invitation/creer")

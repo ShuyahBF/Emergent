@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "622", "date": "2026-12-26",
+        "titre": "🧾 ShuMaint : maintenances reportées au parc informatique",
+        "description": "Une machine rattachée à un client entre à son inventaire ; ses opérations forment une intervention par jour, prête à signer.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "621", "date": "2026-12-25",
         "titre": "🤖 ShuMaint : un processus expliqué par l'IA",
         "description": "Depuis la fiche d'un processus, la formule Entreprise demande à l'IA à quoi il sert, son risque et quoi faire.",

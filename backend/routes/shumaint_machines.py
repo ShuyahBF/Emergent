@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import logging
 import time
 import uuid
 from datetime import datetime, timezone
@@ -23,6 +24,7 @@ from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import shumaint_licences as SL
+import shumaint_parc as SP
 
 MACHINES_MAX = 5000              # au-delà, les nouvelles annonces sont refusées (protège la base)
 MESURES_PAR_MACHINE = 500        # les plus anciennes sont effacées
@@ -35,6 +37,7 @@ class Annonce(BaseModel):
     machine: str = Field(default="", max_length=80)
     systeme: str = Field(default="", max_length=120)
     version: str = Field(default="", max_length=20)
+    materiel: Optional[Dict[str, Any]] = None      # lot 622 : fabricant, modèle, n° de série, MAC, IP, portable
 
 
 class Mesure(Annonce):
@@ -133,6 +136,19 @@ def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Option
             raise HTTPException(status_code=429, detail="Trop d'envois : réessayez plus tard.")
         appels[ip] = recents + [time.time()]
 
+    verrous: Dict[str, asyncio.Lock] = {}
+
+    async def reporter(fiche: dict, operation: Optional[dict] = None) -> None:
+        """Lot 622 : parc du client. Un échec ici n'empêche jamais de garder la mesure."""
+        try:
+            async with verrous.setdefault(fiche["id"], asyncio.Lock()):      # deux envois ensemble : un seul équipement
+                if operation:
+                    await SP.reporter_operation(db, fiche, operation, maintenant())
+                numero = (await SP.equipement(db, fiche, maintenant()))["numero_inventaire"]
+            await machines.update_one({"id": fiche["id"]}, {"$set": {"inventaire": numero}})
+        except Exception:  # noqa: BLE001
+            logging.getLogger("shumaint").exception("Report au parc impossible")
+
     async def noter(d: Annonce) -> dict:
         """Enregistre ou rafraîchit l'annonce d'un poste et rend sa fiche."""
         if not SL.empreinte_valide(d.empreinte):
@@ -140,6 +156,9 @@ def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Option
         await index_prets()
         champs = {"machine": SL.nettoyer_texte(d.machine, 60), "systeme": SL.nettoyer_texte(d.systeme, 100),
                   "version": SL.nettoyer_texte(d.version, 20), "vu_le": maintenant().isoformat()}
+        materiel = SP.nettoyer_materiel(d.materiel)
+        if materiel:                                            # un ancien ShuMaint n'efface pas ce qui est connu
+            champs["materiel"] = materiel
         fiche = await machines.find_one({"empreinte": d.empreinte}, {"_id": 0})
         if fiche:
             await machines.update_one({"id": fiche["id"]}, {"$set": champs})
@@ -173,6 +192,8 @@ def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Option
         trop = await mesures.find({"machine_id": fiche["id"]}, {"_id": 0, "id": 1}).sort("le", -1).skip(MESURES_PAR_MACHINE).to_list(50)
         if trop:
             await mesures.delete_many({"id": {"$in": [m["id"] for m in trop]}})
+        if d.categorie == "operation":
+            await reporter(fiche, propre)
         return {"associe": True}
 
     @api.post("/shumaint/session", tags=["ShuMaint"])
@@ -231,7 +252,9 @@ def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Option
         if d.client_id and not await db.users.find_one({"id": d.client_id, "role": "client"}, {"_id": 0, "id": 1}):
             raise HTTPException(status_code=422, detail="Client inconnu")
         await machines.update_one({"id": ident}, {"$set": {"client_id": d.client_id, "rattache_le": maintenant().isoformat(),
-                                                           "rattache_par": user.get("email") or ""}})
+                                                           "rattache_par": user.get("email") or ""}, "$unset": {"inventaire": ""}})
+        if d.client_id:                                         # lot 622 : l'équipement entre tout de suite à l'inventaire
+            await reporter(await _machine(ident))
         return {"ok": True}
 
     @api.get("/admin/shumaint-machines/{ident}/mesures", tags=["ShuMaint"])

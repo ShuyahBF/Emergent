@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "625", "date": "2026-12-26",
+        "titre": "📄 ShuMaint : rapports des postes et plan du réseau",
+        "description": "Les rapports arrivent numérotés dans SAWALI ; infogérance autorisée par défaut ; plan du réseau éditable dans ShuMaint.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "624.1", "date": "2026-12-26",
         "titre": "⏱️ ShuMaint : analyse du démarrage plus précise",
         "description": "Les programmes sont datés depuis l'ouverture de session, ce qui évite à l'IA une mauvaise lecture.",

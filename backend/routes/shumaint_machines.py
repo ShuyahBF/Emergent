@@ -71,6 +71,18 @@ def signature_de_session_valide(texte: str, signature: str, module: str, exposan
         return False
 
 
+# Lot 625 — RAPPORTS produits par ShuMaint (infogérance du poste activée) : numérotés par le poste, gardés pour un client connu seulement.
+class Rapport(Annonce):
+    numero: str = Field(pattern=r"^R-[A-Z0-9\-]{8,120}$")
+    type: str = Field(max_length=40)
+    titre: str = Field(default="", max_length=120)
+    format: str = Field(pattern="^(html|pdf|csv)$")
+    contenu: str = Field(min_length=1, max_length=2_800_000)     # base64 : 2 Mo de rapport au plus
+
+
+RAPPORTS_PAR_MACHINE = 200
+
+
 class Rattachement(BaseModel):
     client_id: str = Field(default="", max_length=80)
 
@@ -174,7 +186,58 @@ def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Option
     async def annoncer(d: Annonce, request: Request):
         limiter(request)
         fiche = await noter(d)
-        return {"associe": bool(fiche.get("client_id"))}
+        _, nom = await client_de(fiche)
+        return {"associe": bool(fiche.get("client_id")), **({"client": nom} if nom else {})}
+
+    async def client_de(fiche: dict):
+        """(identifiant, nom) du client d'un poste : machine rattachée, sinon poste inscrit dans le parc d'une licence."""
+        if fiche.get("client_id"):
+            c = await db.users.find_one({"id": fiche["client_id"]}, {"_id": 0, "company": 1, "full_name": 1})
+            return fiche["client_id"], (c or {}).get("company") or (c or {}).get("full_name") or ""
+        poste = await db.shumaint_postes_distants.find_one({"empreinte": fiche["empreinte"]}, {"_id": 0, "licence_id": 1})
+        if poste:
+            lic = await db.shumaint_licences.find_one({"id": poste["licence_id"]}, {"_id": 0, "client": 1})
+            return "licence:" + poste["licence_id"], (lic or {}).get("client", "")
+        return "", ""
+
+    @api.post("/shumaint/rapport", tags=["ShuMaint"])
+    async def recevoir_rapport(d: Rapport, request: Request):
+        """Lot 625 — un rapport renvoyé sous le même numéro remplace le précédent. Poste sans client connu : rien n'est gardé."""
+        limiter(request)
+        fiche = await noter(d)
+        client_id, nom = await client_de(fiche)
+        if not client_id:
+            return {"associe": False}
+        try:
+            octets = len(base64.b64decode(d.contenu, validate=True))
+        except Exception:  # noqa: BLE001
+            raise HTTPException(status_code=422, detail="Rapport illisible")
+        heure = maintenant().isoformat()
+        materiel = fiche.get("materiel") or {}
+        await db.shumaint_rapports.update_one(
+            {"machine_id": fiche["id"], "numero": d.numero},
+            {"$set": {"client_id": client_id, "client": nom, "machine": fiche.get("machine", ""), "mac": materiel.get("mac", ""), "type": SL.nettoyer_texte(d.type, 40),
+                      "titre": SL.nettoyer_texte(d.titre, 120), "format": d.format, "contenu": d.contenu, "octets": octets, "recu_le": heure},
+             "$setOnInsert": {"id": uuid.uuid4().hex, "cree_le": heure}}, upsert=True)
+        trop = await db.shumaint_rapports.find({"machine_id": fiche["id"]}, {"_id": 0, "id": 1}).sort("cree_le", -1).skip(RAPPORTS_PAR_MACHINE).to_list(50)
+        if trop:
+            await db.shumaint_rapports.delete_many({"id": {"$in": [r["id"] for r in trop]}})
+        return {"associe": True}
+
+    @api.get("/admin/shumaint-rapports", tags=["ShuMaint"])
+    async def lire_rapports(user: dict = Depends(get_current_user)):
+        admin(user)
+        lignes = await db.shumaint_rapports.find({}, {"_id": 0, "contenu": 0}).sort("recu_le", -1).to_list(500)
+        return {"rapports": lignes}
+
+    @api.get("/admin/shumaint-rapports/{rapport_id}", tags=["ShuMaint"])
+    async def lire_rapport(rapport_id: str, user: dict = Depends(get_current_user)):
+        """Le contenu est remis en base64 pour TÉLÉCHARGEMENT : il vient d'un poste, SAWALI ne l'affiche jamais dans sa propre page."""
+        admin(user)
+        r = await db.shumaint_rapports.find_one({"id": rapport_id}, {"_id": 0})
+        if not r:
+            raise HTTPException(status_code=404, detail="Rapport introuvable")
+        return r
 
     @api.post("/shumaint/mesures", tags=["ShuMaint"])
     async def recevoir(d: Mesure, request: Request):

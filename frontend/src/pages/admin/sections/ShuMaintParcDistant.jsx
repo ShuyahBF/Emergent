@@ -50,7 +50,7 @@ export default function ShuMaintParcDistant({ licence, fermer }) {
           <div className="space-y-3 text-xs">
             <p className={`flex items-center gap-1.5 font-semibold ${vue.infogerance ? "text-emerald-700" : "text-orange-700"}`}>
               {vue.infogerance ? <ShieldCheck className="h-4 w-4" aria-hidden="true" /> : <ShieldOff className="h-4 w-4" aria-hidden="true" />}
-              {vue.infogerance ? "Infogérance autorisée par le client : SAWALI peut lancer des opérations." : "Infogérance non autorisée : consultation seulement (le client l'active dans ShuMaint, page « Parc Distant »)."}
+              {vue.infogerance ? "Infogérance autorisée par le client : SAWALI peut lancer des opérations." : "Infogérance retirée par le client : consultation seulement (il la rétablit dans ShuMaint, page « Parc Distant »)."}
             </p>
             <button type="button" onClick={() => charger(true)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5"><RefreshCw className="h-4 w-4" aria-hidden="true" /> Actualiser</button>
             {lignes.length === 0 ? <p className="text-slate-500">Aucun poste enregistré par le client.</p> : (

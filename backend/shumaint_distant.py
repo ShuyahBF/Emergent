@@ -69,6 +69,29 @@ def texte_ordre(*, ordre: str, poste: str, empreinte: str, action: str, emis: da
     return f"ordre={ordre}\nposte={poste}\nempreinte={empreinte}\naction={action}\nexpire={expire.strftime('%Y-%m-%dT%H:%M:%SZ')}\n"
 
 
+TYPES_NOEUD = ("internet", "box", "switch", "wifi", "serveur", "poste", "portable", "imprimante", "autre")
+
+
+def nettoyer_plan(brut: Any) -> Dict[str, Any]:
+    """Plan du réseau : 200 éléments et 400 liaisons au plus, positions bornées, liaisons entre éléments existants seulement."""
+    brut = brut if isinstance(brut, dict) else {}
+    noeuds, ids = [], set()
+    for n in (brut.get("noeuds") if isinstance(brut.get("noeuds"), list) else [])[:200]:
+        if not isinstance(n, dict):
+            continue
+        i = SL.nettoyer_texte(n.get("id"), 20)
+        if not i or i in ids or n.get("type") not in TYPES_NOEUD:
+            continue
+        ids.add(i)
+        pos = lambda v: int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 3000 else 0
+        noeuds.append({"id": i, "type": n["type"], "nom": SL.nettoyer_texte(n.get("nom"), 40), "x": pos(n.get("x")), "y": pos(n.get("y"))})
+    liens = []
+    for l in (brut.get("liens") if isinstance(brut.get("liens"), list) else [])[:400]:
+        if isinstance(l, list) and len(l) == 2 and l[0] != l[1] and all(isinstance(x, str) and x in ids for x in l):
+            liens.append([l[0], l[1]])
+    return {"noeuds": noeuds, "liens": liens}
+
+
 def nettoyer_tableau(brut: Any) -> Dict[str, Any]:
     """Tableau de bord remonté par un poste : textes courts, listes bornées ; rien d'autre n'est gardé."""
     brut = brut if isinstance(brut, dict) else {}

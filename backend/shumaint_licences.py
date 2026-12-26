@@ -203,7 +203,7 @@ def fiche_publique(licence: Dict[str, Any], aujourdhui: date) -> Dict[str, Any]:
     return {
         "id": licence.get("id"), "client": licence.get("client", ""), "telephone": licence.get("telephone", ""),
         "formule": licence.get("formule"), "mode": licence.get("mode"), "postes_max": licence.get("postes_max", 1),
-        "parc": licence.get("parc", ""), "machines_max": licence.get("machines_max", 0), "infogerance": bool(licence.get("infogerance")),
+        "parc": licence.get("parc", ""), "machines_max": licence.get("machines_max", 0), "infogerance": bool(licence.get("infogerance", True)),
         "echeance": licence.get("echeance"), "statut": licence.get("statut"), "etat": etat_licence(licence, aujourdhui),
         "code_masque": licence.get("code_masque", ""), "envoi": licence.get("envoi", ""), "note": licence.get("note", ""),
         "cree_le": licence.get("cree_le"), "cree_par": licence.get("cree_par"),

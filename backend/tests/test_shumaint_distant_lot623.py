@@ -63,7 +63,8 @@ def test_poste_ordre_signe_resultat_et_infogerance(monde):
     assert r["postes"][0]["site"] == "Bobo" and cle not in str(r["postes"])
     assert c.post("/api/shumaint/console/poste", json={**preuve, "operation": "ajouter", "nom": "Caisse"}).status_code == 409   # limite
 
-    # Le client n'a rien autorisé : SAWALI ne peut pas agir
+    # Depuis le lot 625 l'infogérance est autorisée par défaut ; le client la retire : SAWALI ne peut plus agir
+    c.post("/api/shumaint/console/infogerance", json={**preuve, "autoriser": False})
     assert c.post(f"/api/admin/shumaint-distant/{licence}/ordre", json={"poste_id": poste, "action": "sante"}).status_code == 403
     assert c.post("/api/shumaint/console/ordre", json={**preuve, "poste_id": poste, "action": "image"}).status_code == 403     # Pro
     assert c.post("/api/shumaint/console/ordre", json={**preuve, "poste_id": poste, "action": "optimiser"}).status_code == 200

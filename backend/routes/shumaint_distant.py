@@ -25,6 +25,7 @@ class Signal(BaseModel):
     machine: str = Field(default="", max_length=80)
     version: str = Field(default="", max_length=20)
     tableau: Optional[dict] = None
+    infogerance: bool = True        # lot 625 : réglage du poste (Paramètres de ShuMaint) ; faux = aucun ordre de SAWALI
 
 
 class Resultat(BaseModel):
@@ -47,6 +48,7 @@ class Console(BaseModel):
     nom: str = Field(default="", max_length=60)
     site: str = Field(default="", max_length=60)
     autoriser: bool = False
+    plan: Optional[dict] = None     # lot 625 : plan du réseau
 
 
 class OrdreSawali(BaseModel):
@@ -126,7 +128,7 @@ def setup_shumaint_distant_routes(*, db, api, get_current_user, horloge: Optiona
     async def vue(licence: dict) -> dict:
         postes = [SD.poste_public(p) async for p in db.shumaint_postes_distants.find({"licence_id": licence["id"]}, {"_id": 0}).sort("nom", 1)]
         return {"client": licence.get("client", ""), "parc": licence.get("parc"), "formule": licence.get("formule"),
-                "machines_max": int(licence.get("machines_max") or 0), "infogerance": bool(licence.get("infogerance")), "postes": postes,
+                "machines_max": int(licence.get("machines_max") or 0), "infogerance": bool(licence.get("infogerance", True)), "postes": postes,
                 "actions": [{"code": c, "libelle": l} for c, (l, _) in SD.ACTIONS.items() if SD.action_permise(c, licence.get("formule"))]}
 
     async def poste_de(licence: dict, poste_id: str) -> dict:
@@ -165,6 +167,8 @@ def setup_shumaint_distant_routes(*, db, api, get_current_user, horloge: Optiona
         cle = await cle_signature()
         sortie = []
         for o in await db.shumaint_ordres.find({"poste_id": poste["id"], "statut": "attente", "expire_le": {"$gt": instant.isoformat()}}, {"_id": 0}).sort("cree_le", 1).to_list(SD.ORDRES_EN_ATTENTE_MAX):
+            if not d.infogerance and str(o.get("par", "")).startswith("SAWALI"):
+                continue
             texte = SD.texte_ordre(ordre=o["id"], poste=poste["id"], empreinte=d.empreinte, action=o["action"], emis=datetime.fromisoformat(o["cree_le"]))
             sortie.append({"texte": texte, "signature": SL.signer(texte, cle)})
             await db.shumaint_ordres.update_one({"id": o["id"]}, {"$set": {"statut": "remis"}})     # un ordre n'est remis qu'une fois
@@ -238,6 +242,16 @@ def setup_shumaint_distant_routes(*, db, api, get_current_user, horloge: Optiona
             await db.shumaint_ordres.update_many({"licence_id": licence["id"], "statut": "attente", "par": {"$regex": "^SAWALI"}}, {"$set": {"statut": "annule"}})
         return await vue({**licence, "infogerance": d.autoriser})
 
+    @api.post("/shumaint/console/plan", tags=["ShuMaint"])
+    async def console_plan(d: Console):
+        """Lot 625 — plan du réseau du client : lu, ou enregistré (borné et nettoyé) quand `plan` est fourni."""
+        licence = await licence_console(d)
+        if d.operation == "enregistrer":
+            plan = SD.nettoyer_plan(d.plan)
+            await db.shumaint_licences.update_one({"id": licence["id"]}, {"$set": {"plan_reseau": plan, "plan_le": maintenant().isoformat()}})
+            return {"plan": plan}
+        return {"plan": licence.get("plan_reseau") or {"noeuds": [], "liens": []}}
+
     # ============================================================ SAWALI (administrateur)
     async def licence_admin(licence_id: str, user: dict) -> dict:
         if user.get("role") not in ("admin", "super_admin"):
@@ -262,6 +276,6 @@ def setup_shumaint_distant_routes(*, db, api, get_current_user, horloge: Optiona
         refus = SD.parc_actif(licence, maintenant().date())
         if refus:
             raise HTTPException(status_code=403, detail=refus)
-        if not licence.get("infogerance"):
+        if not licence.get("infogerance", True):
             raise HTTPException(status_code=403, detail="Le client n'a pas autorisé l'infogérance par SAWALI.")
         return await creer_ordre(licence, d.poste_id, d.action, "SAWALI " + str(user.get("email") or user.get("id") or ""))

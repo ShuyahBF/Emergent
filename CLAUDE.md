@@ -571,3 +571,10 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   une clé différente de la première est signalée), collection `shumaint_sessions` (200 par machine). Écran : fenêtre des mesures → « Journaux Des Sessions ». La signature prouve que le texte vient de la clé du poste, pas qu'un administrateur du poste n'a rien retouché avant l'envoi.
 
 - Lot 621 (25/12/2026) : `POST /api/shumaint/analyse-processus` (mêmes contrôles que le sondage réseau : preuve signée, Entreprise ; contrôle commun `licence_entreprise`) : l'IA explique UN processus (`SL.texte_processus` : champs fixes, nom d'utilisateur retiré du chemin, jamais d'adresse IP), 30 par heure et par licence, rien n'est gardé.
+
+## Reproduire un module d'une autre plateforme : TOUT reprendre (règle du propriétaire, 26/12/2026)
+- Quand on reproduit un module ou des fonctionnalités d'une autre plateforme, TOUS les éléments qui existent dans la source sont reproduits et adaptés
+  (écrans, boutons, filtres, pictogrammes, barres, réglages, états, messages, droits). « Sinon on a perdu du temps pour rien. »
+- L'interface peut changer selon la charge graphique de la destination ; les éléments et les fonctionnalités, eux, doivent tous y être.
+- Méthode : lire le code de la source AVANT d'écrire, dresser la liste de ses éléments, la cocher un à un dans la cible, et donner cette liste
+  dans le compte rendu. Un élément impossible à reprendre est signalé au propriétaire avant la livraison, jamais retiré en silence.

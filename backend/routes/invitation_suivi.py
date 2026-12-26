@@ -45,6 +45,15 @@ def lire_invitation(invitation: dict) -> tuple:
     return nom, lien
 
 
+def message_libre_invitation(nom: str, lien: str, emetteur: str, id_externe: str) -> tuple:
+    """Lot 628 : (texte, [(identifiant, titre)]) pour un message libre à boutons, utilisable quand la fenêtre de 24 h est
+    ouverte. Aucun modèle, donc pas de refus « Marketing » de Meta. Les identifiants sont ceux des boutons du modèle."""
+    texte = CORPS_INVITATION.replace("{{1}}", nom).replace("{{2}}", lien)
+    boutons = [(f"{PREFIXE}{choix}:{emetteur}:{id_externe}", titre)
+               for choix, titre in zip(CHOIX, (BOUTON_ACCEPTER, BOUTON_PLUS_TARD))]
+    return texte, boutons
+
+
 def composants_invitation(nom: str, lien: str, emetteur: str, id_externe: str) -> list:
     """Variables du corps et « payload » de chaque bouton (il revient tel quel quand la personne touche le bouton)."""
     boutons = [{"type": "button", "sub_type": "quick_reply", "index": str(i),

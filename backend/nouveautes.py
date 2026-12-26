@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "628", "date": "2026-12-26",
+        "titre": "💬 Invitation WhatsApp : message libre quand c'est possible",
+        "description": "Fenêtre de 24 h ouverte : boutons envoyés sans modèle. Le classement Meta du modèle est affiché.",
+        "rubrique": "Transmission WA Universelle Liluvine (webhook entrant)",
+    },
+    {
         "lot": "627", "date": "2026-12-26",
         "titre": "✅ Invitation WhatsApp à 2 boutons : Accepter / Plus tard",
         "description": "Pollen-i invite le parent d'un apprenant par un modèle à boutons. Créez-le puis attendez l'approbation de Meta.",

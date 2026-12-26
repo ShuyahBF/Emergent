@@ -80,6 +80,10 @@ PLACEMENT_CARROUSEL = "carrousel_wa"
 # Elles ne sont JAMAIS servies par la rotation des bannières du site SAWALI (placements public / portal / both).
 PLACEMENT_PAIEMENT_MOBILE = "paiementmobile"
 
+# Lot 626 — emplacement « Pollen-i » (application Android de révisions) : bannières de sa page d'accueil. Mêmes règles que
+# « Paiement Mobile ». Public souvent MINEUR : la régie n'y place que des annonces adaptées.
+PLACEMENT_POLLENI = "polleni"
+
 # Lot 111 — diffusion vers le panneau « temps réel » de la régie, utilisable hors de ce module
 # (clics et envois des carrousels sponsorisés, routes/carrousel_regie.py). Renseignée au branchement des routes.
 _DIFFUSEUR = None
@@ -399,7 +403,7 @@ class AdBannerPayload(BaseModel):
     media_kind: str = Field("image", pattern="^(image|video)$")
     target_url: str = Field("", max_length=600)
     # Lot 111 — « carrousel_wa » : campagne de régie qui pilote un carrousel WhatsApp sponsorisé
-    placement: str = Field("both", pattern="^(public|portal|both|public_modal|carrousel_wa|paiementmobile)$")
+    placement: str = Field("both", pattern="^(public|portal|both|public_modal|carrousel_wa|paiementmobile|polleni)$")
     animated: bool = False
     active: bool = True
     budget_amount: float = Field(0, ge=0)
@@ -639,7 +643,7 @@ def setup_ad_banners_routes(app, db, get_current_user, wa_send_text=None):
     # Même filtre que la rotation (actives, commencées, non expirées, budget restant) ; la plateforme relaie
     # elle-même les impressions et les clics vers les routes /impression et /click ci-dessous (comptés et facturés).
     @api.get("/public/ad-banners/liste", tags=["Public — Ad Banners"])
-    async def public_liste_banners(placement: str = Query(PLACEMENT_PAIEMENT_MOBILE, pattern="^paiementmobile$"),
+    async def public_liste_banners(placement: str = Query(PLACEMENT_PAIEMENT_MOBILE, pattern="^(paiementmobile|polleni)$"),
                                    limite: int = Query(8, ge=1, le=20)):
         candidats = await db.ad_banners.find({"active": True, "placement": placement}, {"_id": 0}).to_list(200)
         pretes = [b for b in candidats if not _is_expired(b) and not _budget_exhausted(b) and _is_started(b)]

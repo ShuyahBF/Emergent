@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "626", "date": "2026-12-26",
+        "titre": "📣 Régie : emplacement « Pollen-i »",
+        "description": "Des bannières peuvent être placées sur la page d'accueil de l'application Pollen-i (élèves et étudiants).",
+        "rubrique": "📣 Annonceurs des plateformes — tarifs, devis et annonces des abonnés",
+    },
+    {
         "lot": "625", "date": "2026-12-26",
         "titre": "📄 ShuMaint : rapports des postes et plan du réseau",
         "description": "Les rapports arrivent numérotés dans SAWALI ; infogérance autorisée par défaut ; plan du réseau éditable dans ShuMaint.",

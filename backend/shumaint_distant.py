@@ -1,0 +1,99 @@
+# shumaint_distant.py — Lot 623 : parc distant de ShuMaint (formules « Réseau local » et « Multisites ») — logique PURE.
+#
+# Demande du propriétaire (26/12/2026) : l'administrateur d'un client suit et lance la maintenance de ses postes, sur place ou à
+# distance ; chaque poste a une clé propre au client (ajouter, modifier, supprimer, régénérer) ; SAWALI ne peut agir (infogérance)
+# qu'avec l'autorisation du client.
+#
+# En résumé (pour un développeur WinDev) : le poste vient CHERCHER ses ordres (rien n'entre chez le client). Un ordre est un code
+# pris dans une LISTE FERMÉE, signé par SAWALI, lié au poste et valable 24 h. Aucune action qui efface, formate ou clone n'existe ici.
+from __future__ import annotations
+
+import hashlib
+import hmac
+import secrets
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict
+
+import shumaint_licences as SL
+
+PARCS = ("", "reseau", "multisites")           # option d'une licence Pro ou Entreprise
+FORMULES_PARC = ("pro", "entreprise")
+MACHINES_MAX = 500
+VALIDITE_ORDRE_H = 24
+ORDRES_EN_ATTENTE_MAX = 10                     # par poste
+
+# LISTE FERMÉE des actions à distance : code → (libellé, formule minimale). ShuMaint porte la même liste et refuse tout autre code.
+ACTIONS = {
+    "sante": ("Contrôler la santé des disques", "pro"),
+    "analyse": ("Analyser la fragmentation", "pro"),
+    "optimiser": ("Optimiser (TRIM ou défragmentation)", "pro"),
+    "temporaires": ("Vider les fichiers temporaires", "pro"),
+    "fichiers_systeme": ("Vérifier les fichiers système", "entreprise"),
+    "image": ("Contrôler l'image de Windows", "entreprise"),
+    "disque": ("Vérifier le système de fichiers", "entreprise"),
+}
+
+
+def action_permise(action: str, formule: str) -> bool:
+    if action not in ACTIONS:
+        return False
+    return ACTIONS[action][1] == "pro" and formule in FORMULES_PARC or formule == "entreprise"
+
+
+def parc_actif(licence: Dict[str, Any], aujourdhui) -> str:
+    """Rend "" si la licence permet le parc distant, sinon la raison du refus (phrase à montrer)."""
+    if SL.etat_licence(licence, aujourdhui) != "active":
+        return "La licence n'est plus active."
+    if licence.get("formule") not in FORMULES_PARC or licence.get("parc") not in ("reseau", "multisites"):
+        return "Cette licence ne comprend pas la formule « Réseau local » ou « Multisites »."
+    return ""
+
+
+def generer_cle_poste() -> str:
+    """Clé d'un poste « XXXX-XXXX-XXXX-XXXX-XXXX » (≈ 99 bits), montrée une seule fois."""
+    brut = "".join(secrets.choice(SL.ALPHABET) for _ in range(20))
+    return "-".join(brut[i:i + 4] for i in range(0, 20, 4))
+
+
+def empreinte_cle_poste(cle: Any) -> str:
+    """Empreinte gardée en base ("" si la saisie n'a pas la forme d'une clé)."""
+    brut = "".join(c for c in str(cle or "").upper() if c.isalnum())
+    if len(brut) != 20 or any(c not in SL.ALPHABET for c in brut):
+        return ""
+    return hmac.new(hashlib.sha256(b"sawali-shumaint-poste::" + SL._secret()).digest(), brut.encode(), hashlib.sha256).hexdigest()
+
+
+def texte_ordre(*, ordre: str, poste: str, empreinte: str, action: str, emis: datetime) -> str:
+    """Texte EXACT signé par SAWALI et vérifié par ShuMaint avant d'exécuter."""
+    expire = emis.astimezone(timezone.utc) + timedelta(hours=VALIDITE_ORDRE_H)
+    return f"ordre={ordre}\nposte={poste}\nempreinte={empreinte}\naction={action}\nexpire={expire.strftime('%Y-%m-%dT%H:%M:%SZ')}\n"
+
+
+def nettoyer_tableau(brut: Any) -> Dict[str, Any]:
+    """Tableau de bord remonté par un poste : textes courts, listes bornées ; rien d'autre n'est gardé."""
+    brut = brut if isinstance(brut, dict) else {}
+
+    def lignes(cle: str, n: int):
+        v = brut.get(cle)
+        return [SL.nettoyer_texte(x, 200) for x in v[:n] if isinstance(x, str) and x.strip()] if isinstance(v, list) else []
+
+    reco = []
+    for r in (brut.get("recommandations") if isinstance(brut.get("recommandations"), list) else [])[:12]:
+        if isinstance(r, dict) and r.get("action") in ACTIONS:
+            reco.append({"action": r["action"], "raison": SL.nettoyer_texte(r.get("raison"), 160)})
+    return {"systeme": SL.nettoyer_texte(brut.get("systeme"), 120), "disques": lignes("disques", 20), "volumes": lignes("volumes", 30),
+            "alertes": lignes("alertes", 20), "recommandations": reco}
+
+
+def poste_public(p: Dict[str, Any]) -> Dict[str, Any]:
+    """Jamais l'empreinte de la clé ni celle du matériel."""
+    return {"id": p.get("id"), "nom": p.get("nom", ""), "site": p.get("site", ""), "machine": p.get("machine", ""), "version": p.get("version", ""),
+            "lie": bool(p.get("empreinte")), "vu_le": p.get("vu_le"), "tableau": p.get("tableau") or {}, "cree_le": p.get("cree_le")}
+
+
+def ordre_public(o: Dict[str, Any], maintenant: datetime) -> Dict[str, Any]:
+    statut = o.get("statut")
+    if statut in ("attente", "remis") and o.get("expire_le", "") < maintenant.astimezone(timezone.utc).isoformat():
+        statut = "expire"
+    return {"id": o.get("id"), "action": o.get("action"), "libelle": ACTIONS.get(o.get("action"), ("?", ""))[0], "statut": statut,
+            "resultat": o.get("resultat", ""), "cree_le": o.get("cree_le"), "fini_le": o.get("fini_le"), "par": o.get("par", "")}

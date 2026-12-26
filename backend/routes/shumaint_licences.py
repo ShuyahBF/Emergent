@@ -65,6 +65,8 @@ class NouvelleLicence(BaseModel):
     mode: str = Field(pattern="^(poste|cle)$")
     postes_max: int = Field(default=1, ge=1, le=SL.POSTES_MAX)
     duree: str = Field(default="an", pattern="^(mois|trimestre|semestre|an)$")
+    parc: str = Field(default="", pattern="^(|reseau|multisites)$")     # lot 623 : option Pro / Entreprise
+    machines_max: int = Field(default=0, ge=0, le=500)
     note: str = Field(default="", max_length=300)
 
 
@@ -76,6 +78,8 @@ class ModificationLicence(BaseModel):
     echeance: Optional[str] = Field(default=None, max_length=10)
     statut: Optional[str] = Field(default=None, pattern="^(active|revoquee)$")
     note: Optional[str] = Field(default=None, max_length=300)
+    parc: Optional[str] = Field(default=None, pattern="^(|reseau|multisites)$")
+    machines_max: Optional[int] = Field(default=None, ge=0, le=500)
 
 
 async def _envoyer_alerte_whatsapp(db, numero: str, texte: str) -> bool:
@@ -460,6 +464,13 @@ def setup_shumaint_licences_routes(*, db, api, get_current_user,
             ok = False
         await db.shumaint_licences.update_one({"id": licence_id}, {"$set": {"envoi": "envoye" if ok else "echec"}})
 
+    def verifier_parc(formule: str, parc: str, machines: int) -> None:
+        """Lot 623 : « Réseau local » et « Multisites » s'ajoutent à Pro ou Entreprise, avec un nombre maximal de machines."""
+        if parc and formule not in ("pro", "entreprise"):
+            raise HTTPException(status_code=422, detail="Réseau local et Multisites demandent la formule Pro ou Entreprise.")
+        if parc and machines < 1:
+            raise HTTPException(status_code=422, detail="Indiquez le nombre maximal de machines.")
+
     def numero_whatsapp(saisie: str) -> str:
         """Numéro en chiffres ; 8 chiffres = Burkina Faso (226 ajouté). Vide si la saisie n'est pas un numéro."""
         chiffres = "".join(c for c in str(saisie or "") if c.isdigit())
@@ -482,12 +493,13 @@ def setup_shumaint_licences_routes(*, db, api, get_current_user,
         """Crée la licence et rend le code d'activation UNE SEULE FOIS ; envoi au client par WhatsApp si un numéro est donné."""
         admin(user)
         await index_prets()
+        verifier_parc(d.formule, d.parc, d.machines_max)
         telephone = numero_whatsapp(d.telephone)
         if d.telephone.strip() and not telephone:
             raise HTTPException(status_code=422, detail="Numéro WhatsApp invalide (8 chiffres au Burkina Faso, ou numéro complet avec l'indicatif).")
         code = SL.generer_code()
         licence = {"id": "SML-" + secrets.token_hex(5).upper(), "client": SL.nettoyer_texte(d.client, 100), "telephone": telephone,
-                   "formule": d.formule, "mode": d.mode, "postes_max": d.postes_max, "echeance": SL.echeance_depuis(d.duree, maintenant().date()),
+                   "formule": d.formule, "mode": d.mode, "postes_max": d.postes_max, "parc": d.parc, "machines_max": d.machines_max if d.parc else 0, "echeance": SL.echeance_depuis(d.duree, maintenant().date()),
                    "statut": "active", "code_h": SL.empreinte_code(code), "code_masque": SL.code_masque(code), "activations": [],
                    "note": SL.nettoyer_texte(d.note, 300), "envoi": "en_cours" if telephone else "sans_numero",
                    "cree_le": maintenant().isoformat(), "cree_par": user.get("email") or user.get("name") or user.get("id")}
@@ -519,6 +531,11 @@ def setup_shumaint_licences_routes(*, db, api, get_current_user,
         if not licence:
             raise HTTPException(status_code=404, detail="Licence introuvable")
         champs = {}
+        parc = licence.get("parc", "") if d.parc is None else d.parc
+        machines = int(licence.get("machines_max") or 0) if d.machines_max is None else d.machines_max
+        verifier_parc(d.formule or licence.get("formule"), parc, machines)
+        if d.parc is not None or d.machines_max is not None:
+            champs["parc"], champs["machines_max"] = parc, machines if parc else 0
         if d.client is not None:
             champs["client"] = SL.nettoyer_texte(d.client, 100)
         if d.telephone is not None:

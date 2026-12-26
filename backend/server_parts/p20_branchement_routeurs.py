@@ -1385,6 +1385,9 @@ api.include_router(_make_coach_plateformes(db=db, outils=_routeur_formules.outil
 # Lot 237 — résumés de la presse demandés par les plateformes (collecte faite par la plateforme, résumé par l'IA de SAWALI)
 from routes.presse_plateformes import make_presse_plateformes as _make_presse_plateformes  # noqa: E402
 api.include_router(_make_presse_plateformes(db=db, outils=_routeur_formules.outils))
+# Lot 629 — lecture (OCR) des pages de cours de Pollen-i
+from routes.polleni_ocr import make_polleni_ocr as _make_polleni_ocr  # noqa: E402
+api.include_router(_make_polleni_ocr(db=db, outils=_routeur_formules.outils))
 # Lot 242 — cartes virtuelles des plateformes : décor dessiné par l'IA + message, réservé aux abonnés (l'envoi passe par Liluvine)
 from routes.cartes_plateformes import make_cartes_plateformes as _make_cartes_plateformes  # noqa: E402
 api.include_router(_make_cartes_plateformes(db=db, outils=_routeur_formules.outils, get_super_admin=_get_super_admin_audit))

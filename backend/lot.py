@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "628"
-LOT_LIBELLE = "Invitation WhatsApp : message libre quand la fenêtre de 24 h est ouverte"
+LOT = "629"
+LOT_LIBELLE = "Pollen-i : lecture des pages de cours par IA ; nom en gras dans l'invitation"

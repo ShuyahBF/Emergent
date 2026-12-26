@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "623", "date": "2026-12-26",
+        "titre": "🖧 ShuMaint : parc distant et infogérance",
+        "description": "Options Réseau local et Multisites : postes suivis et entretenus à distance ; SAWALI agit seulement si le client l'autorise.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "622", "date": "2026-12-26",
         "titre": "🧾 ShuMaint : maintenances reportées au parc informatique",
         "description": "Une machine rattachée à un client entre à son inventaire ; ses opérations forment une intervention par jour, prête à signer.",

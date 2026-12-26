@@ -1732,3 +1732,6 @@ _setup_shumaint_licences(db=db, api=api, get_current_user=get_current_user)
 # Lot 610 — machines ShuMaint rattachées à un client et leurs mesures de maintenance
 from routes.shumaint_machines import setup_shumaint_machines_routes as _setup_shumaint_machines  # noqa: E402
 _setup_shumaint_machines(db=db, api=api, get_current_user=get_current_user)
+# Lot 623 — parc distant de ShuMaint (Réseau local / Multisites, infogérance)
+from routes.shumaint_distant import setup_shumaint_distant_routes as _setup_shumaint_distant  # noqa: E402
+_setup_shumaint_distant(db=db, api=api, get_current_user=get_current_user)

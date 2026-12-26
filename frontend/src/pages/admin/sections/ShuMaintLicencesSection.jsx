@@ -7,13 +7,14 @@
 // Backend : /api/admin/shumaint-licences (routes/shumaint_licences.py), administrateur seul.
 // ============================================================================
 import React, { useCallback, useEffect, useState } from "react";
-import { Ban, Check, Copy, KeyRound, Monitor, Pencil, Plus, RefreshCw, RotateCcw, Trash2, Usb, X } from "lucide-react";
+import { Ban, Check, Copy, KeyRound, Monitor, Network, Pencil, Plus, RefreshCw, RotateCcw, Trash2, Usb, X } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import { useTri } from "@/lib/tri";
 import ThTri from "@/components/ThTri";
 import { EXEMPLE_NOM } from "@/lib/exemplesIdentite";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import ShuMaintParcDistant from "@/pages/admin/sections/ShuMaintParcDistant";   // lot 623 — parc distant et infogérance
 import ShuMaintTarifsSection from "@/pages/admin/sections/ShuMaintTarifsSection";   // lot 591 — tarifs des formules et des mises à niveau
 import ShuMaintPostesSection from "@/pages/admin/sections/ShuMaintPostesSection";   // lot 590 — suivi des postes (formule Entreprise)
 import ShuMaintMachinesSection from "@/pages/admin/sections/ShuMaintMachinesSection";   // lot 610 — machines rattachées à un client et leurs mesures
@@ -27,7 +28,8 @@ const ENVOIS = { envoye: "✓ envoyé par WhatsApp", echec: "⚠ non remis : à 
 const dateFr = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString("fr-FR") : "—");
 const dateHeure = (iso) => (iso ? new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "—");
 const detail = (e, defaut) => { const d = e?.response?.data?.detail; return typeof d === "string" ? d : d?.message || defaut; };
-const VIDE = { client: "", telephone: "", formule: "pro", mode: "poste", postes_max: 1, duree: "an", note: "" };
+const VIDE = { client: "", telephone: "", formule: "pro", mode: "poste", postes_max: 1, duree: "an", note: "", parc: "", machines_max: 10 };
+const PARCS = { "": "Aucun (poste seul)", reseau: "Réseau local", multisites: "Multisites" };
 
 /** Bouton rond à pictogramme (règle : pictogramme + info-bulle + libellé d'accessibilité, zone de 36 px dans une ligne de tableau). */
 function Picto({ icone: Icone, titre, onClick, couleur, testid }) {
@@ -79,16 +81,19 @@ export default function ShuMaintLicencesSection() {
   const modifie = JSON.stringify(saisie) !== JSON.stringify(origine);
   const ouvrir = (type, licence) => {
     const depart = licence ? { client: licence.client, telephone: licence.telephone || "", formule: licence.formule, mode: licence.mode,
-                               postes_max: licence.postes_max, echeance: licence.echeance, note: licence.note || "" } : VIDE;
+                               postes_max: licence.postes_max, echeance: licence.echeance, note: licence.note || "", parc: licence.parc || "", machines_max: licence.machines_max || 10 } : VIDE;
     setSaisie(depart); setOrigine(depart); setFenetre({ type, licence });
   };
+
+  // Lot 623 : le parc distant n'existe qu'avec Pro ou Entreprise
+  const parcSaisi = () => { const parc = saisie.formule === "basic" ? "" : saisie.parc; return { parc, machines_max: parc ? Number(saisie.machines_max) || 1 : 0 }; };
 
   // Création : le code revient UNE fois, on l'affiche dans sa propre fenêtre
   const creer = async () => {
     setEnCours(true);
     const t = toast.loading("Création de la licence en cours…");
     try {
-      const r = await apiClient.post("/admin/shumaint-licences", { ...saisie, postes_max: Number(saisie.postes_max) || 1 });
+      const r = await apiClient.post("/admin/shumaint-licences", { ...saisie, postes_max: Number(saisie.postes_max) || 1, ...parcSaisi() });
       toast.success("Licence créée", { id: t });
       setFenetre({ type: "code", code: r.data.code, licence: r.data.licence });
       charger();
@@ -100,7 +105,7 @@ export default function ShuMaintLicencesSection() {
     const t = toast.loading("Enregistrement en cours…");
     try {
       await apiClient.put(`/admin/shumaint-licences/${fenetre.licence.id}`, {
-        client: saisie.client, telephone: saisie.telephone, formule: saisie.formule, postes_max: Number(saisie.postes_max) || 1, echeance: saisie.echeance, note: saisie.note });
+        client: saisie.client, telephone: saisie.telephone, formule: saisie.formule, postes_max: Number(saisie.postes_max) || 1, echeance: saisie.echeance, note: saisie.note, ...parcSaisi() });
       toast.success("Licence enregistrée", { id: t });
       setFenetre(null); charger();
     } catch (e) { toast.error(detail(e, "Enregistrement impossible"), { id: t }); } finally { setEnCours(false); }
@@ -186,7 +191,7 @@ export default function ShuMaintLicencesSection() {
               {lignes.map((l) => (
                 <tr key={l.id} className="border-t border-slate-100">
                   <td className="p-2 font-semibold text-[#0E1F3D]">{l.client}<span className="block text-[11px] font-normal text-slate-500">{l.id}{l.telephone ? ` · ${l.telephone}` : ""}</span></td>
-                  <td className="p-2 font-semibold text-[#1E90FF]">{FORMULES[l.formule]}</td>
+                  <td className="p-2 font-semibold text-[#1E90FF]">{FORMULES[l.formule]}{l.parc ? <span className="block text-[11px] text-violet-700">{PARCS[l.parc]} · {l.machines_max} machines</span> : null}</td>
                   <td className="p-2"><span className="inline-flex items-center gap-1">{l.mode === "cle" ? <Usb className="h-3.5 w-3.5" aria-hidden="true" /> : <Monitor className="h-3.5 w-3.5" aria-hidden="true" />}{MODES[l.mode]}</span></td>
                   <td className="p-2 text-right tabular-nums">{l.activations.length}</td>
                   <td className="p-2 text-right tabular-nums">{l.postes_max}</td>
@@ -197,6 +202,7 @@ export default function ShuMaintLicencesSection() {
                     <div className="flex gap-1">
                       <Picto icone={Pencil} titre="Modifier la licence" couleur="bg-sky-50 text-sky-700 hover:bg-sky-100" onClick={() => ouvrir("modifier", l)} testid={`shumaint-modifier-${l.id}`} />
                       <Picto icone={l.mode === "cle" ? Usb : Monitor} titre="Postes ou clés USB activés" couleur="bg-violet-50 text-violet-700 hover:bg-violet-100" onClick={() => setFenetre({ type: "postes", licence: l })} />
+                      {l.parc ? <Picto icone={Network} titre="Parc distant et infogérance" couleur="bg-indigo-50 text-indigo-700 hover:bg-indigo-100" onClick={() => setFenetre({ type: "parc", licence: l })} testid={`shumaint-parc-${l.id}`} /> : null}
                       <Picto icone={KeyRound} titre="Nouveau code d'activation" couleur="bg-amber-50 text-amber-700 hover:bg-amber-100" onClick={() => nouveauCode(l)} />
                       {l.statut === "active"
                         ? <Picto icone={Ban} titre="Désactiver la licence" couleur="bg-red-50 text-red-700 hover:bg-red-100" onClick={() => changerEtat(l, "revoquee")} />
@@ -247,6 +253,14 @@ export default function ShuMaintLicencesSection() {
                 <Champ libelle="Échéance" obligatoire aide="Dernier jour de validité."><input type="date" value={saisie.echeance || ""} onChange={maj("echeance")} className={champ} /></Champ>
               )}
             </div>
+            {saisie.formule !== "basic" && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Champ libelle="Parc distant" aide="Suivi et maintenance des postes depuis ShuMaint.">
+                  <select value={saisie.parc} onChange={maj("parc")} className={champ} data-testid="shumaint-parc">{Object.entries(PARCS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                </Champ>
+                {saisie.parc && <Champ libelle="Nombre maximal de machines" obligatoire><input type="number" min={1} max={500} value={saisie.machines_max} onChange={maj("machines_max")} className={`${champ} text-right tabular-nums`} /></Champ>}
+              </div>
+            )}
             <Champ libelle="Note interne"><input value={saisie.note} onChange={maj("note")} maxLength={300} className={champ} /></Champ>
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-end gap-2 boutons-distincts">
@@ -300,6 +314,7 @@ export default function ShuMaintLicencesSection() {
           <div className="flex justify-end"><button type="button" onClick={() => setFenetre(null)} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"><X className="h-4 w-4" aria-hidden="true" /> Fermer</button></div>
         </DialogContent>
       </Dialog>
+      {fenetre?.type === "parc" && <ShuMaintParcDistant licence={fenetre.licence} fermer={() => setFenetre(null)} />}
       {/* Lot 590 — suivi des postes : santé des disques, place libre, dernière sauvegarde */}
       <ShuMaintTarifsSection />
       <ShuMaintPostesSection />

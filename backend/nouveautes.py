@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "630", "date": "2026-12-26",
+        "titre": "📅 ShuMaint : l'IA connaît la date des éléments lents",
+        "description": "Elle n'accuse plus un programme vu seulement dans de vieux relevés du démarrage.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "629", "date": "2026-12-26",
         "titre": "🔍 Pollen-i : lecture des pages de cours par l'IA",
         "description": "Les photos de cours sont transcrites en texte. Nom de l'apprenant en gras dans l'invitation au parent.",

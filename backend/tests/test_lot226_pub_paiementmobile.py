@@ -70,3 +70,11 @@ def test_impression_et_clic_sont_comptes_et_factures(client):
 
 def test_emplacement_inconnu_refuse_par_la_liste(client):
     assert client.get("/api/public/ad-banners/liste?placement=autre").status_code == 422
+
+
+def test_emplacement_polleni_separe(client):
+    """Lot 626 — Pollen-i a son propre emplacement : chaque plateforme ne voit que ses annonces."""
+    client.portal.call(client.db.ad_banners.insert_many, [_banniere("eleves", placement="polleni"), _banniere("payer")])
+    assert [b["id"] for b in client.get("/api/public/ad-banners/liste?placement=polleni").json()["banners"]] == ["eleves"]
+    assert [b["id"] for b in client.get("/api/public/ad-banners/liste").json()["banners"]] == ["payer"]
+    assert client.get("/api/public/ad-banners/liste?placement=public").status_code == 422

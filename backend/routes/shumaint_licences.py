@@ -166,6 +166,16 @@ async def _expliquer_par_ia(texte: str) -> str:
     return str(await chat.send_message(UserMessage(text=texte)))
 
 
+async def _analyser_demarrage_par_ia(texte: str) -> str:
+    """Lot 624 — appel de l'IA pour le temps de démarrage."""
+    from ia_client import LlmChat, UserMessage, cle_ia
+    if not cle_ia("anthropic"):
+        raise RuntimeError("cle_absente")
+    chat = LlmChat(api_key="", session_id=f"shumaint-demarrage-{uuid.uuid4().hex[:8]}", system_message=SL.PROMPT_DEMARRAGE)
+    chat = chat.with_model("anthropic", os.environ.get("SHUMAINT_IA_MODELE") or "claude-sonnet-5").with_params(max_tokens=900)
+    return str(await chat.send_message(UserMessage(text=texte)))
+
+
 class TarifsShuMaint(BaseModel):
     """Lot 591 — tarifs saisis dans l'écran ; le contenu est nettoyé par `SL.nettoyer_tarifs` (rien n'est cru tel quel)."""
     tarifs: Dict[str, Any]
@@ -176,9 +186,11 @@ def setup_shumaint_licences_routes(*, db, api, get_current_user,
                                    envoyer_alerte: Optional[Callable] = None,
                                    interpreter_reseau: Optional[Callable] = None,
                                    expliquer_processus: Optional[Callable] = None,
+                                   analyser_demarrage: Optional[Callable] = None,
                                    horloge: Optional[Callable[[], datetime]] = None) -> None:
     """Branche les routes. `envoyer_code` et `horloge` ne servent qu'aux tests (faux envoi WhatsApp, date choisie)."""
     maintenant = horloge or (lambda: datetime.now(timezone.utc))
+    interpreter_demarrage = analyser_demarrage or _analyser_demarrage_par_ia
     envoyer = envoyer_code or (lambda numero, code, formule: _envoyer_code_whatsapp(db, numero, code, formule))
     alerter = envoyer_alerte or (lambda numero, texte: _envoyer_alerte_whatsapp(db, numero, texte))
     echecs: Dict[str, List[float]] = {}          # codes faux par adresse IP (mémoire du serveur)
@@ -354,7 +366,7 @@ def setup_shumaint_licences_routes(*, db, api, get_current_user,
     interpreter = interpreter_reseau or _interpreter_par_ia
     analyses: Dict[str, List[float]] = {}       # heures des analyses par licence (mémoire du serveur) : plafond par heure
 
-    async def licence_entreprise(d: AnalyseReseau, refus: str) -> dict:
+    async def licence_entreprise(d: AnalyseReseau, refus: str, formules: tuple = ("entreprise",)) -> dict:
         """Contrôles communs aux appels à l'IA : preuve signée par nous, bon poste, licence active, formule Entreprise."""
         champs = SL.lire_preuve(d.preuve)
         if not champs or not SL.signature_valide(d.preuve, d.signature, await cle()):
@@ -367,9 +379,32 @@ def setup_shumaint_licences_routes(*, db, api, get_current_user,
             raise HTTPException(status_code=409, detail={"code": "liberee", "message": "Ce poste n'est plus rattaché à la licence."})
         if SL.etat_licence(licence, maintenant().date()) != "active":
             raise HTTPException(status_code=409, detail={"code": "inactive", "message": "Cette licence n'est plus active."})
-        if licence.get("formule") != "entreprise":
+        if licence.get("formule") not in formules:
             raise HTTPException(status_code=403, detail=refus)
         return licence
+
+    demarrages: Dict[str, List[float]] = {}
+
+    @api.post("/shumaint/analyse-demarrage", tags=["ShuMaint"])
+    async def analyse_demarrage(d: AnalyseReseau):
+        """Lot 624 — temps de démarrage de Windows : avis de l'IA, formules Pro et Entreprise ; rien n'est gardé en base."""
+        licence = await licence_entreprise(d, "L'analyse du démarrage par l'IA fait partie des formules Pro et Entreprise.", SL.FORMULES_DEMARRAGE)
+        texte = SL.texte_demarrage(d.mesures)
+        if not texte:
+            raise HTTPException(status_code=422, detail="Aucune mesure de démarrage exploitable.")
+        limite = time.time() - 3600
+        faites = [t for t in demarrages.get(licence["id"], []) if t > limite]
+        if len(faites) >= SL.ANALYSES_PAR_HEURE:
+            raise HTTPException(status_code=429, detail="Trop d'analyses demandées pour cette licence : réessayez dans une heure.")
+        demarrages[licence["id"]] = faites + [time.time()]
+        try:
+            reponse = await asyncio.wait_for(interpreter_demarrage(texte), timeout=70)
+        except asyncio.TimeoutError:
+            raise HTTPException(status_code=504, detail="L'analyse a pris trop de temps : réessayez.")
+        except Exception as exc:  # noqa: BLE001 — clé absente ou IA en panne : le rapport local reste complet
+            logger.warning("[shumaint] analyse du démarrage : %s", type(exc).__name__)
+            raise HTTPException(status_code=503, detail="L'analyse par l'IA est indisponible pour le moment. Le rapport reste valable.")
+        return {"interpretation": str(reponse or "").strip()[:4000]}
 
     @api.post("/shumaint/analyse-reseau", tags=["ShuMaint"])
     async def analyse_reseau(d: AnalyseReseau):

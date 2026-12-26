@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "624", "date": "2026-12-26",
+        "titre": "⏱️ ShuMaint : démarrage de Windows analysé par l'IA",
+        "description": "Formules Pro et Entreprise : l'IA dit ce qui ralentit le démarrage d'un poste et quoi faire.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "623", "date": "2026-12-26",
         "titre": "🖧 ShuMaint : parc distant et infogérance",
         "description": "Options Réseau local et Multisites : postes suivis et entretenus à distance ; SAWALI agit seulement si le client l'autorise.",

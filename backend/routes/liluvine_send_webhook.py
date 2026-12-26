@@ -82,6 +82,8 @@ class LiluvineSendPayload(BaseModel):
     # Lot 250 : identifiant WhatsApp (wamid) du message auquel on RÉPOND (citation « Répondre »). Pris en compte seulement
     # pour un texte libre (fenêtre de 24 h ouverte) ; ignoré pour un modèle, un média ou un code de connexion.
     reply_to: Optional[str] = None
+    # Lot 627 : invitation à un suivi {nom, lien} : modèle à 2 boutons « Accepter » / « Plus tard »
+    invitation: Optional[dict] = None
 
 
 def texte_variable(texte: str) -> str:
@@ -221,7 +223,8 @@ def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_templa
              "liluvine_transmission_modele": 1, "liluvine_transmission_langue": 1,
              "liluvine_transmission_modele_media": 1,
              "liluvine_transmission_modele_ligne": 1, "liluvine_transmission_modele_ligne_langue": 1,
-             "liluvine_modele_otp": 1, "liluvine_modele_otp_langue": 1},
+             "liluvine_modele_otp": 1, "liluvine_modele_otp_langue": 1,
+             "liluvine_modele_invitation": 1, "liluvine_modele_invitation_langue": 1},
         ) or {}
 
         # 1) Qui envoie ? Émetteur déclaré (clé propre) ou ancien mode (clé unique des Paramètres)
@@ -321,6 +324,19 @@ def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_templa
         modele_otp = (reglages.get("liluvine_modele_otp") or "").strip()
         if code_otp and modele_otp and wa_send_template and not payload.media:
             mode = "otp"
+        # Lot 627 : invitation à 2 boutons (prioritaire) : toujours par son modèle, seul capable de porter les boutons
+        invitation = None
+        if payload.invitation is not None:
+            from routes.invitation_suivi import lire_invitation
+            if not code or not id_externe:
+                raise HTTPException(status_code=422, detail="Invitation : émetteur et champ « id » obligatoires")
+            try:
+                invitation = lire_invitation(payload.invitation)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc))
+            if not (reglages.get("liluvine_modele_invitation") or "").strip() or not wa_send_template:
+                raise HTTPException(status_code=503, detail="Modèle d'invitation non configuré dans SAWALI")
+            mode = "invitation"
         # Lot 520 : en mode modèle, un message long n'est plus refusé : il part en plusieurs modèles de 900 caractères au plus
         limite = LONGUEUR_MAX_TEXTE
         if len(message) > limite:
@@ -353,7 +369,7 @@ def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_templa
             quand = date_heure_affichee(maintenant)
             media_mode = None
             result = None
-            if payload.media:
+            if payload.media and not invitation:
                 octets, mime, nom_fichier = await recuperer_media(payload.media)
                 lien = await lien_fichier(db, await stocker_fichier(db, octets, mime, nom_fichier, code or "liluvine"))
                 if not lien.startswith("https://"):
@@ -395,6 +411,12 @@ def attach_liluvine_send_webhook_routes(*, api, db, wa_send_text, wa_send_templa
                     result = None
             if result is not None and media_mode in ("direct", "modele"):
                 pass  # déjà envoyé avec le média
+            elif mode == "invitation":
+                from routes.invitation_suivi import composants_invitation
+                result = await wa_send_template(
+                    destinataire, reglages["liluvine_modele_invitation"].strip(),
+                    (reglages.get("liluvine_modele_invitation_langue") or "fr").strip() or "fr",
+                    composants_invitation(*invitation, code, id_externe))
             elif mode == "otp":
                 # Modèle d'authentification Meta : {{1}} = code dans le corps, même code pour le bouton « Copier le code »
                 langue_otp = (reglages.get("liluvine_modele_otp_langue") or "fr").strip() or "fr"

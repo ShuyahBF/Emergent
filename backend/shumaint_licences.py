@@ -498,7 +498,7 @@ def texte_demarrage(brut: Any) -> str:
     for r in liste("ralentisseurs", 25):
         lignes.append(f"Ralentisseur relevé par Windows ({nettoyer_texte(r.get('genre'), 20)}) : {nom(r.get('nom'))}, durée {sec(r.get('ms'))}, dont excès {sec(r.get('exces'))}")
     for p in liste("processus", 25):
-        lignes.append(f"Programme lancé : {nom(p.get('nom'))}, {sec(p.get('debut'))} après l'allumage, processeur {sec(p.get('cpu'))}, disque lu {_entier(p.get('lu'), 0, 10_000_000) or 0} Mo")
+        lignes.append(f"Programme lancé : {nom(p.get('nom'))}, {sec(p.get('debut'))} après l'ouverture de session, processeur {sec(p.get('cpu'))}, disque lu {_entier(p.get('lu'), 0, 10_000_000) or 0} Mo")
     autos = [nom(x.get("nom")) for x in liste("automatiques", 40)]
     if autos:
         lignes.append("Lancés automatiquement à l'ouverture de session : " + ", ".join(a for a in autos if a))

@@ -76,8 +76,21 @@ class Rapport(Annonce):
     numero: str = Field(pattern=r"^R-[A-Z0-9\-]{8,120}$")
     type: str = Field(max_length=40)
     titre: str = Field(default="", max_length=120)
-    format: str = Field(pattern="^(html|pdf|csv)$")
+    format: str = Field(pattern="^(html|pdf|csv|doc)$")
     contenu: str = Field(min_length=1, max_length=2_800_000)     # base64 : 2 Mo de rapport au plus
+    # Lot 636 — preuve d'abonnement du poste (facultative) : range le rapport sous sa licence, quelle que soit la formule
+    preuve: str = Field(default="", max_length=2000)
+    signature: str = Field(default="", max_length=1000)
+    empreinte_cle: str = Field(default="", max_length=64)
+
+
+# Lot 636 — un poste ShuMaint demande la liste de ses rapports, ou le contenu d'un rapport.
+class DemandeRapports(BaseModel):
+    preuve: str = Field(max_length=2000)
+    signature: str = Field(max_length=1000)
+    empreinte_poste: str = Field(default="", max_length=64)
+    empreinte_cle: str = Field(default="", max_length=64)
+    id: str = Field(default="", max_length=40)
 
 
 RAPPORTS_PAR_MACHINE = 200
@@ -133,7 +146,9 @@ def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Option
         try:
             await asyncio.gather(machines.create_index("empreinte", unique=True), machines.create_index("id", unique=True),
                                  mesures.create_index([("machine_id", 1), ("le", -1)]),
-                                 sessions.create_index([("machine_id", 1), ("session", 1)], unique=True))
+                                 sessions.create_index([("machine_id", 1), ("session", 1)], unique=True),
+                                 db.shumaint_rapports.create_index([("licence_id", 1), ("recu_le", -1)]),
+                                 db.shumaint_rapports.create_index([("machine_id", 1), ("numero", 1), ("format", 1)]))
         except Exception:  # noqa: BLE001 — un index refusé ne bloque jamais une mesure
             pass
 
@@ -200,12 +215,59 @@ def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Option
             return "licence:" + poste["licence_id"], (lic or {}).get("client", "")
         return "", ""
 
+    async def licence_prouvee(preuve: str, signature: str, empreinte_poste: str, empreinte_cle: str) -> Optional[dict]:
+        """Lot 636 — licence ACTIVE d'une preuve signée par nous et présentée par le bon poste (ou la bonne clé USB) ; sinon None."""
+        champs = SL.lire_preuve(preuve) if preuve else None
+        if not champs:
+            return None
+        reglage = await db.shumaint_reglages.find_one({"id": "cle"}, {"_id": 0})
+        cle = SL.lire_cle((reglage or {}).get("cle_chiffree"))
+        if cle is None or not SL.signature_valide(preuve, signature, cle):
+            return None
+        actuelle = empreinte_cle if champs["mode"] == "cle" else empreinte_poste
+        if actuelle != champs["empreinte"]:
+            return None
+        licence = await db.shumaint_licences.find_one({"id": champs["licence"]}, {"_id": 0})
+        if not licence or not any(a.get("empreinte") == actuelle for a in (licence.get("activations") or [])):
+            return None
+        return licence if SL.etat_licence(licence, maintenant().date()) == "active" else None
+
+    async def rapports_visibles(d: DemandeRapports, request: Request) -> Dict[str, Any]:
+        """Lot 636 — filtre des rapports qu'un poste peut voir : les siens ; en formule Entreprise, ceux de tous les postes de la licence."""
+        limiter(request)
+        licence = await licence_prouvee(d.preuve, d.signature, d.empreinte_poste, d.empreinte_cle)
+        if licence is None:
+            raise HTTPException(status_code=401, detail="Abonnement non reconnu : renouvelez-le dans la page « Abonnement ».")
+        if licence.get("formule") == "entreprise":
+            return {"$or": [{"licence_id": licence["id"]}, {"client_id": "licence:" + licence["id"]}]}
+        if not SL.empreinte_valide(d.empreinte_poste):
+            raise HTTPException(status_code=422, detail="Empreinte du poste invalide")
+        return {"licence_id": licence["id"], "empreinte": d.empreinte_poste}
+
+    @api.post("/shumaint/rapports/liste", tags=["ShuMaint"])
+    async def mes_rapports(d: DemandeRapports, request: Request):
+        filtre = await rapports_visibles(d, request)
+        lignes = await db.shumaint_rapports.find(filtre, {"_id": 0, "id": 1, "numero": 1, "machine": 1, "type": 1, "format": 1, "octets": 1,
+                                                          "recu_le": 1}).sort("recu_le", -1).to_list(500)
+        return {"rapports": lignes}
+
+    @api.post("/shumaint/rapports/lire", tags=["ShuMaint"])
+    async def mon_rapport(d: DemandeRapports, request: Request):
+        filtre = await rapports_visibles(d, request)
+        r = await db.shumaint_rapports.find_one({"$and": [{"id": d.id}, filtre]}, {"_id": 0, "numero": 1, "format": 1, "contenu": 1})
+        if not r:
+            raise HTTPException(status_code=404, detail="Rapport introuvable")
+        return r
+
     @api.post("/shumaint/rapport", tags=["ShuMaint"])
     async def recevoir_rapport(d: Rapport, request: Request):
         """Lot 625 — un rapport renvoyé sous le même numéro remplace le précédent. Poste sans client connu : rien n'est gardé."""
         limiter(request)
         fiche = await noter(d)
         client_id, nom = await client_de(fiche)
+        licence = await licence_prouvee(d.preuve, d.signature, d.empreinte, d.empreinte_cle)
+        if not client_id and licence is not None:                 # lot 636 : toutes les formules, rangé sous la licence
+            client_id, nom = "licence:" + licence["id"], licence.get("client", "")
         if not client_id:
             return {"associe": False}
         try:
@@ -215,8 +277,8 @@ def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Option
         heure = maintenant().isoformat()
         materiel = fiche.get("materiel") or {}
         await db.shumaint_rapports.update_one(
-            {"machine_id": fiche["id"], "numero": d.numero},
-            {"$set": {"client_id": client_id, "client": nom, "machine": fiche.get("machine", ""), "mac": materiel.get("mac", ""), "type": SL.nettoyer_texte(d.type, 40),
+            {"machine_id": fiche["id"], "numero": d.numero, "format": d.format},      # lot 636 : un même rapport peut exister en PDF et en HTML
+            {"$set": {**({"licence_id": licence["id"]} if licence is not None else {}), "empreinte": fiche["empreinte"], "client_id": client_id, "client": nom, "machine": fiche.get("machine", ""), "mac": materiel.get("mac", ""), "type": SL.nettoyer_texte(d.type, 40),
                       "titre": SL.nettoyer_texte(d.titre, 120), "format": d.format, "contenu": d.contenu, "octets": octets, "recu_le": heure},
              "$setOnInsert": {"id": uuid.uuid4().hex, "cree_le": heure}}, upsert=True)
         trop = await db.shumaint_rapports.find({"machine_id": fiche["id"]}, {"_id": 0, "id": 1}).sort("cree_le", -1).skip(RAPPORTS_PAR_MACHINE).to_list(50)

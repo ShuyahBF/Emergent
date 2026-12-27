@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "636", "date": "2026-12-27",
+        "titre": "🗂️ ShuMaint : rapports archivés par poste",
+        "description": "Les rapports de chaque poste (toutes formules, PDF compris) sont gardés, filtrables par poste et rouvrables dans ShuMaint.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "635", "date": "2026-12-27",
         "titre": "🧾 Ressaisie : liaison avec Loois",
         "description": "Loois envoie les jours sans facture d'un client et affiche les pièces ressaisies dans son historique.",

@@ -20,7 +20,10 @@ export default function ShuMaintRapportsSection() {
     } catch { if (annonce) toast.error("Lecture des rapports impossible", { id: t }); }
   }, []);
   useEffect(() => { charger(); }, [charger]);
-  const { lignes, tri, basculer } = useTri(rapports, { numero: (r) => r.numero, client: (r) => r.client, machine: (r) => r.machine, type: (r) => r.type, recu: (r) => r.recu_le, taille: (r) => r.octets });
+  // Lot 636 : rapports rangés par poste (liste déroulante), tous formats
+  const [poste, setPoste] = useState("");
+  const postes = [...new Set(rapports.map((r) => r.machine).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  const { lignes, tri, basculer } = useTri(poste ? rapports.filter((r) => r.machine === poste) : rapports, { numero: (r) => r.numero, client: (r) => r.client, machine: (r) => r.machine, type: (r) => r.type, recu: (r) => r.recu_le, taille: (r) => r.octets });
 
   const telecharger = async (r) => {
     const t = toast.loading("Téléchargement en cours…");
@@ -38,6 +41,12 @@ export default function ShuMaintRapportsSection() {
   return (
     <div className="mt-4 space-y-2 border-t border-slate-200 pt-3" data-testid="shumaint-rapports">
       <p className="text-sm font-semibold text-[#0E1F3D]">Rapports Des Postes</p>
+      <label className="mr-2 inline-flex items-center gap-1.5 text-sm text-slate-600">Poste
+        <select value={poste} onChange={(e) => setPoste(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm" data-testid="shumaint-rapports-poste">
+          <option value="">Tous les postes</option>
+          {postes.map((p) => <option key={p} value={p}>{p}</option>)}
+        </select>
+      </label>
       <button type="button" onClick={() => charger(true)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50"><RefreshCw className="h-4 w-4" aria-hidden="true" /> Actualiser</button>
       {lignes.length === 0 ? <p className="text-sm text-slate-500">Aucun rapport pour l'instant.</p> : (
         <div className="overflow-x-auto">
@@ -50,7 +59,7 @@ export default function ShuMaintRapportsSection() {
             <tbody>{lignes.map((r) => (
               <tr key={r.id} className="border-t border-slate-100">
                 <td className="p-2 font-mono text-[#1E90FF]">{r.numero}</td><td className="p-2">{r.client}</td><td className="p-2 font-semibold">{r.machine}</td>
-                <td className="p-2">{r.type}</td><td className="p-2">{quand(r.recu_le)}</td><td className="p-2 text-right tabular-nums">{Math.ceil(r.octets / 1024)}</td>
+                <td className="p-2">{r.type} <span className="text-slate-400">({(r.format || "").toUpperCase()})</span></td><td className="p-2">{quand(r.recu_le)}</td><td className="p-2 text-right tabular-nums">{Math.ceil(r.octets / 1024)}</td>
                 <td className="p-2"><button type="button" title="Télécharger le rapport" aria-label="Télécharger le rapport" onClick={() => telecharger(r)} className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-sky-600 text-white"><Download className="h-4 w-4" aria-hidden="true" /></button></td>
               </tr>))}</tbody>
             <tfoot><tr className="border-t-2 border-slate-300 bg-slate-50 font-semibold"><td className="p-2" colSpan={5}>{lignes.length} rapport(s)</td><td className="p-2 text-right tabular-nums">{lignes.reduce((s, r) => s + Math.ceil(r.octets / 1024), 0)}</td><td /></tr></tfoot>

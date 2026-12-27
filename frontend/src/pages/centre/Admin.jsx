@@ -331,6 +331,19 @@ export default function Admin() {
   const annulerExamen = (x) => { if (window.confirm(x.etat === "propose" ? "Refuser cette proposition de Liluvine ?" : `Annuler l'examen « ${x.titre} » ?`))
     agir(async () => { await centreApi.delete(`/centre/admin/examens/${x.id}`); await chargerExamens(tiroirId); }, x.etat === "propose" ? "Proposition refusée." : "Examen annulé."); };
 
+  // Lot 633 — rappel WhatsApp : on montre d'abord le message et le nombre de destinataires, puis on demande confirmation
+  const rappelerExamen = async (x) => {
+    toast("Préparation du rappel en cours…");
+    try {
+      const a = (await centreApi.get(`/centre/admin/examens/${x.id}/rappel`)).data;
+      if (!a.destinataires) { toast.error("Aucun apprenant à rappeler pour cet examen."); return; }
+      if (!window.confirm(`Envoyer ce rappel par WhatsApp à ${a.destinataires} apprenant(s) ?\n\n${a.message}`)) return;
+      const r = (await centreApi.post(`/centre/admin/examens/${x.id}/rappel`)).data;
+      toast.success(`Rappel en cours d'envoi à ${r.destinataires} apprenant(s). Actualisez pour voir le résultat.`);
+      await chargerExamens(tiroirId);
+    } catch (err) { toast.error(messageErreur(err)); }
+  };
+
   const enregistrerTiroir = (e) => { e.preventDefault(); const corps = { salle_id: d.salle_id, nom: d.nom, description: d.description, ordre: Number(d.ordre) || 0, publie: !!d.publie };
     agir(() => (d.id ? centreApi.put(`/centre/admin/tiroirs/${d.id}`, corps) : centreApi.post("/centre/admin/tiroirs", corps)), `Tiroir « ${d.nom} » enregistré.`); };
   const enregistrerContenu = (e) => {
@@ -511,11 +524,13 @@ export default function Admin() {
                         <td className="ref cellule-longue">{x.titre}{x.propose_par === "liluvine" && <><br /><small style={{ color: "var(--doux)" }}><Pico nom="liluvine" taille={12} /> {x.raison || "Proposé par Liluvine"}</small></>}</td>
                         <td>{dateHeure(x.debut)}<br /><small style={{ color: "var(--doux)" }}>entrée jusqu'à {dateHeure(x.entree_jusqu).slice(-5)}</small></td>
                         <td className="nombre">{DUREES_EXAMEN.find((y) => y[0] === x.duree_min)?.[1] || `${x.duree_min} min`}</td>
-                        <td><span className={`badge ${x.etat === "approuve" ? (x.passe ? "e-non" : "e-fini") : x.etat === "propose" ? "e-cours" : "e-alerte"}`}><Pico nom={x.etat === "approuve" ? "valide" : x.etat === "propose" ? "liluvine" : "non"} taille={12} />{x.etat === "approuve" && x.passe ? "Terminé" : x.libelle_etat}</span></td>
+                        <td><span className={`badge ${x.etat === "approuve" ? (x.passe ? "e-non" : "e-fini") : x.etat === "propose" ? "e-cours" : "e-alerte"}`}><Pico nom={x.etat === "approuve" ? "valide" : x.etat === "propose" ? "liluvine" : "non"} taille={12} />{x.etat === "approuve" && x.passe ? "Terminé" : x.libelle_etat}</span>
+                          {x.rappel && <><br /><small style={{ color: "var(--doux)" }}><Pico nom="whatsapp" taille={12} /> Rappel du {dateHeure(x.rappel.le)} : {x.rappel.termine ? `${x.rappel.envoyes} envoyé(s), ${x.rappel.hors_fenetre} hors fenêtre de 24 h, ${x.rappel.echecs} échec(s)` : `envoi à ${x.rappel.total} en cours`}</small></>}</td>
                         <td className="nombre">{x.entres}</td><td className="nombre ok-texte">{x.copies}</td>
                         <td><div className="actions">
                           {x.etat !== "annule" && !x.passe && <BoutonIcone nom={x.etat === "propose" ? "valide" : "modifier"} titre={x.etat === "propose" ? "Relire et approuver cette proposition" : "Modifier l'examen (avant son début)"} variante={x.etat === "propose" ? "vert" : "bleu"}
                                                                            onClick={() => ouvrir("examen", { ...x, debut: versChamp(x.debut) })} />}
+                          {x.etat === "approuve" && !x.passe && <BoutonIcone nom="whatsapp" titre="Rappeler cet examen par WhatsApp" variante="vert" onClick={() => rappelerExamen(x)} />}
                           {x.etat !== "annule" && <BoutonIcone nom="non" titre={x.etat === "propose" ? "Refuser la proposition" : "Annuler l'examen"} variante="danger" onClick={() => annulerExamen(x)} />}
                         </div></td>
                       </tr>))}</tbody>

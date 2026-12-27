@@ -30,6 +30,7 @@ from fastapi import Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, EmailStr, Field
 
+import centre_attestations as ca
 import centre_formation as cf
 
 logger = logging.getLogger("sawali.centre_formation")
@@ -355,7 +356,8 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
                                   est_super_admin: Optional[Callable[[dict], bool]] = None,
                                   avant_connexion: Optional[Callable[..., Awaitable[None]]] = None,
                                   etat_contrat: Optional[Callable[[dict], Optional[dict]]] = None,
-                                  voix_ia: Any = None, lire_story: Optional[Callable[..., Awaitable[Any]]] = None) -> None:
+                                  voix_ia: Any = None, lire_story: Optional[Callable[..., Awaitable[Any]]] = None,
+                                  envoyeurs: Optional[tuple] = None) -> None:
     """Branche les routes du centre. Les paramètres facultatifs servent aux tests (stockage en mémoire, faux envoi WhatsApp, fausse IA)."""
     salles, tiroirs, contenus, questions = db[cf.COL_SALLES], db[cf.COL_TIROIRS], db[cf.COL_CONTENUS], db[cf.COL_QUESTIONS]
     profils, progressions, tentatives = db[cf.COL_PROFILS], db[cf.COL_PROGRESSIONS], db[cf.COL_TENTATIVES]
@@ -363,6 +365,7 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
     visites = db[cf.COL_VISITES]
     sessions, journal_acces = db[cf.COL_SESSIONS], db[cf.COL_JOURNAL_ACCES]
     examens, passages = db[cf.COL_EXAMENS], db[cf.COL_PASSAGES]
+    attestations = db[ca.COL_ATTESTATIONS]          # lot 633
     voix = voix_ia or VoixElevenLabs()
     lire_story = lire_story or (lambda asset: _lire_media_story(db, asset))
     ids_super: set = set()                          # super-administrateurs déjà vus : jamais comptés dans les statistiques
@@ -415,6 +418,8 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
             await tentatives.create_index([("user_id", 1), ("examen_id", 1)], name="ix_cf_tentative_examen")
             await progressions.create_index("vu_le", name="ix_cf_progression_date")
             await tentatives.create_index("cree_le", name="ix_cf_tentative_date")
+            await attestations.create_index("code", unique=True, name="ux_cf_attestation_code")
+            await attestations.create_index([("user_id", 1), ("tiroir_id", 1)], unique=True, name="ux_cf_attestation_apprenant")
         except Exception as exc:  # noqa: BLE001 — un index déjà là ou une base de test ne bloque pas le centre
             logger.warning("[centre] index : %s", exc)
 
@@ -780,7 +785,7 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
                               "points": ((c.get("ia") or {}).get("points") or []) if publie else []} for c in liste],
                 "bilan": cf.avancement_tiroir(liste, prog),
                 "explications": {"resume": ia.get("resume") or "", "points": ia.get("points") or []} if publie else None,
-                "questions": nb, "tentatives": l_tent, "seuil_reussite": cf.SEUIL_REUSSITE}
+                "questions": nb, "tentatives": l_tent, "seuil_reussite": cf.SEUIL_REUSSITE, "attestation": ca.tentative_retenue(l_tent) is not None}
 
     async def _contenu_visible(contenu_id: str, user: dict) -> dict:
         c = await contenus.find_one({"id": contenu_id}, {"_id": 0})
@@ -1570,7 +1575,7 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
         return {**{k: e.get(k) for k in ("id", "tiroir_id", "titre", "duree_min", "tolerance_min", "etat", "raison", "propose_par", "approuve_par", "approuve_le", "cree_le")},
                 "debut": _date_s(e["debut_s"]), "fin": _date_s(e["debut_s"] + e["duree_min"] * 60), "entree_jusqu": _date_s(e["debut_s"] + e["tolerance_min"] * 60),
                 "libelle_etat": cf.ETATS_EXAMEN.get(e.get("etat"), e.get("etat")), "entres": n.get("entres", 0), "copies": n.get("copies", 0),
-                "passe": e["debut_s"] + e["duree_min"] * 60 < time.time()}
+                "passe": e["debut_s"] + e["duree_min"] * 60 < time.time(), "rappel": e.get("rappel")}
 
     @api.get("/centre/admin/examens", tags=["Centre de formations"])
     async def liste_examens(tiroir_id: str = "", _: dict = Depends(super_admin)):
@@ -1683,6 +1688,124 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
         resultat = cf.statistiques(liste_jours, l_vis, l_prog, l_tent, [x.get("cree_le") for x in l_ins], l_tir, l_cont)
         resultat["cles"]["inscrits"] = total
         return {"jours": jours, "du": liste_jours[0], "au": liste_jours[-1], **resultat}
+
+    # ----- Lot 633 : attestation de réussite ----------------------------------------------------------------------------
+    async def _site_public() -> str:
+        """Adresse du site mise sur l'attestation et dans le rappel : jamais tirée de la requête (elle pourrait être falsifiée)."""
+        s_ = await db.settings.find_one({"_id": "global"}, {"public_base_url": 1}) or {}
+        return (s_.get("public_base_url") or os.environ.get("PUBLIC_BASE_URL") or "https://sawalismartsystems.com").rstrip("/")
+
+    @api.get("/centre/tiroirs/{tiroir_id}/attestation", tags=["Centre de formations"])
+    async def attestation(tiroir_id: str, user: dict = Depends(apprenant_actif)):
+        """Mon attestation en PDF. Créée à la première demande, puis toujours la même (même code de vérification)."""
+        t = await _tiroir_visible(tiroir_id, user)
+        fiche = await attestations.find_one({"user_id": user["id"], "tiroir_id": tiroir_id}, {"_id": 0})
+        if not fiche:
+            l_tent, salle, compte = await asyncio.gather(
+                tentatives.find({"user_id": user["id"], "tiroir_id": tiroir_id}, {"_id": 0, "details": 0}).sort("cree_le", 1).to_list(500),
+                salles.find_one({"id": t["salle_id"]}, {"_id": 0, "nom": 1}),
+                db.users.find_one({"id": user["id"]}, {"_id": 0, "full_name": 1, "whatsapp_verifie_le": 1}))
+            retenue = ca.tentative_retenue(l_tent)
+            if not retenue:
+                raise HTTPException(status_code=404, detail="Pas encore d'attestation : réussissez l'évaluation sans avoir ouvert le corrigé avant, ou à un examen programmé.")
+            a, m, j = str(retenue["cree_le"])[:10].split("-")
+            fiche = {"code": ca.nouveau_code(), "user_id": user["id"], "tiroir_id": tiroir_id, "tentative_id": retenue["id"],
+                     "nom": (compte or {}).get("full_name") or user.get("full_name") or "", "numero_verifie": bool((compte or {}).get("whatsapp_verifie_le")),
+                     "tiroir": t["nom"], "salle": (salle or {}).get("nom") or "", "pourcentage": retenue["pourcentage"], "date": f"{j}/{m}/{a}",
+                     "examen": bool(retenue.get("examen_id")), "essai": l_tent.index(retenue) + 1, "cree_le": _iso()}
+            await attestations.insert_one(fiche.copy())
+        lien = f"{await _site_public()}/centre/attestation/{fiche['code']}"
+        pdf = await asyncio.to_thread(ca.pdf_attestation, fiche, lien)
+        return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="attestation-{fiche["code"]}.pdf"'})
+
+    @api.get("/centre/public/attestations/{code}", tags=["Centre de formations"])
+    async def verifier_attestation(code: str):
+        """Vérification publique : ce que l'attestation affirme, sans compte ni numéro."""
+        await _preparer()
+        fiche = await attestations.find_one({"code": code.strip().upper()}, {"_id": 0})
+        if not fiche:
+            raise HTTPException(status_code=404, detail="Aucune attestation ne porte ce code.")
+        return {**{k: fiche.get(k) for k in ("code", "nom", "tiroir", "salle", "pourcentage", "date", "numero_verifie")}, "condition": ca.condition_lisible(fiche)}
+
+    # ----- Lot 633 : rappel WhatsApp avant un examen ------------------------------------------------------------------------
+    async def _destinataires_examen(e: dict) -> List[str]:
+        """Numéros des apprenants qui suivent le tiroir (ou ont payé la salle), pas encore de copie, ni bloqués, ni impayés. Lectures en bloc."""
+        t = await tiroirs.find_one({"id": e["tiroir_id"]}, {"_id": 0, "salle_id": 1}) or {}
+        salle = await salles.find_one({"id": t.get("salle_id")}, {"_id": 0}) or {}
+        l_prog, l_tent, l_paie = await asyncio.gather(
+            progressions.find({"tiroir_id": e["tiroir_id"]}, {"_id": 0, "user_id": 1}).to_list(20000),
+            tentatives.find({"tiroir_id": e["tiroir_id"]}, {"_id": 0, "user_id": 1, "examen_id": 1}).to_list(20000),
+            paiements.find({"salle_id": t.get("salle_id")}, {"_id": 0, "user_id": 1, "montant": 1}).to_list(20000))
+        rendus = {x["user_id"] for x in l_tent if x.get("examen_id") == e["id"]}
+        ids = ({x["user_id"] for x in l_prog + l_tent + l_paie}) - rendus
+        l_comptes, l_profils = await asyncio.gather(
+            db.users.find({"id": {"$in": list(ids)}}, {"_id": 0, "id": 1, "role": 1, "email": 1, "phone_digits": 1, "whatsapp": 1, "account_status": 1}).to_list(5000),
+            profils.find({"user_id": {"$in": list(ids)}}, {"_id": 0}).to_list(5000))
+        profil_de = {p["user_id"]: p for p in l_profils}
+        paie_de: Dict[str, List[dict]] = {}
+        for p in l_paie:
+            paie_de.setdefault(p["user_id"], []).append(p)
+        numeros: List[str] = []
+        for u in l_comptes:
+            numero = "".join(ch for ch in str(u.get("phone_digits") or u.get("whatsapp") or "") if ch.isdigit())
+            if (not numero or numero in numeros or _est_super(u) or u.get("account_status", "active") != "active"
+                    or not cf.situation_salle(salle, paie_de.get(u["id"], []))["ouvert"]
+                    or (await _blocage(u, profil_de.get(u["id"])))["bloque"]):
+                continue
+            numeros.append(numero)
+        return numeros[:ca.RAPPEL_MAX]
+
+    async def _examen_a_rappeler(examen_id: str) -> dict:
+        e = await examens.find_one({"id": examen_id}, {"_id": 0})
+        if not e or e.get("etat") != "approuve":
+            raise HTTPException(status_code=404, detail="Examen introuvable ou pas encore approuvé.")
+        if e["debut_s"] <= time.time():
+            raise HTTPException(status_code=409, detail="Cet examen a déjà commencé : plus de rappel.")
+        return e
+
+    async def _envoyer_rappels(examen_id: str, numeros: List[str], message: str) -> None:
+        """Envoi un à un, en arrière-plan : texte libre dans la fenêtre de 24 h, sinon le modèle Meta s'il est réglé, sinon non envoyé."""
+        import consignes_masse as cm
+        envoyeur, fenetre, modeleur = envoyeurs or cm.envoyeurs_serveur()
+        modele = await cm.lire_modele(db)
+        compte = {"envoyes": 0, "hors_fenetre": 0, "echecs": 0}
+        for numero in numeros:
+            try:
+                if await fenetre(numero):
+                    r_ = await envoyeur(numero, message)
+                elif modele.get("nom"):
+                    r_ = await modeleur(numero, modele["nom"], modele.get("langue") or "fr", cm.variables_modele("cher apprenant", message))
+                else:
+                    compte["hors_fenetre"] += 1
+                    continue
+                compte["envoyes" if r_.get("ok") else "echecs"] += 1
+            except Exception as exc:  # noqa: BLE001 — une panne sur un numéro n'arrête pas les autres
+                logger.warning("[centre] rappel d'examen : %s", exc)
+                compte["echecs"] += 1
+            await asyncio.sleep(0.3)
+        await examens.update_one({"id": examen_id}, {"$set": {**{f"rappel.{k}": v for k, v in compte.items()}, "rappel.termine": True}})
+
+    @api.get("/centre/admin/examens/{examen_id}/rappel", tags=["Centre de formations"])
+    async def apercu_rappel(examen_id: str, _: dict = Depends(super_admin)):
+        """Avant d'envoyer : le message, le nombre de destinataires et le dernier rappel."""
+        e = await _examen_a_rappeler(examen_id)
+        return {"destinataires": len(await _destinataires_examen(e)), "message": ca.message_rappel(e, await _site_public()), "dernier": e.get("rappel")}
+
+    @api.post("/centre/admin/examens/{examen_id}/rappel", tags=["Centre de formations"])
+    async def envoyer_rappel(examen_id: str, adm: dict = Depends(super_admin)):
+        """Envoie le rappel (confirmé à l'écran). Un seul toutes les 12 heures pour un même examen."""
+        e = await _examen_a_rappeler(examen_id)
+        numeros = await _destinataires_examen(e)
+        if not numeros:
+            raise HTTPException(status_code=400, detail="Aucun apprenant à rappeler pour cet examen.")
+        maintenant = time.time()
+        rappel = {"le": _iso(), "le_s": maintenant, "par": adm.get("email"), "total": len(numeros), "termine": False}
+        pris = await examens.update_one({"id": examen_id, "$or": [{"rappel": None}, {"rappel.le_s": {"$lt": maintenant - ca.RAPPEL_ECART_S}}]},
+                                        {"$set": {"rappel": rappel}})
+        if not pris.modified_count:
+            raise HTTPException(status_code=409, detail="Un rappel a déjà été envoyé il y a moins de 12 heures.")
+        _en_fond(_envoyer_rappels(examen_id, numeros, ca.message_rappel(e, await _site_public())))
+        return {"ok": True, "destinataires": len(numeros)}
 
     # ----- Analyse par l'IA ------------------------------------------------------------------------------------------
     async def _analyser(tiroir_id: str) -> None:

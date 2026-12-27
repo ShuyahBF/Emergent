@@ -578,3 +578,6 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - L'interface peut changer selon la charge graphique de la destination ; les éléments et les fonctionnalités, eux, doivent tous y être.
 - Méthode : lire le code de la source AVANT d'écrire, dresser la liste de ses éléments, la cocher un à un dans la cible, et donner cette liste
   dans le compte rendu. Un élément impossible à reprendre est signalé au propriétaire avant la livraison, jamais retiré en silence.
+
+- Lot 632 (27/12/2026) : TICKETS D'ATTENTE gardés (collection `tickets_attente`) et listés sur l'écran « Consignes à Liluvine » (`TicketsAttente.jsx`, « Rappelé »).
+- Lot 633 (27/12/2026) : Centre de formations — ATTESTATION de réussite (`backend/centre_attestations.py` : examen programmé, ou évaluation libre sans corrigé lu avant ; PDF avec code et QR ; page publique `/centre/attestation/<code>`, collection `cf_attestations`) et RAPPEL WhatsApp d'un examen (aperçu puis confirmation, un par 12 h ; hors fenêtre de 24 h, modèle Meta des envois en masse s'il est réglé). Test `tests/test_centre_attestations_lot633.py`.

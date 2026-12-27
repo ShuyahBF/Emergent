@@ -127,12 +127,14 @@ export default function FormulesPlateformesSection() {
   const [gratuitMo, setGratuitMo] = useState(50);       // lot 277 : espace en ligne OFFERT sans abonnement, en Mo
   const [gratuitNombre, setGratuitNombre] = useState(30); // lot 277 : documents en ligne offerts sans abonnement
   const [envoi, setEnvoi] = useState(false);
+  const [points, setPoints] = useState({ requis: 10, points: 30, valeur: 100 });   // lot 641 : parrainage à points (Pollen-i)
 
   const charger = useCallback(async () => {
     try {
       const r = await apiClient.get("/admin/formules-plateformes");
       setD(r.data);
       setJours(r.data.parrainage_jours);
+      if (r.data.points) setPoints(r.data.points);
       setOcrJour(r.data.ocr_par_jour);
       setVoixJour(r.data.voix_par_jour);
       setCartesJour(r.data.cartes_par_jour);
@@ -167,7 +169,7 @@ export default function FormulesPlateformesSection() {
     } catch (err) { toast.error(err?.response?.data?.detail || "Suppression impossible"); }
   };
   const enregistrerParrainage = async () => {
-    try { await apiClient.put("/admin/formules-plateformes-reglages", { parrainage_jours: Number(jours), ocr_par_jour: Number(ocrJour), voix_par_jour: Number(voixJour), cartes_par_jour: Number(cartesJour), archives_mo: Number(archivesMo), archives_gratuit_mo: Number(gratuitMo), archives_gratuit_nombre: Number(gratuitNombre) }); toast.success("Réglages enregistrés"); charger(); }
+    try { await apiClient.put("/admin/formules-plateformes-reglages", { parrainage_jours: Number(jours), ocr_par_jour: Number(ocrJour), voix_par_jour: Number(voixJour), cartes_par_jour: Number(cartesJour), archives_mo: Number(archivesMo), archives_gratuit_mo: Number(gratuitMo), archives_gratuit_nombre: Number(gratuitNombre), parrainages_requis: Number(points.requis), points_par_palier: Number(points.points), valeur_point: Number(points.valeur) }); toast.success("Réglages enregistrés"); charger(); }
     catch (err) { toast.error(err?.response?.data?.detail || "Enregistrement impossible"); }
   };
 
@@ -193,6 +195,15 @@ export default function FormulesPlateformesSection() {
       <div className="flex flex-wrap items-end gap-2 rounded-lg ring-1 ring-slate-200 p-3 text-xs">
         <label className="flex flex-col gap-1">Parrainage : jours offerts à chacun (parrain et filleul)
           <input type="number" min={0} max={90} value={jours} onChange={(e) => setJours(e.target.value)} className="w-28 rounded border border-slate-300 px-2 py-1" data-testid="parrainage-jours" />
+        </label>
+        <label className="flex flex-col gap-1">Pollen-i : parrainages payants pour un palier
+          <input type="number" min={1} value={points.requis} onChange={(e) => setPoints({ ...points, requis: e.target.value })} className="w-28 rounded border border-slate-300 px-2 py-1" data-testid="points-requis" />
+        </label>
+        <label className="flex flex-col gap-1">Pollen-i : points gagnés par palier
+          <input type="number" min={0} value={points.points} onChange={(e) => setPoints({ ...points, points: e.target.value })} className="w-28 rounded border border-slate-300 px-2 py-1" data-testid="points-par-palier" />
+        </label>
+        <label className="flex flex-col gap-1">Pollen-i : valeur d'un point (FCFA)
+          <input type="number" min={1} value={points.valeur} onChange={(e) => setPoints({ ...points, valeur: e.target.value })} className="w-28 rounded border border-slate-300 px-2 py-1" data-testid="valeur-point" />
         </label>
         <label className="flex flex-col gap-1">OCR : lectures par jour et par utilisateur
           <input type="number" min={1} max={500} value={ocrJour} onChange={(e) => setOcrJour(e.target.value)} className="w-28 rounded border border-slate-300 px-2 py-1" data-testid="ocr-par-jour" />

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "641", "date": "2026-12-27",
+        "titre": "🎓 Pollen-i : abonnements et points de parrainage",
+        "description": "Formules Basique (10 000 F/an, 5 000 F/semestre) ; 10 parrainages payants = 30 points de 100 F, changés en jours.",
+        "rubrique": "🎟️ Formules des plateformes — abonnements et parrainage",
+    },
+    {
         "lot": "640", "date": "2026-12-27",
         "titre": "🗂️ ShuMaint : historique par machine",
         "description": "Rapports et diagrammes remontent toujours ; chaque machine ouvre son historique (bouton violet).",

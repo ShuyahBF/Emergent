@@ -61,3 +61,10 @@ def test_plan_diagramme_garde_styles_et_formes():
     assert p["noeuds"][0]["l"] == 400 and p["noeuds"][0]["fond"] == "#00FF00" and "couleur" not in p["noeuds"][0]
     assert p["noeuds"][1]["ip"] == "192.168.1.20" and "ip" not in p["noeuds"][2]
     assert p["styles"] == [{"de": "n2", "a": "n3", "fin": "fleche", "forme": "coude", "couleur": "#FF0000", "epaisseur": 5, "texte": "Fibre"}]
+
+
+def test_plan_points_de_passage_bornes():
+    """Lot 638 : points de passage gardés (8 au plus), valeurs hors bornes écartées."""
+    p = SD.nettoyer_plan({"noeuds": [{"id": "n1", "type": "box"}, {"id": "n2", "type": "poste"}], "liens": [["n1", "n2"]],
+                          "styles": [{"de": "n1", "a": "n2", "points": [[10, 20], [9999, 1], "x", [30, 40]] + [[1, 1]] * 20}]})
+    assert p["styles"][0]["points"][:2] == [[10, 20], [30, 40]] and len(p["styles"][0]["points"]) <= 8

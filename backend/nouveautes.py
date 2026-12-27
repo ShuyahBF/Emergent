@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "638", "date": "2026-12-27",
+        "titre": "📐 ShuMaint : lignes déformables",
+        "description": "Les lignes du plan peuvent contourner un équipement ; SAWALI garde leurs points de passage.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "637", "date": "2026-12-27",
         "titre": "📐 ShuMaint : éditeur de diagrammes",
         "description": "Le plan du réseau accepte formes, cadres, symboles, lignes réglables et adresses IP ; SAWALI les garde à l'enregistrement.",

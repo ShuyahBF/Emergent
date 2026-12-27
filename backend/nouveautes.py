@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "632", "date": "2026-12-27",
+        "titre": "🎫 Liste des tickets d'attente",
+        "description": "Consignes à Liluvine : qui a reçu un ticket, depuis quand, et s'il a été rappelé.",
+        "rubrique": "💬 Consignes à Liluvine — numéros WhatsApp autorisés",
+    },
+    {
         "lot": "631", "date": "2026-12-26",
         "titre": "🎓 Pollen-i : Liluvine interroge l'apprenant",
         "description": "Questions tirées des pages de cours lues, réponses écrites ou dictées, note sur 10.",

@@ -65,7 +65,7 @@ async def prochain_numero(db, code: str, instant: Optional[datetime] = None, pas
 
 
 async def ticket_du_contact(db, phone_digits: str, scope_uid: Optional[str] = "", instant: Optional[datetime] = None,
-                            pas: Optional[Callable[[], int]] = None) -> str:
+                            pas: Optional[Callable[[], int]] = None, canal: str = "message") -> str:
     """Ticket de ce contact pour AUJOURD'HUI : celui déjà donné dans la journée (même client), sinon un nouveau numéro, noté dans sa fiche."""
     instant = instant or datetime.utcnow()
     jour = instant.strftime("%Y-%m-%d")
@@ -80,7 +80,17 @@ async def ticket_du_contact(db, phone_digits: str, scope_uid: Optional[str] = ""
         {"phone_digits": phone_digits},
         {"$set": {"phone_digits": phone_digits, "ticket_attente": {"numero": numero, "jour": jour, "code": code, "donne_le": instant.strftime("%Y-%m-%dT%H:%M:%S")}}},
         upsert=True)
+    await garder(db, numero, code, phone_digits, scope_uid or "", canal, instant)
     return numero
+
+
+async def garder(db, numero: str, code: str, telephone: str, client_id: str, canal: str, instant: datetime) -> None:
+    """Lot 632 — chaque ticket délivré est gardé (liste « qui attend »). Une panne ici ne retire jamais le numéro au contact."""
+    try:
+        await db.tickets_attente.insert_one({"id": secrets.token_hex(12), "numero": numero, "code": code, "telephone": telephone,
+                                             "client_id": client_id, "canal": canal, "donne_le": instant.strftime("%Y-%m-%dT%H:%M:%S"), "rappele": False})
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def appliquer(messages: List[str], numero: str) -> List[str]:
@@ -152,7 +162,7 @@ async def remplacer_dans_appel(db, reponse: str, prompt: str, call_id: str) -> s
         tel = re.sub(r"\D", "", str(appel.get("telephone") or ""))
         if not tel:
             return retirer([reponse])[0]
-        numero = await ticket_du_contact(db, tel, appel.get("client_id") or "")
+        numero = await ticket_du_contact(db, tel, appel.get("client_id") or "", canal="appel")
         dit = appliquer([reponse], numero)[0]
         # le texte complet de la réponse est gardé sur l'appel : il est écrit à l'appelant par WhatsApp (ecrire_a_l_appelant)
         await db.wa_appels.update_one({"id": call_id}, {"$set": {"ticket_attente": numero, "ticket_attente_texte": dit[:1000]}})

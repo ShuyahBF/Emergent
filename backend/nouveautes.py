@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "635", "date": "2026-12-27",
+        "titre": "🧾 Ressaisie : liaison avec Loois",
+        "description": "Loois envoie les jours sans facture d'un client et affiche les pièces ressaisies dans son historique.",
+        "rubrique": "🧾 Ressaisie des reçus et factures perdus",
+    },
+    {
         "lot": "634.1", "date": "2026-12-27",
         "titre": "🎓 Administration du centre corrigée",
         "description": "L'écran d'administration du centre de formations s'ouvre de nouveau.",

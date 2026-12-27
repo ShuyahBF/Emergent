@@ -17,12 +17,13 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import os
 import secrets
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from fastapi import Depends, HTTPException, Request
@@ -56,6 +57,14 @@ class DemandeModification(BaseModel):
     jours_ajoutes: str = Field(default="", max_length=20000)
     preneurs: Optional[str] = Field(default=None, max_length=20000)
     caissiers: Optional[str] = Field(default=None, max_length=5000)
+
+
+class JoursLoois(BaseModel):
+    """Lot 635 — jours sans facture envoyés par Loois (nouvelle campagne, ou ajout à une campagne existante)."""
+    campagne_id: str = Field(default="", max_length=40)
+    client: str = Field(min_length=2, max_length=80)
+    base: str = Field(min_length=1, max_length=80)                    # base HFSQL du client : sert à retrouver les pièces dans Loois
+    jours: List[str] = Field(min_length=1, max_length=R.JOURS_MAX)
 
 
 class DemandeLien(BaseModel):
@@ -231,6 +240,74 @@ def setup_ressaisie_recus_routes(*, db, api, get_current_user,
 
     def _piece_publique(p: Dict[str, Any]) -> Dict[str, Any]:
         return {k: v for k, v in p.items() if k not in ("_id", "campagne", "saisi_tel", "modifie_tel")}
+
+    # ===================================================================================================================
+    # Lot 635 — LOOIS (clé « SQL à distance » du propriétaire, comme les raccourcis de commandes)
+    # ===================================================================================================================
+    echecs_loois: Dict[str, List[float]] = {}
+
+    def loois(request: Request) -> None:
+        attendue = os.environ.get("LOOIS_SQL_DISTANT_CLE", "")
+        if len(attendue) < 16:
+            raise HTTPException(status_code=503, detail="Fonction non activée : saisissez LOOIS_SQL_DISTANT_CLE (16 caractères au moins) dans Render.")
+        ip, t = _ip(request), time.monotonic()
+        essais = [x for x in echecs_loois.get(ip, []) if t - x < 900]
+        if len(essais) >= 10:
+            raise HTTPException(status_code=429, detail="Trop d'essais de clé : réessayez dans 15 minutes.")
+        recue = request.headers.get("X-Loois-Sql-Cle", "")
+        if not recue or not hmac.compare_digest(recue.encode(), attendue.encode()):
+            echecs_loois[ip] = essais + [t]
+            raise HTTPException(status_code=401, detail="Clé SQL à distance refusée.")
+
+    def _vue_loois(c: Dict[str, Any], nb_pieces: int = 0) -> Dict[str, Any]:
+        return {"id": c["id"], "client": c["client"], "libelle": c.get("libelle", ""), "base": c.get("base", ""), "nb_jours": len(c.get("jours") or []),
+                "nb_pieces": nb_pieces, "nb_numeros": len(c.get("numeros") or [])}
+
+    @api.get("/loois-ressaisie/campagnes", tags=["Ressaisie des reçus"])
+    async def campagnes_loois(request: Request):
+        loois(request)
+        liste, comptes = await asyncio.gather(
+            campagnes.find({}, {"_id": 0}).sort("cree_le", -1).to_list(100),
+            pieces.aggregate([{"$group": {"_id": "$campagne", "n": {"$sum": 1}}}]).to_list(1000))
+        nb = {x["_id"]: x["n"] for x in comptes}
+        return {"campagnes": [_vue_loois(c, nb.get(c["id"], 0)) for c in liste]}
+
+    @api.post("/loois-ressaisie/jours", tags=["Ressaisie des reçus"])
+    async def jours_loois(d: JoursLoois, request: Request):
+        """Ajoute les jours à ressaisir. Une campagne créée ici n'a AUCUN numéro autorisé : personne ne peut saisir tant que
+        l'administrateur ne les a pas ajoutés dans SAWALI."""
+        loois(request)
+        await _index()
+        try:
+            jours = sorted({date.fromisoformat(j).isoformat() for j in d.jours})
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="Jours attendus au format AAAA-MM-JJ.")
+        if d.campagne_id:
+            c = await _campagne(d.campagne_id)
+            tous = sorted(set(c.get("jours") or []) | set(jours))
+            if len(tous) > R.JOURS_MAX:
+                raise HTTPException(status_code=422, detail=f"{R.JOURS_MAX} jours au plus par campagne")
+            ajoutes = len(tous) - len(c.get("jours") or [])
+            await campagnes.update_one({"id": c["id"]}, {"$set": {"jours": tous, "base": d.base.strip(), "base_k": d.base.strip().lower()}})
+            c.update(jours=tous, base=d.base.strip())
+        else:
+            c = {"id": uuid.uuid4().hex[:16], "client": d.client.strip(), "libelle": "Jours sans facture envoyés par Loois", "jours": jours,
+                 "base": d.base.strip(), "base_k": d.base.strip().lower(), "numeros": [], "preneurs": [], "caissiers": [], "jours_termines": {},
+                 "revoque": False, "cree_le": _iso(), "cree_par": "Loois", "expire_le": _iso(maintenant() + timedelta(days=R.DUREE_MAX_JOURS))}
+            await campagnes.insert_one(dict(c))
+            ajoutes = len(jours)
+        await _noter("jours_recus_de_loois", campagne=c["id"], par="Loois", jours=ajoutes)
+        return {**_vue_loois(c), "ajoutes": ajoutes}
+
+    @api.get("/loois-ressaisie/pieces", tags=["Ressaisie des reçus"])
+    async def pieces_loois(request: Request, base: str, du: str, au: str):
+        """Pièces ressaisies des campagnes de cette base, entre deux jours (lecture seule : rien n'est écrit chez le client)."""
+        loois(request)
+        ids = [c["id"] for c in await campagnes.find({"base_k": base.strip().lower()}, {"_id": 0, "id": 1}).to_list(100)]
+        if not ids:
+            return {"pieces": []}
+        lignes = await pieces.find({"campagne": {"$in": ids}, "jour": {"$gte": du[:10], "$lte": au[:10]}}, {"_id": 0}).sort("date_heure", 1).to_list(20000)
+        return {"pieces": [_piece_publique(p) for p in lignes]}
 
     # ===================================================================================================================
     # A. ADMINISTRATEUR

@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "631"
-LOT_LIBELLE = "Pollen-i : évaluation par Liluvine (questions et notes sur 10)"
+LOT = "632"
+LOT_LIBELLE = "Liluvine : liste des tickets d'attente"

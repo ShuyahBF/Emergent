@@ -13,6 +13,7 @@ import { apiClient } from "@/lib/api";
 import { ListeClients, useClientsTenants } from "@/components/ListeClientsMulti";
 import MessagesLaissesConsigne from "./MessagesLaissesConsigne";
 import CartesConsignes from "./CartesConsignes";
+import TicketsAttente from "./TicketsAttente";   // lot 632
 import BoutonDictee from "./BoutonDictee";   // lot 554 : dictée vocale   // lot 551 : cartes fixes en tête
 
 const EXEMPLES = [
@@ -214,6 +215,8 @@ export default function LiluvineConsignes() {
       {choisie && lignes.find((c) => c.id === choisie)
         ? <MessagesLaissesConsigne consigne={lignes.find((c) => c.id === choisie)} />
         : <p className="rounded-xl border border-dashed border-slate-300 p-3 text-sm text-slate-500" data-testid="messages-laisses-invite">Cliquez sur une consigne du tableau pour voir les messages que les contacts ont laissés pendant cette consigne.</p>}
+
+      <TicketsAttente />
 
       {/* Fenêtre « Ce que Liluvine a compris » : dimensions de la règle 11, défilement dans la fenêtre */}
       <section className="rounded-xl border border-slate-200 bg-white p-3" data-testid="envois-masse">

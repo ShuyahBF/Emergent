@@ -7,6 +7,7 @@
 #   GET/PUT /admin/liluvine-consignes/acces        numéros WhatsApp autorisés à donner des consignes (par client / tenant)   administrateur SEUL
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any, List, Optional
 
 from fastapi import Depends, HTTPException
@@ -120,6 +121,11 @@ class MoteurDictee(BaseModel):
     moteur: str = "navigateur"
 
 
+class MarqueRappel(BaseModel):
+    """Lot 632 : le contact d'un ticket d'attente a été rappelé."""
+    rappele: bool = True
+
+
 class ListeAcces(BaseModel):
     acces: List[Any] = Field(default_factory=list)
 
@@ -183,6 +189,28 @@ def setup_consignes_liluvine_routes(*, db, api, get_current_user) -> None:
         if not await cl.arreter(db, identifiant, _par(user)):
             raise HTTPException(status_code=404, detail="Consigne introuvable ou déjà arrêtée")
         return {"ok": True}
+
+    # ---- Lot 632 : tickets d'attente délivrés (mêmes droits que les consignes)
+    @api.get("/admin/liluvine-tickets", tags=["Liluvine — consignes"])
+    async def tickets(jours: int = 7, user: dict = Depends(get_current_user)):
+        await _autoriser(user)
+        depuis = (datetime.utcnow() - timedelta(days=max(1, min(365, jours)) - 1)).strftime("%Y-%m-%dT00:00:00")
+        await db.tickets_attente.create_index([("donne_le", -1)])
+        liste = await db.tickets_attente.find({"donne_le": {"$gte": depuis}}, {"_id": 0}).sort("donne_le", -1).to_list(500)
+        for t in liste:
+            t["tenant"] = t.get("client_id") or ""
+        await ml.annoter_clients(db, liste)
+        return {"tickets": liste, "en_attente": sum(1 for t in liste if not t.get("rappele"))}
+
+    @api.post("/admin/liluvine-tickets/{identifiant}/rappele", tags=["Liluvine — consignes"])
+    async def ticket_rappele(identifiant: str, payload: MarqueRappel, user: dict = Depends(get_current_user)):
+        await _autoriser(user)
+        maj = {"rappele": payload.rappele, "rappele_par": _par(user) if payload.rappele else "",
+               "rappele_le": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S") if payload.rappele else ""}
+        r = await db.tickets_attente.update_one({"id": identifiant}, {"$set": maj})
+        if not r.matched_count:
+            raise HTTPException(status_code=404, detail="Ticket introuvable")
+        return {"ok": True, "ticket": maj}
 
     # ---- Lot 515 : SUSPENDRE, RELANCER, MODIFIER une consigne (même droits que « Arrêter »)
     def _reponse(c: dict) -> dict:

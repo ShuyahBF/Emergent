@@ -166,6 +166,10 @@ export default function Admin() {
   const triApprenants = useTri(apprenantsFiltres, { nom: (l) => l.nom, secteur: (l) => l.secteur, ouverts: (l) => l.ouverts, termines: (l) => l.termines, evaluations: (l) => l.evaluations, moyenne: (l) => l.moyenne, vu: (l) => l.vu_le, inscrit: (l) => l.inscrit_le, client: (l) => l.client?.nom, acces: (l) => (l.acces?.mode === "limite" ? l.acces.jours_restants : null), paye: (l) => l.paye,
     enligne: (l) => (l.en_ligne ? 1 : 0), session: (l) => l.session?.fin, fin: (l) => l.acces?.fin });
 
+  // Lot 634 — paiements déclarés par les apprenants, à accepter ou refuser
+  const [attenteP, setAttenteP] = useState([]);
+  const chargerAttente = useCallback(async () => { setAttenteP((await centreApi.get("/centre/admin/paiements/attente")).data.paiements); }, []);
+  useEffect(() => { chargerAttente().catch(() => {}); }, [chargerAttente]);
   if (!moi.admin) return <Navigate to="/centre" replace />;
   if (!arbre) return <Attente texte="Patientez… chargement du centre" />;
 
@@ -200,11 +204,7 @@ export default function Admin() {
     } catch (e) { toast.error(messageErreur(e)); } finally { setAttente(false); setEnvoi(0); }
   };
   const supprimer = (libelle, adresse, opts) => { if (window.confirm(`Supprimer ${libelle} ?`)) agir(() => centreApi.delete(adresse), `${libelle} : supprimé.`, opts); };
-  // Lot 634 — paiements déclarés par les apprenants, à accepter ou refuser
-  const [attenteP, setAttenteP] = useState([]);
   const chargerClients = async () => { if (!clients) { try { setClients((await centreApi.get("/centre/admin/clients")).data.clients); } catch (err) { toast.error(messageErreur(err)); } } };
-  const chargerAttente = useCallback(async () => { setAttenteP((await centreApi.get("/centre/admin/paiements/attente")).data.paiements); }, []);
-  useEffect(() => { chargerAttente().catch(() => {}); }, [chargerAttente]);
   const deciderPaiement = async (x, accepte) => {
     if (!window.confirm(`${accepte ? "Accepter" : "Refuser"} le paiement de ${x.apprenant} (${x.montant} FCFA, réf. ${x.reference}) ?`)) return;
     toast("Enregistrement en cours…");

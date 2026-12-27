@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "634.1", "date": "2026-12-27",
+        "titre": "🎓 Administration du centre corrigée",
+        "description": "L'écran d'administration du centre de formations s'ouvre de nouveau.",
+        "rubrique": "🎓 Centre de formations, démonstrations et présentations",
+    },
+    {
         "lot": "634", "date": "2026-12-27",
         "titre": "🎓 Paiements du centre de formations",
         "description": "L'apprenant déclare son paiement ; tarif propre à un client et paiement en tranches par salle.",

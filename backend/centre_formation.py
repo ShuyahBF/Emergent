@@ -494,14 +494,59 @@ def acces_apprenant(profil: Optional[dict], instant: float) -> Dict[str, Any]:
             "jours_restants": 0 if reste <= 0 else int((reste + 86399) // 86400)}
 
 
-def situation_salle(salle: dict, paiements: List[dict]) -> Dict[str, Any]:
-    """Situation d'un apprenant devant une salle : gratuite, ou payante avec le coût, le total déjà payé, le reste à payer
-    et l'ouverture de l'accès (ouvert quand le coût est entièrement payé)."""
-    cout = max(0, int(salle.get("cout") or 0))
+def cout_pour(salle: dict, client_id: Optional[str]) -> int:
+    """Lot 634 — prix d'une salle pour un apprenant : le tarif de son client s'il y en a un, sinon le prix de la salle."""
+    for t in salle.get("tarifs_clients") or []:
+        if client_id and t.get("client_id") == client_id:
+            return max(0, int(t.get("cout") or 0))
+    return max(0, int(salle.get("cout") or 0))
+
+
+def echeances_valides(brut: Any, cout: int) -> Optional[List[Dict[str, Any]]]:
+    """Lot 634 — échéancier : 2 à 12 tranches datées, montants positifs dont la somme fait le prix. [] = pas d'échéancier ; None = invalide."""
+    if not brut:
+        return []
+    sortie = []
+    for x in brut:
+        date, montant = str((x or {}).get("date") or ""), int((x or {}).get("montant") or 0)
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) or montant <= 0:
+            return None
+        sortie.append({"date": date, "montant": montant})
+    sortie.sort(key=lambda x: x["date"])
+    if not 2 <= len(sortie) <= 12 or sum(x["montant"] for x in sortie) != cout:
+        return None
+    return sortie
+
+
+def situation_salle(salle: dict, paiements: List[dict], client_id: Optional[str] = None, jour: Optional[str] = None) -> Dict[str, Any]:
+    """Situation d'un apprenant devant une salle : gratuite, ou payante avec le coût, le total déjà payé, le reste à payer et
+    l'ouverture de l'accès. Lot 634 : prix du client ; avec un échéancier, la salle reste ouverte tant que les tranches échues sont
+    payées (la première est toujours exigée) ; un paiement déclaré « en attente » ou « refusé » ne compte pas."""
+    cout = cout_pour(salle, client_id)
+    devise = salle.get("devise") or DEVISE_DEFAUT
     if not salle.get("payant") or cout <= 0:
-        return {"payant": False, "cout": 0, "devise": salle.get("devise") or DEVISE_DEFAUT, "paye": 0, "reste": 0, "ouvert": True}
-    paye = sum(max(0, int(p.get("montant") or 0)) for p in paiements)
-    return {"payant": True, "cout": cout, "devise": salle.get("devise") or DEVISE_DEFAUT, "paye": paye, "reste": max(0, cout - paye), "ouvert": paye >= cout}
+        return {"payant": False, "cout": 0, "devise": devise, "paye": 0, "reste": 0, "ouvert": True}
+    paye = sum(max(0, int(p.get("montant") or 0)) for p in paiements if p.get("statut") not in ("attente", "refuse"))
+    attente = sum(max(0, int(p.get("montant") or 0)) for p in paiements if p.get("statut") == "attente")
+    sortie = {"payant": True, "cout": cout, "devise": devise, "paye": paye, "reste": max(0, cout - paye), "ouvert": paye >= cout}
+    if attente:
+        sortie["en_attente"] = attente
+    tranches, base = salle.get("echeances") or [], max(0, int(salle.get("cout") or 0))
+    if tranches and base:
+        jour = jour or time.strftime("%Y-%m-%d", time.gmtime())
+        cumul, exige, prochaine = 0, 0, None
+        for i, tr in enumerate(tranches):
+            avant = cumul * cout // base
+            cumul += tr["montant"]
+            du = cumul * cout // base                                       # tarif client : tranches proportionnelles
+            if i == 0 or tr["date"] < jour:
+                exige = du
+            if prochaine is None and du > paye:
+                prochaine = {"date": tr["date"], "montant": du - max(paye, avant)}
+        sortie["ouvert"] = paye >= min(exige, cout)
+        if prochaine:
+            sortie["echeance"] = prochaine
+    return sortie
 
 
 def paiement_valide(brut: Any) -> Optional[Dict[str, Any]]:

@@ -21,7 +21,7 @@ import { useCentre } from "./CentreCadre";
 import Lecteur from "./Lecteur";
 import { Attente, Avatar, Bouton, BoutonIcone, Modale, Pico, ThTri } from "./outils";
 
-const VIDE_SALLE = { type: "formation", nom: "", description: "", ordre: 0, publie: false, payant: false, cout: 0 };
+const VIDE_SALLE = { type: "formation", nom: "", description: "", ordre: 0, publie: false, payant: false, cout: 0, tarifs_clients: [], echeances: [] };
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const nombre = (n) => Number(n || 0).toLocaleString("fr-FR");
 
@@ -200,6 +200,22 @@ export default function Admin() {
     } catch (e) { toast.error(messageErreur(e)); } finally { setAttente(false); setEnvoi(0); }
   };
   const supprimer = (libelle, adresse, opts) => { if (window.confirm(`Supprimer ${libelle} ?`)) agir(() => centreApi.delete(adresse), `${libelle} : supprimé.`, opts); };
+  // Lot 634 — paiements déclarés par les apprenants, à accepter ou refuser
+  const [attenteP, setAttenteP] = useState([]);
+  const chargerClients = async () => { if (!clients) { try { setClients((await centreApi.get("/centre/admin/clients")).data.clients); } catch (err) { toast.error(messageErreur(err)); } } };
+  const chargerAttente = useCallback(async () => { setAttenteP((await centreApi.get("/centre/admin/paiements/attente")).data.paiements); }, []);
+  useEffect(() => { chargerAttente().catch(() => {}); }, [chargerAttente]);
+  const deciderPaiement = async (x, accepte) => {
+    if (!window.confirm(`${accepte ? "Accepter" : "Refuser"} le paiement de ${x.apprenant} (${x.montant} FCFA, réf. ${x.reference}) ?`)) return;
+    toast("Enregistrement en cours…");
+    try {
+      await centreApi.post(`/centre/admin/paiements/${x.id}/decision`, { accepte });
+      toast.success(accepte ? "Paiement accepté." : "Paiement refusé.");
+      await chargerAttente();
+      chargerApprenants().catch(() => {});
+    } catch (err) { toast.error(messageErreur(err)); }
+  };
+
   const ouvrir = (genre, donnees) => setFenetre({ genre, donnees: { ...donnees } });
   const saisir = (morceau) => setFenetre((f) => ({ ...f, donnees: { ...f.donnees, ...morceau } }));
   const d = fenetre?.donnees;
@@ -207,7 +223,9 @@ export default function Admin() {
   // ---- enregistrements ----
   const enregistrerSalle = (e) => {
     e.preventDefault();
-    const corps = { type: d.type, nom: d.nom, description: d.description, ordre: Number(d.ordre) || 0, publie: !!d.publie, payant: !!d.payant, cout: d.payant ? Number(d.cout) || 0 : 0 };
+    const corps = { type: d.type, nom: d.nom, description: d.description, ordre: Number(d.ordre) || 0, publie: !!d.publie, payant: !!d.payant, cout: d.payant ? Number(d.cout) || 0 : 0,
+      tarifs_clients: d.payant ? (d.tarifs_clients || []).filter((t) => t.client_id).map((t) => ({ client_id: t.client_id, cout: Number(t.cout) || 0 })) : [],
+      echeances: d.payant ? (d.echeances || []).filter((t) => t.date && t.montant).map((t) => ({ date: t.date, montant: Number(t.montant) })) : [] };
     if (corps.payant && corps.cout <= 0) { toast.error("Salle payante : saisissez son coût."); return; }
     const image = imageSalle.current?.files?.[0];
     if (image && image.size > 4 * 1048576) { toast.error("Image trop lourde : 4 Mo au plus."); return; }
@@ -224,7 +242,7 @@ export default function Admin() {
   const ouvrirFiche = async (a) => {
     ouvrir("apprenant", { ...a, client_id: a.client?.id || "", limite: a.acces?.mode === "limite", acces_jours: a.acces?.jours || 30, renouveler: false, acces_decision: a.acces_decision || "auto" });
     setFiltreClient("");
-    if (!clients) { try { setClients((await centreApi.get("/centre/admin/clients")).data.clients); } catch (err) { toast.error(messageErreur(err)); } }
+    await chargerClients();
   };
   const enregistrerFiche = (e) => {
     e.preventDefault();
@@ -604,6 +622,19 @@ export default function Admin() {
       )}
 
       {/* ================================================= 4. APPRENANTS ================================================= */}
+      {onglet === "apprenants" && attenteP.length > 0 && (
+        <div className="carte surface" style={{ marginBottom: 16 }}>
+          <h3><Pico nom="paiement" /> Paiements déclarés à vérifier ({attenteP.length})</h3>
+          <Cadre lignes={attenteP.length}><table>
+            <thead><tr><th>Apprenant</th><th>Salle</th><th>Date</th><th className="nombre">Montant</th><th>Moyen Et Référence</th><th>Actions</th></tr></thead>
+            <tbody>{attenteP.map((x) => (
+              <tr key={x.id}><td className="ref">{x.apprenant}</td><td>{x.salle}</td><td>{new Date(x.date).toLocaleDateString("fr-FR")}</td><td className="nombre ok-texte">{nombre(x.montant)}</td>
+                <td>{x.moyen_libelle}<br /><small style={{ color: "var(--doux)" }}>{x.reference}</small></td>
+                <td><div className="actions"><BoutonIcone nom="ok" titre="Accepter ce paiement" variante="vert" onClick={() => deciderPaiement(x, true)} /><BoutonIcone nom="non" titre="Refuser ce paiement" variante="danger" onClick={() => deciderPaiement(x, false)} /></div></td></tr>))}</tbody>
+            <tfoot className="totaux"><tr><td>{attenteP.length} paiement(s)</td><td colSpan={2} /><td className="nombre">{nombre(attenteP.reduce((n, x) => n + x.montant, 0))}</td><td colSpan={2} /></tr></tfoot>
+          </table></Cadre>
+        </div>
+      )}
       {onglet === "apprenants" && (!apprenants ? <Attente /> : apprenants.length === 0 ? <p className="vide">Aucun inscrit pour le moment. Adresse à communiquer : <b>{window.location.origin}/centre</b></p> : (
         <>
           <div className="kpis" style={{ marginBottom: 16 }}>
@@ -746,6 +777,29 @@ export default function Admin() {
               {d.payant && <label className="champ">Coût ({arbre.devise})<input type="number" min={1} step={1} inputMode="numeric" value={d.cout} onChange={(e) => saisir({ cout: e.target.value })} required /></label>}
               <label className="champ">Ordre d'affichage<input type="number" min={0} max={999} value={d.ordre} onChange={(e) => saisir({ ordre: e.target.value })} /></label>
             </div>
+            {d.payant && (<>
+              {/* Lot 634 — prix propre à un client, et paiement en tranches (facultatifs) */}
+              <h3 style={{ margin: 0 }}><Pico nom="client" /> Tarifs par client</h3>
+              {(d.tarifs_clients || []).map((t, i) => (
+                <div className="ligne-form" key={i}>
+                  <select aria-label="Client" value={t.client_id} onChange={(e) => saisir({ tarifs_clients: d.tarifs_clients.map((x, j) => (j === i ? { ...x, client_id: e.target.value } : x)) })}>
+                    <option value="">Choisir le client…</option>{(clients || []).map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
+                  </select>
+                  <input type="number" min={0} step={1} aria-label="Coût pour ce client" placeholder="Coût (0 = gratuit)" value={t.cout} onChange={(e) => saisir({ tarifs_clients: d.tarifs_clients.map((x, j) => (j === i ? { ...x, cout: e.target.value } : x)) })} />
+                  <BoutonIcone nom="supprimer" titre="Retirer ce tarif" variante="danger" onClick={() => saisir({ tarifs_clients: d.tarifs_clients.filter((_, j) => j !== i) })} />
+                </div>))}
+              <div className="actions"><Bouton nom="ajouter" onClick={() => { chargerClients(); saisir({ tarifs_clients: [...(d.tarifs_clients || []), { client_id: "", cout: "" }] }); }}>Ajouter un tarif client</Bouton></div>
+              <h3 style={{ margin: 0 }}><Pico nom="duree" /> Échéancier</h3>
+              <p className="aide" style={{ margin: 0 }}>Sans tranche : paiement complet avant l'accès. Avec des tranches (2 à 12, total = coût) : la salle reste ouverte tant que les tranches échues sont payées ; la première est toujours exigée.</p>
+              {(d.echeances || []).map((t, i) => (
+                <div className="ligne-form" key={i}>
+                  <input type="date" aria-label="Date limite" value={t.date} onChange={(e) => saisir({ echeances: d.echeances.map((x, j) => (j === i ? { ...x, date: e.target.value } : x)) })} />
+                  <input type="number" min={1} step={1} aria-label="Montant de la tranche" placeholder="Montant" value={t.montant} onChange={(e) => saisir({ echeances: d.echeances.map((x, j) => (j === i ? { ...x, montant: e.target.value } : x)) })} />
+                  <BoutonIcone nom="supprimer" titre="Retirer cette tranche" variante="danger" onClick={() => saisir({ echeances: d.echeances.filter((_, j) => j !== i) })} />
+                </div>))}
+              <div className="actions"><Bouton nom="ajouter" onClick={() => saisir({ echeances: [...(d.echeances || []), { date: "", montant: "" }] })}>Ajouter une tranche</Bouton></div>
+              {(d.echeances || []).length > 0 && <p className="aide" style={{ margin: 0 }}>Total des tranches : {nombre(d.echeances.reduce((n, x) => n + (Number(x.montant) || 0), 0))} / coût {nombre(Number(d.cout) || 0)}</p>}
+            </>)}
             <label style={{ display: "flex", gap: 10, alignItems: "center" }}><input type="checkbox" style={{ width: 18, height: 18, padding: 0 }} checked={!!d.publie} onChange={(e) => saisir({ publie: e.target.checked })} />Publiée (visible des apprenants)</label>
             {attente ? <Attente /> : <div className="actions"><Bouton nom="enregistrer" variante="primaire" type="submit">Enregistrer</Bouton><Bouton nom="fermer" onClick={() => setFenetre(null)}>Annuler</Bouton></div>}
           </form>
@@ -1007,7 +1061,7 @@ export default function Admin() {
                   <Cadre lignes={compta.paiements.length}><table>
                     <thead><tr><th>Date</th><th className="nombre">Montant</th><th>Moyen Et Preuve</th><th>Action</th></tr></thead>
                     <tbody>{compta.paiements.map((x) => (
-                      <tr key={x.id}><td>{new Date(x.date).toLocaleDateString("fr-FR")}<br /><small style={{ color: "var(--doux)" }}>{compta.salles.find((y) => y.id === x.salle_id)?.nom || "—"}</small></td><td className="nombre ok-texte">{nombre(x.montant)}</td>
+                      <tr key={x.id}><td>{new Date(x.date).toLocaleDateString("fr-FR")}<br /><small style={{ color: "var(--doux)" }}>{compta.salles.find((y) => y.id === x.salle_id)?.nom || "—"}{x.statut === "attente" ? " · à vérifier" : x.statut === "refuse" ? " · refusé" : ""}</small></td><td className="nombre ok-texte">{nombre(x.montant)}</td>
                         <td className="cellule-longue" style={{ minWidth: 0 }}>{compta.moyens[x.moyen] || x.moyen}{x.reference && <> · <small className="ref">{x.reference}</small></>}<br />
                           {x.preuve === "sms" ? <span className="badge e-fini"><Pico nom="valide" taille={12} />Vérifié par SMS</span> : <span className="badge e-non"><Pico nom="modifier" taille={12} />Déclaré</span>}</td>
                         <td><BoutonIcone nom="supprimer" titre="Supprimer ce paiement" variante="danger" onClick={() => retirerPaiement(x.id)} /></td></tr>))}</tbody>

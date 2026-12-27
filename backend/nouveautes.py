@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "634", "date": "2026-12-27",
+        "titre": "🎓 Paiements du centre de formations",
+        "description": "L'apprenant déclare son paiement ; tarif propre à un client et paiement en tranches par salle.",
+        "rubrique": "🎓 Centre de formations, démonstrations et présentations",
+    },
+    {
         "lot": "633", "date": "2026-12-27",
         "titre": "🎓 Attestations de réussite et rappel d'examen",
         "description": "L'apprenant télécharge son attestation vérifiable ; un examen programmé se rappelle par WhatsApp.",

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "633", "date": "2026-12-27",
+        "titre": "🎓 Attestations de réussite et rappel d'examen",
+        "description": "L'apprenant télécharge son attestation vérifiable ; un examen programmé se rappelle par WhatsApp.",
+        "rubrique": "🎓 Centre de formations, démonstrations et présentations",
+    },
+    {
         "lot": "632", "date": "2026-12-27",
         "titre": "🎫 Liste des tickets d'attente",
         "description": "Consignes à Liluvine : qui a reçu un ticket, depuis quand, et s'il a été rappelé.",

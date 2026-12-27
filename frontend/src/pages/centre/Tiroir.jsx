@@ -106,6 +106,23 @@ export default function Tiroir() {
   };
   const recommencer = () => { setNote(null); setReponses({}); };
 
+  // Lot 633 — mon attestation : le PDF est demandé avec ma session puis ouvert dans un nouvel onglet
+  const ouvrirAttestation = async () => {
+    toast("Préparation de votre attestation en cours…");
+    try {
+      const r = await centreApi.get(`/centre/tiroirs/${id}/attestation`, { responseType: "blob" });
+      const url = URL.createObjectURL(r.data);
+      const lien = document.createElement("a");
+      lien.href = url; lien.download = "attestation.pdf"; document.body.appendChild(lien); lien.click(); lien.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      toast.success("Attestation téléchargée.");
+    } catch (e) {
+      let detail = "Attestation indisponible pour le moment.";
+      try { detail = JSON.parse(await e.response.data.text()).detail || detail; } catch { /* réponse illisible */ }
+      toast.error(detail);
+    }
+  };
+
   const demander = async (e) => {
     e.preventDefault();
     const q = question.trim();
@@ -151,6 +168,7 @@ export default function Tiroir() {
         </div>
         <div className="actions">
           <BoutonIcone nom="retour" titre="Retour aux salles" variante="contour" onClick={() => nav("/centre")} />
+          {d.attestation && <Bouton nom="valide" variante="accent" onClick={ouvrirAttestation}>Mon Attestation</Bouton>}
           <BoutonIcone nom="actualiser" titre="Actualiser" variante="contour" onClick={actualiser} />
         </div>
       </div>

@@ -240,6 +240,7 @@ const CentreAccueil = paresseux(() => import("@/pages/centre/Accueil"));
 const CentreTiroir = paresseux(() => import("@/pages/centre/Tiroir"));
 const CentreMonCompte = paresseux(() => import("@/pages/centre/MonCompte"));
 const CentreAdmin = paresseux(() => import("@/pages/centre/Admin"));
+const CentreAttestation = paresseux(() => import("@/pages/centre/VerifierAttestation"));   // lot 633
 const OfficineLogin = paresseux(() => import("@/pages/officines/Login"));
 const OfficineMagicCallback = paresseux(() => import("@/pages/officines/MagicCallback"));
 const OfficineDashboard = paresseux(() => import("@/pages/officines/Dashboard"));
@@ -429,6 +430,7 @@ export default function App() {
           {/* Lot 504 — centre de formations (design GeMAO, sessions SAWALI, rôle « apprenant ») */}
           <Route path="/centre/connexion" element={<CentreConnexion />} />
           <Route path="/centre/inscription" element={<CentreInscription />} />
+          <Route path="/centre/attestation/:code" element={<CentreAttestation />} />
           <Route path="/centre" element={<CentreCadre />}>
             <Route index element={<CentreAccueil />} />
             <Route path="tiroir/:id" element={<CentreTiroir />} />

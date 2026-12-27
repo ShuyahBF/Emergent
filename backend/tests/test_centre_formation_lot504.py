@@ -217,9 +217,16 @@ def client():
     async def lire_story(asset):
         return b"\x89PNG-story-" + asset["id"].encode(), "image/png"
 
+    async def envoi_texte(numero, texte):
+        ETAT.setdefault("textes", []).append((numero, texte))
+        return {"ok": True}
+
+    async def fenetre_ouverte(numero):
+        return True
+
     setup_centre_formation_routes(db=db, api=api, get_current_user=utilisateur, hash_password=lambda m: f"hache:{m}", creer_jeton=creer_jeton,
                                   stockage=ETAT["stockage"], envoyer_code=envoyer_code, appeler_ia=appeler_ia, transcrire=transcrire,
-                                  est_super_admin=lambda u: u.get("id") == "admin-1", avant_connexion=avant_connexion, voix_ia=VoixFactice(), lire_story=lire_story,
+                                  est_super_admin=lambda u: u.get("id") == "admin-1", avant_connexion=avant_connexion, voix_ia=VoixFactice(), lire_story=lire_story, envoyeurs=(envoi_texte, fenetre_ouverte, envoi_texte),
                                   etat_contrat=lambda c: {"statut": "expire" if c.get("contract_number") == "C-2026-014" else "a_jour", "echeance": "2026-12-31"})
     app.include_router(api)
     with TestClient(app) as c:

@@ -71,7 +71,9 @@ def texte_ordre(*, ordre: str, poste: str, empreinte: str, action: str, emis: da
 
 
 # Lot 637 : le plan devient un diagramme (mêmes listes que ShuMaint, PlanReseauLogique).
-TYPES_NOEUD = ("internet", "box", "switch", "wifi", "serveur", "poste", "portable", "imprimante", "autre",
+TYPES_NOEUD = ("internet", "box", "switch", "wifi", "serveur", "poste", "portable", "imprimante",
+               "camera", "onduleur", "telephone", "smartphone", "tablette", "autre",
+               "dessin",   # lot 639 : image importée
                "rectangle", "arrondi", "ellipse", "triangle", "texte", "jonction", "cadre",
                "losange", "donnee", "base", "document", "terminal", "acteur",
                "resistance", "condensateur", "bobine", "diode", "pile", "lampe", "interrupteur", "masse", "moteur",
@@ -79,6 +81,8 @@ TYPES_NOEUD = ("internet", "box", "switch", "wifi", "serveur", "poste", "portabl
 # Apparence permise d'une ligne : champ -> valeurs acceptées
 STYLES_LIEN = {"debut": ("fleche", "ouverte", "rond", "losange", "barre"), "fin": ("fleche", "ouverte", "rond", "losange", "barre"),
                "trait": ("tirets", "pointilles", "mixte"), "forme": ("coude", "courbe")}
+CLE_DESSIN = re.compile(r"d[0-9a-f]{1,16}")
+BASE64 = re.compile(r"[A-Za-z0-9+/]+={0,2}")
 COULEUR = re.compile(r"#[0-9A-Fa-f]{6}")
 IPV4 = re.compile(r"((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)")
 
@@ -93,22 +97,40 @@ def _motif(v: Any, forme: re.Pattern) -> str:
     return v if isinstance(v, str) and forme.fullmatch(v) else ""
 
 
+def _dessins(brut: Any) -> Dict[str, str]:
+    """Lot 639 — dessins importés : PNG écrit en base 64 (30 au plus, 60 000 caractères chacun), rien d'autre."""
+    gardes: Dict[str, str] = {}
+    for cle, contenu in (brut.items() if isinstance(brut, dict) else []):
+        if len(gardes) >= 30:
+            break
+        if (isinstance(cle, str) and CLE_DESSIN.fullmatch(cle) and isinstance(contenu, str) and len(contenu) <= 60000
+                and contenu.startswith("iVBORw0KGgo") and BASE64.fullmatch(contenu)):
+            gardes[cle] = contenu
+    return gardes
+
+
 def nettoyer_plan(brut: Any) -> Dict[str, Any]:
     """Plan du réseau : 200 éléments et 400 liaisons au plus, positions bornées, liaisons entre éléments existants seulement.
     Lot 637 : taille, couleurs et adresse IP des éléments, apparence des lignes (`styles`), toujours par listes permises."""
     brut = brut if isinstance(brut, dict) else {}
     liste = lambda cle, maxi: (brut.get(cle) if isinstance(brut.get(cle), list) else [])[:maxi]
     noeuds, ids = [], set()
+    dessins, utilises = _dessins(brut.get("images")), {}
     for n in liste("noeuds", 200):
         if not isinstance(n, dict):
             continue
         i = str(n.get("id") or "")[:12]
         if not i or i in ids or n.get("type") not in TYPES_NOEUD:
             continue
+        if n["type"] == "dessin" and n.get("image") not in dessins:
+            continue
         ids.add(i)
         noeud = {"id": i, "type": n["type"], "nom": SL.nettoyer_texte(n.get("nom"), 40), "x": _entier(n.get("x"), 3000), "y": _entier(n.get("y"), 3000)}
         extra = {"l": _entier(n.get("l"), 3000), "h": _entier(n.get("h"), 3000), "ip": _motif(n.get("ip"), IPV4),
                  "couleur": _motif(n.get("couleur"), COULEUR), "fond": _motif(n.get("fond"), COULEUR)}
+        if n["type"] == "dessin":
+            extra["image"] = n["image"]
+            utilises[n["image"]] = dessins[n["image"]]
         noeuds.append({**noeud, **{k: v for k, v in extra.items() if v}})
     liens = []
     for l in liste("liens", 400):
@@ -126,7 +148,7 @@ def nettoyer_plan(brut: Any) -> Dict[str, Any]:
         garde.update({k: v for k, v in (("couleur", couleur), ("epaisseur", epaisseur), ("texte", texte), ("points", points)) if v})
         if garde:
             styles.append({"de": s["de"], "a": s["a"], **garde})
-    return {"noeuds": noeuds, "liens": liens, "styles": styles}
+    return {"noeuds": noeuds, "liens": liens, "styles": styles, **({"images": utilises} if utilises else {})}
 
 
 def nettoyer_tableau(brut: Any) -> Dict[str, Any]:

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "639", "date": "2026-12-27",
+        "titre": "🖼️ ShuMaint : vos dessins dans le plan",
+        "description": "Importation d'icônes dans le plan du réseau ; caméra, onduleur, téléphone, mobile et tablette.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "638", "date": "2026-12-27",
         "titre": "📐 ShuMaint : lignes déformables",
         "description": "Les lignes du plan peuvent contourner un équipement ; SAWALI garde leurs points de passage.",

@@ -587,3 +587,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 637 (27/12/2026) : le plan du réseau de ShuMaint devient un diagramme : `nettoyer_plan` garde formes, taille, couleurs, adresse IP et `styles` des lignes (listes permises, mêmes que `PlanReseauLogique` de ShuMaint). Test dans `test_shumaint_rapports_lot625.py`.
 
 - Lot 638 (27/12/2026) : `nettoyer_plan` garde les points de passage des lignes (`styles[].points`, 8 au plus).
+
+- Lot 639 (27/12/2026) : `nettoyer_plan` garde les dessins importés (type `dessin`, `images` PNG base 64) et les types caméra, onduleur, téléphone, smartphone, tablette.

@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "638"
-LOT_LIBELLE = "ShuMaint : lignes du plan déformables pour contourner les équipements"
+LOT = "639"
+LOT_LIBELLE = "ShuMaint : dessins importés dans le plan et nouveaux équipements"

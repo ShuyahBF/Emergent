@@ -88,10 +88,21 @@ FONCTIONS["tv_video"] = "Télé : projeter des vidéos sur un téléviseur (Pers
 FONCTIONS["polleni_basique"] = "Pollen-i : abonnement de l'apprenant (formule Basique)"   # lot 641
 # Lot 641 — PARRAINAGE À POINTS (Pollen-i) : « 10 parrainages réussis (filleul avec abonnement payant) donnent 30 points à l'apprenant ;
 # un point vaut 100 F » ; les points prolongent l'abonnement du parrain au prorata du coût journalier de sa formule. Valeurs réglables.
+FONCTIONS["polleni_pro"] = "Pollen-i : formule PRO (Basique + Journal intime + Concentration)"            # lot 642
+FONCTIONS["polleni_platinium"] = "Pollen-i : formule PLATINIUM (tous les services)"                          # lot 642
+NIVEAUX_POLLENI = (("platinium", "polleni_platinium"), ("pro", "polleni_pro"), ("basique", "polleni_basique"))   # du plus haut au plus bas
+# Lot 642 — droits sans abonnement et plafonds de QUESTIONS (réglables dans les Paramètres)
+POLLENI_DEFAUTS = {"essai_jours": 10, "blocage": True, "basique_semaine": 10, "pro_mois": 30, "platinium_mois": 60}
 PLATEFORMES_A_POINTS = ("polleni",)
 PARRAINAGES_REQUIS_DEFAUT, POINTS_PAR_PALIER_DEFAUT, VALEUR_POINT_DEFAUT = 10, 30, 100
 # Formules annoncées par le propriétaire, créées une fois si la plateforme n'en a aucune (modifiables ensuite dans les Paramètres)
-FORMULES_DE_DEPART = {"polleni": [("Basique annuelle", 10000, 365), ("Basique semestrielle", 5000, 183)]}
+# (identifiant, nom, prix, durée, fonction). Prix 0 = prix pas encore fixé : la formule reste inactive jusqu'à sa saisie
+FORMULES_DE_DEPART = {"polleni": [("polleni-365", "Basique annuelle", 10000, 365, "polleni_basique"),
+                                  ("polleni-183", "Basique semestrielle", 5000, 183, "polleni_basique"),
+                                  ("polleni-pro-365", "PRO annuelle", 0, 365, "polleni_pro"),
+                                  ("polleni-pro-183", "PRO semestrielle", 0, 183, "polleni_pro"),
+                                  ("polleni-platinium-365", "PLATINIUM annuelle", 0, 365, "polleni_platinium"),
+                                  ("polleni-platinium-183", "PLATINIUM semestrielle", 0, 183, "polleni_platinium")]}
 PLATEFORMES_DIRECTES = ("personnelmaison",)   # lot 418 : applications qui parlent à SAWALI SANS passer par une plateforme signée (identifiées par leur appareil)
 LIMITES_TV = ("appareils", "postes_tv")       # lot 418 : appareils couverts par la formule (le titulaire compris) et téléviseurs appairables
 FONCTION_ARCHIVES = "archives_cloud"      # lot 233 : stockage cloud chiffré des documents archivés
@@ -322,6 +333,7 @@ class ReglagesIn(BaseModel):
     parrainages_requis: Optional[int] = Field(None, ge=1, le=100)   # lot 641 : filleuls payants pour un palier de points
     points_par_palier: Optional[int] = Field(None, ge=0, le=10000)  # lot 641 : points gagnés par palier (0 = aucun)
     valeur_point: Optional[int] = Field(None, ge=1, le=100000)      # lot 641 : valeur d'un point en FCFA
+    polleni: Optional[Dict[str, int]] = None                          # lot 642 : essai, blocage (0/1) et plafonds de questions
     cartes_par_jour: Optional[int] = Field(None, ge=1, le=100)  # lot 242 : images de cartes générées par jour et par utilisateur
 
 
@@ -411,13 +423,23 @@ def make_formules_plateformes(*, db, get_super_admin: Callable, pawapay: Dict[st
                 "gagnes": int(m.get("points_gagnes") or 0), "jours_gagnes": int(m.get("jours_gagnes") or 0)}
 
     async def formules_de_depart(plateforme: str) -> None:
-        """Crée les formules annoncées, une seule fois (aucune formule connue, active ou non, pour la plateforme)."""
-        if plateforme not in FORMULES_DE_DEPART or await db.formules_plateformes.find_one({"plateforme": plateforme}, {"_id": 1}):
+        """Crée chaque formule annoncée UNE seule fois (une formule supprimée ensuite n'est pas recréée)."""
+        if plateforme not in FORMULES_DE_DEPART:
             return
-        for ordre, (nom, prix, jours) in enumerate(FORMULES_DE_DEPART[plateforme]):
-            await db.formules_plateformes.update_one({"id": f"{plateforme}-{jours}"}, {"$setOnInsert": {
-                "id": f"{plateforme}-{jours}", "plateforme": plateforme, "nom": nom, "description": "", "prix": prix, "duree_jours": jours,
-                "fonctions": [f"{plateforme}_basique"], "actif": True, "ordre": ordre, "limites": {}, "cree_le": _iso(_maintenant())}}, upsert=True)
+        s = await db.settings.find_one({"_id": "global"}, {"formules_semees": 1}) or {}
+        faites = set(s.get("formules_semees") or [])
+        manquantes = [(ordre, f) for ordre, f in enumerate(FORMULES_DE_DEPART[plateforme]) if f[0] not in faites]
+        if not manquantes:
+            return
+        for ordre, (fid, nom, prix, jours, fonction) in manquantes:
+            await db.formules_plateformes.update_one({"id": fid}, {"$setOnInsert": {
+                "id": fid, "plateforme": plateforme, "nom": nom, "description": "", "prix": prix, "duree_jours": jours,
+                "fonctions": [fonction], "actif": prix > 0, "ordre": ordre, "limites": {}, "cree_le": _iso(_maintenant())}}, upsert=True)
+        await db.settings.update_one({"_id": "global"}, {"$addToSet": {"formules_semees": {"$each": [f[0] for _o, f in manquantes]}}}, upsert=True)
+
+    async def reglages_polleni() -> dict:
+        s = await db.settings.find_one({"_id": "global"}, {"polleni": 1, "pawapay_enabled": 1}) or {}
+        return {**POLLENI_DEFAUTS, **(s.get("polleni") or {}), "pawapay": bool(s.get("pawapay_enabled"))}
 
     async def reglage_ocr_par_jour() -> int:
         s = await db.settings.find_one({"_id": "global"}, {"ocr_plateformes_par_jour": 1}) or {}
@@ -822,6 +844,25 @@ def make_formules_plateformes(*, db, get_super_admin: Callable, pawapay: Dict[st
         m = await db.membres_plateformes.find_one({"plateforme": emetteur["code"], "utilisateur_id": d.utilisateur.id}, {"_id": 0}) or {}
         maintenant, meilleur = _maintenant(), acces_fonction(m, d.fonction)
         return {"actif": meilleur is not None, "expire_le": meilleur, "jours_restants": jours_restants(meilleur, maintenant)}
+
+    @router.post("/formules-plateformes/droits")
+    async def droits(request: Request):
+        """Lot 642 — niveau d'abonnement d'un apprenant Pollen-i et règles du moment. Aucune fiche n'est créée ici.
+        Le blocage ne s'applique que si l'on peut réellement payer (PawaPay actif et une formule en vente) : jamais d'impasse."""
+        emetteur, corps = await plateforme_signee(request)
+        d = lire(CatalogueIn, corps)
+        await formules_de_depart(emetteur["code"])
+        m = await db.membres_plateformes.find_one({"plateforme": emetteur["code"], "utilisateur_id": d.utilisateur.id}, {"_id": 0}) or {}
+        niveau, expire = "", None
+        for nom, fonction in NIVEAUX_POLLENI:
+            echeance = acces_fonction(m, fonction)
+            if echeance:
+                niveau, expire = nom, echeance
+                break
+        r = await reglages_polleni()
+        en_vente = await db.formules_plateformes.find_one({"plateforme": emetteur["code"], "actif": True, "prix": {"$gt": 0}}, {"_id": 1})
+        return {"niveau": niveau, "expire_le": expire, "blocage": bool(r["blocage"] and r["pawapay"] and en_vente),
+                "essai_jours": r["essai_jours"], "quotas": {k: r[k] for k in ("basique_semaine", "pro_mois", "platinium_mois")}}
 
     @router.post("/formules-plateformes/abonnes")
     async def abonnes(request: Request):
@@ -1371,7 +1412,7 @@ def make_formules_plateformes(*, db, get_super_admin: Callable, pawapay: Dict[st
         return {"formules": formules, "plateformes": await plateformes_connues(), "fonctions": FONCTIONS,
                 "membres": await db.membres_plateformes.count_documents({}), "parrainage_jours": await reglages_parrainage(),
                 "ocr_par_jour": await reglage_ocr_par_jour(), "voix_par_jour": await reglage_voix_par_jour(),
-                "cartes_par_jour": await reglage_cartes_par_jour(), "points": await reglages_points(),
+                "cartes_par_jour": await reglage_cartes_par_jour(), "points": await reglages_points(), "polleni": await reglages_polleni(),
                 "archives_mo": (await reglage_archives_octets()) // 1_000_000,
                 "archives_gratuit_mo": (await reglage_archives_gratuit())[0] // 1_000_000,
                 "archives_gratuit_nombre": (await reglage_archives_gratuit())[1],
@@ -1433,6 +1474,10 @@ def make_formules_plateformes(*, db, get_super_admin: Callable, pawapay: Dict[st
         for champ, cle in (("parrainages_requis", "parrainages_requis"), ("points_par_palier", "points_par_palier"), ("valeur_point", "valeur_point_fcfa")):
             if getattr(r, champ) is not None:
                 maj[cle] = getattr(r, champ)
+        if r.polleni is not None:
+            if any(k not in POLLENI_DEFAUTS or not 0 <= v <= 10000 for k, v in r.polleni.items()):
+                raise HTTPException(status_code=422, detail="Réglages Pollen-i invalides")
+            maj["polleni"] = {k: (bool(v) if k == "blocage" else int(v)) for k, v in r.polleni.items()}
         await db.settings.update_one({"_id": "global"}, {"$set": maj}, upsert=True)
         return {"ok": True, "parrainage_jours": r.parrainage_jours, "ocr_par_jour": await reglage_ocr_par_jour(),
                 "voix_par_jour": await reglage_voix_par_jour(), "cartes_par_jour": await reglage_cartes_par_jour(),

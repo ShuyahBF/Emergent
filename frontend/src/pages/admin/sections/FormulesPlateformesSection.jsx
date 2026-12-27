@@ -127,6 +127,7 @@ export default function FormulesPlateformesSection() {
   const [gratuitMo, setGratuitMo] = useState(50);       // lot 277 : espace en ligne OFFERT sans abonnement, en Mo
   const [gratuitNombre, setGratuitNombre] = useState(30); // lot 277 : documents en ligne offerts sans abonnement
   const [envoi, setEnvoi] = useState(false);
+  const [polleni, setPolleni] = useState({ essai_jours: 10, blocage: true, basique_semaine: 10, pro_mois: 30, platinium_mois: 60 });   // lot 642
   const [points, setPoints] = useState({ requis: 10, points: 30, valeur: 100 });   // lot 641 : parrainage à points (Pollen-i)
 
   const charger = useCallback(async () => {
@@ -135,6 +136,7 @@ export default function FormulesPlateformesSection() {
       setD(r.data);
       setJours(r.data.parrainage_jours);
       if (r.data.points) setPoints(r.data.points);
+      if (r.data.polleni) setPolleni(r.data.polleni);
       setOcrJour(r.data.ocr_par_jour);
       setVoixJour(r.data.voix_par_jour);
       setCartesJour(r.data.cartes_par_jour);
@@ -169,7 +171,7 @@ export default function FormulesPlateformesSection() {
     } catch (err) { toast.error(err?.response?.data?.detail || "Suppression impossible"); }
   };
   const enregistrerParrainage = async () => {
-    try { await apiClient.put("/admin/formules-plateformes-reglages", { parrainage_jours: Number(jours), ocr_par_jour: Number(ocrJour), voix_par_jour: Number(voixJour), cartes_par_jour: Number(cartesJour), archives_mo: Number(archivesMo), archives_gratuit_mo: Number(gratuitMo), archives_gratuit_nombre: Number(gratuitNombre), parrainages_requis: Number(points.requis), points_par_palier: Number(points.points), valeur_point: Number(points.valeur) }); toast.success("Réglages enregistrés"); charger(); }
+    try { await apiClient.put("/admin/formules-plateformes-reglages", { parrainage_jours: Number(jours), ocr_par_jour: Number(ocrJour), voix_par_jour: Number(voixJour), cartes_par_jour: Number(cartesJour), archives_mo: Number(archivesMo), archives_gratuit_mo: Number(gratuitMo), archives_gratuit_nombre: Number(gratuitNombre), parrainages_requis: Number(points.requis), points_par_palier: Number(points.points), valeur_point: Number(points.valeur), polleni: { essai_jours: Number(polleni.essai_jours), blocage: polleni.blocage ? 1 : 0, basique_semaine: Number(polleni.basique_semaine), pro_mois: Number(polleni.pro_mois), platinium_mois: Number(polleni.platinium_mois) } }); toast.success("Réglages enregistrés"); charger(); }
     catch (err) { toast.error(err?.response?.data?.detail || "Enregistrement impossible"); }
   };
 
@@ -205,6 +207,19 @@ export default function FormulesPlateformesSection() {
         <label className="flex flex-col gap-1">Pollen-i : valeur d'un point (FCFA)
           <input type="number" min={1} value={points.valeur} onChange={(e) => setPoints({ ...points, valeur: e.target.value })} className="w-28 rounded border border-slate-300 px-2 py-1" data-testid="valeur-point" />
         </label>
+        <label className="flex flex-col gap-1">Pollen-i : jours d'essai
+          <input type="number" min={0} max={10000} value={polleni.essai_jours} onChange={(e) => setPolleni({ ...polleni, essai_jours: e.target.value })} className="w-28 rounded border border-slate-300 px-2 py-1" data-testid="polleni-essai_jours" />
+        </label>
+        <label className="flex flex-col gap-1">Pollen-i Basique : questions par semaine
+          <input type="number" min={0} max={10000} value={polleni.basique_semaine} onChange={(e) => setPolleni({ ...polleni, basique_semaine: e.target.value })} className="w-28 rounded border border-slate-300 px-2 py-1" data-testid="polleni-basique_semaine" />
+        </label>
+        <label className="flex flex-col gap-1">Pollen-i PRO : questions par mois
+          <input type="number" min={0} max={10000} value={polleni.pro_mois} onChange={(e) => setPolleni({ ...polleni, pro_mois: e.target.value })} className="w-28 rounded border border-slate-300 px-2 py-1" data-testid="polleni-pro_mois" />
+        </label>
+        <label className="flex flex-col gap-1">Pollen-i PLATINIUM : questions par mois
+          <input type="number" min={0} max={10000} value={polleni.platinium_mois} onChange={(e) => setPolleni({ ...polleni, platinium_mois: e.target.value })} className="w-28 rounded border border-slate-300 px-2 py-1" data-testid="polleni-platinium_mois" />
+        </label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={!!polleni.blocage} onChange={(e) => setPolleni({ ...polleni, blocage: e.target.checked })} data-testid="polleni-blocage" />Pollen-i : bloquer sans abonnement après l'essai (si PawaPay est actif)</label>
         <label className="flex flex-col gap-1">OCR : lectures par jour et par utilisateur
           <input type="number" min={1} max={500} value={ocrJour} onChange={(e) => setOcrJour(e.target.value)} className="w-28 rounded border border-slate-300 px-2 py-1" data-testid="ocr-par-jour" />
         </label>

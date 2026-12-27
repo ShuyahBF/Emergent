@@ -85,6 +85,13 @@ FONCTIONS["annonceur_pm"] = "Annonceur (passer des annonces, devis et statistiqu
 FONCTIONS["cartes_virtuelles"] = "Cartes virtuelles (voeux illustrés par l'IA, envoyés par WhatsApp)"   # lot 242
 FONCTIONS["coach_liluvine"] = "Liluvine, ma coach : conversation de soutien du journal intime (auRor)"   # lot 423
 FONCTIONS["tv_video"] = "Télé : projeter des vidéos sur un téléviseur (Personnel de maison)"   # lot 418
+FONCTIONS["polleni_basique"] = "Pollen-i : abonnement de l'apprenant (formule Basique)"   # lot 641
+# Lot 641 — PARRAINAGE À POINTS (Pollen-i) : « 10 parrainages réussis (filleul avec abonnement payant) donnent 30 points à l'apprenant ;
+# un point vaut 100 F » ; les points prolongent l'abonnement du parrain au prorata du coût journalier de sa formule. Valeurs réglables.
+PLATEFORMES_A_POINTS = ("polleni",)
+PARRAINAGES_REQUIS_DEFAUT, POINTS_PAR_PALIER_DEFAUT, VALEUR_POINT_DEFAUT = 10, 30, 100
+# Formules annoncées par le propriétaire, créées une fois si la plateforme n'en a aucune (modifiables ensuite dans les Paramètres)
+FORMULES_DE_DEPART = {"polleni": [("Basique annuelle", 10000, 365), ("Basique semestrielle", 5000, 183)]}
 PLATEFORMES_DIRECTES = ("personnelmaison",)   # lot 418 : applications qui parlent à SAWALI SANS passer par une plateforme signée (identifiées par leur appareil)
 LIMITES_TV = ("appareils", "postes_tv")       # lot 418 : appareils couverts par la formule (le titulaire compris) et téléviseurs appairables
 FONCTION_ARCHIVES = "archives_cloud"      # lot 233 : stockage cloud chiffré des documents archivés
@@ -312,6 +319,9 @@ class ReglagesIn(BaseModel):
     archives_mo: Optional[int] = Field(None, ge=10, le=5000)  # espace d'archives en ligne par utilisateur, en Mo
     archives_gratuit_mo: Optional[int] = Field(None, ge=0, le=1000)      # lot 277 : espace en ligne offert sans abonnement, en Mo
     archives_gratuit_nombre: Optional[int] = Field(None, ge=0, le=1000)  # lot 277 : documents en ligne offerts sans abonnement
+    parrainages_requis: Optional[int] = Field(None, ge=1, le=100)   # lot 641 : filleuls payants pour un palier de points
+    points_par_palier: Optional[int] = Field(None, ge=0, le=10000)  # lot 641 : points gagnés par palier (0 = aucun)
+    valeur_point: Optional[int] = Field(None, ge=1, le=100000)      # lot 641 : valeur d'un point en FCFA
     cartes_par_jour: Optional[int] = Field(None, ge=1, le=100)  # lot 242 : images de cartes générées par jour et par utilisateur
 
 
@@ -348,6 +358,66 @@ def make_formules_plateformes(*, db, get_super_admin: Callable, pawapay: Dict[st
         s = await db.settings.find_one({"_id": "global"}, {"parrainage_jours": 1}) or {}
         v = s.get("parrainage_jours")
         return PARRAINAGE_JOURS_DEFAUT if v is None else int(v)
+
+    async def reglages_points() -> dict:
+        s = await db.settings.find_one({"_id": "global"}, {"parrainages_requis": 1, "points_par_palier": 1, "valeur_point_fcfa": 1}) or {}
+        points = s.get("points_par_palier")
+        return {"requis": int(s.get("parrainages_requis") or PARRAINAGES_REQUIS_DEFAUT),
+                "points": POINTS_PAR_PALIER_DEFAUT if points is None else int(points),
+                "valeur": int(s.get("valeur_point_fcfa") or VALEUR_POINT_DEFAUT)}
+
+    async def convertir_points(membre_id: str) -> int:
+        """Lot 641 : change le solde de points en jours, au prorata du coût journalier de la formule du membre (la plus lointaine
+        échéance). Sans abonnement, les points attendent le premier achat. Rend le nombre de jours ajoutés."""
+        m = await db.membres_plateformes.find_one({"id": membre_id}, {"_id": 0}) or {}
+        solde = int(m.get("points_solde") or 0)
+        if solde <= 0:
+            return 0
+        abonnements = sorted((m.get("abonnements") or {}).items(), key=lambda x: x[1].get("expire_le") or "", reverse=True)
+        for formule_id, _a in abonnements:
+            f = await db.formules_plateformes.find_one({"id": formule_id, "plateforme": m["plateforme"]}, {"_id": 0})
+            if not f:
+                continue
+            # Calcul en entiers : jours = valeur des points ÷ (prix ÷ durée), arrondi à l'inférieur
+            jours = solde * (await reglages_points())["valeur"] * int(f.get("duree_jours") or DUREE_DEFAUT) // int(f["prix"])
+            if jours < 1:
+                return 0
+            # Le solde n'est pris qu'une fois, même si deux paiements arrivent ensemble
+            pris = await db.membres_plateformes.update_one({"id": membre_id, "points_solde": solde},
+                                                           {"$set": {"points_solde": 0}, "$inc": {"jours_gagnes": jours}})
+            if not pris.modified_count:
+                return 0
+            await activer(m, f, jours, "points")
+            return jours
+        return 0
+
+    async def recompenser_par_points(filleul: dict) -> None:
+        """Premier abonnement payé d'un filleul : un parrainage réussi de plus ; au palier, le parrain reçoit ses points."""
+        premier = await db.membres_plateformes.update_one({"id": filleul["id"], "recompense_donnee": {"$ne": True}},
+                                                          {"$set": {"recompense_donnee": True}})
+        if not premier.modified_count:
+            return
+        await db.membres_plateformes.update_one({"id": filleul["parrain_id"]}, {"$inc": {"filleuls_en_cours": 1}})
+        r = await reglages_points()
+        palier = await db.membres_plateformes.update_one(
+            {"id": filleul["parrain_id"], "filleuls_en_cours": {"$gte": r["requis"]}},
+            {"$inc": {"filleuls_en_cours": -r["requis"], "points_solde": r["points"], "points_gagnes": r["points"]}})
+        if palier.modified_count:
+            await convertir_points(filleul["parrain_id"])
+
+    async def vue_points(m: dict) -> dict:
+        r = await reglages_points()
+        return {**r, "filleuls_en_cours": int(m.get("filleuls_en_cours") or 0), "solde": int(m.get("points_solde") or 0),
+                "gagnes": int(m.get("points_gagnes") or 0), "jours_gagnes": int(m.get("jours_gagnes") or 0)}
+
+    async def formules_de_depart(plateforme: str) -> None:
+        """Crée les formules annoncées, une seule fois (aucune formule connue, active ou non, pour la plateforme)."""
+        if plateforme not in FORMULES_DE_DEPART or await db.formules_plateformes.find_one({"plateforme": plateforme}, {"_id": 1}):
+            return
+        for ordre, (nom, prix, jours) in enumerate(FORMULES_DE_DEPART[plateforme]):
+            await db.formules_plateformes.update_one({"id": f"{plateforme}-{jours}"}, {"$setOnInsert": {
+                "id": f"{plateforme}-{jours}", "plateforme": plateforme, "nom": nom, "description": "", "prix": prix, "duree_jours": jours,
+                "fonctions": [f"{plateforme}_basique"], "actif": True, "ordre": ordre, "limites": {}, "cree_le": _iso(_maintenant())}}, upsert=True)
 
     async def reglage_ocr_par_jour() -> int:
         s = await db.settings.find_one({"_id": "global"}, {"ocr_plateformes_par_jour": 1}) or {}
@@ -491,6 +561,11 @@ def make_formules_plateformes(*, db, get_super_admin: Callable, pawapay: Dict[st
             return
         for formule in formules:
             await activer(m, formule, int(formule.get("duree_jours") or DUREE_DEFAUT), "achat")
+        if m["plateforme"] in PLATEFORMES_A_POINTS:          # lot 641 : points au parrain, puis conversion des points en attente
+            if m.get("parrain_id"):
+                await recompenser_par_points(m)
+            await convertir_points(m["id"])
+            return
         f = formules[0]       # parrainage : les jours offerts portent sur la première formule du paiement
         # Parrainage : à la PREMIÈRE formule payée du filleul, jours offerts au filleul et au parrain (même formule)
         jours = await reglages_parrainage()
@@ -508,12 +583,15 @@ def make_formules_plateformes(*, db, get_super_admin: Callable, pawapay: Dict[st
 
     # ------------------------------------------------------------------ routes signées des plateformes
     async def catalogue_coeur(plateforme: str, u: Utilisateur) -> dict:
+        await formules_de_depart(plateforme)
         m = await membre(plateforme, u)
         formules = await db.formules_plateformes.find({"plateforme": plateforme, "actif": True}, {"_id": 0}).sort("ordre", 1).to_list(50)
         return {"formules": [{"id": f["id"], "nom": f["nom"], "description": f.get("description", ""), "prix": f["prix"], "devise": "XOF",
                               "duree_jours": f.get("duree_jours") or DUREE_DEFAUT, "fonctions": f.get("fonctions") or [], "limites": f.get("limites") or {}} for f in formules],
                 "abonnements": vue_abonnements(m, formules + await db.formules_plateformes.find({"plateforme": plateforme, "actif": False}, {"_id": 0}).to_list(50)),
-                "code_parrainage": m["code_parrainage"], "a_un_parrain": bool(m.get("parrain_id")), "parrainage_jours": await reglages_parrainage()}
+                "code_parrainage": m["code_parrainage"], "a_un_parrain": bool(m.get("parrain_id")),
+                **({"parrainage_jours": 0, "points": await vue_points(m)} if plateforme in PLATEFORMES_A_POINTS
+                   else {"parrainage_jours": await reglages_parrainage()})}
 
     @router.post("/formules-plateformes/catalogue")
     async def catalogue(request: Request):
@@ -1256,11 +1334,14 @@ def make_formules_plateformes(*, db, get_super_admin: Callable, pawapay: Dict[st
                 raise HTTPException(status_code=422, detail="Parrainage croisé impossible")
             await db.membres_plateformes.update_one({"id": m["id"]}, {"$set": {"parrain_id": parrain["id"]}})
             m["parrain_id"] = parrain["id"]
-            message = "Code enregistré : vous recevrez des jours offerts à votre premier abonnement."
+            message = ("Code enregistré." if emetteur["code"] in PLATEFORMES_A_POINTS
+                       else "Code enregistré : vous recevrez des jours offerts à votre premier abonnement.")
         filleuls = await db.membres_plateformes.count_documents({"parrain_id": m["id"]})
         payes = await db.membres_plateformes.count_documents({"parrain_id": m["id"], "recompense_donnee": True})
         return {"code": m["code_parrainage"], "a_un_parrain": bool(m.get("parrain_id")), "filleuls": filleuls, "filleuls_payants": payes,
-                "jours_gagnes": m.get("jours_gagnes", 0), "parrainage_jours": await reglages_parrainage(), "message": message}
+                "jours_gagnes": m.get("jours_gagnes", 0), "message": message,
+                **({"parrainage_jours": 0, "points": await vue_points(m)} if emetteur["code"] in PLATEFORMES_A_POINTS
+                   else {"parrainage_jours": await reglages_parrainage()})}
 
     # ------------------------------------------------------------------ administration (administrateur principal)
     async def plateformes_connues() -> List[dict]:
@@ -1290,7 +1371,7 @@ def make_formules_plateformes(*, db, get_super_admin: Callable, pawapay: Dict[st
         return {"formules": formules, "plateformes": await plateformes_connues(), "fonctions": FONCTIONS,
                 "membres": await db.membres_plateformes.count_documents({}), "parrainage_jours": await reglages_parrainage(),
                 "ocr_par_jour": await reglage_ocr_par_jour(), "voix_par_jour": await reglage_voix_par_jour(),
-                "cartes_par_jour": await reglage_cartes_par_jour(),
+                "cartes_par_jour": await reglage_cartes_par_jour(), "points": await reglages_points(),
                 "archives_mo": (await reglage_archives_octets()) // 1_000_000,
                 "archives_gratuit_mo": (await reglage_archives_gratuit())[0] // 1_000_000,
                 "archives_gratuit_nombre": (await reglage_archives_gratuit())[1],
@@ -1349,6 +1430,9 @@ def make_formules_plateformes(*, db, get_super_admin: Callable, pawapay: Dict[st
             maj["archives_gratuit_nombre"] = r.archives_gratuit_nombre
         if r.cartes_par_jour is not None:
             maj["cartes_plateformes_par_jour"] = r.cartes_par_jour
+        for champ, cle in (("parrainages_requis", "parrainages_requis"), ("points_par_palier", "points_par_palier"), ("valeur_point", "valeur_point_fcfa")):
+            if getattr(r, champ) is not None:
+                maj[cle] = getattr(r, champ)
         await db.settings.update_one({"_id": "global"}, {"$set": maj}, upsert=True)
         return {"ok": True, "parrainage_jours": r.parrainage_jours, "ocr_par_jour": await reglage_ocr_par_jour(),
                 "voix_par_jour": await reglage_voix_par_jour(), "cartes_par_jour": await reglage_cartes_par_jour(),

@@ -68,3 +68,13 @@ def test_plan_points_de_passage_bornes():
     p = SD.nettoyer_plan({"noeuds": [{"id": "n1", "type": "box"}, {"id": "n2", "type": "poste"}], "liens": [["n1", "n2"]],
                           "styles": [{"de": "n1", "a": "n2", "points": [[10, 20], [9999, 1], "x", [30, 40]] + [[1, 1]] * 20}]})
     assert p["styles"][0]["points"][:2] == [[10, 20], [30, 40]] and len(p["styles"][0]["points"]) <= 8
+
+
+def test_plan_dessins_importes():
+    """Lot 639 : seuls les PNG utilisés sont gardés ; un dessin sans image valable est écarté."""
+    png = "iVBORw0KGgoAAAANSUhEUg=="
+    p = SD.nettoyer_plan({"noeuds": [{"id": "n1", "type": "dessin", "image": "d1"}, {"id": "n2", "type": "dessin", "image": "d2"},
+                                     {"id": "n3", "type": "camera"}],
+                          "images": {"d1": png, "d2": "PHNjcmlwdD4=", "d3": png, "x": png}})
+    assert [n["id"] for n in p["noeuds"]] == ["n1", "n3"] and p["images"] == {"d1": png}
+    assert "images" not in SD.nettoyer_plan({"noeuds": []})

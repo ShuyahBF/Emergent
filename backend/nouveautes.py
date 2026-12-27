@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "642", "date": "2026-12-27",
+        "titre": "🎓 Pollen-i : PRO, PLATINIUM et essai",
+        "description": "Essai de 10 jours, blocage sans abonnement, 10 questions par semaine en Basique, 30 et 60 par mois en PRO et PLATINIUM.",
+        "rubrique": "🎟️ Formules des plateformes — abonnements et parrainage",
+    },
+    {
         "lot": "641", "date": "2026-12-27",
         "titre": "🎓 Pollen-i : abonnements et points de parrainage",
         "description": "Formules Basique (10 000 F/an, 5 000 F/semestre) ; 10 parrainages payants = 30 points de 100 F, changés en jours.",

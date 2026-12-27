@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import { useTri } from "@/lib/tri";
 import ThTri from "@/components/ThTri";
+import BoutonHistorique from "@/components/ShuMaintHistorique";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const API = "/admin/shumaint-machines";
@@ -132,7 +133,7 @@ export default function ShuMaintMachinesSection() {
   };
 
   const machines = donnees?.machines || [];
-  const { lignes, tri, basculer } = useTri(machines, { machine: (m) => m.machine, systeme: (m) => m.systeme, version: (m) => m.version, client: (m) => m.client, mesures: (m) => m.mesures, vu: (m) => m.vu_le });
+  const { lignes, tri, basculer } = useTri(machines, { machine: (m) => m.machine, systeme: (m) => m.systeme, version: (m) => m.version, client: (m) => m.client, documents: (m) => m.documents, mesures: (m) => m.mesures, vu: (m) => m.vu_le });
   const batteries = (detail?.mesures || []).filter((m) => m.categorie === "batterie");
   const etat = (detail?.mesures || []).find((m) => m.categorie === "etat");
   const operations = (detail?.mesures || []).filter((m) => m.categorie === "operation");
@@ -146,7 +147,7 @@ export default function ShuMaintMachinesSection() {
       </div>
       <p className="text-xs text-slate-600">
         Chaque poste où ShuMaint (1.16.0 ou plus) est lancé apparaît ici. Rattachez-le à un client : ses mesures (batterie, disques, opérations) sont alors gardées.
-        Sans client, rien n'est conservé. Une machine rattachée entre aussi au Parc informatique du client, avec une intervention par jour de maintenance. Le nom du poste est déclaré par le logiciel.
+        Ses rapports et diagrammes sont gardés dans tous les cas (30 au plus sans client) ; sans client, les mesures ne le sont pas. Une machine rattachée entre aussi au Parc informatique du client, avec une intervention par jour de maintenance. Le nom du poste est déclaré par le logiciel.
       </p>
       {lignes.length === 0 ? <p className="text-sm text-slate-500">Aucune machine pour l'instant.</p> : (
         <div className="overflow-x-auto">
@@ -158,6 +159,7 @@ export default function ShuMaintMachinesSection() {
                 <ThTri cle="version" tri={tri} onTri={basculer}>Version</ThTri>
                 <ThTri cle="client" tri={tri} onTri={basculer}>Client</ThTri>
                 <ThTri cle="mesures" tri={tri} onTri={basculer} droite>Mesures</ThTri>
+                <ThTri cle="documents" tri={tri} onTri={basculer} droite>Documents</ThTri>
                 <ThTri cle="vu" tri={tri} onTri={basculer}>Vue le</ThTri>
                 <th className="px-2 py-1">Actions</th>
               </tr>
@@ -179,8 +181,10 @@ export default function ShuMaintMachinesSection() {
                       {m.inventaire && <span className="mt-0.5 block text-emerald-700">Au parc : {m.inventaire}</span>}
                     </td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{m.mesures}</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">{m.documents}</td>
                     <td className="px-2 py-1.5">{quand(m.vu_le)}</td>
                     <td className="whitespace-nowrap px-2 py-1.5">
+                      <BoutonHistorique machineId={m.id} nom={m.machine} />{" "}
                       <button type="button" className={`${rond} bg-emerald-600`} disabled={!modifie} title="Enregistrer le rattachement" aria-label="Enregistrer le rattachement" onClick={() => enregistrer(m)}><Save className="h-4 w-4" aria-hidden="true" /></button>{" "}
                       <button type="button" className={`${rond} bg-[#1E90FF]`} disabled={!m.client_id} title="Voir les mesures" aria-label="Voir les mesures" onClick={() => ouvrir(m)}><BarChart3 className="h-4 w-4" aria-hidden="true" /></button>{" "}
                       <button type="button" className={`${rond} bg-red-600`} title="Supprimer la machine et ses mesures" aria-label="Supprimer la machine" onClick={() => supprimer(m)}><Trash2 className="h-4 w-4" aria-hidden="true" /></button>
@@ -190,7 +194,7 @@ export default function ShuMaintMachinesSection() {
               })}
             </tbody>
             <tfoot className="border-t-2 border-slate-300 bg-slate-50 font-semibold">
-              <tr><td className="px-2 py-1" colSpan={4}>{lignes.length} machine(s)</td><td className="px-2 py-1 text-right tabular-nums">{lignes.reduce((s, m) => s + m.mesures, 0)}</td><td colSpan={2} /></tr>
+              <tr><td className="px-2 py-1" colSpan={4}>{lignes.length} machine(s)</td><td className="px-2 py-1 text-right tabular-nums">{lignes.reduce((s, m) => s + m.mesures, 0)}</td><td className="px-2 py-1 text-right tabular-nums">{lignes.reduce((s, m) => s + (m.documents || 0), 0)}</td><td colSpan={2} /></tr>
             </tfoot>
           </table>
         </div>

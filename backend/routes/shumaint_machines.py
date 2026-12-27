@@ -71,12 +71,13 @@ def signature_de_session_valide(texte: str, signature: str, module: str, exposan
         return False
 
 
-# Lot 625 — RAPPORTS produits par ShuMaint (infogérance du poste activée) : numérotés par le poste, gardés pour un client connu seulement.
+# Lot 625 — RAPPORTS et DIAGRAMMES produits par ShuMaint, numérotés par le poste. Lot 640 : envoyés infogérance activée ou non, et gardés
+# pour TOUTE machine (historique par machine) ; une machine sans client connu est plafonnée plus bas (envoi public).
 class Rapport(Annonce):
     numero: str = Field(pattern=r"^R-[A-Z0-9\-]{8,120}$")
     type: str = Field(max_length=40)
     titre: str = Field(default="", max_length=120)
-    format: str = Field(pattern="^(html|pdf|csv|doc)$")
+    format: str = Field(pattern="^(html|pdf|csv|doc|png)$")
     contenu: str = Field(min_length=1, max_length=2_800_000)     # base64 : 2 Mo de rapport au plus
     # Lot 636 — preuve d'abonnement du poste (facultative) : range le rapport sous sa licence, quelle que soit la formule
     preuve: str = Field(default="", max_length=2000)
@@ -94,6 +95,7 @@ class DemandeRapports(BaseModel):
 
 
 RAPPORTS_PAR_MACHINE = 200
+RAPPORTS_SANS_CLIENT = 30
 
 
 class Rattachement(BaseModel):
@@ -261,15 +263,13 @@ def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Option
 
     @api.post("/shumaint/rapport", tags=["ShuMaint"])
     async def recevoir_rapport(d: Rapport, request: Request):
-        """Lot 625 — un rapport renvoyé sous le même numéro remplace le précédent. Poste sans client connu : rien n'est gardé."""
+        """Lot 625 — un rapport renvoyé sous le même numéro remplace le précédent. Lot 640 : gardé même sans client connu (30 au plus)."""
         limiter(request)
         fiche = await noter(d)
         client_id, nom = await client_de(fiche)
         licence = await licence_prouvee(d.preuve, d.signature, d.empreinte, d.empreinte_cle)
         if not client_id and licence is not None:                 # lot 636 : toutes les formules, rangé sous la licence
             client_id, nom = "licence:" + licence["id"], licence.get("client", "")
-        if not client_id:
-            return {"associe": False}
         try:
             octets = len(base64.b64decode(d.contenu, validate=True))
         except Exception:  # noqa: BLE001
@@ -281,10 +281,17 @@ def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Option
             {"$set": {**({"licence_id": licence["id"]} if licence is not None else {}), "empreinte": fiche["empreinte"], "client_id": client_id, "client": nom, "machine": fiche.get("machine", ""), "mac": materiel.get("mac", ""), "type": SL.nettoyer_texte(d.type, 40),
                       "titre": SL.nettoyer_texte(d.titre, 120), "format": d.format, "contenu": d.contenu, "octets": octets, "recu_le": heure},
              "$setOnInsert": {"id": uuid.uuid4().hex, "cree_le": heure}}, upsert=True)
-        trop = await db.shumaint_rapports.find({"machine_id": fiche["id"]}, {"_id": 0, "id": 1}).sort("cree_le", -1).skip(RAPPORTS_PAR_MACHINE).to_list(50)
+        trop = await db.shumaint_rapports.find({"machine_id": fiche["id"]}, {"_id": 0, "id": 1}).sort("cree_le", -1).skip(RAPPORTS_PAR_MACHINE if client_id else RAPPORTS_SANS_CLIENT).to_list(50)
         if trop:
             await db.shumaint_rapports.delete_many({"id": {"$in": [r["id"] for r in trop]}})
-        return {"associe": True}
+        return {"associe": bool(client_id)}
+
+    @api.get("/admin/shumaint-machines/{machine_id}/documents", tags=["ShuMaint"])
+    async def documents_machine(machine_id: str, user: dict = Depends(get_current_user)):
+        """Lot 640 — historique des rapports et diagrammes d'une machine, du plus récent au plus ancien (sans les contenus)."""
+        admin(user)
+        lignes = await db.shumaint_rapports.find({"machine_id": machine_id}, {"_id": 0, "contenu": 0}).sort("recu_le", -1).to_list(RAPPORTS_PAR_MACHINE)
+        return {"documents": lignes}
 
     @api.get("/admin/shumaint-rapports", tags=["ShuMaint"])
     async def lire_rapports(user: dict = Depends(get_current_user)):
@@ -349,19 +356,22 @@ def setup_shumaint_machines_routes(*, db, api, get_current_user, horloge: Option
     # ---- écran d'administration
     @api.get("/admin/shumaint-machines", tags=["ShuMaint"])
     async def lire(user: dict = Depends(get_current_user)):
-        """Machines, clients à qui les rattacher et nombre de mesures : trois lectures EN PARALLÈLE."""
+        """Machines, clients à qui les rattacher, nombres de mesures et de documents : lectures EN PARALLÈLE."""
         admin(user)
-        liste, comptes, nombres = await asyncio.gather(
+        liste, comptes, nombres, docs = await asyncio.gather(
             machines.find({}, {"_id": 0, "empreinte": 0, "cle_session": 0}).sort("vu_le", -1).to_list(2000),
             db.users.find({"role": "client", "parent_client_id": {"$in": [None, ""]}, "tracked_user_id": {"$in": [None, ""]}},
                           {"_id": 0, "id": 1, "full_name": 1, "company": 1}).to_list(3000),
-            mesures.aggregate([{"$group": {"_id": "$machine_id", "n": {"$sum": 1}}}]).to_list(5000))
+            mesures.aggregate([{"$group": {"_id": "$machine_id", "n": {"$sum": 1}}}]).to_list(5000),
+            db.shumaint_rapports.aggregate([{"$group": {"_id": "$machine_id", "n": {"$sum": 1}}}]).to_list(5000))
         clients = sorted(({"id": c["id"], "nom": c.get("company") or c.get("full_name") or "(sans nom)"} for c in comptes), key=lambda c: c["nom"].lower())
         noms = {c["id"]: c["nom"] for c in clients}
         total = {n["_id"]: n["n"] for n in nombres}
+        documents = {n["_id"]: n["n"] for n in docs}
         for m in liste:
             m["client"] = noms.get(m.get("client_id"), "")
             m["mesures"] = total.get(m["id"], 0)
+            m["documents"] = documents.get(m["id"], 0)
         return {"machines": liste, "clients": clients}
 
     async def _machine(ident: str) -> dict:

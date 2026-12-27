@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import { useTri } from "@/lib/tri";
 import ThTri from "@/components/ThTri";
+import BoutonHistorique from "@/components/ShuMaintHistorique";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 // Verdict : toujours un texte et un pictogramme, jamais la couleur seule (règle 16)
@@ -95,7 +96,8 @@ export default function ShuMaintPostesSection() {
                   <td className="px-2 py-1.5">{dateHeure(p.recu_le)}</td>
                   <td className="px-2 py-1.5">
                     <button type="button" onClick={() => setDetail(p)} title="Voir les disques et les volumes de ce poste" aria-label={`Détail du poste ${p.machine}`}
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#1E90FF] text-white"><Eye className="h-4 w-4" aria-hidden="true" /></button>
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#1E90FF] text-white"><Eye className="h-4 w-4" aria-hidden="true" /></button>{" "}
+                    <BoutonHistorique machineId={p.machine_id} nom={p.machine} />
                   </td>
                 </tr>
               ))}

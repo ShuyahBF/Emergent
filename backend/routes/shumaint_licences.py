@@ -353,13 +353,15 @@ def setup_shumaint_licences_routes(*, db, api, get_current_user,
     async def lire_postes(user: dict = Depends(get_current_user)):
         """Tableau de suivi du parc : une ligne par poste. Deux lectures EN PARALLÈLE (postes, licences), regroupées en mémoire (règle 7)."""
         admin(user)
-        postes, licences = await asyncio.gather(
+        postes, licences, machines = await asyncio.gather(
             db.shumaint_postes.find({}, {"_id": 0, "ip": 0}).sort("recu_le", -1).to_list(2000),
-            db.shumaint_licences.find({}, {"_id": 0, "id": 1, "client": 1}).to_list(5000))
+            db.shumaint_licences.find({}, {"_id": 0, "id": 1, "client": 1}).to_list(5000),
+            db.shumaint_machines.find({}, {"_id": 0, "id": 1, "empreinte": 1}).to_list(5000))
+        fiches = {m.get("empreinte"): m["id"] for m in machines}
         clients = {l["id"]: l.get("client") or "" for l in licences}
         for p in postes:
             p["client"] = clients.get(p.get("licence"), "")
-            p.pop("empreinte", None)
+            p["machine_id"] = fiches.get(p.pop("empreinte", None), "")
         return {"postes": postes}
 
     # ============================================================ lot 592 : sondage réseau interprété par l'IA (formule Entreprise)

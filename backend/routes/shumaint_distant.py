@@ -263,7 +263,17 @@ def setup_shumaint_distant_routes(*, db, api, get_current_user, horloge: Optiona
 
     @api.get("/admin/shumaint-distant/{licence_id}", tags=["ShuMaint"])
     async def admin_vue(licence_id: str, user: dict = Depends(get_current_user)):
-        return await vue(await licence_admin(licence_id, user))
+        licence = await licence_admin(licence_id, user)
+        resultat = await vue(licence)
+        # Lot 640 : identifiant de machine de chaque poste, pour ouvrir son historique de documents (l'empreinte ne sort pas)
+        postes, machines = await asyncio.gather(
+            db.shumaint_postes_distants.find({"licence_id": licence["id"]}, {"_id": 0, "id": 1, "empreinte": 1}).to_list(2000),
+            db.shumaint_machines.find({}, {"_id": 0, "id": 1, "empreinte": 1}).to_list(5000))
+        fiches = {m.get("empreinte"): m["id"] for m in machines}
+        de_poste = {p["id"]: fiches.get(p.get("empreinte"), "") for p in postes if p.get("empreinte")}
+        for p in resultat["postes"]:
+            p["machine_id"] = de_poste.get(p["id"], "")
+        return resultat
 
     @api.get("/admin/shumaint-distant/{licence_id}/postes/{poste_id}/ordres", tags=["ShuMaint"])
     async def admin_ordres(licence_id: str, poste_id: str, user: dict = Depends(get_current_user)):

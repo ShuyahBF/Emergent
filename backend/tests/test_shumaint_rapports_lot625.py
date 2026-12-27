@@ -14,7 +14,7 @@ import shumaint_distant as SD  # noqa: E402
 import routes.shumaint_machines as R  # noqa: E402
 
 
-def test_rapport_garde_seulement_pour_un_client_connu():
+def test_rapport_garde_pour_toute_machine_et_historique():
     db = mongomock_motor.AsyncMongoMockClient()["test"]
 
     async def utilisateur(request: Request):
@@ -27,8 +27,14 @@ def test_rapport_garde_seulement_pour_un_client_connu():
     c = TestClient(app)
     corps = {"empreinte": "a" * 64, "machine": "PC1", "numero": "R-CLINIQUE-PC1-001122334455-20261226-100000", "type": "Démarrage",
              "format": "html", "contenu": base64.b64encode(b"<html></html>").decode()}
+    # Lot 640 : gardé même sans client connu, et visible dans l'historique de la machine
     assert c.post("/api/shumaint/rapport", json=corps).json() == {"associe": False}
     machine = c.get("/api/admin/shumaint-machines").json()["machines"][0]
+    assert machine["documents"] == 1
+    plan = {**corps, "numero": "R-CLINIQUE-PC1-001122334455-20261226-110000", "type": "Plan Du Réseau", "format": "png"}
+    assert c.post("/api/shumaint/rapport", json=plan).status_code == 200
+    histoire = c.get(f"/api/admin/shumaint-machines/{machine['id']}/documents").json()["documents"]
+    assert sorted(d["type"] for d in histoire) == ["Démarrage", "Plan Du Réseau"] and all("contenu" not in d for d in histoire)
 
     async def rattacher():
         await db.users.insert_one({"id": "cli", "role": "client", "company": "Clinique Test"})
@@ -40,7 +46,9 @@ def test_rapport_garde_seulement_pour_un_client_connu():
     for _ in range(2):                                              # même numéro : remplacé, pas doublé
         assert c.post("/api/shumaint/rapport", json=corps).json() == {"associe": True}
     liste = c.get("/api/admin/shumaint-rapports").json()["rapports"]
-    assert len(liste) == 1 and "contenu" not in liste[0] and liste[0]["client"] == "Clinique Test"
+    assert len(liste) == 2 and "contenu" not in liste[0]
+    liste = [r for r in liste if r["type"] == "Démarrage"]
+    assert len(liste) == 1 and liste[0]["client"] == "Clinique Test"
     assert c.get(f"/api/admin/shumaint-rapports/{liste[0]['id']}").json()["contenu"] == corps["contenu"]
     assert c.post("/api/shumaint/rapport", json={**corps, "numero": "../x"}).status_code == 422
 

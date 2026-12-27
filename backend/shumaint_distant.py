@@ -120,7 +120,10 @@ def nettoyer_plan(brut: Any) -> Dict[str, Any]:
             continue
         garde = {k: s[k] for k, permises in STYLES_LIEN.items() if s.get(k) in permises}
         couleur, epaisseur, texte = _motif(s.get("couleur"), COULEUR), _entier(s.get("epaisseur"), 12), SL.nettoyer_texte(s.get("texte"), 40)
-        garde.update({k: v for k, v in (("couleur", couleur), ("epaisseur", epaisseur), ("texte", texte)) if v})
+        # Lot 638 : points de passage de la ligne (8 au plus), coordonnées bornées
+        points = [[int(p[0]), int(p[1])] for p in (s.get("points") if isinstance(s.get("points"), list) else [])[:8]
+                  if isinstance(p, list) and len(p) == 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 3000 for v in p)]
+        garde.update({k: v for k, v in (("couleur", couleur), ("epaisseur", epaisseur), ("texte", texte), ("points", points)) if v})
         if garde:
             styles.append({"de": s["de"], "a": s["a"], **garde})
     return {"noeuds": noeuds, "liens": liens, "styles": styles}

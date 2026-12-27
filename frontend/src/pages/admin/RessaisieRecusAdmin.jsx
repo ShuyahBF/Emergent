@@ -170,7 +170,7 @@ export default function RessaisieRecusAdmin() {
                 <tr key={c.id} className="border-t border-slate-100 hover:bg-sky-50">
                   <td className="p-2"><span className="font-semibold">{c.client}</span>{c.libelle && <span className="block text-xs text-muted-foreground">{c.libelle}</span>}</td>
                   <td className="p-2 whitespace-nowrap">{new Date(c.cree_le).toLocaleDateString("fr-FR")}</td>
-                  <td className="p-2 whitespace-nowrap">{new Date(c.expire_le).toLocaleDateString("fr-FR")} <span className={`ml-1 rounded-full px-2 py-0.5 text-xs font-semibold ${couleur}`}>{etat}</span></td>
+                  <td className="p-2 whitespace-nowrap">{c.numeros.length === 0 && <span className="mr-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800" title="Ajoutez les numéros WhatsApp autorisés (crayon), puis envoyez le lien">⚠ Aucun numéro</span>}{new Date(c.expire_le).toLocaleDateString("fr-FR")} <span className={`ml-1 rounded-full px-2 py-0.5 text-xs font-semibold ${couleur}`}>{etat}</span></td>
                   <td className="p-2 text-right tabular-nums">{fr(c.nb_jours)}</td><td className="p-2 text-right tabular-nums">{fr(c.nb_termines)}</td>
                   <td className="p-2 text-right tabular-nums">{fr(c.nb_pieces)}</td><td className="p-2 text-right tabular-nums">{fr(c.montant)}</td>
                   <td className="p-2 text-right whitespace-nowrap">

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import { useTri } from "@/lib/tri";
 import ThTri from "@/components/ThTri";
+import BoutonHistorique from "@/components/ShuMaintHistorique";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const quand = (iso) => (iso ? new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "jamais");
@@ -70,7 +71,7 @@ export default function ShuMaintParcDistant({ licence, fermer }) {
             )}
             {poste && (
               <div className="space-y-2 border-l-4 border-[#1E90FF] pl-3">
-                <p className="font-semibold text-[#0E1F3D]">{poste.nom} — {poste.machine || "pas encore relié"}</p>
+                <p className="flex items-center gap-2 font-semibold text-[#0E1F3D]">{poste.nom} — {poste.machine || "pas encore relié"} <BoutonHistorique machineId={poste.machine_id} nom={poste.nom} /></p>
                 {(poste.tableau.recommandations || []).map((r) => <p key={r.action} className="text-orange-700">À faire : {vue.actions.find((a) => a.code === r.action)?.libelle || r.action} — {r.raison}</p>)}
                 {[...(poste.tableau.alertes || []), ...(poste.tableau.disques || []), ...(poste.tableau.volumes || [])].map((l, i) => <p key={i}>{l}</p>)}
                 <div className="flex flex-wrap items-center gap-2">

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "640", "date": "2026-12-27",
+        "titre": "🗂️ ShuMaint : historique par machine",
+        "description": "Rapports et diagrammes remontent toujours ; chaque machine ouvre son historique (bouton violet).",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "639", "date": "2026-12-27",
         "titre": "🖼️ ShuMaint : vos dessins dans le plan",
         "description": "Importation d'icônes dans le plan du réseau ; caméra, onduleur, téléphone, mobile et tablette.",

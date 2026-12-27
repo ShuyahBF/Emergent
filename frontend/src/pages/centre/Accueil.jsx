@@ -13,6 +13,7 @@ const montant = (n, devise) => `${Number(n || 0).toLocaleString("fr-FR")} ${devi
 
 /** Badge d'une salle : gratuite, payante (coût), payée, ou reste à payer. Texte + pictogramme, jamais la couleur seule. */
 export function BadgeSalle({ p }) {
+  if (p?.en_attente && !p.ouvert) return <span className="badge e-cours"><Pico nom="attente" taille={12} />Paiement à vérifier</span>;
   if (!p?.payant) return <span className="badge e-fini"><Pico nom="ok" taille={12} />Gratuit</span>;
   if (p.ouvert && p.paye >= p.cout) return <span className="badge e-fini"><Pico nom="valide" taille={12} />Payé</span>;
   if (p.paye > 0 && !p.ouvert) return <span className="badge e-payant"><Pico nom="paiement" taille={12} />Reste {montant(p.reste, p.devise)}</span>;
@@ -49,6 +50,8 @@ export default function Accueil() {
   const [salle, setSalle] = useState("");                   // salle affichée (onglet)
   const [filtre, setFiltre] = useState("");                 // recherche d'un tiroir par son nom
   const [ferme, setFerme] = useState(false);                // fenêtre « salle payante : accès non ouvert »
+  const [declare, setDeclare] = useState(null);             // lot 634 : formulaire « J'ai payé »
+  const [envoi, setEnvoi] = useState(false);
 
   const charger = useCallback(async () => {
     const r = await centreApi.get("/centre/accueil");
@@ -66,6 +69,20 @@ export default function Accueil() {
       toast.success(`Accueil : ${d.salles.length} salle(s), ${d.salles.reduce((n, s) => n + s.tiroirs.length, 0)} tiroir(s) relu(s).`);
     } catch (e) { toast.error(`Échec de l'actualisation : ${messageErreur(e)}`); }
   };
+
+  // Lot 634 — je déclare mon paiement ; la référence est comparée au SMS de paiement reçu par SAWALI
+  const declarer = async (e) => {
+    e.preventDefault();
+    setEnvoi(true);
+    toast("Enregistrement de votre paiement en cours…");
+    try {
+      const r = await centreApi.post(`/centre/salles/${declare.salle}/paiements`, { date: declare.date, montant: Number(declare.montant) || 0, moyen: declare.moyen, reference: declare.reference });
+      toast.success(r.data.statut === "valide" ? "Paiement vérifié : la salle est à jour." : "Paiement noté : SAWALI va le vérifier.");
+      setDeclare(null); setFerme(false);
+      await charger();
+    } catch (err) { toast.error(messageErreur(err)); } finally { setEnvoi(false); }
+  };
+  const ouvrirDeclaration = (s) => setDeclare({ salle: s.id, nom: s.nom, date: new Date().toISOString().slice(0, 10), montant: s.paiement.echeance?.montant || s.paiement.reste, moyen: "orange_money", reference: "" });
 
   const ouvrir = (id, verrou) => (verrou ? setFerme(true) : nav(`/centre/tiroir/${id}`));
   const courante = donnees?.salles.find((s) => s.id === salle);
@@ -137,6 +154,13 @@ export default function Accueil() {
                 {courante.paiement.paye > 0 && <> · déjà réglé {montant(courante.paiement.paye, courante.paiement.devise)}, reste <b>{montant(courante.paiement.reste, courante.paiement.devise)}</b></>}.
                 Ses tiroirs s'ouvrent dès que SAWALI a enregistré votre paiement.</span></p>
             )}
+            {courante?.paiement?.payant && courante.paiement.reste > 0 && (
+              <p className="carte surface" style={{ marginBottom: 16 }}>
+                {courante.paiement.echeance && <span><Pico nom="duree" /> Prochaine échéance : <b>{montant(courante.paiement.echeance.montant, courante.paiement.devise)}</b> avant le {new Date(courante.paiement.echeance.date).toLocaleDateString("fr-FR")} inclus. </span>}
+                {courante.paiement.en_attente ? <span><Pico nom="attente" /> {montant(courante.paiement.en_attente, courante.paiement.devise)} déclaré(s), en cours de vérification. </span> : null}
+                <Bouton nom="paiement" variante="accent" onClick={() => ouvrirDeclaration(courante)}>J'ai Payé</Bouton>
+              </p>
+            )}
             {(courante?.tiroirs.length || 0) > 8 && (
               <div className="ligne-form"><input className="recherche" type="search" placeholder="Chercher un logiciel…" value={filtre} onChange={(e) => setFiltre(e.target.value)} aria-label="Chercher un tiroir" /></div>
             )}
@@ -152,6 +176,19 @@ export default function Accueil() {
           {courante?.paiement && <p style={{ margin: 0 }}>Coût : <b>{montant(courante.paiement.cout, courante.paiement.devise)}</b>{courante.paiement.paye > 0 && <> · reste à régler : <b className="alerte-texte">{montant(courante.paiement.reste, courante.paiement.devise)}</b></>}</p>}
           <p className="aide" style={{ margin: 0 }}>Réglez auprès de SAWALI SMART SYSTEMS : dès que votre paiement est enregistré, les tiroirs de la salle s'ouvrent.</p>
           <div className="actions"><Bouton nom="fermer" onClick={() => setFerme(false)}>Fermer</Bouton></div>
+        </Modale>
+      )}
+      {declare && (
+        <Modale titre={`Déclarer un paiement — ${declare.nom}`} fermer={() => setDeclare(null)}>
+          <form onSubmit={declarer} style={{ display: "grid", gap: 12 }}>
+            <label className="champ">Date du paiement<input type="date" value={declare.date} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDeclare({ ...declare, date: e.target.value })} required /></label>
+            <label className="champ">Montant (FCFA)<input type="number" min={1} step={1} inputMode="numeric" value={declare.montant} onChange={(e) => setDeclare({ ...declare, montant: e.target.value })} required /></label>
+            <label className="champ">Moyen de paiement<select value={declare.moyen} onChange={(e) => setDeclare({ ...declare, moyen: e.target.value })}>
+              {[["orange_money", "Orange Money"], ["moov_money", "Moov Money"], ["wave", "Wave"], ["sank_money", "Sank Money"], ["coris_money", "Coris Money"], ["especes", "Espèces"], ["virement", "Virement bancaire"], ["cheque", "Chèque"], ["autre", "Autre"]].map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select></label>
+            <label className="champ">Référence de la transaction (ou numéro du reçu)<input value={declare.reference} minLength={6} maxLength={60} placeholder="PP261130.1234.A12345" onChange={(e) => setDeclare({ ...declare, reference: e.target.value })} required /></label>
+            {envoi ? <Attente /> : <div className="actions"><Bouton nom="envoyer" variante="primaire" type="submit">Envoyer</Bouton><Bouton nom="fermer" onClick={() => setDeclare(null)}>Annuler</Bouton></div>}
+          </form>
         </Modale>
       )}
       {moi.admin && <p style={{ marginTop: 24 }}><Bouton nom="admin" onClick={() => nav("/centre/admin")}>Administrer le centre</Bouton></p>}

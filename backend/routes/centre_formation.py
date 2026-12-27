@@ -74,6 +74,31 @@ class Profil(BaseModel):
     avatar: str = Field(default=cf.AVATAR_DEFAUT, max_length=20)
 
 
+class TarifClient(BaseModel):
+    """Lot 634 — prix d'une salle pour les apprenants d'un client (0 = gratuit pour ce client)."""
+    client_id: str = Field(min_length=1, max_length=80)
+    cout: int = Field(ge=0, le=100_000_000)
+
+
+class Echeance(BaseModel):
+    """Lot 634 — une tranche de l'échéancier : à payer avant la fin de cette date."""
+    date: str = Field(min_length=10, max_length=10)
+    montant: int = Field(gt=0, le=100_000_000)
+
+
+class PaiementDeclare(BaseModel):
+    """Lot 634 — paiement déclaré par l'apprenant lui-même : la référence de la transaction est obligatoire."""
+    date: str = Field(min_length=10, max_length=10)
+    montant: int = Field(gt=0, le=100_000_000)
+    moyen: str = Field(min_length=2, max_length=20)
+    reference: str = Field(min_length=1, max_length=60)
+
+
+class DecisionPaiement(BaseModel):
+    accepte: bool
+    motif: str = Field(default="", max_length=200)
+
+
 class Salle(BaseModel):
     type: str = Field(pattern="^(formation|demonstration|presentation)$")
     nom: str = Field(min_length=2, max_length=80)
@@ -82,6 +107,8 @@ class Salle(BaseModel):
     publie: bool = False
     payant: bool = False                                          # lot 505 : salle gratuite ou payante
     cout: int = Field(default=0, ge=0, le=100_000_000)            # coût de la salle (devise : FCFA)
+    tarifs_clients: List[TarifClient] = Field(default_factory=list, max_length=100)       # lot 634 : prix propre à un client
+    echeances: List[Echeance] = Field(default_factory=list, max_length=12)                # lot 634 : paiement en plusieurs tranches
 
 
 class FicheApprenant(BaseModel):
@@ -716,12 +743,13 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
             progressions.find({"user_id": user["id"]}, {"_id": 0}).to_list(5000),
             tentatives.find({"user_id": user["id"]}, {"_id": 0, "details": 0}).sort("cree_le", -1).to_list(500),
             questions.aggregate([{"$match": {"statut": "publiee"}}, {"$group": {"_id": "$tiroir_id", "n": {"$sum": 1}}}]).to_list(1000),
-            paiements.find({"user_id": user["id"]}, {"_id": 0, "salle_id": 1, "montant": 1}).to_list(2000))
+            paiements.find({"user_id": user["id"]}, {"_id": 0, "salle_id": 1, "montant": 1, "statut": 1}).to_list(2000))
         # Lot 505 — situation de l'apprenant devant chaque salle (gratuite, payée, reste à payer) ; le super-administrateur entre partout
         paie_par_salle: Dict[str, List[dict]] = {}
         for x in l_paie:
             paie_par_salle.setdefault(x["salle_id"], []).append(x)
-        situations = {s["id"]: ({**cf.situation_salle(s, paie_par_salle.get(s["id"], [])), **({"ouvert": True} if admin else {})}) for s in l_salles}
+        client_id = await _client_de(user["id"])
+        situations = {s["id"]: ({**cf.situation_salle(s, paie_par_salle.get(s["id"], []), client_id), **({"ouvert": True} if admin else {})}) for s in l_salles}
         prog_par_contenu = {p["contenu_id"]: p for p in l_prog}
         contenus_par_tiroir: Dict[str, List[dict]] = {}
         for c in l_contenus:
@@ -760,7 +788,9 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
             # Lot 505 — salle payante : le tiroir ne s'ouvre qu'une fois le coût de la salle entièrement payé
             salle = await salles.find_one({"id": t["salle_id"]}, {"_id": 0, "id": 1, "nom": 1, "payant": 1, "cout": 1, "devise": 1})
             if salle and salle.get("payant"):
-                situation = cf.situation_salle(salle, await paiements.find({"user_id": user["id"], "salle_id": salle["id"]}, {"_id": 0, "montant": 1}).to_list(500))
+                l_paie, client_id = await asyncio.gather(paiements.find({"user_id": user["id"], "salle_id": salle["id"]}, {"_id": 0, "montant": 1, "statut": 1}).to_list(500),
+                                                         _client_de(user["id"]))
+                situation = cf.situation_salle(salle, l_paie, client_id)
                 if not situation["ouvert"]:
                     raise HTTPException(status_code=402, detail=f"La salle « {salle['nom']} » est payante : il reste {situation['reste']} {situation['devise']} à régler. Contactez SAWALI.")
         return t
@@ -991,14 +1021,21 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
                 "tailles_max_mo": {k: v // (1024 * 1024) for k, v in cf.TAILLE_MAX.items()},
                 "extensions": {k: sorted(v) for k, v in cf.EXTENSIONS.items()}}
 
+    def _controler_echeancier(corps: Salle) -> None:
+        if corps.echeances and cf.echeances_valides([e.model_dump() for e in corps.echeances], corps.cout) is None:
+            raise HTTPException(status_code=400, detail="Échéancier : 2 à 12 tranches datées dont le total fait exactement le coût de la salle.")
+        corps.echeances.sort(key=lambda e: e.date)
+
     @api.post("/centre/admin/salles", tags=["Centre de formations"])
     async def creer_salle(corps: Salle, _: dict = Depends(super_admin)):
+        _controler_echeancier(corps)
         fiche = {"id": str(uuid.uuid4()), **corps.model_dump(), "nom": cf.texte_propre(corps.nom, 80), "cree_le": _iso(), "maj_le": _iso()}
         await salles.insert_one(fiche.copy())
         return fiche
 
     @api.put("/centre/admin/salles/{salle_id}", tags=["Centre de formations"])
     async def modifier_salle(salle_id: str, corps: Salle, _: dict = Depends(super_admin)):
+        _controler_echeancier(corps)
         r = await salles.update_one({"id": salle_id}, {"$set": {**corps.model_dump(), "maj_le": _iso()}})
         if not r.matched_count:
             raise HTTPException(status_code=404, detail="Salle introuvable")
@@ -1165,14 +1202,78 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
             sortie += d.get("items") or []
         return sortie
 
+    async def _client_de(user_id: str) -> Optional[str]:
+        return (await profils.find_one({"user_id": user_id}, {"_id": 0, "client_id": 1}) or {}).get("client_id")
+
+    async def _sms_du_paiement(reference: str, montant: int) -> Optional[str]:
+        """Clé du SMS de paiement reçu par SAWALI qui porte cette référence (montant suffisant, 14 jours, jamais utilisé) ; None sinon."""
+        if not reference:
+            return None
+        try:
+            import pointage_telephone as pt
+            deja = {x["sms_k"] async for x in paiements.find({"sms_k": {"$ne": None}}, {"_id": 0, "sms_k": 1})}
+            deja |= {x["sms_k"] async for x in db[pt.COL_SOUSCRIPTIONS].find({"sms_k": {"$ne": None}}, {"_id": 0, "sms_k": 1})}
+            sms = pt.rapprocher(reference, montant, await _transactions_sms(), deja)
+            return (sms or {}).get("k")
+        except Exception as exc:  # noqa: BLE001 — sans rapprochement possible, le paiement reste « déclaré »
+            logger.warning("[centre] rapprochement SMS : %s", exc)
+            return None
+
+    # ----- Lot 634 : paiement déclaré par l'apprenant, puis décision du super-administrateur ------------------------------
+    @api.post("/centre/salles/{salle_id}/paiements", tags=["Centre de formations"])
+    async def declarer_paiement(salle_id: str, corps: PaiementDeclare, user: dict = Depends(apprenant_actif)):
+        """J'ai payé : si un SMS de paiement reçu par SAWALI porte ma référence, c'est validé aussitôt ; sinon SAWALI vérifie."""
+        v = cf.paiement_valide(corps.model_dump())
+        ref = "".join(ch for ch in corps.reference.upper() if ch.isalnum())
+        if not v or len(ref) < 6 or v["date"] > _iso()[:10]:
+            raise HTTPException(status_code=400, detail="Paiement incomplet : date (pas future), montant, moyen et référence de la transaction.")
+        salle = await salles.find_one({"id": salle_id, "publie": True}, {"_id": 0, "payant": 1})
+        if not salle or not salle.get("payant"):
+            raise HTTPException(status_code=404, detail="Salle payante introuvable.")
+        miens = await paiements.find({"user_id": user["id"]}, {"_id": 0, "statut": 1, "cree_le": 1, "preuve": 1}).to_list(2000)
+        if sum(1 for x in miens if x.get("statut") == "attente") >= 3 or sum(1 for x in miens if x.get("preuve") == "apprenant" and str(x.get("cree_le"))[:10] == _iso()[:10]) >= 6:
+            raise HTTPException(status_code=429, detail="Trop de paiements déclarés : attendez la vérification de SAWALI.")
+        if await paiements.find_one({"ref_k": ref, "statut": {"$ne": "refuse"}}, {"_id": 1}):
+            raise HTTPException(status_code=409, detail="Cette référence a déjà été déclarée.")
+        fiche = {"id": str(uuid.uuid4()), "user_id": user["id"], "salle_id": salle_id, **v, "ref_k": ref, "preuve": "apprenant", "statut": "attente", "cree_le": _iso()}
+        sms_k = await _sms_du_paiement(v["reference"], v["montant"])
+        if sms_k:
+            fiche.update({"preuve": "sms", "statut": "valide", "sms_k": sms_k})
+        try:
+            await paiements.insert_one(fiche.copy())
+        except Exception:  # noqa: BLE001 — même SMS pris entre-temps : à vérifier à la main
+            fiche.pop("sms_k", None)
+            fiche.update({"preuve": "apprenant", "statut": "attente"})
+            await paiements.insert_one(fiche.copy())
+        return {"ok": True, "statut": fiche["statut"]}
+
+    @api.get("/centre/admin/paiements/attente", tags=["Centre de formations"])
+    async def paiements_en_attente(_: dict = Depends(super_admin)):
+        liste = await paiements.find({"statut": "attente"}, {"_id": 0}).sort("cree_le", 1).to_list(500)
+        comptes, l_salles = await asyncio.gather(
+            db.users.find({"id": {"$in": [x["user_id"] for x in liste]}}, {"_id": 0, "id": 1, "full_name": 1}).to_list(500),
+            salles.find({"id": {"$in": [x["salle_id"] for x in liste]}}, {"_id": 0, "id": 1, "nom": 1}).to_list(500))
+        noms, salle_de = {c["id"]: c.get("full_name") for c in comptes}, {s_["id"]: s_["nom"] for s_ in l_salles}
+        return {"paiements": [{**x, "apprenant": noms.get(x["user_id"]) or "—", "salle": salle_de.get(x["salle_id"]) or "—",
+                               "moyen_libelle": cf.MOYENS_PAIEMENT.get(x["moyen"], x["moyen"])} for x in liste]}
+
+    @api.post("/centre/admin/paiements/{paiement_id}/decision", tags=["Centre de formations"])
+    async def decider_paiement(paiement_id: str, corps: DecisionPaiement, adm: dict = Depends(super_admin)):
+        r_ = await paiements.update_one({"id": paiement_id, "statut": "attente"},
+                                        {"$set": {"statut": "valide" if corps.accepte else "refuse", "preuve": "declare", "decide_par": adm.get("email"),
+                                                  "decide_le": _iso(), "note": cf.texte_propre(corps.motif, 200)}})
+        if not r_.modified_count:
+            raise HTTPException(status_code=404, detail="Paiement introuvable ou déjà décidé.")
+        return {"ok": True}
+
     async def _situation_paiements(user_id: str) -> Dict[str, Any]:
-        l_salles, l_paie = await asyncio.gather(
-            salles.find({"payant": True}, {"_id": 0, "id": 1, "nom": 1, "payant": 1, "cout": 1, "devise": 1}).sort("ordre", 1).to_list(200),
-            paiements.find({"user_id": user_id}, {"_id": 0}).sort("date", -1).to_list(1000))
+        l_salles, l_paie, client_id = await asyncio.gather(
+            salles.find({"payant": True}, {"_id": 0, "id": 1, "nom": 1, "payant": 1, "cout": 1, "devise": 1, "tarifs_clients": 1, "echeances": 1}).sort("ordre", 1).to_list(200),
+            paiements.find({"user_id": user_id}, {"_id": 0}).sort("date", -1).to_list(1000), _client_de(user_id))
         par_salle: Dict[str, List[dict]] = {}
         for x in l_paie:
             par_salle.setdefault(x["salle_id"], []).append(x)
-        return {"salles": [{"id": s["id"], "nom": s["nom"], **cf.situation_salle(s, par_salle.get(s["id"], []))} for s in l_salles],
+        return {"salles": [{"id": s["id"], "nom": s["nom"], **cf.situation_salle(s, par_salle.get(s["id"], []), client_id)} for s in l_salles],
                 "paiements": l_paie, "moyens": cf.MOYENS_PAIEMENT}
 
     @api.get("/centre/admin/apprenants/{user_id}/paiements", tags=["Centre de formations"])
@@ -1195,16 +1296,9 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
         if not salle.get("payant"):
             raise HTTPException(status_code=400, detail="Cette salle est gratuite : aucun paiement à enregistrer.")
         fiche = {"id": str(uuid.uuid4()), "user_id": corps.user_id, "salle_id": corps.salle_id, **v, "preuve": "declare", "cree_par": adm.get("email"), "cree_le": _iso()}
-        if v["reference"]:
-            try:
-                import pointage_telephone as pt
-                deja = {x["sms_k"] async for x in paiements.find({"sms_k": {"$ne": None}}, {"_id": 0, "sms_k": 1})}
-                deja |= {x["sms_k"] async for x in db[pt.COL_SOUSCRIPTIONS].find({"sms_k": {"$ne": None}}, {"_id": 0, "sms_k": 1})}
-                sms = pt.rapprocher(v["reference"], v["montant"], await _transactions_sms(), deja)
-                if sms and sms.get("k"):
-                    fiche.update({"preuve": "sms", "sms_k": sms["k"]})
-            except Exception as exc:  # noqa: BLE001 — sans rapprochement possible, le paiement reste « déclaré »
-                logger.warning("[centre] rapprochement SMS : %s", exc)
+        sms_k = await _sms_du_paiement(v["reference"], v["montant"])
+        if sms_k:
+            fiche.update({"preuve": "sms", "sms_k": sms_k})
         try:
             await paiements.insert_one(fiche.copy())
         except Exception:  # noqa: BLE001 — même SMS pris entre-temps par un autre paiement : gardé comme « déclaré »
@@ -1735,7 +1829,7 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
         l_prog, l_tent, l_paie = await asyncio.gather(
             progressions.find({"tiroir_id": e["tiroir_id"]}, {"_id": 0, "user_id": 1}).to_list(20000),
             tentatives.find({"tiroir_id": e["tiroir_id"]}, {"_id": 0, "user_id": 1, "examen_id": 1}).to_list(20000),
-            paiements.find({"salle_id": t.get("salle_id")}, {"_id": 0, "user_id": 1, "montant": 1}).to_list(20000))
+            paiements.find({"salle_id": t.get("salle_id")}, {"_id": 0, "user_id": 1, "montant": 1, "statut": 1}).to_list(20000))
         rendus = {x["user_id"] for x in l_tent if x.get("examen_id") == e["id"]}
         ids = ({x["user_id"] for x in l_prog + l_tent + l_paie}) - rendus
         l_comptes, l_profils = await asyncio.gather(
@@ -1749,7 +1843,7 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
         for u in l_comptes:
             numero = "".join(ch for ch in str(u.get("phone_digits") or u.get("whatsapp") or "") if ch.isdigit())
             if (not numero or numero in numeros or _est_super(u) or u.get("account_status", "active") != "active"
-                    or not cf.situation_salle(salle, paie_de.get(u["id"], []))["ouvert"]
+                    or not cf.situation_salle(salle, paie_de.get(u["id"], []), (profil_de.get(u["id"]) or {}).get("client_id"))["ouvert"]
                     or (await _blocage(u, profil_de.get(u["id"])))["bloque"]):
                 continue
             numeros.append(numero)

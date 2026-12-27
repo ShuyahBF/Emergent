@@ -49,3 +49,15 @@ def test_plan_nettoye():
     p = SD.nettoyer_plan({"noeuds": [{"id": "n1", "type": "box", "nom": "Box", "x": 10, "y": 20}, {"id": "n2", "type": "virus"}, {"id": "n3", "type": "poste", "x": 99999}],
                           "liens": [["n1", "n3"], ["n1", "absent"], ["n1", "n1"]]})
     assert [n["id"] for n in p["noeuds"]] == ["n1", "n3"] and p["noeuds"][1]["x"] == 0 and p["liens"] == [["n1", "n3"]]
+
+
+def test_plan_diagramme_garde_styles_et_formes():
+    """Lot 637 : formes, taille, couleurs, IP et apparence des lignes conservées ; valeurs inconnues écartées."""
+    p = SD.nettoyer_plan({"noeuds": [{"id": "n1", "type": "cadre", "nom": "Salle", "l": 400, "h": 300, "fond": "#00FF00", "couleur": "rouge"},
+                                     {"id": "n2", "type": "poste", "ip": "192.168.1.20"}, {"id": "n3", "type": "resistance", "ip": "999.1.1.1"}],
+                          "liens": [["n2", "n3"]],
+                          "styles": [{"de": "n2", "a": "n3", "couleur": "#FF0000", "epaisseur": 5, "fin": "fleche", "forme": "coude", "trait": "zigzag", "texte": "Fibre"},
+                                     {"de": "n1", "a": "n2", "epaisseur": 3}]})
+    assert p["noeuds"][0]["l"] == 400 and p["noeuds"][0]["fond"] == "#00FF00" and "couleur" not in p["noeuds"][0]
+    assert p["noeuds"][1]["ip"] == "192.168.1.20" and "ip" not in p["noeuds"][2]
+    assert p["styles"] == [{"de": "n2", "a": "n3", "fin": "fleche", "forme": "coude", "couleur": "#FF0000", "epaisseur": 5, "texte": "Fibre"}]

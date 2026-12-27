@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
@@ -69,27 +70,60 @@ def texte_ordre(*, ordre: str, poste: str, empreinte: str, action: str, emis: da
     return f"ordre={ordre}\nposte={poste}\nempreinte={empreinte}\naction={action}\nexpire={expire.strftime('%Y-%m-%dT%H:%M:%SZ')}\n"
 
 
-TYPES_NOEUD = ("internet", "box", "switch", "wifi", "serveur", "poste", "portable", "imprimante", "autre")
+# Lot 637 : le plan devient un diagramme (mêmes listes que ShuMaint, PlanReseauLogique).
+TYPES_NOEUD = ("internet", "box", "switch", "wifi", "serveur", "poste", "portable", "imprimante", "autre",
+               "rectangle", "arrondi", "ellipse", "triangle", "texte", "jonction", "cadre",
+               "losange", "donnee", "base", "document", "terminal", "acteur",
+               "resistance", "condensateur", "bobine", "diode", "pile", "lampe", "interrupteur", "masse", "moteur",
+               "mur", "porte", "fenetre", "escalier", "table", "prise")
+# Apparence permise d'une ligne : champ -> valeurs acceptées
+STYLES_LIEN = {"debut": ("fleche", "ouverte", "rond", "losange", "barre"), "fin": ("fleche", "ouverte", "rond", "losange", "barre"),
+               "trait": ("tirets", "pointilles", "mixte"), "forme": ("coude", "courbe")}
+COULEUR = re.compile(r"#[0-9A-Fa-f]{6}")
+IPV4 = re.compile(r"((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)")
+
+
+def _entier(v: Any, maximum: int) -> int:
+    """Nombre entier borné ; 0 si absent ou hors bornes."""
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= maximum else 0
+
+
+def _motif(v: Any, forme: re.Pattern) -> str:
+    """La valeur si elle est bien écrite (couleur, adresse IP), sinon ""."""
+    return v if isinstance(v, str) and forme.fullmatch(v) else ""
 
 
 def nettoyer_plan(brut: Any) -> Dict[str, Any]:
-    """Plan du réseau : 200 éléments et 400 liaisons au plus, positions bornées, liaisons entre éléments existants seulement."""
+    """Plan du réseau : 200 éléments et 400 liaisons au plus, positions bornées, liaisons entre éléments existants seulement.
+    Lot 637 : taille, couleurs et adresse IP des éléments, apparence des lignes (`styles`), toujours par listes permises."""
     brut = brut if isinstance(brut, dict) else {}
+    liste = lambda cle, maxi: (brut.get(cle) if isinstance(brut.get(cle), list) else [])[:maxi]
     noeuds, ids = [], set()
-    for n in (brut.get("noeuds") if isinstance(brut.get("noeuds"), list) else [])[:200]:
+    for n in liste("noeuds", 200):
         if not isinstance(n, dict):
             continue
-        i = SL.nettoyer_texte(n.get("id"), 20)
+        i = str(n.get("id") or "")[:12]
         if not i or i in ids or n.get("type") not in TYPES_NOEUD:
             continue
         ids.add(i)
-        pos = lambda v: int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 3000 else 0
-        noeuds.append({"id": i, "type": n["type"], "nom": SL.nettoyer_texte(n.get("nom"), 40), "x": pos(n.get("x")), "y": pos(n.get("y"))})
+        noeud = {"id": i, "type": n["type"], "nom": SL.nettoyer_texte(n.get("nom"), 40), "x": _entier(n.get("x"), 3000), "y": _entier(n.get("y"), 3000)}
+        extra = {"l": _entier(n.get("l"), 3000), "h": _entier(n.get("h"), 3000), "ip": _motif(n.get("ip"), IPV4),
+                 "couleur": _motif(n.get("couleur"), COULEUR), "fond": _motif(n.get("fond"), COULEUR)}
+        noeuds.append({**noeud, **{k: v for k, v in extra.items() if v}})
     liens = []
-    for l in (brut.get("liens") if isinstance(brut.get("liens"), list) else [])[:400]:
+    for l in liste("liens", 400):
         if isinstance(l, list) and len(l) == 2 and l[0] != l[1] and all(isinstance(x, str) and x in ids for x in l):
             liens.append([l[0], l[1]])
-    return {"noeuds": noeuds, "liens": liens}
+    styles = []
+    for s in liste("styles", 400):
+        if not isinstance(s, dict) or [s.get("de"), s.get("a")] not in liens:
+            continue
+        garde = {k: s[k] for k, permises in STYLES_LIEN.items() if s.get(k) in permises}
+        couleur, epaisseur, texte = _motif(s.get("couleur"), COULEUR), _entier(s.get("epaisseur"), 12), SL.nettoyer_texte(s.get("texte"), 40)
+        garde.update({k: v for k, v in (("couleur", couleur), ("epaisseur", epaisseur), ("texte", texte)) if v})
+        if garde:
+            styles.append({"de": s["de"], "a": s["a"], **garde})
+    return {"noeuds": noeuds, "liens": liens, "styles": styles}
 
 
 def nettoyer_tableau(brut: Any) -> Dict[str, Any]:

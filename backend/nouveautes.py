@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "637", "date": "2026-12-27",
+        "titre": "📐 ShuMaint : éditeur de diagrammes",
+        "description": "Le plan du réseau accepte formes, cadres, symboles, lignes réglables et adresses IP ; SAWALI les garde à l'enregistrement.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "636", "date": "2026-12-27",
         "titre": "🗂️ ShuMaint : rapports archivés par poste",
         "description": "Les rapports de chaque poste (toutes formules, PDF compris) sont gardés, filtrables par poste et rouvrables dans ShuMaint.",

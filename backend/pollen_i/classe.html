@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!-- Invitation à une classe : elle passe le code (après « # ») à Pollen-i. -->
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pollen-i — Rejoindre Une Classe</title>
+<style>
+  body{font-family:sans-serif;margin:0;background:#fffaf0;color:#0a1e3d;text-align:center}
+  header{background:#0a1e3d;color:#fff;padding:14px 16px;font-size:20px;font-weight:bold}
+  main{padding:20px;max-width:520px;margin:auto}
+  a,button{display:block;width:100%;box-sizing:border-box;margin:14px 0;padding:14px;border-radius:12px;border:0;background:#0a1e3d;color:#fff;text-decoration:none;font-size:16px}
+  button{background:#fff;color:#0a1e3d;border:1px solid #0a1e3d}
+</style>
+</head>
+<body>
+<header>🐝 Pollen-i — Rejoindre Une Classe</header>
+<main>
+  <p>Installez Pollen-i (sur ShuyahStore), puis touchez le bouton.</p>
+  <a id="ouvrir">📱 Ouvrir Dans Pollen-i</a>
+  <p>Code de la classe : <strong id="code"></strong></p>
+  <button id="copier">📋 Copier Le Code</button>
+  <p id="message" role="status"></p>
+  <p>Si rien ne s'ouvre : dans Pollen-i, Plus → Mes Classes → « Rejoindre », puis saisissez le code. Un compte en ligne est demandé.</p>
+</main>
+<script>
+const code = location.hash.slice(1).replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
+document.getElementById('code').textContent = code;
+document.getElementById('ouvrir').href = 'polleni://classe?code=' + code;
+document.getElementById('copier').onclick = () => navigator.clipboard.writeText(code)
+  .then(() => { document.getElementById('message').textContent = '✅ Code copié.'; });
+</script>
+</body>
+</html>

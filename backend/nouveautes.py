@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "644", "date": "2026-12-28",
+        "titre": "🎓 Pollen-i hébergé avec SAWALI",
+        "description": "Le serveur de Pollen-i tourne désormais sous l'adresse de SAWALI (/pollen-i), avec sa propre base de données.",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "643", "date": "2026-12-28",
         "titre": "🎓 Centre : application Android",
         "description": "Application « Centre » dans ShuyahStore ; les salles payantes restent visibles avec le message « Abonnement Requis ou Payant ».",

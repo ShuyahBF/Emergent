@@ -145,7 +145,7 @@ export default function AdminTransactionsSms() {
   const erreur = (e) => toast.error(e?.response?.data?.detail || "Action impossible");
   const chargerEtat = useCallback(() => {
     apiClient.get("/admin/transactions-sms/suggestions").then((r) => setSuggestions(r.data.suggestions)).catch(() => {});
-    return apiClient.get("/admin/transactions-sms/etat").then((r) => setEtat(r.data)).catch(erreur);
+    return apiClient.get("/admin/transactions-sms/etat").then((r) => { setEtat(r.data); return r.data; }).catch(erreur);
   }, []);
   useEffect(() => { chargerEtat(); }, [chargerEtat]);
 
@@ -157,11 +157,24 @@ export default function AdminTransactionsSms() {
     return Object.fromEntries(Object.entries({ du, au, operateur: filtres.operateur, genre: filtres.genre, source: filtres.source, plateforme: filtres.plateforme, categorie: filtres.categorie, q: filtres.q.trim(), tri: tri?.cle, sens: tri?.sens }).filter(([, v]) => v));
   }, [filtres, tri]);
   const charger = useCallback(async (limite) => {
-    try { const { data } = await apiClient.get("/admin/transactions-sms", { params: { ...params, par_mois: parMois, classement, limite } }); setDonnees(data); } catch (e) { erreur(e); }
+    try { const { data } = await apiClient.get("/admin/transactions-sms", { params: { ...params, par_mois: parMois, classement, limite } }); setDonnees(data); return data; } catch (e) { erreur(e); return null; }
   }, [params, parMois, classement]);
   useEffect(() => { setNb(TAILLE); charger(TAILLE); }, [charger]);
 
   const modifier = (k, v) => setFiltres((f) => ({ ...f, [k]: v }));
+
+  // Lot 645 — « Actualiser » (règle 17) : relit le tableau et les téléphones source, avec un toast « en cours » puis le résultat.
+  const [actualisation, setActualisation] = useState(false);
+  const actualiser = async () => {
+    setActualisation(true);
+    const id = toast.loading("Actualisation des transactions en cours…");
+    const [e, d] = await Promise.all([chargerEtat(), charger(nb)]);
+    setActualisation(false);
+    if (!d) { toast.error("Actualisation impossible : réessayez.", { id }); return; }
+    // Dernier envoi reçu d'un téléphone : dit tout de suite si un paiement attendu a pu arriver.
+    const dernier = (e?.sources || []).map((s) => s.dernier_envoi).filter(Boolean).sort().pop();
+    toast.success(`Actualisé : ${d.total} ligne(s)${dernier ? ` · dernier envoi d'un téléphone le ${dateHeure(Date.parse(dernier))}` : ""}`, { id, duration: 8000 });
+  };
   const stats = donnees?.stats;
   const t = stats?.totaux || {};
   const filtreActif = JSON.stringify(filtres) !== JSON.stringify(PAS_DE_FILTRE);
@@ -239,7 +252,7 @@ export default function AdminTransactionsSms() {
             <input className={select} value={recherche} placeholder="Ex. : pharmacie, +226 70 11 22 33, MP261113" onChange={(e) => setRecherche(e.target.value)} /></label>
         </div>
         <div className="boutons-distincts flex flex-wrap gap-2">
-          <button type="button" className="rounded border border-slate-300 px-3 py-1 text-sm" onClick={() => { chargerEtat(); charger(nb); }}><RefreshCw className="mr-1 inline h-4 w-4" />Actualiser</button>
+          <button type="button" className="rounded border border-slate-300 px-3 py-1 text-sm" onClick={actualiser} disabled={actualisation}><RefreshCw className="mr-1 inline h-4 w-4" />Actualiser</button>
           {filtreActif && <button type="button" className="rounded border border-slate-300 px-3 py-1 text-sm" onClick={() => { setFiltres(PAS_DE_FILTRE); setRecherche(""); setBarre(null); }}><RotateCcw className="mr-1 inline h-4 w-4" />Réinitialiser les filtres</button>}
           <button type="button" className="rounded border border-slate-300 px-3 py-1 text-sm" onClick={exporter}><Download className="mr-1 inline h-4 w-4" />Exporter en CSV</button>
         </div>
@@ -311,7 +324,12 @@ export default function AdminTransactionsSms() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-lg font-bold">{filtres.categorie === "toutes" ? "Tous les SMS" : filtres.categorie ? `${(LIBELLE_CATEGORIE[filtres.categorie] || filtres.categorie)}s` : "Transactions"} ({donnees.total})</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-bold">{filtres.categorie === "toutes" ? "Tous les SMS" : filtres.categorie ? `${(LIBELLE_CATEGORIE[filtres.categorie] || filtres.categorie)}s` : "Transactions"} ({donnees.total})</h2>
+            {/* Lot 645 : bouton placé au-dessus du tableau, sans avoir à remonter aux filtres */}
+            <button type="button" className="rounded border border-sky-600 bg-white px-3 py-1 text-sm font-semibold text-sky-700 disabled:opacity-50" onClick={actualiser} disabled={actualisation} data-testid="actualiser-tableau">
+              <RefreshCw className={`mr-1 inline h-4 w-4 ${actualisation ? "animate-spin" : ""}`} />Actualiser</button>
+          </div>
           {/* Bandeau des SMS sortis du décompte : toujours visible ; chaque pastille est un FILTRE (clic = n'afficher que cette catégorie, second clic = retour aux transactions) */}
           {Object.keys(donnees.exclus || {}).length > 0 && (
             <p className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-100 p-2 text-sm text-slate-700" data-testid="bandeau-exclus">

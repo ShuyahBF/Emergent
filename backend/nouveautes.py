@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "646", "date": "2026-12-28",
+        "titre": "🎓 Pollen-i : grandes photos de cours acceptées",
+        "description": "La limite passe à environ 6 Mo par photo : la synchronisation n'est plus refusée pour une page nette.",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "645", "date": "2026-12-28",
         "titre": "💬 Transactions SMS : « Actualiser » au-dessus du tableau",
         "description": "Relit les transactions et indique la date du dernier envoi reçu d'un téléphone.",

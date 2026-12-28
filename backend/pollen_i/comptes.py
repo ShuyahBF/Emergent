@@ -55,7 +55,8 @@ class Donnees(BaseModel):
 
 
 class Photo(BaseModel):
-    contenu: str = Field(min_length=20, max_length=2_800_000)
+    # Lot 646 : photo de cours chiffrée (base64), environ 6 Mo d'image ; 2,8 millions refusait des photos prises au téléphone
+    contenu: str = Field(min_length=20, max_length=8_000_000)
 
 
 def normaliser(identifiant: str) -> str:

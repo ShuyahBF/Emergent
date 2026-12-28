@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "644.1", "date": "2026-12-28",
+        "titre": "🎓 Pollen-i : moins de variables à saisir",
+        "description": "Pollen-i réutilise le cluster MongoDB et les clés de SAWALI, dans sa propre base « polleni ».",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "644", "date": "2026-12-28",
         "titre": "🎓 Pollen-i hébergé avec SAWALI",
         "description": "Le serveur de Pollen-i tourne désormais sous l'adresse de SAWALI (/pollen-i), avec sa propre base de données.",

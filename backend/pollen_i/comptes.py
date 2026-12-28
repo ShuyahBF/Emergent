@@ -203,7 +203,7 @@ def monter_comptes(app: FastAPI, base, transport=None):
 
     # ----- Connexion par Google (inactive tant que les deux variables ne sont pas saisies dans Render) -----
     def google_config():
-        i, s = os.environ.get("POLLENI_GOOGLE_CLIENT_ID", "").strip(), os.environ.get("POLLENI_GOOGLE_CLIENT_SECRET", "").strip()
+        i, s = (os.environ.get("POLLENI_GOOGLE_CLIENT_ID") or os.environ.get("GOOGLE_CLIENT_ID", "")).strip(), (os.environ.get("POLLENI_GOOGLE_CLIENT_SECRET") or os.environ.get("GOOGLE_CLIENT_SECRET", "")).strip()
         return (i, s) if i and s else None
 
     def redirection():

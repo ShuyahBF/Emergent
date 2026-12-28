@@ -594,5 +594,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   Salle payante non réglée : visible, fermée, « Abonnement Requis ou Payant pour accéder à cette ressource ».
 
 - Lot 644 (28/12/2026) : SERVEUR DE POLLEN-I logé dans SAWALI (le service gratuit `polleni-api` avait été suspendu par Render) : dossier `backend/pollen_i/` (SOURCE désormais, le dépôt `ShuyahBF/Claude` ne garde que l'application Android), monté sous `/pollen-i`.
-  Base SÉPARÉE (`POLLENI_MONGO_URL`) ; les variables dont le nom existe aussi chez SAWALI sont préfixées `POLLENI_` (MONGO_URL, ANTHROPIC_API_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET) et n'ont AUCUN repli sur celles de SAWALI ; adresse publique `POLLENI_ADRESSE_PUBLIQUE` (défaut `https://api.sawalismartsystems.com/pollen-i`).
+  Base SÉPARÉE « polleni » sur le même cluster ; MONGO_URL, ANTHROPIC_API_KEY, GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET sont celles de SAWALI, sauf si une variable `POLLENI_…` du même nom existe (lot 644.1) ; adresse publique `POLLENI_ADRESSE_PUBLIQUE` (défaut `https://api.sawalismartsystems.com/pollen-i`).
   Les pages HTML utilisent des adresses RELATIVES (`api/…`, `carte/…`) ; imports relatifs dans le paquet. Tests : `python -m pytest pollen_i/tests`.

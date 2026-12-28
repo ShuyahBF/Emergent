@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from . import google_auth
 
 SESSIONS_MAX = 5
+PHOTO_STANDARD = 2_800_000         # caractères base64, environ 2 Mo d'image
 ESPACE_MAX = 60_000_000             # par compte (données et photos, en caractères base64)
 ECHECS_MAX, BLOCAGE_S = 5, 900
 
@@ -55,7 +56,7 @@ class Donnees(BaseModel):
 
 
 class Photo(BaseModel):
-    # Lot 646 : photo de cours chiffrée (base64), environ 6 Mo d'image ; 2,8 millions refusait des photos prises au téléphone
+    # Plafond absolu (environ 6 Mo d'image), réservé à PLATINIUM et LIBRE ; les autres formules s'arrêtent à PHOTO_STANDARD (lot 647)
     contenu: str = Field(min_length=20, max_length=8_000_000)
 
 
@@ -187,6 +188,9 @@ def monter_comptes(app: FastAPI, base, transport=None):
     @app.put("/api/comptes/photos/{nom}")
     async def ecrire_photo(nom: str, p: Photo, x_jeton: Optional[str] = Header(None)):
         c = await compte_de(x_jeton)
+        # Lot 647 : la formule n'est demandée que pour une grande photo (les photos courantes ne coûtent aucun appel)
+        if len(p.contenu) > PHOTO_STANDARD and not await app.state.grande_photo(c):
+            raise HTTPException(413, "Photo trop lourde pour votre formule : les grandes photos sont réservées à PLATINIUM.")
         cle, depot = nom_photo(nom), await base()
         tailles = await depot.tailles(c["_id"])
         if sum(t for n, t in tailles.items() if n != cle) + len(p.contenu) > ESPACE_MAX:

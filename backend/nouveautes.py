@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "647", "date": "2026-12-28",
+        "titre": "🎓 Pollen-i : grandes photos réservées à PLATINIUM",
+        "description": "Environ 6 Mo par photo pour PLATINIUM et les comptes LIBRE, environ 2 Mo pour les autres formules.",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "646", "date": "2026-12-28",
         "titre": "🎓 Pollen-i : grandes photos de cours acceptées",
         "description": "La limite passe à environ 6 Mo par photo : la synchronisation n'est plus refusée pour une page nette.",

@@ -23,12 +23,21 @@ def jeton_google(**champs):
     return "x." + base64.urlsafe_b64encode(json.dumps(corps).encode()).decode().rstrip("=") + ".y"
 
 
-def test_grosse_photo_de_cours_acceptee():
-    """Lot 646 : une photo d'environ 3,7 millions de caractères (cas du 28/12) est enregistrée ; une photo démesurée reste refusée."""
+def test_grande_photo_reservee_platinium_et_libre(monkeypatch):
+    """Lots 646 et 647 : environ 6 Mo pour PLATINIUM et LIBRE, environ 2 Mo pour les autres ; une photo démesurée reste refusée."""
+    monkeypatch.delenv("LILUVINE_WA_HMAC", raising=False)
+    monkeypatch.setenv("POLLENI_COMPTES_LIBRES", "70 00 00 01")
     c = TestClient(creer_application(DepotMemoire()))
-    h = {"X-Jeton": c.post("/api/comptes", json={"identifiant": "70 00 00 01", "preuve": PREUVE, "accord_parent": True}).json()["jeton"]}
-    assert c.put("/api/comptes/photos/page.jpg", headers=h, json={"contenu": "P" * 3_700_000}).status_code == 200
-    assert c.put("/api/comptes/photos/page.jpg", headers=h, json={"contenu": "P" * 8_000_001}).status_code == 422
+
+    def entete(numero):
+        return {"X-Jeton": c.post("/api/comptes", json={"identifiant": numero, "preuve": PREUVE, "accord_parent": True}).json()["jeton"]}
+
+    libre, autre = entete("70 00 00 01"), entete("70 00 00 02")
+    grande = {"contenu": "P" * 3_700_000}
+    assert c.put("/api/comptes/photos/page.jpg", headers=libre, json=grande).status_code == 200
+    assert c.put("/api/comptes/photos/page.jpg", headers=autre, json=grande).status_code == 413
+    assert c.put("/api/comptes/photos/page.jpg", headers=autre, json={"contenu": "P" * 2_800_000}).status_code == 200
+    assert c.put("/api/comptes/photos/page.jpg", headers=libre, json={"contenu": "P" * 8_000_001}).status_code == 422
 
 
 def test_compte_et_synchronisation():

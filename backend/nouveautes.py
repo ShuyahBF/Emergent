@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "649", "date": "2026-12-28",
+        "titre": "📺 Télé de Pollen-i : adresse sans « api. » acceptée",
+        "description": "sawalismartsystems.com/pollen-i/tv renvoie tout de suite vers la page télé, au lieu d'une page vide.",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "648", "date": "2026-12-28",
         "titre": "🎓 Pollen-i : statistiques du jour",
         "description": "Comptes, nouveaux comptes, suivis, classes et télés reliées remontent dans les statistiques des plateformes.",

@@ -47,26 +47,25 @@ def test_tele_reliee_une_fois_puis_revisions():
     assert c2.get(racine, headers=cote_tele).json()["code"] == tv["code"]
 
 
-def test_la_tele_recopie_le_telephone_seulement_si_elle_le_demande():
+def test_la_tele_suit_le_telephone_seulement_si_elle_le_demande():
     c = TestClient(creer_application(DepotMemoire()))
     moi, autre = _compte(c, "70000061"), _compte(c, "70000062")
     tv = c.post("/api/tv").json()
     cote_tele, racine = {"X-Jeton": tv["jeton"]}, f"/api/tv/{tv['id']}"
     c.post("/api/tv/appairer", headers=moi, json={"code": tv["code"]})
-    vue = {"titre": "Mes Cours", "cartes": [{"titre": "Sciences", "lignes": ["2 pages"]}]}
-    # Sans la case cochée, rien n'est gardé
-    assert c.put(f"{racine}/vue", headers=moi, json=vue).json()["suivre"] is False
-    # Le téléphone ne peut pas cocher la case à la place de la télé
+    ou = {"ecran": "jour", "jour": 3}
+    # Sans la bascule, rien n'est gardé ; le téléphone ne peut pas l'activer à la place de la télé
+    assert c.put(f"{racine}/ou", headers=moi, json=ou).json()["suivre"] is False
     assert c.put(f"{racine}/suivre", headers=moi, json={"suivre": True}).status_code == 403
     assert c.put(f"{racine}/suivre", headers=cote_tele, json={"suivre": True}).status_code == 200
     assert c.get("/api/tv/mienne", headers=moi).json()["suivre"] is True
-    assert c.put(f"{racine}/vue", headers=autre, json=vue).status_code == 404
-    assert c.put(f"{racine}/vue", headers=moi, json={"image": "aGVsbG8="}).status_code == 422
-    assert c.put(f"{racine}/vue", headers=moi, json=vue).json()["suivre"] is True
-    assert c.get(racine, headers=cote_tele).json()["vue_version"] > 0
-    assert c.get(f"{racine}/vue", headers=cote_tele).json()["vue"]["titre"] == "Mes Cours"
-    # « Arrêter » sur le téléphone : la case se décoche et l'écran disparaît
+    assert c.put(f"{racine}/ou", headers=autre, json=ou).status_code == 404
+    assert c.put(f"{racine}/ou", headers=moi, json={"ecran": "journal"}).status_code == 422          # page inconnue ou privée
+    assert c.put(f"{racine}/ou", headers=moi, json=ou).json()["suivre"] is True
+    etat = c.get(racine, headers=cote_tele).json()
+    assert etat["ou"]["ecran"] == "jour" and etat["ou"]["jour"] == 3 and etat["ou_version"] > 0
+    # « Arrêter » sur le téléphone : la bascule se remet à zéro
     assert c.put(f"{racine}/suivre", headers=autre, json={"suivre": False}).status_code == 404
     assert c.put(f"{racine}/suivre", headers=moi, json={"suivre": False}).status_code == 200
-    assert c.get(racine, headers=cote_tele).json()["suivre"] is False
-    assert c.get(f"{racine}/vue", headers=cote_tele).json()["vue"] is None
+    etat = c.get(racine, headers=cote_tele).json()
+    assert etat["suivre"] is False and etat["ou"] is None

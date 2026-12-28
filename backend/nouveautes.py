@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "651", "date": "2026-12-28",
+        "titre": "📺 Télé de Pollen-i : elle suit le téléphone",
+        "description": "Bascule « Suivre mon téléphone » dans le bandeau : la télé ouvre la même page (planning jour ou semaine, cours, questions) en paysage.",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "650", "date": "2026-12-28",
         "titre": "📺 Télé de Pollen-i : synchroniser avec le téléphone",
         "description": "Une case sur la première page de la télé recopie en direct l'écran du téléphone (application 1.43.0).",

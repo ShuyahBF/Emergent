@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<!-- Page du parent : accord, puis positions déchiffrées DANS LE NAVIGATEUR (la clé est après le « # » du lien).
+     Carte : bibliothèque Leaflet servie par NOTRE serveur (aucun script extérieur), fonds de carte OpenStreetMap. -->
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pollen-i — Suivi Des Trajets</title>
+<link rel="stylesheet" href="carte/leaflet.css">
+<style>
+  body{font-family:sans-serif;margin:0;background:#fffaf0;color:#0a1e3d}
+  header{background:#0a1e3d;color:#fff;padding:14px 16px;font-size:20px;font-weight:bold;position:sticky;top:0;z-index:1200}
+  main{padding:12px;max-width:760px;margin:auto}
+  input[type=text],select{box-sizing:border-box;padding:11px;font-size:16px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#0a1e3d}
+  input[type=text]{width:100%;margin:6px 0}
+  button{padding:11px 14px;min-height:44px;font-size:15px;border:0;border-radius:10px;background:#0a1e3d;color:#fff;cursor:pointer}
+  button.clair{background:#fff;color:#0a1e3d;border:1px solid #cbd5e1}
+  button.arret{background:#fff;color:#b42318;border:1px solid #f3b4ae}
+  button:disabled{opacity:.45;cursor:default}
+  .rangee{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+  .rangee select{flex:1;min-width:180px}
+  .cartes{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}
+  .fiche{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px}
+  .fiche b{display:block;font-size:18px;margin-top:2px}
+  .fiche small{color:#56627a}
+  #carte{height:60vh;min-height:320px;border-radius:14px;border:1px solid #e2e8f0;background:#eef2f7;z-index:0}
+  .repere{display:grid;place-items:center;border-radius:50%;background:#fff;border:3px solid #0a1e3d;font-size:18px;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+  .repere.dernier{border-color:#1e90ff;animation:pouls 1.6s infinite}
+  .repere.mobile{border-color:#e9a100}
+  @keyframes pouls{0%{box-shadow:0 0 0 0 rgba(30,144,255,.6)}100%{box-shadow:0 0 0 16px rgba(30,144,255,0)}}
+  @media (prefers-reduced-motion:reduce){.repere.dernier{animation:none}}
+  .defile{max-height:calc(30 * 44px + 46px);overflow:auto;margin-top:12px;border:1px solid #e2e8f0;border-radius:12px;background:#fff}
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:10px 6px;font-size:15px;border-bottom:1px solid #e2e8f0;text-align:left;height:24px}
+  th{cursor:pointer;position:sticky;top:0;background:#f1f5f9;white-space:nowrap}
+  th.triee{color:#b45309}
+  .nombre{text-align:right;font-variant-numeric:tabular-nums}
+  tbody tr:hover{background:rgba(56,189,248,.16)}
+  tbody tr[aria-selected="true"]{background:#f6a35b;color:#0a1e3d}
+  tfoot td{font-weight:bold;position:sticky;bottom:0;background:#f1f5f9}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>🐝 Pollen-i — Suivi Des Trajets</header>
+<main>
+  <p id="message" role="status">Chargement…</p>
+  <section id="accord" hidden>
+    <p>Un apprenant vous propose de suivre ses trajets. Les positions sont chiffrées et se lisent avec ce lien.
+       Gardez-le pour vous. Vous pouvez arrêter quand vous voulez.</p>
+    <input type="text" id="nom" placeholder="Votre nom, ex. BADINI Awa" maxlength="60">
+    <p><label><input type="checkbox" id="oui"> Je suis son parent ou tuteur et j'accepte.</label></p>
+    <button id="accepter">✅ Accepter Le Suivi</button>
+  </section>
+  <section id="suivi" hidden>
+    <div class="rangee">
+      <button id="avant" class="clair" title="Jour précédent" aria-label="Jour précédent">◀</button>
+      <select id="jour" aria-label="Journée affichée"></select>
+      <button id="apres" class="clair" title="Jour suivant" aria-label="Jour suivant">▶</button>
+      <button id="actualiser">🔄 Actualiser</button>
+    </div>
+    <div class="cartes">
+      <div class="fiche">📍 <small>Dernière position</small><b id="f-dernier">—</b><small id="f-age"></small></div>
+      <div class="fiche">🚩 <small>Départ</small><b id="f-depart">—</b></div>
+      <div class="fiche">📏 <small>Distance environ</small><b id="f-distance">—</b></div>
+      <div class="fiche">⏱️ <small>Durée</small><b id="f-duree">—</b></div>
+    </div>
+    <div id="carte" aria-label="Carte du trajet"></div>
+    <div class="rangee">
+      <button id="rejouer" class="clair">▶️ Rejouer Le Trajet</button>
+      <button id="recentrer" class="clair">🎯 Voir Tout Le Trajet</button>
+      <button id="itineraire" class="clair">🧭 Y Aller</button>
+      <button id="arreter" class="arret">🛑 Arrêter Le Suivi</button>
+    </div>
+    <small>🚩 départ · 🧒 dernière position · ● point relevé · - - - interruption de plus de 30 minutes. Actualisation automatique chaque minute.</small>
+    <div class="defile">
+      <table>
+        <thead><tr>
+          <th data-tri="quand">🕒 Heure ⇅</th><th data-tri="ecart" class="nombre">📏 Écart ⇅</th>
+          <th data-tri="precision" class="nombre">🎯 Précision ⇅</th><th>🗺️</th>
+        </tr></thead>
+        <tbody id="lignes"></tbody>
+        <tfoot><tr><td id="total-points"></td><td id="total-distance" class="nombre"></td><td></td><td></td></tr></tfoot>
+      </table>
+    </div>
+  </section>
+</main>
+<script src="carte/leaflet.js"></script>
+<script>
+const [id, invitation, cle] = location.hash.slice(1).split('.');
+const memoire = 'polleni-' + id;
+const el = (i) => document.getElementById(i);
+const PAUSE = 30 * 60 * 1000;                 // au-delà, deux points ne sont pas reliés par un trait plein
+let liste = [], jour = '', tri = { colonne: 'quand', sens: -1 }, choisi = null, carte = null, couches = null, reperes = new Map(), animation = null;
+const octets = (b64) => Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+
+async function appeler(chemin, options = {}) {
+  const r = await fetch('api/suivis/' + encodeURIComponent(id) + chemin, {
+    ...options, headers: { 'Content-Type': 'application/json', 'X-Jeton': localStorage.getItem(memoire) || '' } });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'Demande refusée.');
+  return d;
+}
+
+// ----- Calculs -----
+const cleJour = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const heure = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const jourEnClair = (t) => new Date(t).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+function metres(a, b) {                       // distance à vol d'oiseau entre deux points (formule de haversine)
+  const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2), y = Math.sin((b.lon - a.lon) * r / 2);
+  return 12742000 * Math.asin(Math.sqrt(x * x + Math.cos(a.lat * r) * Math.cos(b.lat * r) * y * y));
+}
+const longueur = (m) => (m < 1000 ? Math.round(m) + ' m' : (m / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' km');
+const duree = (ms) => { const m = Math.round(ms / 60000); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0'); };
+function ilYa(t) {
+  const m = Math.max(0, Math.round((Date.now() - t) / 60000));
+  return m < 1 ? "à l'instant" : m < 60 ? 'il y a ' + m + ' min' : m < 1440 ? 'il y a ' + Math.floor(m / 60) + ' h' : 'il y a ' + Math.floor(m / 1440) + ' j';
+}
+
+/** Points de la journée choisie, dans l'ordre du temps, avec l'écart depuis le précédent. */
+function duJour() {
+  const points = liste.filter((p) => cleJour(p.quand) === jour).sort((a, b) => a.quand - b.quand);
+  points.forEach((p, i) => {
+    const q = points[i - 1];
+    p.ecart = q ? metres(q, p) : 0;
+    p.coupure = !!q && p.quand - q.quand > PAUSE;
+  });
+  return points;
+}
+
+// ----- Carte -----
+const icone = (texte, classe, taille) => L.divIcon({ className: '', html: '<div class="repere ' + classe + '" style="width:' + taille + 'px;height:' + taille + 'px">' + texte + '</div>', iconSize: [taille + 6, taille + 6], iconAnchor: [(taille + 6) / 2, (taille + 6) / 2] });
+function bulle(p) {
+  const d = document.createElement('div');
+  d.textContent = '🕒 ' + new Date(p.quand).toLocaleString('fr-FR') + ' · 🎯 ± ' + p.precision + ' m';
+  return d;
+}
+function preparerCarte() {
+  if (carte || !window.L) return;
+  carte = L.map('carte').setView([12.37, -1.52], 12);
+  // La politique du fournisseur de cartes exige de connaître le site appelant (jamais le lien ni sa clé)
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, referrerPolicy: 'strict-origin-when-cross-origin',
+    attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>' }).addTo(carte);
+  L.control.scale({ imperial: false }).addTo(carte);
+  couches = L.layerGroup().addTo(carte);
+}
+function cadrer(points) {
+  if (carte && points.length) carte.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lon])).pad(0.15), { maxZoom: 17 });
+}
+function tracer(points) {
+  if (!carte) return;
+  clearInterval(animation); couches.clearLayers(); reperes = new Map();
+  points.forEach((p, i) => {
+    if (i) L.polyline([[points[i - 1].lat, points[i - 1].lon], [p.lat, p.lon]], p.coupure
+      ? { color: '#56627a', weight: 3, dashArray: '6 8' } : { color: '#1e90ff', weight: 5 }).addTo(couches);
+  });
+  points.forEach((p, i) => {
+    const dernier = i === points.length - 1;
+    const repere = dernier ? L.marker([p.lat, p.lon], { icon: icone('🧒', 'dernier', 34), title: 'Dernière position', zIndexOffset: 1000 })
+      : i === 0 ? L.marker([p.lat, p.lon], { icon: icone('🚩', '', 30), title: 'Départ' })
+      : L.circleMarker([p.lat, p.lon], { radius: 6, color: '#0a1e3d', weight: 2, fillColor: '#fff', fillOpacity: 1 });
+    repere.bindPopup(bulle(p)).on('click', () => choisir(p.quand, false)).addTo(couches);
+    reperes.set(p.quand, repere);
+  });
+  if (points.length) {                         // cercle de précision de la dernière position
+    const p = points[points.length - 1];
+    L.circle([p.lat, p.lon], { radius: p.precision, color: '#1e90ff', weight: 1, fillOpacity: 0.08, interactive: false }).addTo(couches);
+  }
+}
+function rejouer() {
+  const points = duJour();
+  if (!carte || points.length < 2) return;
+  tracer(points);
+  const mobile = L.marker([points[0].lat, points[0].lon], { icon: icone('🚶', 'mobile', 34), zIndexOffset: 2000 }).addTo(couches);
+  let i = 0;
+  animation = setInterval(() => {
+    i += 1;
+    if (i >= points.length) { clearInterval(animation); couches.removeLayer(mobile); return; }
+    mobile.setLatLng([points[i].lat, points[i].lon]).bindTooltip(heure(points[i].quand), { permanent: true, direction: 'top', offset: [0, -16] });
+    if (!carte.getBounds().contains(mobile.getLatLng())) carte.panTo(mobile.getLatLng());
+  }, Math.max(120, Math.min(700, 8000 / points.length)));
+}
+
+function choisir(quand, allerSurLaCarte) {
+  choisi = quand;
+  [...el('lignes').children].forEach((tr) => tr.setAttribute('aria-selected', String(Number(tr.dataset.quand) === quand)));
+  const repere = reperes.get(quand);
+  if (repere && allerSurLaCarte) { carte.setView(repere.getLatLng(), Math.max(carte.getZoom(), 16)); repere.openPopup(); el('carte').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+}
+
+// ----- Écran -----
+function tableau(points) {
+  const lignes = [...points].sort((a, b) => (a[tri.colonne] - b[tri.colonne]) * tri.sens);
+  el('lignes').replaceChildren(...lignes.map((p) => {
+    const tr = document.createElement('tr');
+    tr.dataset.quand = p.quand; tr.setAttribute('aria-selected', String(p.quand === choisi));
+    tr.onclick = (e) => { if (e.target.tagName !== 'A') choisir(p.quand, true); };
+    tr.insertCell().textContent = new Date(p.quand).toLocaleTimeString('fr-FR');
+    for (const texte of [longueur(p.ecart), '± ' + p.precision + ' m']) { const c = tr.insertCell(); c.className = 'nombre'; c.textContent = texte; }
+    const lien = Object.assign(document.createElement('a'), {
+      href: 'https://maps.google.com/?q=' + p.lat + ',' + p.lon, target: '_blank', rel: 'noreferrer', textContent: "📍", title: "Ouvrir ce point dans Google Maps", ariaLabel: "Ouvrir ce point dans Google Maps" });
+    tr.insertCell().append(lien);
+    return tr;
+  }));
+  document.querySelectorAll('th[data-tri]').forEach((th) => {
+    const active = th.dataset.tri === tri.colonne;
+    th.classList.toggle('triee', active);
+    th.textContent = th.textContent.replace(/[⇅▲▼]$/, active ? (tri.sens > 0 ? '▲' : '▼') : '⇅');
+  });
+  el('total-points').textContent = points.length + ' point(s)';
+  el('total-distance').textContent = longueur(points.reduce((s, p) => s + p.ecart, 0));
+}
+
+function afficher(recadrer) {
+  const jours = [...new Set(liste.map((p) => cleJour(p.quand)))].sort().reverse();
+  if (!jours.includes(jour)) { jour = jours[0] || ''; recadrer = true; }
+  el('jour').replaceChildren(...(jours.length ? jours : ['']).map((j) => new Option(j ? '📅 ' + jourEnClair(j + 'T12:00:00') : '📅 Aucun trajet', j, false, j === jour)));
+  el('avant').disabled = jours.indexOf(jour) >= jours.length - 1;
+  el('apres').disabled = jours.indexOf(jour) <= 0;
+  const points = duJour(), premier = points[0], dernier = points[points.length - 1];
+  el('f-dernier').textContent = dernier ? heure(dernier.quand) : '—';
+  el('f-age').textContent = dernier ? ilYa(dernier.quand) : '';
+  el('f-depart').textContent = premier ? heure(premier.quand) : '—';
+  el('f-distance').textContent = dernier ? longueur(points.reduce((s, p) => s + p.ecart, 0)) : '—';
+  el('f-duree').textContent = dernier ? duree(dernier.quand - premier.quand) : '—';
+  ['rejouer', 'recentrer', 'itineraire'].forEach((b) => { el(b).disabled = !points.length; });
+  tracer(points); tableau(points);
+  if (recadrer) cadrer(points);
+}
+
+async function lire(discret) {
+  if (!discret) el('message').textContent = 'Actualisation en cours…';
+  const d = await appeler('');
+  const k = await crypto.subtle.importKey('raw', octets(cle), 'AES-GCM', false, ['decrypt']);
+  const lus = await Promise.all(d.points.map(async (p) => {
+    const b = octets(p.donnees);
+    const clair = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, k, b.slice(12));
+    const [lat, lon, precision] = new TextDecoder().decode(clair).split(';');
+    return { quand: p.quand, lat: Number(lat), lon: Number(lon), precision: Number(precision) };
+  }));
+  const premiereFois = el('suivi').hidden, nouveau = lus.length !== liste.length;
+  liste = lus;
+  el('accord').hidden = true; el('suivi').hidden = false;
+  preparerCarte();
+  if (carte) carte.invalidateSize();
+  // Pendant la relecture automatique, la carte ne bouge que s'il y a du nouveau
+  if (!discret || nouveau) afficher(premiereFois);
+  else { const p = duJour().pop(); el('f-age').textContent = p ? ilYa(p.quand) : ''; }
+  el('message').textContent = liste.length ? '✅ ' + liste.length + ' position(s) reçue(s), relues à ' + new Date().toLocaleTimeString('fr-FR')
+    : '⏳ Accord enregistré. Aucune position reçue pour le moment.';
+}
+
+const erreur = (e) => { el('message').textContent = '⚠️ ' + e.message; };
+document.querySelectorAll('th[data-tri]').forEach((th) => { th.onclick = () => {
+  tri = { colonne: th.dataset.tri, sens: tri.colonne === th.dataset.tri ? -tri.sens : 1 }; tableau(duJour());
+}; });
+const changerJour = (j) => { jour = j; choisi = null; afficher(true); };
+const voisin = (pas) => { const jours = [...el('jour').options].map((o) => o.value); changerJour(jours[jours.indexOf(jour) + pas] || jour); };
+el('jour').onchange = () => changerJour(el('jour').value);
+el('avant').onclick = () => voisin(1);
+el('apres').onclick = () => voisin(-1);
+el('actualiser').onclick = () => lire().catch(erreur);
+el('rejouer').onclick = rejouer;
+el('recentrer').onclick = () => { const points = duJour(); tracer(points); cadrer(points); };
+el('itineraire').onclick = () => { const p = duJour().pop(); if (p) window.open('https://www.google.com/maps/dir/?api=1&destination=' + p.lat + ',' + p.lon, '_blank', 'noreferrer'); };
+el('arreter').onclick = () => {
+  if (!confirm('Arrêter le suivi et effacer les positions ?')) return;
+  appeler('', { method: 'DELETE' }).then(() => { localStorage.removeItem(memoire); el('suivi').hidden = true; el('message').textContent = 'Suivi arrêté.'; }).catch(erreur);
+};
+el('accepter').onclick = () => {
+  appeler('/accepter', { method: 'POST', body: JSON.stringify({ invitation, nom: el('nom').value, accord: el('oui').checked }) })
+    .then((d) => { localStorage.setItem(memoire, d.jeton); return lire(); }).catch(erreur);
+};
+setInterval(() => { if (!el('suivi').hidden && !document.hidden) lire(true).catch(erreur); }, 60000);
+
+if (!id || !invitation || !cle) erreur(new Error('Lien incomplet : ouvrez le lien reçu en entier.'));
+else if (localStorage.getItem(memoire)) lire().catch(erreur);
+else {
+  // Déjà accepté par le bouton WhatsApp ? Alors on affiche directement ; sinon, la demande d'accord.
+  appeler('/ouvrir', { method: 'POST', body: JSON.stringify({ invitation }) })
+    .then((d) => { localStorage.setItem(memoire, d.jeton); return lire(); })
+    .catch(() => { el('message').textContent = ''; el('accord').hidden = false; });
+}
+</script>
+</body>
+</html>

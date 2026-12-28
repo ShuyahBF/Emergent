@@ -592,3 +592,7 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 
 - Lot 643 (28/12/2026) : application Android « Centre » (`android/centre`, paquet `bf.sawali.centre`, publiée dans ShuyahStore) : le Centre dans un navigateur intégré, compte Centre (code WhatsApp) ; pont `window.CentreAndroid.enregistrerPdf` pour l'attestation ; bouton Google masqué dans un navigateur intégré.
   Salle payante non réglée : visible, fermée, « Abonnement Requis ou Payant pour accéder à cette ressource ».
+
+- Lot 644 (28/12/2026) : SERVEUR DE POLLEN-I logé dans SAWALI (le service gratuit `polleni-api` avait été suspendu par Render) : dossier `backend/pollen_i/` (SOURCE désormais, le dépôt `ShuyahBF/Claude` ne garde que l'application Android), monté sous `/pollen-i`.
+  Base SÉPARÉE (`POLLENI_MONGO_URL`) ; les variables dont le nom existe aussi chez SAWALI sont préfixées `POLLENI_` (MONGO_URL, ANTHROPIC_API_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET) et n'ont AUCUN repli sur celles de SAWALI ; adresse publique `POLLENI_ADRESSE_PUBLIQUE` (défaut `https://api.sawalismartsystems.com/pollen-i`).
+  Les pages HTML utilisent des adresses RELATIVES (`api/…`, `carte/…`) ; imports relatifs dans le paquet. Tests : `python -m pytest pollen_i/tests`.

@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Pollen-i sur la télé</title>
+<style>
+  body{margin:0;font-family:system-ui,sans-serif;background:#FFF9EC;color:#0A1E3D}
+  #attente{text-align:center;padding:5vh 4vw;background:#0A1E3D;color:#fff;min-height:90vh}
+  #attente h1{font-size:4.5vw;margin:0 0 3vh}
+  #aide{font-size:3.2vw;line-height:1.5}
+  #code{font-size:13vw;font-weight:bold;letter-spacing:1vw;color:#E5A100;margin:2vh 0}
+  #app{display:none}
+  #barre{position:fixed;left:0;right:0;top:0;background:#0A1E3D;color:#fff;padding:1vh 1.5vw;display:flex;align-items:center;flex-wrap:wrap;z-index:2}
+  #titre{font-size:2.6vw;font-weight:bold;margin:0 1.5vw;flex:1}
+  .b{font:inherit;cursor:pointer;border:.35vw solid transparent;border-radius:1.2vw;box-sizing:border-box}
+  .b:focus,.b:hover{border-color:#F6A35B;outline:none}
+  #barre .b{background:#fff;color:#0A1E3D;font-size:2.2vw;font-weight:bold;padding:.8vh 1.4vw;margin-left:.6vw}
+  #page{padding:2vh 2vw 6vh}
+  .grille{display:flex;flex-wrap:wrap}
+  .tuile{width:31.3%;margin:0 1% 2.5vh;padding:3vh 1vw;background:#fff;color:#0A1E3D;font-size:2.8vw;font-weight:bold;box-shadow:0 2px 8px rgba(10,30,61,.18);text-align:center}
+  .tuile b{display:block;font-size:6vw;font-weight:normal}
+  .tuile small{display:block;font-size:1.9vw;font-weight:normal;color:#4a5875;margin-top:1vh}
+  .ligne{display:block;width:100%;text-align:left;background:#fff;color:#0A1E3D;font-size:2.8vw;padding:2.2vh 2vw;margin-bottom:1.6vh;box-shadow:0 2px 6px rgba(10,30,61,.14)}
+  .ligne small{display:block;font-size:1.9vw;color:#4a5875;margin-top:.6vh}
+  table{width:100%;border-collapse:collapse;table-layout:fixed;background:#fff;font-size:1.6vw}
+  th,td{border:1px solid #c9cfdc;padding:1.4vh .2vw;text-align:center;overflow:hidden;word-wrap:break-word;overflow-wrap:break-word}
+  th{background:#FFE9A8}
+  th.auj,td.heure.auj{background:#F6A35B}
+  #texte{white-space:pre-wrap;line-height:1.6;background:#fff;border-radius:1vw;padding:3vh 3vw}
+  #photo{display:block;margin:0 auto 2vh;max-width:96%}
+  .carte{background:#fff;border-radius:1.2vw;padding:2.5vh 2.5vw;margin-bottom:2vh;font-size:2.8vw;line-height:1.5;white-space:pre-wrap}
+  .rep{border-left:1vw solid #1565C0}.cor{border-left:1vw solid #2E7D4F}
+  #etat{position:fixed;right:1vw;bottom:1vh;font-size:1.3vw;background:#0A1E3D;color:#fff;padding:.5vh 1vw;border-radius:8px}
+</style>
+</head>
+<body>
+<div id="attente">
+  <h1>🐝 Pollen-i sur la télé</h1>
+  <p id="aide">Patientez…</p>
+  <div id="code"></div>
+</div>
+<div id="app">
+  <div id="barre"></div>
+  <div id="page"></div>
+</div>
+<div id="etat"></div>
+<script>
+// Écrit à l'ancienne (var, XMLHttpRequest) : les navigateurs de télé sont souvent anciens.
+var tele = null, version = -1, dossier = null, pile = [], zoom = 3, photoVisible = true;
+var JOURS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+var TEINTES = ['#FFE9A8', '#CDEBD5', '#D6E6FB', '#F9D9DF', '#E7DAF6', '#CFEFF2', '#FFDFC2'];
+var SURLIGNAGES = ['#FFF176', '#A5D6A7', '#F8BBD0'];
+
+function el(i) { return document.getElementById(i); }
+function cree(balise, classe, texte) { var e = document.createElement(balise); if (classe) e.className = classe; if (texte !== undefined) e.textContent = texte; return e; }
+function bouton(classe, texte, action) { var b = cree('button', 'b ' + classe, texte); b.onclick = action; return b; }
+function deux(n) { return (n < 10 ? '0' : '') + n; }
+function heure(m) { return Math.floor(m / 60) + 'h' + (m % 60 ? deux(m % 60) : ''); }
+function aujourdhui() { return (new Date().getDay() + 6) % 7 + 1; }
+function matiere(id) { var m = (dossier.matieres || []).filter(function (x) { return x.id === id; })[0]; return m ? m.nom : 'Sans matière'; }
+function teinte(id) { var i = 0; (dossier.matieres || []).forEach(function (m, k) { if (m.id === id) i = k; }); return TEINTES[i % TEINTES.length]; }
+
+// ---------- Liaison avec le serveur
+function memoire(valeur) {
+  try {
+    if (valeur === undefined) return JSON.parse(window.localStorage.getItem('pollen-tele') || 'null');
+    if (valeur === null) window.localStorage.removeItem('pollen-tele'); else window.localStorage.setItem('pollen-tele', JSON.stringify(valeur));
+  } catch (e) {}
+  return null;
+}
+function appel(methode, chemin, suite) {
+  var x = new XMLHttpRequest();
+  x.open(methode, chemin, true);
+  if (tele) x.setRequestHeader('X-Jeton', tele.jeton);
+  x.onload = function () { var r = {}; try { r = JSON.parse(x.responseText); } catch (e) {} suite(x.status, r); };
+  x.onerror = x.ontimeout = function () { suite(0, {}); };
+  x.timeout = 30000;
+  x.send();
+}
+function joli(code) { return code.slice(0, 3) + ' ' + code.slice(3); }
+function demarrer() {
+  tele = memoire();
+  if (tele) return interroger();
+  appel('POST', 'api/tv', function (s, r) {
+    if (s !== 201) { el('aide').textContent = r.detail || 'Pas de réseau, nouvel essai dans un instant…'; return setTimeout(demarrer, 15000); }
+    tele = r; memoire(r);
+    interroger();
+  });
+}
+function attendre(message, code) {
+  el('app').style.display = 'none'; el('attente').style.display = 'block';
+  el('aide').textContent = message; el('code').textContent = code;
+}
+function interroger() {
+  appel('GET', 'api/tv/' + tele.id, function (s, r) {
+    if (s === 404) { memoire(null); return window.location.reload(); }
+    if (s !== 200) el('etat').textContent = '⚠ Pas de réseau, nouvel essai…';
+    else {
+      el('etat').textContent = '📺 ' + joli(r.code);
+      if (!r.appaire) { dossier = null; version = -1; attendre('Sur le téléphone : ouvre Pollen-i, touche « Plus » puis « Ma Télé », et tape ce code.', joli(r.code)); }
+      else if (r.version !== version) charger(r.version);
+      else if (!dossier) attendre('✓ La télé est prête. Ouvre Pollen-i sur le téléphone pour envoyer tes cours.', '🐝');
+    }
+    setTimeout(interroger, 5000);
+  });
+}
+function charger(v) {
+  appel('GET', 'api/tv/' + tele.id + '/dossier', function (s, r) {
+    if (s !== 200) return;
+    version = v; dossier = r.dossier;
+    if (!dossier) return;
+    el('attente').style.display = 'none'; el('app').style.display = 'block';
+    if (!pile.length) pile = [accueil];
+    dessiner();
+  });
+}
+
+// ---------- Navigation
+var actions = [];          // boutons propres à la page, dans la barre du haut
+function ouvrir(ecran) { pile.push(ecran); dessiner(); window.scrollTo(0, 0); el('page').querySelector('.b') && el('page').querySelector('.b').focus(); }
+function retour() { if (pile.length > 1) { pile.pop(); dessiner(); window.scrollTo(0, 0); } }
+function remplacer(ecran) { pile[pile.length - 1] = ecran; dessiner(); window.scrollTo(0, 0); }
+function dessiner() {
+  var page = el('page'), barre = el('barre'), dedans = document.activeElement && document.activeElement.textContent;
+  page.textContent = ''; barre.textContent = ''; actions = [];
+  var titre = pile[pile.length - 1](page);
+  if (pile.length > 1) barre.appendChild(bouton('', '⬅ Retour', retour));
+  barre.appendChild(cree('div', '', titre)).id = 'titre';
+  actions.forEach(function (a) { barre.appendChild(bouton('', a[0], a[1])); });
+  page.style.paddingTop = (barre.offsetHeight + 16) + 'px';
+  var tous = document.querySelectorAll('#app .b');
+  for (var i = 0; i < tous.length; i++) if (tous[i].textContent === dedans) { tous[i].focus(); break; }
+}
+function rien(page, texte) { page.appendChild(cree('div', 'carte', texte)); }
+function tuile(grille, dessin, nom, detail, action) {
+  var b = bouton('tuile', '', action);
+  b.appendChild(cree('b', '', dessin)); b.appendChild(document.createTextNode(nom));
+  if (detail) b.appendChild(cree('small', '', detail));
+  grille.appendChild(b);
+  return b;
+}
+function ligne(page, texte, detail, action) {
+  var b = bouton('ligne', texte, action);
+  if (detail) b.appendChild(cree('small', '', detail));
+  page.appendChild(b);
+}
+
+// ---------- Les écrans
+function accueil(page) {
+  var g = page.appendChild(cree('div', 'grille'));
+  tuile(g, '📖', 'Mes Cours', (dossier.cours || []).length + ' page(s)', function () { ouvrir(mesCours); });
+  tuile(g, '📅', 'Mon Planning', 'La semaine', function () { ouvrir(semaine); });
+  tuile(g, '📝', 'Mes Évaluations', (dossier.evaluations || []).length + ' série(s)', function () { ouvrir(evaluations); });
+  tuile(g, '⏰', 'Mes Échéances', (dossier.echeances || []).length + '', function () { ouvrir(echeances); });
+  if ((dossier.medicaments || []).length) tuile(g, '💊', 'Mes Médicaments', '', function () { ouvrir(medicaments); });
+  return '🐝 Que veux-tu réviser ?';
+}
+function mesCours(page) {
+  var g = page.appendChild(cree('div', 'grille'));
+  var avec = (dossier.matieres || []).concat([{ id: 0, nom: 'Sans matière' }]);
+  avec.forEach(function (m) {
+    var siens = (dossier.cours || []).filter(function (c) { return m.id ? c.matiere === m.id : matiere(c.matiere) === 'Sans matière'; });
+    if (!siens.length) return;
+    tuile(g, '📖', m.nom, siens.length + ' page(s)', function () { ouvrir(pagesDe(m.nom, siens)); }).style.background = teinte(m.id);
+  });
+  if (!g.firstChild) rien(page, 'Aucune page de cours pour le moment. Ajoute-en sur le téléphone.');
+  return 'Mes Cours';
+}
+function pagesDe(nom, liste) {
+  return function (page) {
+    liste.forEach(function (c, i) {
+      ligne(page, (i + 1) + '. ' + (c.chapitre || 'Page de cours'), (c.texte || '').slice(0, 90), function () { photoVisible = !c.texte; ouvrir(lecture(nom, liste, i)); });
+    });
+    return nom;
+  };
+}
+function lecture(nom, liste, i) {
+  return function (page) {
+    var c = liste[i];
+    if (i > 0) actions.push(['◀ Page', function () { photoVisible = !liste[i - 1].texte; remplacer(lecture(nom, liste, i - 1)); }]);
+    if (i < liste.length - 1) actions.push(['Page ▶', function () { photoVisible = !liste[i + 1].texte; remplacer(lecture(nom, liste, i + 1)); }]);
+    actions.push(['A −', function () { zoom = Math.max(2, zoom - 0.4); dessiner(); }]);
+    actions.push(['A +', function () { zoom = Math.min(6, zoom + 0.4); dessiner(); }]);
+    if (c.image) actions.push([photoVisible ? '🔤 Texte' : '🖼 Photo', function () { photoVisible = !photoVisible; dessiner(); }]);
+    actions.push(['▲', function () { window.scrollBy(0, -window.innerHeight * 0.6); }]);
+    actions.push(['▼', function () { window.scrollBy(0, window.innerHeight * 0.6); }]);
+    if (c.note) rien(page, '📌 ' + c.note);
+    if (c.image && (photoVisible || !c.texte)) {
+      var img = page.appendChild(cree('img')); img.id = 'photo'; img.alt = 'Photo de la page';
+      img.style.width = Math.min(96, zoom * 22) + '%';
+      appel('GET', 'api/tv/' + tele.id + '/image/' + c.image, function (s, r) {
+        if (s === 200) img.src = 'data:image/jpeg;base64,' + r.image; else img.alt = 'La photo arrive : laisse Pollen-i ouvert sur le téléphone.';
+      });
+    }
+    if (c.texte && !(c.image && photoVisible)) {
+      var t = page.appendChild(cree('div')); t.id = 'texte'; t.style.fontSize = zoom + 'vw';
+      var ici = 0;
+      (c.surlignes || []).slice().sort(function (a, b) { return a[0] - b[0]; }).forEach(function (m) {
+        var d = Math.max(ici, m[0]), f = Math.min(c.texte.length, m[1]);
+        if (f <= d) return;
+        t.appendChild(document.createTextNode(c.texte.slice(ici, d)));
+        var s = cree('span', '', c.texte.slice(d, f)); s.style.background = SURLIGNAGES[m[2]] || SURLIGNAGES[0];
+        t.appendChild(s);
+        if (m[3]) t.appendChild(cree('small', '', ' (' + m[3] + ') '));
+        ici = f;
+      });
+      t.appendChild(document.createTextNode(c.texte.slice(ici)));
+    }
+    return nom + ' · ' + (c.chapitre || 'Page') + ' · ' + (i + 1) + '/' + liste.length;
+  };
+}
+function semaine(page) {
+  var s = dossier.planning || [];
+  actions.push(['Jour par jour', function () { ouvrir(jour(aujourdhui())); }]);
+  if (!s.length) { rien(page, 'Aucune séance prévue. Crée le planning sur le téléphone.'); return 'Mon Planning'; }
+  var bornes = [];
+  s.forEach(function (x) { [x.debut, x.fin].forEach(function (v) { if (bornes.indexOf(v) < 0) bornes.push(v); }); });
+  bornes.sort(function (a, b) { return a - b; });
+  var tableau = page.appendChild(cree('table')), tete = tableau.appendChild(cree('tr'));
+  tete.appendChild(cree('th', '', 'Horaire'));
+  JOURS.forEach(function (j, k) { tete.appendChild(cree('th', k + 1 === aujourdhui() ? 'auj' : '', j)); });
+  var tranches = [];
+  for (var i = 0; i + 1 < bornes.length; i++) {
+    var d = bornes[i], f = bornes[i + 1];
+    if (s.some(function (x) { return x.debut < f && x.fin > d; })) tranches.push([d, f]);
+  }
+  tranches.forEach(function (t) {
+    var tr = tableau.appendChild(cree('tr'));
+    tr.appendChild(cree('th', '', heure(t[0]) + '–' + heure(t[1])));
+    for (var j = 1; j <= 7; j++) {
+      var x = s.filter(function (y) { return y.jour === j && y.debut < t[1] && y.fin > t[0]; })[0];
+      if (!x) { tr.appendChild(cree('td')); continue; }
+      if (x.debut !== t[0]) continue;                                 // la case du dessus couvre déjà cette tranche
+      var td = tr.appendChild(cree('td', '', matiere(x.matiere) + (x.statut === 'faite' ? ' ✓' : x.statut === 'manquee' ? ' ✗' : '')));
+      td.rowSpan = tranches.filter(function (u) { return u[0] >= x.debut && u[1] <= x.fin; }).length;
+      td.style.background = teinte(x.matiere);
+    }
+  });
+  return 'Mon Planning De La Semaine';
+}
+function jour(n) {
+  return function (page) {
+    actions.push(['◀ ' + JOURS[(n + 5) % 7], function () { remplacer(jour((n + 5) % 7 + 1)); }]);
+    actions.push([JOURS[n % 7] + ' ▶', function () { remplacer(jour(n % 7 + 1)); }]);
+    var s = (dossier.planning || []).filter(function (x) { return x.jour === n; }).sort(function (a, b) { return a.debut - b.debut; });
+    if (!s.length) rien(page, 'Aucune séance ce jour-là : repose-toi.');
+    s.forEach(function (x) {
+      var pages = (dossier.cours || []).filter(function (c) { return c.matiere === x.matiere; });
+      ligne(page, heure(x.debut) + ' – ' + heure(x.fin) + '   ' + matiere(x.matiere), pages.length ? 'Toucher pour réviser le cours' : 'Pas encore de page de cours',
+        function () { if (pages.length) ouvrir(pagesDe(matiere(x.matiere), pages)); });
+    });
+    return JOURS[n - 1] + (n === aujourdhui() ? ' · aujourd\'hui' : '');
+  };
+}
+function evaluations(page) {
+  var liste = dossier.evaluations || [];
+  if (!liste.length) rien(page, 'Aucune évaluation pour le moment.');
+  liste.forEach(function (e) {
+    var faites = e.questions.filter(function (q) { return q.note !== null && q.note !== undefined; }).length;
+    ligne(page, matiere(e.matiere) + ' · ' + e.date, faites + ' réponse(s) sur ' + e.questions.length, function () { ouvrir(question(e, 0, false)); });
+  });
+  return 'Mes Évaluations';
+}
+function question(e, i, voir) {
+  return function (page) {
+    var q = e.questions[i], repondue = q.note !== null && q.note !== undefined;
+    if (i > 0) actions.push(['◀ Question', function () { remplacer(question(e, i - 1, false)); }]);
+    if (i < e.questions.length - 1) actions.push(['Question ▶', function () { remplacer(question(e, i + 1, false)); }]);
+    page.appendChild(cree('div', 'carte', q.q));
+    if (q.schema) {
+      var img = page.appendChild(cree('img')); img.id = 'photo'; img.style.width = '60%';
+      appel('GET', 'api/tv/' + tele.id + '/image/' + q.schema, function (s, r) { if (s === 200) img.src = 'data:image/jpeg;base64,' + r.image; });
+    }
+    if (!repondue) page.appendChild(cree('div', 'carte rep', 'Réfléchis, puis réponds sur le téléphone. La correction viendra après.'));
+    else if (!voir) page.appendChild(bouton('ligne', '👀 Voir ma réponse et la correction', function () { remplacer(question(e, i, true)); }));
+    else {
+      page.appendChild(cree('div', 'carte rep', 'Ma réponse : ' + q.reponse));
+      page.appendChild(cree('div', 'carte cor', '⭐ ' + q.note + '/20\n' + (q.commentaire || '') + (q.corrige ? '\n\nCorrection : ' + q.corrige : '')));
+    }
+    return matiere(e.matiere) + ' · question ' + (i + 1) + '/' + e.questions.length;
+  };
+}
+function echeances(page) {
+  if (!(dossier.echeances || []).length) rien(page, 'Aucune échéance.');
+  (dossier.echeances || []).forEach(function (x) { page.appendChild(cree('div', 'carte', x.date + '  ·  ' + x.titre + (x.categorie ? ' (' + x.categorie + ')' : ''))); });
+  return 'Mes Échéances';
+}
+function medicaments(page) {
+  (dossier.medicaments || []).forEach(function (x) { page.appendChild(cree('div', 'carte', x.nom + (x.dose ? ' · ' + x.dose : '') + ' · ' + x.heures)); });
+  return 'Mes Médicaments';
+}
+
+// ---------- Télécommande : les flèches déplacent le cadre orange, OK ouvre, Retour revient
+document.addEventListener('keydown', function (ev) {
+  var k = ev.keyCode;
+  if (k === 461 || k === 27 || k === 8) { ev.preventDefault(); return retour(); }
+  if (k < 37 || k > 40) return;
+  var tous = Array.prototype.slice.call(document.querySelectorAll('#app .b')), a = document.activeElement;
+  if (!tous.length) return;
+  ev.preventDefault();
+  if (tous.indexOf(a) < 0) return tous[0].focus();
+  var r = a.getBoundingClientRect(), meilleur = null, distance = 1e9;
+  tous.forEach(function (b) {
+    if (b === a) return;
+    var q = b.getBoundingClientRect(), dx = (q.left + q.width / 2) - (r.left + r.width / 2), dy = (q.top + q.height / 2) - (r.top + r.height / 2);
+    var bon = k === 37 ? dx < -5 && Math.abs(dy) < r.height : k === 39 ? dx > 5 && Math.abs(dy) < r.height : k === 38 ? dy < -5 : dy > 5;
+    var d = k === 37 || k === 39 ? Math.abs(dx) : Math.abs(dy) * 4 + Math.abs(dx);
+    if (bon && d < distance) { distance = d; meilleur = b; }
+  });
+  if (meilleur) { meilleur.focus(); meilleur.scrollIntoView(false); }
+  else window.scrollBy(0, k === 38 ? -window.innerHeight / 2 : k === 40 ? window.innerHeight / 2 : 0);
+});
+demarrer();
+</script>
+</body>
+</html>

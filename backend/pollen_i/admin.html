@@ -1,0 +1,155 @@
+<!doctype html>
+<!-- Administration Pollen-i : réservée au super-administrateur (code reçu sur son WhatsApp). -->
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pollen-i · Administration</title>
+<style>
+ body{font-family:sans-serif;margin:0;background:#fdf8ec;color:#0A1E3D}
+ header{background:#0A1E3D;color:#fff;padding:12px 16px;font-weight:bold}
+ main{padding:12px;max-width:1000px;margin:auto}
+ button{border:0;border-radius:20px;padding:9px 14px;background:#0A1E3D;color:#fff;cursor:pointer;margin:2px}
+ button.vert{background:#15803d}button.rouge{background:#b91c1c}button.clair{background:#e2e8f0;color:#0A1E3D}
+ [role=tab]{background:transparent;color:#0A1E3D}[role=tab][aria-selected=true]{background:#0A1E3D;color:#fff;font-weight:bold;text-decoration:underline #e8a200 3px}
+ input,select{padding:9px;border:1px solid #94a3b8;border-radius:8px;font-size:16px}
+ .cadre{overflow:auto;max-height:70vh;background:#fff;border-radius:10px}
+ table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:7px 9px;border-bottom:1px solid #e2e8f0;text-align:left;white-space:nowrap}
+ th{position:sticky;top:0;background:#f1f5f9;cursor:pointer}tr:hover td{background:rgba(56,189,248,.16)}
+ .etat-verifiee{color:#15803d}.etat-a_verifier{color:#c2410c;font-weight:bold}.etat-rejetee{color:#b91c1c}
+ dialog{border:0;border-radius:14px;max-width:36rem;width:92%;max-height:85vh;padding:16px}dialog img{max-width:100%}
+ #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#0A1E3D;color:#fff;padding:10px 16px;border-radius:20px;display:none}
+</style></head><body>
+<header>🛡️ Pollen-i · Administration</header>
+<main>
+ <section id="entree">
+  <p>Un code est envoyé sur le WhatsApp du super-administrateur.</p>
+  <button onclick="demander()">📩 Recevoir Le Code</button>
+  <p><input id="code" inputmode="numeric" maxlength="6" placeholder="Code à 6 chiffres"> <button class="vert" onclick="entrer()">🔓 Entrer</button></p>
+  <p><button class="clair" id="google" hidden onclick="location.href='api/admin/google/demarrer'">🔵 Entrer Avec Google</button></p>
+  <div id="second" hidden><p>🔐 Code de votre application d'authentification (ou un code de secours) :</p>
+   <input id="totp" maxlength="20" autocomplete="one-time-code" placeholder="Code à 6 chiffres"> <button class="vert" onclick="entrer()">🔐 Valider</button></div>
+ </section>
+ <section id="bureau" hidden>
+  <div role="tablist">
+   <button role="tab" id="o-attente" onclick="onglet('attente')">⏳ À Vérifier</button>
+   <button role="tab" id="o-comptes" onclick="onglet('comptes')">👥 Comptes</button>
+   <button role="tab" id="o-reglages" onclick="onglet('reglages')">⚙️ Réglages</button>
+   <button role="tab" id="o-journal" onclick="onglet('journal')">📜 Journal</button>
+   <button class="clair" onclick="actualiser()">⟳ Actualiser</button>
+  </div>
+  <p><input id="cherche" placeholder="Chercher un nom ou un numéro" oninput="dessiner()"> <span id="compte"></span></p>
+  <div id="contenu"></div>
+ </section>
+</main>
+<dialog id="fiche"></dialog><div id="toast"></div>
+<script>
+let jeton = sessionStorage.getItem("admin") || "", comptes = [], lignesJournal = [], actif = "attente", tri = {col: "", sens: 1};
+const $ = (i) => document.getElementById(i);
+const sur = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+function toast(t) { $("toast").textContent = t; $("toast").style.display = "block"; clearTimeout(toast.fin); toast.fin = setTimeout(() => $("toast").style.display = "none", 4500); }
+async function appel(methode, chemin, corps, image) {
+  const r = await fetch(chemin, {method: methode, headers: {"Content-Type": "application/json", "X-Admin": jeton}, body: corps && JSON.stringify(corps)});
+  if (!r.ok) { const e = await r.json().catch(() => ({})); if (r.status === 401 && jeton) sortir(); throw new Error(typeof e.detail === "string" ? e.detail : "Erreur " + r.status); }
+  return image ? r.blob() : r.json();
+}
+const essayer = async (f) => { try { await f(); } catch (e) { toast("⚠ " + e.message); } };
+const sortir = () => { jeton = ""; sessionStorage.removeItem("admin"); $("bureau").hidden = true; $("entree").hidden = false; };
+const demander = () => essayer(async () => { toast("Envoi du code en cours…"); const r = await appel("POST", "api/admin/code"); toast("✓ Code envoyé au numéro " + r.numero); });
+let billet = "";                                     // retour de Google : billet à usage unique
+const entrer = () => essayer(async () => {
+  const totp = $("totp").value.trim();
+  const r = billet ? await appel("POST", "api/admin/google", {billet, totp}) : await appel("POST", "api/admin/connexion", {code: $("code").value.trim(), totp});
+  if (r.second_facteur) { $("second").hidden = false; $("totp").focus(); return toast("Saisissez le code de votre application d'authentification."); }
+  jeton = r.jeton; billet = ""; $("totp").value = ""; $("second").hidden = true; sessionStorage.setItem("admin", jeton); await ouvrir();
+});
+async function ouvrir() { $("entree").hidden = true; $("bureau").hidden = false; await charger(); onglet(actif); }
+async function charger() { comptes = (await appel("GET", "api/admin/comptes")).comptes; lignesJournal = (await appel("GET", "api/admin/journal")).journal; }
+const actualiser = () => essayer(async () => { toast("Actualisation en cours…"); await charger(); onglet(actif); toast(`✓ ${comptes.length} compte(s) relu(s)`); });
+function onglet(o) { actif = o; tri = {col: "", sens: 1}; for (const i of ["attente", "comptes", "reglages", "journal"]) $("o-" + i).setAttribute("aria-selected", i === o); dessiner(); }
+const COLONNES = {
+  comptes: [["identifiant", "Compte"], ["nom", "Nom"], ["type", "Pièce"], ["statut", "État"], ["niveau", "Niveau"], ["expire_le", "Valable Jusqu'au"], ["soumis_le", "Déposée Le"]],
+  journal: [["le", "Date"], ["action", "Action"], ["compte", "Compte"], ["detail", "Détail"], ["ip", "Adresse IP"]],
+};
+const ETATS = {verifiee: "✔ Vérifiée", a_verifier: "⏳ À vérifier", rejetee: "✖ Refusée", "": "— Aucune pièce"};
+function dessiner() {
+  $("cherche").parentElement.hidden = actif === "reglages";
+  if (actif === "reglages") return reglages();
+  const cols = COLONNES[actif === "journal" ? "journal" : "comptes"], q = $("cherche").value.toLowerCase();
+  let lignes = (actif === "journal" ? lignesJournal : comptes.filter((c) => actif !== "attente" || c.statut === "a_verifier"))
+    .filter((l) => !q || cols.some(([k]) => String(l[k]).toLowerCase().includes(q)));
+  if (tri.col) lignes = [...lignes].sort((a, b) => (!a[tri.col]) - (!b[tri.col]) || tri.sens * String(a[tri.col]).localeCompare(String(b[tri.col]), "fr", {numeric: true}));
+  $("compte").textContent = lignes.length + " ligne(s)";
+  const cellule = (l, k) => k === "statut" ? `<span class="etat-${sur(l[k])}">${ETATS[l[k]] || sur(l[k])}</span>` : sur(["le", "soumis_le"].includes(k) && l[k] ? new Date(l[k]).toLocaleString("fr-FR") : l[k]);
+  $("contenu").innerHTML = `<div class="cadre"><table><thead><tr>${cols.map(([k, t]) => `<th onclick="trier('${k}')">${t} ${tri.col === k ? (tri.sens > 0 ? "▲" : "▼") : "⇅"}</th>`).join("")}${actif === "journal" ? "" : "<th>Action</th>"}</tr></thead>
+    <tbody>${lignes.map((l) => `<tr>${cols.map(([k]) => `<td>${cellule(l, k)}</td>`).join("")}${actif === "journal" ? "" : `<td><button onclick="fiche('${sur(l.id)}')">🔎 Ouvrir</button></td>`}</tr>`).join("")}</tbody></table></div>`;
+}
+function trier(k) { tri = tri.col !== k ? {col: k, sens: 1} : tri.sens > 0 ? {col: k, sens: -1} : {col: "", sens: 1}; dessiner(); }
+function fiche(id) {
+  const c = comptes.find((x) => x.id === id), d = $("fiche");
+  d.innerHTML = `<h3>👤 ${sur(c.identifiant)}</h3><p>${sur(c.nom)} · ${sur(c.type)} ${sur(c.numero)} ${sur(c.etablissement)}<br>${ETATS[c.statut] || ""} ${c.raisons.map(sur).join(" ")}<br>Abonnement : ${c.dispense ? "dispensé" : "exigé"}</p>
+    <div id="photo">${c.statut === "a_verifier" ? '<button class="clair">🖼️ Voir La Photo</button>' : ""}</div>
+    <p>Niveau : <select id="niveau"><option value="apprenant">Apprenant</option><option value="adulte">Adulte (parent, créateur de classe)</option></select></p>
+    <p><input id="motif" placeholder="Motif (refus)" maxlength="200"></p>
+    <button class="vert" data-a="valider">✔ Valider</button><button data-a="forcer">⚡ Forcer</button><button class="rouge" data-a="refuser">✖ Refuser / Retirer</button>
+    <button class="clair" data-a="${c.dispense ? "exiger_abonnement" : "dispenser"}">${c.dispense ? "💳 Exiger L'abonnement" : "🎁 Dispenser D'abonnement"}</button>
+    <button class="clair" data-a="reinitialiser_2fa">🔐 Réinitialiser Le Second Facteur</button>
+    <button class="clair" data-a="">✕ Fermer</button>`;
+  if (c.niveau === "adulte") $("niveau").value = "adulte";
+  const voir = d.querySelector("#photo button");
+  if (voir) voir.onclick = () => essayer(async () => { toast("Chargement de la photo…"); const i = new Image(); i.src = URL.createObjectURL(await appel("GET", `/api/admin/comptes/${id}/photo`, null, true)); $("photo").replaceChildren(i); });
+  d.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => essayer(async () => {
+    const a = b.dataset.a; if (!a) return d.close();
+    if ((a === "forcer" || a === "refuser") && !confirm(`${b.textContent.trim()} le compte ${c.identifiant} ?`)) return;
+    toast("Enregistrement en cours…");
+    await appel("POST", `/api/admin/comptes/${id}/decision`, {action: a, niveau: $("niveau").value, motif: $("motif").value});
+    d.close(); await charger(); dessiner(); toast("✓ Décision enregistrée");
+  }));
+  d.showModal();
+}
+async function reglages() {
+  await essayer(async () => {
+    const r = await appel("GET", "api/admin/reglages");
+    $("contenu").innerHTML = `<p><label><input type="checkbox" id="regles" ${r.regles ? "checked" : ""}> <b>Appliquer les règles d'accès</b> (CNIB, justificatif et abonnement obligatoires)</label></p>
+      <p>⚠ Une fois allumées, tout compte sans pièce validée ou sans abonnement est bloqué. Validez d'abord les comptes.</p>
+      <p><label><input type="checkbox" id="couvert" ${r.parent_couvert ? "checked" : ""}> Le parent est couvert par l'abonnement de son enfant</label></p>
+      <p>Lecture des pièces par l'IA : ${r.lecture_ia ? "✔ active" : "✖ absente (tout passe en revue manuelle)"}</p>
+      <button class="vert" id="enregistrer" disabled>💾 Enregistrer</button> <span id="modifie" hidden>Modifié, non enregistré</span><hr><div id="double"></div>`;
+    await double();
+    const change = () => { $("enregistrer").disabled = false; $("modifie").hidden = false; };
+    $("regles").onchange = $("couvert").onchange = change;
+    $("enregistrer").onclick = () => essayer(async () => {
+      if ($("regles").checked && !r.regles && !confirm("Allumer les règles : les comptes non conformes seront bloqués. Continuer ?")) return;
+      toast("Enregistrement en cours…");
+      await appel("PUT", "api/admin/reglages", {regles: $("regles").checked, parent_couvert: $("couvert").checked});
+      toast("✓ Réglages enregistrés"); reglages();
+    });
+  });
+}
+// ----- Second facteur : activation, codes de secours, désactivation -----
+async function double() {
+  const e = await appel("GET", "api/admin/second-facteur"), z = $("double");
+  z.innerHTML = `<h3>🔐 Second Facteur</h3><p>${e.actif ? "✔ Activé · codes de secours restants : " + e.secours_restants : "✖ Désactivé : seul le code WhatsApp ou Google protège l'administration."}
+    ${e.suspendu_par_render ? "<br>⚠ Suspendu par la variable Render POLLENI_SECOND_FACTEUR." : ""}</p>` +
+    (e.actif && !e.suspendu_par_render ? '<input id="c2" maxlength="20" placeholder="Code actuel"> <button class="rouge" id="b2">✖ Désactiver</button>' : '<button class="vert" id="b2">✔ Activer</button>');
+  if (e.actif && !e.suspendu_par_render) $("b2").onclick = () => essayer(async () => {
+    if (!confirm("Désactiver le second facteur ?")) return;
+    toast("Désactivation en cours…"); await appel("POST", "api/admin/second-facteur/desactiver", {code: $("c2").value.trim()}); toast("✓ Second facteur désactivé"); await double();
+  });
+  else $("b2").onclick = () => essayer(async () => {
+    toast("Préparation en cours…");
+    const p = await appel("POST", "api/admin/second-facteur/preparer");
+    z.innerHTML = `<h3>🔐 Activer Le Second Facteur</h3><p>1. Dans Google Authenticator (ou équivalent), scannez ce QR code.</p><img src="${p.qr}" alt="QR code à scanner" width="220">
+      <p>Sur ce même téléphone : <a href="${sur(p.adresse)}">ajouter à mon application</a>, ou saisir la clé <b>${sur(p.secret)}</b></p>
+      <p>2. Saisissez le code affiché : <input id="c3" inputmode="numeric" maxlength="6"> <button class="vert" id="b3">✔ Confirmer</button></p>`;
+    $("b3").onclick = () => essayer(async () => {
+      toast("Vérification en cours…");
+      const r = await appel("POST", "api/admin/second-facteur/activer", {code: $("c3").value.trim()});
+      z.innerHTML = `<h3>✔ Second Facteur Activé</h3><p><b>Notez ces codes de secours maintenant : ils ne seront plus affichés.</b> Chacun sert une fois.</p><pre>${r.codes_de_secours.map(sur).join("\n")}</pre><button class="clair" id="b4">✔ Je Les Ai Notés</button>`;
+      $("b4").onclick = () => essayer(double);
+    });
+  });
+}
+appel("GET", "api/admin/config").then((c) => { $("google").hidden = !c.google; }).catch(() => {});
+const retour = location.hash.slice(1);
+if (retour) history.replaceState(null, "", "admin");           // le billet ne reste pas dans la barre d'adresse
+if (retour.startsWith("g=")) { billet = retour.slice(2); sortir(); entrer(); }
+else if (retour === "refus=google") toast("⚠ Ce compte Google n'est pas celui du super-administrateur.");
+else if (jeton) essayer(ouvrir);
+</script></body></html>

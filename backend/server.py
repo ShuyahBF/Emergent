@@ -388,6 +388,8 @@ _PERF_SINCE = datetime.now(timezone.utc).isoformat()
 def _perf_record(request, duration: float) -> None:
     """Ajoute une mesure pour la route (modèle d'URL, ex. /api/me/contacts/{cid}/messages)."""
     try:
+        if request.url.path.startswith("/pollen-i"):   # lot 644 : les routes de Pollen-i ne se mélangent pas à celles de SAWALI
+            return
         route = request.scope.get("route")
         tpl = getattr(route, "path", None)
         # seules les routes réelles de l'API (une adresse inconnue n'est pas comptée)
@@ -1337,6 +1339,14 @@ from routes import controle_distance as _controle_distance
 api.include_router(_controle_distance.creer_routeur(db=db, get_current_user=get_current_user))
 
 app.include_router(api)
+
+# Lot 644 — serveur de Pollen-i sous /pollen-i (application séparée : sa propre base POLLENI_MONGO_URL, ses propres
+# routes). Une panne à son chargement ne doit jamais empêcher SAWALI de démarrer.
+try:
+    from pollen_i.serveur import app as _pollen_i_app
+    app.mount("/pollen-i", _pollen_i_app)
+except Exception as exc:  # noqa: BLE001
+    logger.error("[pollen-i] serveur non chargé : %s", exc)
 
 
 # =====================================================================

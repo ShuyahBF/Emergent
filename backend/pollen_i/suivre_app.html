@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<!-- Page ouverte par le parent : elle passe le lien à Pollen-i. La clé (après « # ») ne quitte pas le téléphone. -->
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pollen-i — Suivre Mon Enfant</title>
+<style>
+  body{font-family:sans-serif;margin:0;background:#fffaf0;color:#0a1e3d;text-align:center}
+  header{background:#0a1e3d;color:#fff;padding:14px 16px;font-size:20px;font-weight:bold}
+  main{padding:20px;max-width:520px;margin:auto}
+  a,button{display:block;width:100%;box-sizing:border-box;margin:14px 0;padding:14px;border-radius:12px;border:0;background:#0a1e3d;color:#fff;text-decoration:none;font-size:16px}
+  button{background:#fff;color:#0a1e3d;border:1px solid #0a1e3d}
+</style>
+</head>
+<body>
+<header>🐝 Pollen-i — Suivre Mon Enfant</header>
+<main>
+  <p>Installez Pollen-i (sur ShuyahStore), puis touchez le bouton.</p>
+  <a id="ouvrir">📱 Ouvrir Dans Pollen-i</a>
+  <button id="copier">📋 Copier Le Lien</button>
+  <p id="message" role="status"></p>
+  <p>Si rien ne s'ouvre : dans Pollen-i, Plus → Mes Parents → « Je Suis Le Parent », puis collez le lien.</p>
+</main>
+<script>
+document.getElementById('ouvrir').href = 'polleni://suivi?c=' + encodeURIComponent(location.hash.slice(1));
+document.getElementById('copier').onclick = () => navigator.clipboard.writeText(location.href)
+  .then(() => { document.getElementById('message').textContent = '✅ Lien copié.'; });
+</script>
+</body>
+</html>

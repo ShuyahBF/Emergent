@@ -24,7 +24,7 @@ export function BadgeSalle({ p }) {
 function CarteTiroir({ t, ouvrir }) {
   const classe = t.etat === "terminé" ? "termine" : t.etat === "en cours" ? "en-cours" : "";
   return (
-    <button type="button" className={`carte-tiroir ${classe} ${t.verrou ? "verrou" : ""}`} onClick={() => ouvrir(t.id, t.verrou)} title={t.verrou ? `Tiroir ${t.nom} : salle payante, accès non ouvert` : `Ouvrir le tiroir ${t.nom}`}>
+    <button type="button" className={`carte-tiroir ${classe} ${t.verrou ? "verrou" : ""}`} onClick={() => ouvrir(t.id, t.verrou)} title={t.verrou ? `Tiroir ${t.nom} : Abonnement Requis ou Payant pour accéder à cette ressource` : `Ouvrir le tiroir ${t.nom}`}>
       <div className="actions" style={{ justifyContent: "space-between" }}>
         {t.verrou ? <span className="badge e-alerte"><Pico nom="cadenas" taille={12} />Accès non ouvert</span> : <Etat etat={t.etat} />}
         {!t.publie && <span className="badge e-brouillon"><Pico nom="masquer" taille={12} />Non publié</span>}
@@ -152,7 +152,7 @@ export default function Accueil() {
             {courante?.paiement?.payant && !courante.paiement.ouvert && (
               <p className="carte surface" style={{ marginBottom: 16 }}><span><Pico nom="cadenas" /> Salle payante : {montant(courante.paiement.cout, courante.paiement.devise)}
                 {courante.paiement.paye > 0 && <> · déjà réglé {montant(courante.paiement.paye, courante.paiement.devise)}, reste <b>{montant(courante.paiement.reste, courante.paiement.devise)}</b></>}.
-                Ses tiroirs s'ouvrent dès que SAWALI a enregistré votre paiement.</span></p>
+                <b> Abonnement Requis ou Payant pour accéder à cette ressource.</b></span></p>
             )}
             {courante?.paiement?.payant && courante.paiement.reste > 0 && (
               <p className="carte surface" style={{ marginBottom: 16 }}>
@@ -172,7 +172,7 @@ export default function Accueil() {
       </section>
       {ferme && (
         <Modale titre="Salle payante" fermer={() => setFerme(false)}>
-          <p style={{ margin: 0 }}><Pico nom="cadenas" /> L'accès à cette salle n'est pas encore ouvert pour vous.</p>
+          <p style={{ margin: 0 }}><Pico nom="cadenas" /> <b>Abonnement Requis ou Payant pour accéder à cette ressource</b></p>
           {courante?.paiement && <p style={{ margin: 0 }}>Coût : <b>{montant(courante.paiement.cout, courante.paiement.devise)}</b>{courante.paiement.paye > 0 && <> · reste à régler : <b className="alerte-texte">{montant(courante.paiement.reste, courante.paiement.devise)}</b></>}</p>}
           <p className="aide" style={{ margin: 0 }}>Réglez auprès de SAWALI SMART SYSTEMS : dès que votre paiement est enregistré, les tiroirs de la salle s'ouvrent.</p>
           <div className="actions"><Bouton nom="fermer" onClick={() => setFerme(false)}>Fermer</Bouton></div>

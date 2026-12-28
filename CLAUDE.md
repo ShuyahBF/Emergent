@@ -589,3 +589,6 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 638 (27/12/2026) : `nettoyer_plan` garde les points de passage des lignes (`styles[].points`, 8 au plus).
 
 - Lot 639 (27/12/2026) : `nettoyer_plan` garde les dessins importés (type `dessin`, `images` PNG base 64) et les types caméra, onduleur, téléphone, smartphone, tablette.
+
+- Lot 643 (28/12/2026) : application Android « Centre » (`android/centre`, paquet `bf.sawali.centre`, publiée dans ShuyahStore) : le Centre dans un navigateur intégré, compte Centre (code WhatsApp) ; pont `window.CentreAndroid.enregistrerPdf` pour l'attestation ; bouton Google masqué dans un navigateur intégré.
+  Salle payante non réglée : visible, fermée, « Abonnement Requis ou Payant pour accéder à cette ressource ».

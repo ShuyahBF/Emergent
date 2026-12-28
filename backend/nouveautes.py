@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "643", "date": "2026-12-28",
+        "titre": "🎓 Centre : application Android",
+        "description": "Application « Centre » dans ShuyahStore ; les salles payantes restent visibles avec le message « Abonnement Requis ou Payant ».",
+        "rubrique": "🎓 Centre de formations, démonstrations et présentations",
+    },
+    {
         "lot": "642", "date": "2026-12-27",
         "titre": "🎓 Pollen-i : PRO, PLATINIUM et essai",
         "description": "Essai de 10 jours, blocage sans abonnement, 10 questions par semaine en Basique, 30 et 60 par mois en PRO et PLATINIUM.",

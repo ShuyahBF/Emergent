@@ -111,6 +111,14 @@ export default function Tiroir() {
     toast("Préparation de votre attestation en cours…");
     try {
       const r = await centreApi.get(`/centre/tiroirs/${id}/attestation`, { responseType: "blob" });
+      // Navigateur intégré : un fichier « blob » ne se télécharge pas, l'application l'enregistre elle-même
+      if (window.CentreAndroid?.enregistrerPdf) {
+        const lecteur = new FileReader();
+        lecteur.onload = () => window.CentreAndroid.enregistrerPdf(String(lecteur.result).split(",")[1], "attestation.pdf");
+        lecteur.readAsDataURL(r.data);
+        return;
+      }
+      if (/; wv\)/.test(navigator.userAgent)) { toast.error("Pour enregistrer le PDF, ouvrez le Centre avec l'application « Centre » ou le navigateur."); return; }
       const url = URL.createObjectURL(r.data);
       const lien = document.createElement("a");
       lien.href = url; lien.download = "attestation.pdf"; document.body.appendChild(lien); lien.click(); lien.remove();

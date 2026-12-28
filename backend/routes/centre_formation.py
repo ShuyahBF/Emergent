@@ -792,7 +792,7 @@ def setup_centre_formation_routes(*, db, api, get_current_user, hash_password: O
                                                          _client_de(user["id"]))
                 situation = cf.situation_salle(salle, l_paie, client_id)
                 if not situation["ouvert"]:
-                    raise HTTPException(status_code=402, detail=f"La salle « {salle['nom']} » est payante : il reste {situation['reste']} {situation['devise']} à régler. Contactez SAWALI.")
+                    raise HTTPException(status_code=402, detail=f"Abonnement Requis ou Payant pour accéder à cette ressource : la salle « {salle['nom']} » (reste {situation['reste']} {situation['devise']}). Contactez SAWALI.")
         return t
 
     @api.get("/centre/tiroirs/{tiroir_id}", tags=["Centre de formations"])

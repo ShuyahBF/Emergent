@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Toque d'étudiant (formations) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M54,30 L86,46 L54,62 L22,46 Z" />
+    <path android:fillColor="#1E90FF" android:pathData="M36,58 L54,67 L72,58 L72,70 C68,80 40,80 36,70 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M82,49 h4 v22 h-4 Z" />
+</vector>

@@ -65,7 +65,8 @@ export default function Connexion() {
   // Moyens de connexion disponibles sur ce serveur (lus une fois)
   useEffect(() => {
     if (passkeysSupportees()) passkeysActivees().then(setCles);
-    googleDisponible().then(setGoogle);
+    // Google refuse sa page dans un navigateur intégré (applications Centre et Pollen-i) : bouton masqué
+    if (!/; wv\)/.test(navigator.userAgent)) googleDisponible().then(setGoogle);
     apiClient.get("/auth/captcha-config").then((r) => setCaptcha(r.data)).catch(() => {});
   }, []);
 

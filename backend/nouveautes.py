@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "648", "date": "2026-12-28",
+        "titre": "🎓 Pollen-i : statistiques du jour",
+        "description": "Comptes, nouveaux comptes, suivis, classes et télés reliées remontent dans les statistiques des plateformes.",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "647", "date": "2026-12-28",
         "titre": "🎓 Pollen-i : grandes photos réservées à PLATINIUM",
         "description": "Environ 6 Mo par photo pour PLATINIUM et les comptes LIBRE, environ 2 Mo pour les autres formules.",

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "645", "date": "2026-12-28",
+        "titre": "💬 Transactions SMS : « Actualiser » au-dessus du tableau",
+        "description": "Relit les transactions et indique la date du dernier envoi reçu d'un téléphone.",
+        "rubrique": "💬 Transactions SMS",
+    },
+    {
         "lot": "644.1", "date": "2026-12-28",
         "titre": "🎓 Pollen-i : moins de variables à saisir",
         "description": "Pollen-i réutilise le cluster MongoDB et les clés de SAWALI, dans sa propre base « polleni ».",

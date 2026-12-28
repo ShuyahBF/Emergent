@@ -42,7 +42,7 @@ class Retour(BaseModel):
 
 
 class PhotoSuivi(BaseModel):
-    contenu: str = Field(min_length=20, max_length=2_800_000)         # image chiffrée par le téléphone
+    contenu: str = Field(min_length=20, max_length=8_000_000)         # image chiffrée par le téléphone (lot 646 : ~6 Mo)
     compte: str = Field(min_length=10, max_length=200)                # session du compte en ligne de l'enfant
 
 

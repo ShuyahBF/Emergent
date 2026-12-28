@@ -23,6 +23,14 @@ def jeton_google(**champs):
     return "x." + base64.urlsafe_b64encode(json.dumps(corps).encode()).decode().rstrip("=") + ".y"
 
 
+def test_grosse_photo_de_cours_acceptee():
+    """Lot 646 : une photo d'environ 3,7 millions de caractères (cas du 28/12) est enregistrée ; une photo démesurée reste refusée."""
+    c = TestClient(creer_application(DepotMemoire()))
+    h = {"X-Jeton": c.post("/api/comptes", json={"identifiant": "70 00 00 01", "preuve": PREUVE, "accord_parent": True}).json()["jeton"]}
+    assert c.put("/api/comptes/photos/page.jpg", headers=h, json={"contenu": "P" * 3_700_000}).status_code == 200
+    assert c.put("/api/comptes/photos/page.jpg", headers=h, json={"contenu": "P" * 8_000_001}).status_code == 422
+
+
 def test_compte_et_synchronisation():
     c = TestClient(creer_application(DepotMemoire()))
     creation = {"identifiant": "70 00 00 00", "preuve": PREUVE, "accord_parent": True}

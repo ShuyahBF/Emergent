@@ -88,7 +88,7 @@ def creer_application(depot=None, transport=None) -> FastAPI:
     async def base():
         nonlocal depot
         if depot is None:
-            adresse = os.environ.get("POLLENI_MONGO_URL")
+            adresse = (os.environ.get("POLLENI_MONGO_URL") or os.environ.get("MONGO_URL", ""))
             if not adresse:
                 raise HTTPException(503, "Le suivi n'est pas encore activé sur le serveur.")
             nouveau = DepotMongo(adresse)
@@ -121,7 +121,7 @@ def creer_application(depot=None, transport=None) -> FastAPI:
     async def sante(requete: Request):
         # « ip » : adresse vue par le serveur, affichée sur la page d'ouverture (comme sur auRor) ; elle n'est pas gardée
         ip = (requete.headers.get("x-forwarded-for") or (requete.client.host if requete.client else "")).split(",")[0].strip()
-        return {"ok": True, "base": bool(depot or os.environ.get("POLLENI_MONGO_URL")), "ip": ip}
+        return {"ok": True, "base": bool(depot or (os.environ.get("POLLENI_MONGO_URL") or os.environ.get("MONGO_URL", ""))), "ip": ip}
 
     @app.post("/api/suivis", status_code=201)
     async def creer(requete: Request):

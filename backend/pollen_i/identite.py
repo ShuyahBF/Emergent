@@ -196,7 +196,7 @@ def monter_identite(app: FastAPI, base, transport=None) -> None:
         return {"regles": False, "parent_couvert": False, **(await (await base()).lire_reglages())}
 
     async def lire_ia(type_: str, jpeg: bytes) -> Optional[dict]:
-        api = os.environ.get("POLLENI_ANTHROPIC_API_KEY", "").strip()
+        api = (os.environ.get("POLLENI_ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_API_KEY", "")).strip()
         if not api:
             return None
         corps = {"model": os.environ.get("POLLENI_IA_MODELE", "claude-sonnet-5"), "max_tokens": 600,
@@ -280,7 +280,7 @@ def monter_identite(app: FastAPI, base, transport=None) -> None:
     async def acces(x_jeton: Optional[str] = Header(None)):
         r = await reglages()
         sortie = {"regles": r["regles"], "connecte": False, "niveau": "", "statut": "", "raisons": [], "expire_le": None, "abonne": False,
-                  "depot_actif": bool(cle()), "manques": manques(), "lecture_ia": bool(os.environ.get("POLLENI_ANTHROPIC_API_KEY", "").strip())}
+                  "depot_actif": bool(cle()), "manques": manques(), "lecture_ia": bool((os.environ.get("POLLENI_ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_API_KEY", "")).strip())}
         compte_id = await compte_de_session(x_jeton)
         if compte_id:
             compte = await (await base()).lire_compte(compte_id)
@@ -646,7 +646,7 @@ def monter_identite(app: FastAPI, base, transport=None) -> None:
     @app.get("/api/admin/reglages")
     async def lire_les_reglages(x_admin: Optional[str] = Header(None)):
         admin(x_admin)
-        return {**await reglages(), "lecture_ia": bool(os.environ.get("POLLENI_ANTHROPIC_API_KEY", "").strip())}
+        return {**await reglages(), "lecture_ia": bool((os.environ.get("POLLENI_ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_API_KEY", "")).strip())}
 
     @app.put("/api/admin/reglages")
     async def ecrire_les_reglages(r: Reglages, requete: Request, x_admin: Optional[str] = Header(None)):

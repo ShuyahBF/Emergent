@@ -71,7 +71,7 @@ def monter_platinium(app: FastAPI, base, transport=None) -> None:
         droits = await app.state.droits_de(d.appareil, d.empreinte, x_jeton)
         if droits["niveau"] not in ("platinium", "libre"):
             raise HTTPException(402, RESERVE)
-        if not os.environ.get("POLLENI_ANTHROPIC_API_KEY", "").strip():
+        if not (os.environ.get("POLLENI_ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_API_KEY", "")).strip():
             raise HTTPException(503, "Liluvine n'est pas encore activée pour ces fonctions.")
         maintenant = datetime.now(timezone.utc)
         maxi = int(os.environ.get("PLATINIUM_IA_PAR_MOIS", "100"))
@@ -85,7 +85,7 @@ def monter_platinium(app: FastAPI, base, transport=None) -> None:
                  "messages": [{"role": "user", "content": message}]}
         async with httpx.AsyncClient(timeout=80, transport=transport) as client:
             r = await client.post("https://api.anthropic.com/v1/messages", json=corps,
-                                  headers={"x-api-key": os.environ.get("POLLENI_ANTHROPIC_API_KEY", "").strip(), "anthropic-version": "2023-06-01"})
+                                  headers={"x-api-key": (os.environ.get("POLLENI_ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_API_KEY", "")).strip(), "anthropic-version": "2023-06-01"})
         r.raise_for_status()
         return "".join(b.get("text", "") for b in r.json()["content"] if b.get("type") == "text").strip()
 

@@ -43,6 +43,28 @@ class Image(BaseModel):
     image: str = Field(..., max_length=900_000)                              # JPEG en base64
 
 
+# ----- « Synchroniser avec mon téléphone » : ce que la télé recopie -----
+class Carte(BaseModel):
+    titre: str = Field("", max_length=120)
+    lignes: List[str] = Field(default_factory=list, max_length=20)
+
+
+class Vue(BaseModel):
+    titre: str = Field("", max_length=200)
+    texte: str = Field("", max_length=20000)
+    surlignes: List[List[int]] = Field(default_factory=list, max_length=300)   # [début, fin, couleur]
+    image: str = Field("", max_length=900_000)                                  # JPEG en base64
+    cartes: List[Carte] = Field(default_factory=list, max_length=24)
+    position: int = Field(0, ge=0, le=200)                                      # défilement commandé par le téléphone
+
+
+class Suivre(BaseModel):
+    suivre: bool
+
+
+ECRANS_MAX = 80              # écrans recopiés gardés en mémoire, jamais écrits en base
+
+
 def empreinte(t: str) -> str:
     return hashlib.sha256(t.encode()).hexdigest()
 
@@ -51,6 +73,7 @@ def monter_tele(app: FastAPI, base) -> None:
     vues: dict = {}          # id -> dernier passage de la télé
     creations: dict = {}
     essais: dict = {}
+    ecrans: dict = {}        # id -> {"vue", "version"} : l'écran recopié, en mémoire seulement
 
     def limiter(memoire: dict, cle: str, maxi: int, duree: int, message: str) -> None:
         recents = [t for t in memoire.get(cle, []) if time.time() - t < duree]
@@ -104,14 +127,53 @@ def monter_tele(app: FastAPI, base) -> None:
         t = await (await base()).lire_tele(connue.get("id", "")) if connue else None
         if not t or compte["_id"] not in t["comptes"]:
             return {"id": "", "code": "", "allumee": False}
-        return {"id": t["_id"], "code": t["code"], "allumee": allumee(t["_id"])}
+        return {"id": t["_id"], "code": t["code"], "allumee": allumee(t["_id"]), "suivre": bool(t.get("suivre"))}
 
     @app.get("/api/tv/{id_}")
     async def etat(id_: str, x_jeton: Optional[str] = Header(None)):
         """La télé demande s'il y a du nouveau (sans retransférer les révisions)."""
         t = await de_la_tele(id_, x_jeton)
         vues[id_] = time.time()
-        return {"code": t["code"], "appaire": bool(t["comptes"]), "version": t.get("version", 0)}
+        return {"code": t["code"], "appaire": bool(t["comptes"]), "version": t.get("version", 0),
+                "suivre": bool(t.get("suivre")), "vue_version": ecrans.get(id_, {}).get("version", 0)}
+
+    @app.get("/api/tv/{id_}/vue")
+    async def lire_vue(id_: str, x_jeton: Optional[str] = Header(None)):
+        t = await de_la_tele(id_, x_jeton)
+        return {"vue": ecrans.get(id_, {}).get("vue") if t.get("suivre") else None}
+
+    @app.put("/api/tv/{id_}/suivre")
+    async def suivre(id_: str, d: Suivre, x_jeton: Optional[str] = Header(None)):
+        """La case se coche sur la télé seulement ; un téléphone relié peut seulement la décocher."""
+        depot = await base()
+        t = await depot.lire_tele(id_)
+        if not t or not hmac.compare_digest(t["jeton"], empreinte(x_jeton or "")):
+            if d.suivre:
+                raise HTTPException(403, "La synchronisation se demande depuis la télé.")
+            t, _ = await du_telephone(id_, x_jeton)
+        t["suivre"] = d.suivre
+        ecrans.pop(id_, None)
+        await depot.ecrire_tele(t)
+        return {"suivre": d.suivre}
+
+    @app.put("/api/tv/{id_}/vue")
+    async def montrer(id_: str, vue: Vue, x_jeton: Optional[str] = Header(None)):
+        """Le téléphone envoie ce qu'il affiche : refusé tant que la télé ne l'a pas demandé."""
+        t, _ = await du_telephone(id_, x_jeton)
+        if not t.get("suivre"):
+            return {"suivre": False, "allumee": allumee(id_)}
+        if vue.image:
+            try:
+                octets = base64.b64decode(vue.image, validate=True)
+            except (binascii.Error, ValueError):
+                raise HTTPException(422, "Image illisible.")
+            if not octets.startswith(b"\xff\xd8"):
+                raise HTTPException(422, "Image illisible.")
+        if id_ not in ecrans and len(ecrans) >= ECRANS_MAX:
+            del ecrans[next(iter(ecrans))]
+        # La version part de l'heure : après un redémarrage, elle ne retombe pas sur une valeur déjà vue
+        ecrans[id_] = {"vue": vue.model_dump(), "version": int(time.time() * 1000)}
+        return {"suivre": True, "allumee": allumee(id_)}
 
     @app.get("/api/tv/{id_}/dossier")
     async def lire_dossier(id_: str, x_jeton: Optional[str] = Header(None)):
@@ -181,6 +243,8 @@ def monter_tele(app: FastAPI, base) -> None:
         depot = await base()
         t["comptes"] = [c for c in t["comptes"] if c != compte["_id"]]
         t["version"] = int(time.time() * 1000)
+        t["suivre"] = False
+        ecrans.pop(id_, None)
         await depot.ecrire_tele(t)
         await depot.effacer_tele_fiches(id_)
         compte.pop("tele", None)

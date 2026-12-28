@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "650", "date": "2026-12-28",
+        "titre": "📺 Télé de Pollen-i : synchroniser avec le téléphone",
+        "description": "Une case sur la première page de la télé recopie en direct l'écran du téléphone (application 1.43.0).",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "649", "date": "2026-12-28",
         "titre": "📺 Télé de Pollen-i : adresse sans « api. » acceptée",
         "description": "sawalismartsystems.com/pollen-i/tv renvoie tout de suite vers la page télé, au lieu d'une page vide.",

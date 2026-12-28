@@ -32,6 +32,20 @@
   #photo{display:block;margin:0 auto 2vh;max-width:96%}
   .carte{background:#fff;border-radius:1.2vw;padding:2.5vh 2.5vw;margin-bottom:2vh;font-size:2.8vw;line-height:1.5;white-space:pre-wrap}
   .rep{border-left:1vw solid #1565C0}.cor{border-left:1vw solid #2E7D4F}
+  /* « Synchroniser avec mon téléphone » : la télé recopie l'écran du téléphone */
+  .suivre{display:block;width:98%;margin:0 1% 2.5vh;padding:2.4vh 1vw;background:#0A1E3D;color:#fff;font-size:2.8vw;font-weight:bold;text-align:center}
+  #suivi{display:none}
+  #suivi header{background:#0A1E3D;color:#fff;padding:1vh 2vw;display:flex;align-items:center}
+  #suivi header div{flex:1;font-size:2.6vw;font-weight:bold}
+  #suivi header .b{background:#fff;color:#0A1E3D;font-size:2.2vw;font-weight:bold;padding:.8vh 1.4vw}
+  #s-attente{text-align:center;font-size:3.2vw;padding:12vh 6vw}
+  #s-cartes{display:flex;flex-wrap:wrap;padding:1vh 1vw}
+  .s-case{box-sizing:border-box;padding:0 .8vw;margin-bottom:1.6vh}
+  .s-case>div{background:#fff;border-radius:1.4vw;border-top:1.1vh solid #E5A100;padding:1.2vh 1.6vw;height:100%;box-sizing:border-box;box-shadow:0 2px 6px rgba(10,30,61,.15)}
+  .s-case h2{margin:0 0 .8vh;font-size:2.6vw}
+  .s-case p{margin:.4vh 0;font-size:2.1vw;line-height:1.35}
+  #s-image{display:none;margin:1vh auto}
+  #s-texte{white-space:pre-wrap;font-size:3vw;line-height:1.55;padding:2vh 5vw 40vh}
   #etat{position:fixed;right:1vw;bottom:1vh;font-size:1.3vw;background:#0A1E3D;color:#fff;padding:.5vh 1vw;border-radius:8px}
 </style>
 </head>
@@ -44,6 +58,13 @@
 <div id="app">
   <div id="barre"></div>
   <div id="page"></div>
+</div>
+<div id="suivi">
+  <header><div id="s-titre"></div><button class="b" id="s-stop">☑ Synchronisée · Arrêter</button></header>
+  <p id="s-attente">En attente du téléphone : ouvre Pollen-i.</p>
+  <div id="s-cartes"></div>
+  <img id="s-image" alt="Écran du téléphone">
+  <div id="s-texte"></div>
 </div>
 <div id="etat"></div>
 <script>
@@ -70,14 +91,15 @@ function memoire(valeur) {
   } catch (e) {}
   return null;
 }
-function appel(methode, chemin, suite) {
+function appel(methode, chemin, suite, corps) {
   var x = new XMLHttpRequest();
   x.open(methode, chemin, true);
   if (tele) x.setRequestHeader('X-Jeton', tele.jeton);
   x.onload = function () { var r = {}; try { r = JSON.parse(x.responseText); } catch (e) {} suite(x.status, r); };
   x.onerror = x.ontimeout = function () { suite(0, {}); };
   x.timeout = 30000;
-  x.send();
+  if (corps) x.setRequestHeader('Content-Type', 'application/json');
+  x.send(corps ? JSON.stringify(corps) : null);
 }
 function joli(code) { return code.slice(0, 3) + ' ' + code.slice(3); }
 function demarrer() {
@@ -89,6 +111,72 @@ function demarrer() {
     interroger();
   });
 }
+// ---------- « Synchroniser avec mon téléphone »
+var suit = false, vueVersion = -1, position = -1;
+function choisirSuivi(oui) {
+  el('etat').textContent = oui ? 'Synchronisation en cours…' : 'Arrêt de la synchronisation…';
+  appel('PUT', 'api/tv/' + tele.id + '/suivre', function (s) {
+    if (s !== 200) { el('etat').textContent = '⚠ Pas de réseau, recommence.'; return; }
+    basculer(oui);
+    el('etat').textContent = oui ? '✓ La télé suit le téléphone.' : '✓ Synchronisation arrêtée.';
+  }, { suivre: oui });
+}
+function basculer(oui) {
+  if (oui === suit) return;
+  suit = oui; vueVersion = -1;
+  el('suivi').style.display = oui ? 'block' : 'none';
+  if (oui) {
+    el('app').style.display = 'none'; el('attente').style.display = 'none';
+    recopier({ titre: '📺 Comme sur ton téléphone' });
+    el('s-attente').style.display = 'block';
+    el('s-stop').focus();
+  } else if (dossier) { el('app').style.display = 'block'; dessiner(); }
+  else version = -1;                                       // le prochain passage réaffiche le bon écran
+}
+el('s-stop').onclick = function () { choisirSuivi(false); };
+function lireVue(v) {
+  appel('GET', 'api/tv/' + tele.id + '/vue', function (s, r) {
+    if (s !== 200 || !suit || !r.vue) return;
+    vueVersion = v; recopier(r.vue);
+  });
+}
+function recopier(v) {
+  el('s-attente').style.display = 'none';
+  el('s-titre').textContent = v.titre || '';
+  var zone = el('s-cartes'), cartes = v.cartes || [];
+  zone.textContent = '';
+  var colonnes = cartes.length <= 1 ? 1 : cartes.length <= 2 ? 2 : cartes.length <= 6 ? 3 : 4;
+  cartes.forEach(function (c, i) {
+    var cadre = zone.appendChild(cree('div', 's-case')), carte = cadre.appendChild(cree('div'));
+    cadre.style.width = (100 / colonnes) + '%';
+    carte.style.borderTopColor = ['#E5A100', '#2E7D4F', '#1565C0', '#C62828', '#6A1B9A', '#00838F'][i % 6];
+    carte.appendChild(cree('h2', '', c.titre));
+    (c.lignes || []).forEach(function (l) { carte.appendChild(cree('p', '', l)); });
+  });
+  var image = el('s-image'), recopie = !v.titre && !v.texte;       // écran du téléphone recopié tel quel
+  if (!v.image) image.style.display = 'none';
+  else {
+    image.onload = function () {
+      var haute = image.naturalHeight > image.naturalWidth;
+      // Écran recopié : entier, à la hauteur de la télé ; photo d'une page : en grand, pour être lue de loin
+      if (recopie) { image.style.width = 'auto'; image.style.height = Math.floor(window.innerHeight * 0.86) + 'px'; image.style.maxWidth = '98%'; }
+      else { image.style.height = 'auto'; image.style.width = Math.floor(window.innerWidth * (haute ? 0.6 : 0.96)) + 'px'; }
+      image.style.display = 'block';
+    };
+    image.src = 'data:image/jpeg;base64,' + v.image;
+  }
+  var t = v.texte || '', ou = el('s-texte'), ici = 0;
+  ou.textContent = ''; ou.style.display = t ? 'block' : 'none';
+  (v.surlignes || []).slice().sort(function (a, b) { return a[0] - b[0]; }).forEach(function (m) {
+    var d = Math.max(ici, m[0]), f = Math.min(t.length, m[1]);
+    if (f <= d) return;
+    ou.appendChild(document.createTextNode(t.slice(ici, d)));
+    ou.appendChild(cree('span', '', t.slice(d, f))).style.background = SURLIGNAGES[m[2]] || SURLIGNAGES[0];
+    ici = f;
+  });
+  ou.appendChild(document.createTextNode(t.slice(ici)));
+  if (v.position !== position || !v.position) { position = v.position; window.scrollTo(0, (position || 0) * window.innerHeight * 0.6); }
+}
 function attendre(message, code) {
   el('app').style.display = 'none'; el('attente').style.display = 'block';
   el('aide').textContent = message; el('code').textContent = code;
@@ -99,18 +187,20 @@ function interroger() {
     if (s !== 200) el('etat').textContent = '⚠ Pas de réseau, nouvel essai…';
     else {
       el('etat').textContent = '📺 ' + joli(r.code);
-      if (!r.appaire) { dossier = null; version = -1; attendre('Sur le téléphone : ouvre Pollen-i, touche « Plus » puis « Ma Télé », et tape ce code.', joli(r.code)); }
+      basculer(!!(r.suivre && r.appaire));
+      if (suit) { if (r.vue_version && r.vue_version !== vueVersion) lireVue(r.vue_version); }
+      else if (!r.appaire) { dossier = null; version = -1; attendre('Sur le téléphone : ouvre Pollen-i, touche « Plus » puis « Ma Télé », et tape ce code.', joli(r.code)); }
       else if (r.version !== version) charger(r.version);
       else if (!dossier) attendre('✓ La télé est prête. Ouvre Pollen-i sur le téléphone pour envoyer tes cours.', '🐝');
     }
-    setTimeout(interroger, 5000);
+    setTimeout(interroger, suit ? 2000 : 5000);
   });
 }
 function charger(v) {
   appel('GET', 'api/tv/' + tele.id + '/dossier', function (s, r) {
     if (s !== 200) return;
     version = v; dossier = r.dossier;
-    if (!dossier) return;
+    if (!dossier || suit) return;
     el('attente').style.display = 'none'; el('app').style.display = 'block';
     if (!pile.length) pile = [accueil];
     dessiner();
@@ -149,6 +239,7 @@ function ligne(page, texte, detail, action) {
 
 // ---------- Les écrans
 function accueil(page) {
+  page.appendChild(bouton('suivre', '☐ Synchroniser avec mon téléphone', function () { choisirSuivi(true); }));
   var g = page.appendChild(cree('div', 'grille'));
   tuile(g, '📖', 'Mes Cours', (dossier.cours || []).length + ' page(s)', function () { ouvrir(mesCours); });
   tuile(g, '📅', 'Mon Planning', 'La semaine', function () { ouvrir(semaine); });
@@ -295,6 +386,11 @@ function medicaments(page) {
 // ---------- Télécommande : les flèches déplacent le cadre orange, OK ouvre, Retour revient
 document.addEventListener('keydown', function (ev) {
   var k = ev.keyCode;
+  if (suit) {
+    if (k === 461 || k === 27 || k === 8) { ev.preventDefault(); return choisirSuivi(false); }
+    if (k === 38 || k === 40) { ev.preventDefault(); window.scrollBy(0, (k === 38 ? -1 : 1) * window.innerHeight / 2); }
+    return;
+  }
   if (k === 461 || k === 27 || k === 8) { ev.preventDefault(); return retour(); }
   if (k < 37 || k > 40) return;
   var tous = Array.prototype.slice.call(document.querySelectorAll('#app .b')), a = document.activeElement;

@@ -46,6 +46,24 @@ CONSERVATION = timedelta(days=7)
 CREATIONS_PAR_HEURE = 20
 INVITATIONS_PAR_SUIVI = 3
 INVITATIONS_PAR_NUMERO_ET_PAR_JOUR = 3
+DEMARRE_LE = datetime.now(timezone.utc).isoformat()           # mise en service de cette version
+LIBELLES_STATS = {"comptes": "Comptes apprenants", "nouveaux": "Nouveaux comptes sur la période",
+                  "suivis": "Suivis de trajets acceptés", "classes": "Classes", "teles": "Télés reliées"}
+
+
+def version_deployee() -> str:
+    """Pollen-i est logé dans SAWALI : sa version est le lot de SAWALI (absent hors de SAWALI)."""
+    try:
+        from lot import LOT
+    except ImportError:
+        return ""
+    return f"lot {LOT}"
+
+
+def instant(valeur) -> str:
+    """Date reçue de SAWALI, réécrite au format des fiches (UTC) pour pouvoir la comparer."""
+    moment = datetime.fromisoformat(str(valeur).replace("Z", "+00:00"))
+    return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
 
 
 class Accord(BaseModel):
@@ -173,6 +191,15 @@ def creer_application(depot=None, transport=None) -> FastAPI:
             trouve = re.fullmatch(r"polleni-(.+)-(\d)", str(corps.get("id") or ""))
         except (ValueError, AttributeError):
             raise HTTPException(422, "Message illisible.")
+        # Statistiques du jour demandées par SAWALI : des nombres seulement, aucune donnée personnelle
+        if corps.get("type") == "stats_du_jour":
+            try:
+                debut, fin = instant(corps.get("debut")), instant(corps.get("fin"))
+            except ValueError:
+                raise HTTPException(422, "Période illisible.")
+            nombres = await (await base()).statistiques(debut, fin)
+            return {"indicateurs": [{"cle": k, "libelle": v, "valeur": nombres[k]} for k, v in LIBELLES_STATS.items()],
+                    "version": version_deployee(), "deploye_le": DEMARRE_LE}
         # Accusé de remise d'une invitation : WhatsApp peut accepter l'envoi puis refuser la remise quelques secondes après
         if corps.get("type") == "statut" and trouve:
             remise = {"failed": "non_remise", "delivered": "remise", "read": "remise"}.get(str(corps.get("statut")))

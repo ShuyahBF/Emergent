@@ -1,5 +1,6 @@
 """Où les suivis sont gardés : MongoDB Atlas en production, la mémoire pour les tests.
 (Équivalent WinDev : un fichier « Suivi » avec sa clé unique « _id ».)"""
+import asyncio
 from datetime import datetime, timezone
 
 
@@ -284,6 +285,16 @@ class DepotMemoire:
     async def lister_comptes(self):
         return [dict(c) for c in self._c().values()]
 
+    # ----- Statistiques du jour : des NOMBRES seulement -----
+    async def statistiques(self, debut, fin):
+        comptes = self._c().values()
+        maintenant = datetime.now(timezone.utc)
+        return {"comptes": len(comptes),
+                "nouveaux": sum(1 for c in comptes if debut <= c.get("cree_le", "") <= fin),
+                "suivis": sum(1 for f in self.fiches.values() if f.get("parent") and f["expire"] > maintenant),
+                "classes": len(self.classes or {}),
+                "teles": sum(1 for t in self.__dict__.get("teles", {}).values() if t.get("comptes"))}
+
 
 class DepotMongo:
     """Collection « suivis » : MongoDB efface tout seul les fiches expirées (index TTL)."""
@@ -455,6 +466,17 @@ class DepotMongo:
 
     async def chercher_tele(self, code):
         return await self.teles.find_one({"code": code})
+
+    # ----- Statistiques du jour : cinq comptages indépendants, lancés ensemble -----
+    async def statistiques(self, debut, fin):
+        noms = ("comptes", "nouveaux", "suivis", "classes", "teles")
+        nombres = await asyncio.gather(
+            self.comptes.count_documents({}),
+            self.comptes.count_documents({"cree_le": {"$gte": debut, "$lte": fin}}),
+            self.table.count_documents({"parent": {"$ne": None}, "expire": {"$gt": datetime.now(timezone.utc)}}),
+            self.classes.count_documents({}),
+            self.teles.count_documents({"comptes.0": {"$exists": True}}))
+        return dict(zip(noms, nombres))
 
     async def ecrire_tele(self, tele):
         await self.teles.replace_one({"_id": tele["_id"]}, tele, upsert=True)

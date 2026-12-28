@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "646"
-LOT_LIBELLE = "Pollen-i : les grandes photos de cours sont acceptées"
+LOT = "647"
+LOT_LIBELLE = "Pollen-i : grandes photos réservées à PLATINIUM et aux comptes LIBRE"

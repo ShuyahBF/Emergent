@@ -60,6 +60,15 @@ def monter_droits(app: FastAPI, base, transport=None) -> None:
 
     app.state.abonne = abonne
 
+    async def grande_photo(compte: dict) -> bool:
+        """Lot 647 : photos jusqu'à 6 Mo pour PLATINIUM et la liste LIBRE. Service des formules injoignable : on ne pénalise pas."""
+        if compte.get("identifiant", "").lower() in _libres():
+            return True
+        s = await depuis_sawali(f"polleni-{compte['_id']}")
+        return bool(s.get("injoignable")) or s["niveau"] == "platinium"
+
+    app.state.grande_photo = grande_photo
+
     async def droits_de(appareil: str, empreinte: str, x_jeton: Optional[str], compte: Optional[dict] = None) -> dict:
         if x_jeton:
             try:

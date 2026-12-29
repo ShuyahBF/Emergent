@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "653", "date": "2026-12-29",
+        "titre": "📺 Télé de Pollen-i : montants lisibles sur les anciennes télés",
+        "description": "Les milliers des montants s'écrivent avec une espace que toutes les télés savent afficher.",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "652", "date": "2026-12-29",
         "titre": "📺 Télé de Pollen-i : le miroir du téléphone",
         "description": "Mêmes écrans, couleurs et tableaux que le téléphone ; le tri et le défilement suivent ; applications pour télés webOS (LG) et Android TV.",

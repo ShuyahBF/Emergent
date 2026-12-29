@@ -474,15 +474,34 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
                 return await fabrique()
             except HTTPException as e:
                 derniere = e
-                if e.status_code not in (502, 503, 504):
+                # lot 665 : un nombre trop grand dans la base n'est pas une panne passagère : inutile de réessayer
+                if e.status_code not in (502, 503, 504) or al.est_depassement_numerique(e.detail):
                     raise
             if essai < 2:
                 await asyncio.sleep(2 if essai == 0 else 5)
         raise derniere  # type: ignore[misc]
 
-    async def _lire_plage(a: Dict[str, Any], debut: datetime, fin: datetime, caissier: Optional[str], nature: str, coupes: List[str], critere: str = "") -> List[Dict[str, Any]]:
-        """Pièces d'une plage horaire ; plus de 200 pièces = la plage est COUPÉE EN DEUX et relue, jusqu'à l'heure ronde (au-delà, l'heure est notée « coupée »)."""
-        vue = await _avec_reprises(lambda: _executer(a, al.sql_pieces_plage(debut, fin, caissier, nature, critere)))
+    async def _lire_plage(a: Dict[str, Any], debut: datetime, fin: datetime, caissier: Optional[str], nature: str, coupes: List[str], critere: str = "",
+                          illisibles: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+        """Pièces d'une plage horaire ; plus de 200 pièces = la plage est COUPÉE EN DEUX et relue, jusqu'à l'heure ronde (au-delà, l'heure est notée « coupée »).
+        Lot 665 : une lecture refusée parce qu'un NOMBRE de la base est trop grand est aussi coupée en deux ; dans l'heure fautive, seule la valeur illisible est laissée vide et signalée."""
+        illisibles = illisibles if illisibles is not None else []
+        try:
+            vue = await _avec_reprises(lambda: _executer(a, al.sql_pieces_plage(debut, fin, caissier, nature, critere)))
+        except HTTPException as e:
+            if not al.est_depassement_numerique(e.detail):
+                raise
+            milieu = al.moitie_de_plage(debut, fin)
+            if milieu is not None:
+                return (await _lire_plage(a, debut, milieu, caissier, nature, coupes, critere, illisibles)
+                        + await _lire_plage(a, milieu, fin, caissier, nature, coupes, critere, illisibles))
+
+            async def lire(sql: str) -> List[List[Any]]:
+                return (await _avec_reprises(lambda: _executer(a, sql))).get("lignes") or []
+            lignes = await al.lire_plage_sans_nombres_illisibles(lire, debut, fin, caissier, nature, critere, illisibles)
+            if len(lignes) > al.MAX_RECUS:
+                coupes.append(debut.strftime("%d/%m/%Y %Hh"))
+            return al.lire_pieces(lignes)[:al.MAX_RECUS]
         lues = al.lire_pieces(vue.get("lignes") or [])
         if len(lues) <= al.MAX_RECUS and not vue.get("tronque"):
             return lues
@@ -490,8 +509,8 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         if milieu is None:
             coupes.append(debut.strftime("%d/%m/%Y %Hh"))
             return lues[:al.MAX_RECUS]
-        premiere = await _lire_plage(a, debut, milieu, caissier, nature, coupes, critere)
-        seconde = await _lire_plage(a, milieu, fin, caissier, nature, coupes, critere)
+        premiere = await _lire_plage(a, debut, milieu, caissier, nature, coupes, critere, illisibles)
+        seconde = await _lire_plage(a, milieu, fin, caissier, nature, coupes, critere, illisibles)
         return premiere + seconde
 
     async def _maj_travail(tid: str, champs: Dict[str, Any]) -> None:
@@ -504,6 +523,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
             total, fait = len(jours), 0
             echecs: List[str] = []
             coupes: List[str] = []
+            illisibles: List[str] = []      # lot 665 : valeurs numériques trop grandes dans la base du client (comptées 0, signalées)
             await _maj_travail(tid, {"total": total, "fait": 0})
             if corps.type == "sans_facture":
                 comptes: List[Dict[str, Any]] = []
@@ -532,7 +552,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
                 # Recherche CIBLÉE (lot 584) : le filtre est fait par HFSQL, une seule requête couvre toute la période (coupée en deux seulement si plus de 200 pièces répondent)
                 d0 = datetime(debut.year, debut.month, debut.day)
                 try:
-                    pieces = await _lire_plage(a, d0, datetime(fin.year, fin.month, fin.day) + timedelta(days=1), caissier, corps.nature, coupes, corps.critere)
+                    pieces = await _lire_plage(a, d0, datetime(fin.year, fin.month, fin.day) + timedelta(days=1), caissier, corps.nature, coupes, corps.critere, illisibles)
                 except HTTPException as e:
                     await _maj_travail(tid, {"etat": "echec", "erreur": f"Recherche impossible : {e.detail}"})
                     return
@@ -540,7 +560,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
             async def un_jour(j: Any) -> List[Dict[str, Any]]:
                 d0 = datetime(j.year, j.month, j.day)
                 try:
-                    return await _lire_plage(a, d0, d0 + timedelta(days=1), caissier, corps.nature, coupes)
+                    return await _lire_plage(a, d0, d0 + timedelta(days=1), caissier, corps.nature, coupes, "", illisibles)
                 except HTTPException as e:
                     echecs.append(f"{j.strftime('%d/%m/%Y')} ({e.detail})")
                     return []
@@ -560,7 +580,8 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
             for n in range(0, len(pieces), al.PIECES_PAR_PAGE):
                 await db.android_docs_pieces.insert_one({"travail": tid, "page": n // al.PIECES_PAR_PAGE, "pieces": pieces[n:n + al.PIECES_PAR_PAGE]})
             await _maj_travail(tid, {"etat": "termine", "fait": total, "nombre": len(pieces), "pages": (len(pieces) + al.PIECES_PAR_PAGE - 1) // al.PIECES_PAR_PAGE,
-                                     "jours_non_lus": echecs[:30], "heures_coupees": coupes[:30]})
+                                     # lot 665 : les valeurs illisibles sont annoncées avec les jours non lus (le téléphone les affiche déjà en rouge)
+                                     "jours_non_lus": (echecs + illisibles)[:30], "valeurs_illisibles": illisibles[:30], "heures_coupees": coupes[:30]})
         except asyncio.CancelledError:
             await _maj_travail(tid, {"etat": "annule", "erreur": "Annulé."})
             raise

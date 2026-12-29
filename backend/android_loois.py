@@ -12,6 +12,7 @@
 #   - date d'expiration d'une ligne = date de vente (sans l'heure) + durée effective − 1 seconde.
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import re
@@ -707,6 +708,82 @@ def sql_pieces_plage(debut: datetime, fin: datetime, caissier: Optional[str], na
     filtre_caissier = f"AND Machine = '{echapper(caissier.upper())}' " if caissier else ""
     return (f"SELECT TOP {MAX_RECUS + 1} {COLONNES_PIECE} FROM VenteClinique WHERE {_filtre_nature(nature)} {filtre_caissier}{filtre_critere_pieces(critere)}"
             f"AND [Date Vente] >= '{d}' AND [Date Vente] < '{f}' ORDER BY [Date Vente], Référence")
+
+
+# ------------------------------------------------------------------------------------------------------------------------ lot 665 : une valeur numérique illisible ne fait plus perdre un jour
+# Constat du 29/12/2026 (Loois Mobile, zone PHL) : « NON LU : 27/04/2026 (The numerical value is too large to fit into a 96 bit decimal.) ».
+# Une pièce de ce jour porte, dans une colonne numérique, une valeur si grande que le service Windows ne peut pas la lire : toute la requête échouait, donc tout le jour.
+# Remède, sans rien changer chez le client : la plage en échec est coupée en deux jusqu'à l'heure ronde (les bonnes moitiés sont lues normalement) ; dans l'heure fautive,
+# on lit d'abord les colonnes SANS nombre, puis chaque colonne numérique à part, puis, pour la colonne fautive, pièce par pièce. Seule la valeur réellement illisible
+# reste vide (comptée 0) et elle est SIGNALÉE : jamais un zéro silencieux.
+COLONNES_PIECE_SURES = "[Référence], [Date Vente], [Libellé], [Dossier], [Réglé], [Code Client], Machine"
+# (colonne HFSQL, position dans COLONNES_PIECE, nom lisible)
+COLONNES_PIECE_NOMBRES = (("[Montant]", 5, "montant"), ("[PArtAssuré]", 8, "part assuré"), ("[PArtAssureur]", 9, "part assureur"), ("PPC", 10, "% de prise en charge"))
+
+
+def est_depassement_numerique(message: Any) -> bool:
+    """Le message d'erreur du client dit-il qu'un nombre de la base est trop grand pour être lu ? (texte du pilote, en anglais)"""
+    t = str(message or "").lower()
+    return "96 bit decimal" in t or "too large to fit" in t or "overflowexception" in t
+
+
+def _filtre_plage(debut: datetime, fin: datetime, caissier: Optional[str], nature: str, critere: str) -> str:
+    """Condition commune aux lectures d'une plage (mêmes pièces, même ordre que `sql_pieces_plage`)."""
+    d, f = debut.strftime("%Y%m%d%H") + "0000000", fin.strftime("%Y%m%d%H") + "0000000"
+    filtre_caissier = f"AND Machine = '{echapper(caissier.upper())}' " if caissier else ""
+    return (f"FROM VenteClinique WHERE {_filtre_nature(nature)} {filtre_caissier}{filtre_critere_pieces(critere)}"
+            f"AND [Date Vente] >= '{d}' AND [Date Vente] < '{f}' ORDER BY [Date Vente], Référence")
+
+
+def sql_pieces_plage_sures(debut: datetime, fin: datetime, caissier: Optional[str], nature: str, critere: str = "") -> str:
+    """Pièces d'une plage SANS aucune colonne numérique (lecture qui ne peut pas échouer sur un nombre trop grand)."""
+    return f"SELECT TOP {MAX_RECUS + 1} {COLONNES_PIECE_SURES} {_filtre_plage(debut, fin, caissier, nature, critere)}"
+
+
+def sql_nombre_plage(colonne: str, debut: datetime, fin: datetime, caissier: Optional[str], nature: str, critere: str = "") -> str:
+    """UNE colonne numérique des pièces d'une plage, avec la référence pour la rattacher."""
+    return f"SELECT TOP {MAX_RECUS + 1} [Référence], {colonne} {_filtre_plage(debut, fin, caissier, nature, critere)}"
+
+
+def sql_nombre_piece(colonne: str, reference: str) -> str:
+    """UNE colonne numérique d'UNE pièce (pour isoler la valeur illisible)."""
+    return f"SELECT {colonne} FROM VenteClinique WHERE [Référence] = '{echapper(reference)}'"
+
+
+async def lire_plage_sans_nombres_illisibles(lire, debut: datetime, fin: datetime, caissier: Optional[str], nature: str, critere: str,
+                                             illisibles: List[str]) -> List[List[Any]]:
+    """Relit une plage dont la lecture normale a échoué sur un nombre trop grand. `lire(sql)` rend les lignes ou lève une exception.
+    Rend des lignes au format de COLONNES_PIECE (11 cellules) ; une valeur illisible est laissée vide et décrite dans `illisibles`.
+    Si même les colonnes sans nombre ne se lisent pas, l'exception remonte : le jour reste « non lu », comme avant."""
+    sures = await lire(sql_pieces_plage_sures(debut, fin, caissier, nature, critere))
+    # ligne complète : référence, date, libellé, dossier, réglé, MONTANT, code client, caissier, PART ASSURÉ, PART ASSUREUR, PPC
+    lignes = [[_cellule(l, 0), _cellule(l, 1), _cellule(l, 2), _cellule(l, 3), _cellule(l, 4), "", _cellule(l, 5), _cellule(l, 6), "", "", ""] for l in sures]
+    par_reference = {l[0]: l for l in lignes}
+
+    async def une_colonne(colonne: str, position: int, nom: str) -> None:
+        try:
+            for l in await lire(sql_nombre_plage(colonne, debut, fin, caissier, nature, critere)):
+                if _cellule(l, 0) in par_reference:
+                    par_reference[_cellule(l, 0)][position] = _cellule(l, 1)
+            return
+        except Exception as e:  # noqa: BLE001
+            if not est_depassement_numerique(getattr(e, "detail", e)):
+                raise
+        # la colonne fautive est relue pièce par pièce (6 à la fois) : seule la pièce abîmée reste sans valeur
+
+        async def une_piece(ligne: List[Any]) -> None:
+            try:
+                valeur = await lire(sql_nombre_piece(colonne, ligne[0]))
+                ligne[position] = _cellule(valeur[0], 0) if valeur else ""
+            except Exception as e:  # noqa: BLE001
+                if not est_depassement_numerique(getattr(e, "detail", e)):
+                    raise
+                illisibles.append(f"{nom} de la pièce {ligne[0]} du {debut.strftime('%d/%m/%Y')} (valeur trop grande dans la base du client : comptée 0)")
+        for i in range(0, len(lignes), 6):
+            await asyncio.gather(*[une_piece(l) for l in lignes[i:i + 6]])
+    # les colonnes numériques sont indépendantes : lues ensemble
+    await asyncio.gather(*[une_colonne(c, p, n) for c, p, n in COLONNES_PIECE_NOMBRES])
+    return lignes
 
 
 def moitie_de_plage(debut: datetime, fin: datetime) -> Optional[datetime]:

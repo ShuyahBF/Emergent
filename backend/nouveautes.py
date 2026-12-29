@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "665", "date": "2026-12-29",
+        "titre": "🧾 Loois Mobile : un nombre illisible ne fait plus perdre un jour",
+        "description": "Documents de caisse : une pièce dont un montant est trop grand dans la base du client n'empêche plus de lire son jour ; seule cette valeur est signalée.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "664", "date": "2026-12-29",
         "titre": "💬 Bulles de Liluvine avec sa pastille, en bas de l'écran",
         "description": "Les bulles « Liluvine vient de répondre » et « Liluvine appelle » portent la pastille (logo SAWALI + avatar) et s'affichent en bas à droite.",

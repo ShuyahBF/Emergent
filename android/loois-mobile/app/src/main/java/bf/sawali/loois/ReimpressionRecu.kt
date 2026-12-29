@@ -22,7 +22,7 @@ fun sansAccents(t: String): String = Normalizer.normalize(t, Normalizer.Form.NFD
 fun filtrerPieces(pieces: List<PieceCaisse>, critere: String): List<PieceCaisse> {
     val mots = sansAccents(critere).split(Regex("\\s+")).filter { it.isNotBlank() }
     val retenues = if (mots.isEmpty()) pieces else pieces.filter { p ->
-        val cible = sansAccents("${p.reference} ${p.patient} ${p.dossier} ${p.preneur}")
+        val cible = sansAccents("${p.reference} ${p.patient} ${p.dossier} ${p.matricule} ${p.preneur}")   // lot M22.4 : on peut chercher par ID patient
         mots.all { cible.contains(it) }
     }
     return retenues.sortedWith(compareByDescending<PieceCaisse> { it.dateHeure }.thenBy { it.reference })

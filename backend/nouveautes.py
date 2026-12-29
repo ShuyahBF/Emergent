@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "667", "date": "2026-12-29",
+        "titre": "🧾 Documents de caisse : colonne « ID Patient »",
+        "description": "L'extraction des reçus et factures lit aussi le Matricule de VenteClinique (n° du patient) : colonne « ID Patient » dans l'Excel et le PDF de Loois Mobile 1.25.4.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "666", "date": "2026-12-29",
         "titre": "🧾 Loois Mobile 1.25.3 : « Valeur illisible » et lecture page par page",
         "description": "Une valeur trop grande dans la base du client est annoncée « Valeur illisible » (plus « NON LU ») et n'arrête plus la lecture page par page.",

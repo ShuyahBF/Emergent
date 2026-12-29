@@ -50,7 +50,9 @@ import java.util.zip.ZipOutputStream
 // ---------------------------------------------------------------------------------------------------------------- modèles
 /** Une pièce de l'historique : reçu de caisse (« R-… ») ou facture d'hospitalisation (« numéro/année »). */
 data class PieceCaisse(val reference: String, val nature: String, val dateHeure: String, val patient: String, val dossier: String, val regle: Boolean, val montant: Double,
-                       val partAssure: Double, val partAssureur: Double, val ppc: Double, val preneur: String, val caissier: String)
+                       val partAssure: Double, val partAssureur: Double, val ppc: Double, val preneur: String, val caissier: String,
+                       /** Lot M22.4 : n° du patient (colonne « Matricule » de VenteClinique) ; vide si le serveur ne l'envoie pas encore. */
+                       val matricule: String = "")
 
 /** Un jour de la période où AUCUNE pièce (ni reçu ni facture) n'a été trouvée, avec la longueur du trou et les jours voisins qui ont des pièces. */
 data class JourSansPiece(val jour: LocalDate, val joursDeSuite: Int, val derniereAvant: LocalDate?, val premiereApres: LocalDate?)
@@ -155,9 +157,10 @@ fun joursSansPiece(comptes: Map<LocalDate, Int>, debut: LocalDate, fin: LocalDat
 /** Nom du jour en français avec majuscule (« Mercredi »). */
 fun nomDuJour(j: LocalDate): String = j.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, FR).replaceFirstChar { it.uppercase() }
 
-/** Colonnes de l'historique : EXACTEMENT celles du tableau de Loois Windows (Référence, Patient, N° Dossier, Date/Heure, Réglé, Montant, Part Assuré, Part Assureur, % PEC, Pour, Caissier). */
+/** Colonnes de l'historique : celles du tableau de Loois Windows (Référence, Patient, N° Dossier, Date/Heure, Réglé, Montant, Part Assuré, Part Assureur, % PEC, Pour, Caissier),
+ *  plus « ID Patient » (Matricule de VenteClinique) juste après le n° de dossier (demande du propriétaire, 29/12/2026, lot M22.4). */
 val COLONNES_HISTORIQUE = listOf(
-    ColonneDoc("Référence", TypeColonne.TEXTE, 16), ColonneDoc("Patient", TypeColonne.TEXTE, 30), ColonneDoc("N° Dossier", TypeColonne.TEXTE, 12),
+    ColonneDoc("Référence", TypeColonne.TEXTE, 16), ColonneDoc("Patient", TypeColonne.TEXTE, 30), ColonneDoc("N° Dossier", TypeColonne.TEXTE, 12), ColonneDoc("ID Patient", TypeColonne.TEXTE, 12),
     ColonneDoc("Date/Heure", TypeColonne.DATE_HEURE, 19), ColonneDoc("Réglé", TypeColonne.TEXTE, 7),
     ColonneDoc("Montant", TypeColonne.ENTIER, 13, true), ColonneDoc("Part Assuré", TypeColonne.ENTIER, 13, true), ColonneDoc("Part Assureur", TypeColonne.ENTIER, 13, true),
     ColonneDoc("% PEC", TypeColonne.NOMBRE, 7), ColonneDoc("Pour (client preneur en charge)", TypeColonne.TEXTE, 28), ColonneDoc("Caissier", TypeColonne.TEXTE, 14),
@@ -171,7 +174,7 @@ val COLONNES_JOURS_SANS_FACTURE = listOf(
 
 private fun dateHeure(texte: String): LocalDateTime? = try { LocalDateTime.parse(texte.replace(' ', 'T')) } catch (e: Exception) { null }
 
-fun ligneHistorique(p: PieceCaisse): List<Any?> = listOf(p.reference, p.patient, p.dossier, dateHeure(p.dateHeure) ?: p.dateHeure, if (p.regle) "Oui" else "Non",
+fun ligneHistorique(p: PieceCaisse): List<Any?> = listOf(p.reference, p.patient, p.dossier, p.matricule, dateHeure(p.dateHeure) ?: p.dateHeure, if (p.regle) "Oui" else "Non",
     p.montant, p.partAssure, p.partAssureur, p.ppc, p.preneur, p.caissier)
 
 fun documentHistorique(pieces: List<PieceCaisse>, debut: String, fin: String, nature: String, zone: String, coupes: List<String>): DocumentCaisse {
@@ -450,7 +453,8 @@ fun lirePiecesTranche(j: JSONObject): Triple<List<PieceCaisse>, List<String>, In
     val pieces = (0 until (a?.length() ?: 0)).map { i ->
         val p = a!!.getJSONObject(i)
         PieceCaisse(p.optString("reference"), p.optString("nature"), p.optString("date_heure"), p.optString("patient"), p.optString("dossier"), p.optBoolean("regle"), p.optDouble("montant", 0.0),
-            p.optDouble("part_assure", 0.0), p.optDouble("part_assureur", 0.0), p.optDouble("ppc", 0.0), p.optString("preneur"), p.optString("caissier"))
+            p.optDouble("part_assure", 0.0), p.optDouble("part_assureur", 0.0), p.optDouble("ppc", 0.0), p.optString("preneur"), p.optString("caissier"),
+            p.optString("matricule"))   // lot M22.4 : n° du patient, absent des anciennes réponses (texte vide)
     }
     val coupes = j.optJSONArray("jours_coupes")?.let { c -> (0 until c.length()).map { c.getString(it) } } ?: emptyList()
     return Triple(pieces, coupes, j.optInt("nombre", pieces.size))
@@ -702,6 +706,8 @@ fun FenetreApercuRecu(e: UiEtat, vm: AppViewModel) {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Date : ${jourFr(det.recu.dateVente)} ${det.recu.heure}".trim(), fontWeight = FontWeight.SemiBold)
                     Text("Dossier : ${pc?.dossier?.ifBlank { "—" } ?: "—"}", fontWeight = FontWeight.SemiBold)
+                    // lot M22.4 : n° du patient (Matricule de VenteClinique), montré seulement quand il est connu
+                    pc?.matricule?.takeIf { it.isNotBlank() }?.let { Text("ID patient : $it", fontWeight = FontWeight.SemiBold) }
                     Text("Patient : ${det.recu.patient.ifBlank { "—" }}", fontSize = 13.sp)
                     if (det.recu.caissier.isNotBlank()) Text("Caissier : ${det.recu.caissier}", fontSize = 13.sp, color = Couleurs.Gris)
                     HorizontalDivider(Modifier.padding(vertical = 4.dp))

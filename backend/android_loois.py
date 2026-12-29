@@ -668,7 +668,8 @@ def lire_recus(lignes: List[List[Any]]) -> List[Dict[str, Any]]:
 NATURES_PIECES = ("tous", "recus", "factures")
 PERIODE_PIECES_JOURS_MAX = 7           # une lecture de pièces = 7 jours au plus (chaque jour = une requête de 200 lignes au plus) ; le téléphone enchaîne les tranches
 PERIODE_COMPTES_JOURS_MAX = 15         # une lecture de comptes = 15 jours au plus (une requête « COUNT » par jour) ; le téléphone enchaîne les tranches
-COLONNES_PIECE = "[Référence], [Date Vente], [Libellé], [Dossier], [Réglé], [Montant], [Code Client], Machine, [PArtAssuré], [PArtAssureur], PPC"
+# Lot 667 : « Matricule » (n° du patient, TEXTE de 20 caractères) est ajouté EN FIN de liste : les positions lues plus bas (0 à 10) ne bougent pas.
+COLONNES_PIECE = "[Référence], [Date Vente], [Libellé], [Dossier], [Réglé], [Montant], [Code Client], Machine, [PArtAssuré], [PArtAssureur], PPC, [Matricule]"
 
 
 def _filtre_nature(nature: str) -> str:
@@ -716,7 +717,7 @@ def sql_pieces_plage(debut: datetime, fin: datetime, caissier: Optional[str], na
 # Remède, sans rien changer chez le client : la plage en échec est coupée en deux jusqu'à l'heure ronde (les bonnes moitiés sont lues normalement) ; dans l'heure fautive,
 # on lit d'abord les colonnes SANS nombre, puis chaque colonne numérique à part, puis, pour la colonne fautive, pièce par pièce. Seule la valeur réellement illisible
 # reste vide (comptée 0) et elle est SIGNALÉE : jamais un zéro silencieux.
-COLONNES_PIECE_SURES = "[Référence], [Date Vente], [Libellé], [Dossier], [Réglé], [Code Client], Machine"
+COLONNES_PIECE_SURES = "[Référence], [Date Vente], [Libellé], [Dossier], [Réglé], [Code Client], Machine, [Matricule]"      # lot 667 : le matricule est un texte, donc « sûr »
 # (colonne HFSQL, position dans COLONNES_PIECE, nom lisible)
 COLONNES_PIECE_NOMBRES = (("[Montant]", 5, "montant"), ("[PArtAssuré]", 8, "part assuré"), ("[PArtAssureur]", 9, "part assureur"), ("PPC", 10, "% de prise en charge"))
 
@@ -753,11 +754,11 @@ def sql_nombre_piece(colonne: str, reference: str) -> str:
 async def lire_plage_sans_nombres_illisibles(lire, debut: datetime, fin: datetime, caissier: Optional[str], nature: str, critere: str,
                                              illisibles: List[str]) -> List[List[Any]]:
     """Relit une plage dont la lecture normale a échoué sur un nombre trop grand. `lire(sql)` rend les lignes ou lève une exception.
-    Rend des lignes au format de COLONNES_PIECE (11 cellules) ; une valeur illisible est laissée vide et décrite dans `illisibles`.
+    Rend des lignes au format de COLONNES_PIECE (12 cellules) ; une valeur illisible est laissée vide et décrite dans `illisibles`.
     Si même les colonnes sans nombre ne se lisent pas, l'exception remonte : le jour reste « non lu », comme avant."""
     sures = await lire(sql_pieces_plage_sures(debut, fin, caissier, nature, critere))
-    # ligne complète : référence, date, libellé, dossier, réglé, MONTANT, code client, caissier, PART ASSURÉ, PART ASSUREUR, PPC
-    lignes = [[_cellule(l, 0), _cellule(l, 1), _cellule(l, 2), _cellule(l, 3), _cellule(l, 4), "", _cellule(l, 5), _cellule(l, 6), "", "", ""] for l in sures]
+    # ligne complète : référence, date, libellé, dossier, réglé, MONTANT, code client, caissier, PART ASSURÉ, PART ASSUREUR, PPC, matricule (lot 667)
+    lignes = [[_cellule(l, 0), _cellule(l, 1), _cellule(l, 2), _cellule(l, 3), _cellule(l, 4), "", _cellule(l, 5), _cellule(l, 6), "", "", "", _cellule(l, 7)] for l in sures]
     par_reference = {l[0]: l for l in lignes}
 
     async def une_colonne(colonne: str, position: int, nom: str) -> None:
@@ -898,7 +899,9 @@ def lire_pieces(lignes: List[List[Any]]) -> List[Dict[str, Any]]:
         sortie.append({"reference": ref, "nature": "facture" if est_facture_hospi(ref) else "recu",
                        "date_heure": d.strftime("%Y-%m-%d %H:%M:%S") if d else "", "patient": _cellule(l, 2), "dossier": _cellule(l, 3),
                        "regle": vrai(regle) if regle != "" else False, "montant": nombre(_cellule(l, 5)), "code_client": _cellule(l, 6), "caissier": _cellule(l, 7),
-                       "part_assure": nombre(_cellule(l, 8)), "part_assureur": nombre(_cellule(l, 9)), "ppc": nombre(_cellule(l, 10))})
+                       "part_assure": nombre(_cellule(l, 8)), "part_assureur": nombre(_cellule(l, 9)), "ppc": nombre(_cellule(l, 10)),
+                       # lot 667 : matricule = n° du patient (colonne « Matricule » de VenteClinique) ; vide si la ligne vient d'une ancienne lecture
+                       "matricule": _cellule(l, 11)})
     return sortie
 
 

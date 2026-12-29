@@ -66,7 +66,7 @@ class EcransTest {
     @Test fun historiqueListeTotauxEtTri() {
         afficher(UiEtat(ecran = Ecran.HISTORIQUE, statut = statut, utilisateur = Utilisateur("TASSEMBH", "", "Biolog"), droits = droitsCaissier, jour = "2026-11-26",
             historique = ListeRecus("2026-11-26", recus, 17000.0, false, "TASSEMBH")))
-        rule.onNodeWithText("Historique De Caisse").assertIsDisplayed()
+        rule.onNodeWithText("Historique De Caisse | CMC").assertIsDisplayed()     // lot M13.2 : le titre de l'écran porte la zone
         rule.onNodeWithText("R-0003").assertIsDisplayed()
         rule.onNodeWithText("Awa BADINI").assertIsDisplayed()
         rule.onNodeWithText("15 000 F").assertIsDisplayed()
@@ -80,7 +80,7 @@ class EcransTest {
     @Test fun correctionsMontreLesRecusACorriger() {
         afficher(UiEtat(ecran = Ecran.CORRECTIONS, statut = statut, utilisateur = Utilisateur("TASSEMBH", "", "Biolog"), droits = droitsCaissier, jour = "2026-11-26",
             corrections = ListeRecus("2026-11-26", recus, 17000.0, false, "", nombreACorriger = 1), seulementACorriger = true))
-        rule.onNodeWithText("Corrections De Reçus").assertIsDisplayed()
+        rule.onNodeWithText("Corrections De Reçus | CMC").assertIsDisplayed()     // lot M13.2 : le titre de l'écran porte la zone
         rule.onNodeWithText("R-0003").assertIsDisplayed()
         rule.onNodeWithText("1 à corriger", substring = true).assertIsDisplayed()
         assertEquals(0, rule.onAllNodesWithTextCount("R-0001"))                                              // seulement les reçus à corriger
@@ -102,7 +102,7 @@ class EcransTest {
         val t = TableauJour("2026-11-26", 4, 25600.5, 6400.12, listOf(LigneCaissier("TASSEMBH", 2, 17000.0), LigneCaissier("ASI2020", 2, 8600.5)))
         val sem = Semaine("2026-11-26", listOf(JourSemaine("2026-11-25", 3, 9000.0), JourSemaine("2026-11-26", 4, 25600.5)), 34600.5, 7)
         afficher(UiEtat(ecran = Ecran.TABLEAU, statut = statut, utilisateur = Utilisateur("CLIENT", "", "Biolog"), droits = Droits(false, false, false, false, false, false, true), tableau = t, semaine = sem))
-        rule.onNodeWithText("Tableau De Bord").assertIsDisplayed()
+        rule.onNodeWithText("Tableau De Bord | CMC").assertIsDisplayed()     // lot M13.2 : le titre de l'écran porte la zone
         rule.onNodeWithText("Par caissier").assertIsDisplayed()
         rule.onNodeWithText("TASSEMBH").assertIsDisplayed()
         rule.onNodeWithText("7 derniers jours").assertIsDisplayed()

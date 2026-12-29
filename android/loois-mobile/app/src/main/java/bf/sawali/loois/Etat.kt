@@ -647,16 +647,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val pieces = mutableListOf<PieceCaisse>()
         if (d0.methode == "page") {
             val tranches = tranchesDePeriode(debut, fin, TRANCHE_PIECES); val coupes = mutableListOf<String>(); val echecs = mutableListOf<String>()
+            val illisibles = mutableListOf<String>()      // lot M22.3 : valeurs trop grandes dans la base du client (comptées 0 par SAWALI, nommées)
             tranches.forEachIndexed { i, (a, b) ->
                 majDocuments { it.copy(progression = "Page ${i + 1} / ${tranches.size} (du ${jourFr(a.toString())} au ${jourFr(b.toString())})… ${pieces.size} pièce(s)") }
                 val lecture = lireAvecReprises("du ${jourFr(a.toString())} au ${jourFr(b.toString())}", echecs) {
-                    lirePiecesTranche(appelSawali { base -> api.appeler(base, "/api/android/caisse/pieces",
-                        JSONObject().put("debut", a.toString()).put("fin", b.toString()).put("nature", d0.nature).put("caissier", _etat.value.caissierFiltre.trim())) })
+                    // « illisibles » = ce téléphone sait afficher une valeur illisible : SAWALI peut alors lire le jour au lieu de le refuser en entier
+                    val reponse = appelSawali { base -> api.appeler(base, "/api/android/caisse/pieces",
+                        JSONObject().put("debut", a.toString()).put("fin", b.toString()).put("nature", d0.nature).put("caissier", _etat.value.caissierFiltre.trim()).put("illisibles", true)) }
+                    illisibles += lireIllisibles(reponse)
+                    lirePiecesTranche(reponse)
                 }
                 if (lecture != null) { pieces += lecture.first; coupes += lecture.second.map { "plus de 200 pièces le ${jourFr(it)} (non lues au-delà)" } }
             }
             if (echecs.size == tranches.size) throw IllegalStateException("Aucune période n'a pu être lue. Dernière erreur : ${echecs.last()}")
-            return pieces to (coupes + echecs.map { "NON LU : $it" })
+            return pieces to (coupes + mentionsDeLecture(echecs, illisibles))
         }
         val (travail, etat) = travailSawali(d0, false, avecCritere)
         val nonLus = etat.optJSONArray("jours_non_lus")?.let { x -> (0 until x.length()).map { x.getString(it) } } ?: emptyList()
@@ -665,7 +669,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             majDocuments { it.copy(progression = "Téléchargement du résultat… page ${page + 1} / ${etat.optInt("pages")}") }
             pieces += lirePiecesTranche(appelSawali { base -> api.appeler(base, "/api/android/caisse/document/page", JSONObject().put("travail", travail).put("page", page)) }).first
         }
-        return pieces to (nonLus.map { "NON LU : $it" } + (if (heures.isEmpty()) emptyList() else listOf("plus de 200 pièces dans une même heure : ${heures.joinToString(", ")}")))
+        return pieces to (mentionsDeLecture(nonLus, lireIllisibles(etat)) + (if (heures.isEmpty()) emptyList() else listOf("plus de 200 pièces dans une même heure : ${heures.joinToString(", ")}")))
     }
 
     /** Comptes par jour de la période (jours sans facture), selon la méthode choisie ; un jour non lu = arrêt (il fausserait le résultat). */

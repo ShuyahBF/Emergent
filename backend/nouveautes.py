@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "666", "date": "2026-12-29",
+        "titre": "🧾 Loois Mobile 1.25.3 : « Valeur illisible » et lecture page par page",
+        "description": "Une valeur trop grande dans la base du client est annoncée « Valeur illisible » (plus « NON LU ») et n'arrête plus la lecture page par page.",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "665", "date": "2026-12-29",
         "titre": "🧾 Loois Mobile : un nombre illisible ne fait plus perdre un jour",
         "description": "Documents de caisse : une pièce dont un montant est trop grand dans la base du client n'empêche plus de lire son jour ; seule cette valeur est signalée.",

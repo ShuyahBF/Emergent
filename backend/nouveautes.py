@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "669", "date": "2026-12-29",
+        "titre": "↕️ Tickets d'intervention : les plus récents en haut",
+        "description": "La liste s'ouvre triée par date d'ouverture décroissante (quelle que soit la façon dont la date a été enregistrée) ; « Trier par » change l'ordre : date, n°, client, contact, statut.",
+        "rubrique": "🎫 Tickets d'intervention — motif",
+    },
+    {
         "lot": "668", "date": "2026-12-29",
         "titre": "↕️ Historique des interventions : colonnes triables",
         "description": "Un clic sur un en-tête trie le tableau (interventions et factures émises) ; la page s'ouvre triée par date/heure décroissante, la plus récente en haut.",

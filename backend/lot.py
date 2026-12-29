@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "668"
-LOT_LIBELLE = "Historique des interventions : colonnes triables, ouverture par date décroissante ; matricule du patient dans les reçus lus pour Loois Mobile"
+LOT = "669"
+LOT_LIBELLE = "Tickets d'intervention : liste triée par date d'ouverture décroissante, liste « Trier par »"

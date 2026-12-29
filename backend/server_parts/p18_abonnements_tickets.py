@@ -967,6 +967,10 @@ async def me_list_tickets(
                 share_clause["status"] = status
         q = {"$or": [q, share_clause]}
     items = await db.support_tickets.find(q, {"_id": 0}).sort("opened_at", -1).to_list(min(max(limit, 1), 1000))
+    # Lot 669 : la base trie la date d'ouverture comme un TEXTE ; selon l'endroit qui a créé le ticket, la date est écrite avec « Z », « +00:00 » ou sans fuseau.
+    # On retrie donc ici par date RÉELLE, du plus récent au plus ancien (ticket sans date lisible en dernier).
+    import tickets_tri
+    items = tickets_tri.plus_recents_d_abord(items)
     # Iter37c — Hide cost fields from non-elevated viewers
     if not _is_elevated_creator(user):
         for _t in items:

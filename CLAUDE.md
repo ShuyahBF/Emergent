@@ -630,3 +630,7 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   en-têtes `ThTri` sur les deux tableaux (interventions, factures émises), valeurs de tri pures dans `lib/triInterventions.js` (test `triInterventions.test.js`) ; ouverture = `TRI_INITIAL_INTERVENTIONS` (date desc ; l'heure de début ou de création départage un même jour).
   `ThTri` accepte `apres` (élément placé après le bouton, ex. le filtre « Client lié ») et `classeBouton`. « Note vocale » et « Actions » ne sont pas triables.
   Même lot : `android_loois.COLONNES_RECU` finit par `Matricule` et `lire_recus` rend `matricule` (même contrat que la passerelle locale de Loois Windows, PR Loois 402).
+
+- Lot 669 (29/12/2026, propriétaire, capture de « Tickets d'intervention » : « trier par date décroissante, je peine à me retrouver ») : `GET /me/tickets` retrie par date RÉELLE d'ouverture (`backend/tickets_tri.py`, test `tests/test_tickets_tri_lot669.py` : la base triait `opened_at` comme un texte, formes « Z » / « +00:00 » / sans fuseau mélangées) ;
+  page `pages/portal/Tickets.jsx` : liste « Trier par » (`lib/triTickets.js`, test `triTickets.test.js`), défaut = date d'ouverture la plus récente en haut ; le choix n'est pas mémorisé d'une visite à l'autre.
+

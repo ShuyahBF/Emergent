@@ -612,3 +612,7 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   tests `backend/tests/test_pastille_liluvine_lot663.py`. Toute bulle de notification de Liluvine (site, applications Android) utilise CETTE adresse, jamais une copie de l'image dans l'application. Android : la petite icône de la barre d'état reste une silhouette d'une couleur (imposé par Android) ; la pastille sert de grande image.
   Reste : brancher les bulles (site : en bas, non envahissantes ; téléphone et tablette : notifications Android en haut, hors application).
 
+- Lot 664 (29/12/2026) : BULLES DE LILUVINE SUR LE SITE. Composant UNIQUE `frontend/src/components/PastilleLiluvine.jsx` (image du lot 663, robot de secours si elle ne se charge pas, pictogramme d'état facultatif dans le coin) utilisé par `LiluvineLiveToast.jsx`
+  (« Liluvine vient de répondre à WhatsApp ») et `AlertesAppelsLiluvine.jsx` (« Liluvine appelle »). Règle du propriétaire : dans un navigateur, les bulles de Liluvine s'affichent EN BAS (`position: "bottom-right"`), jamais en haut ; toute nouvelle bulle de Liluvine reprend ce composant et cette position.
+  Android : Pollen-i 1.50.0 pose la même pastille en grande image de ses alertes (`PastilleLiluvine.kt`, dépôt `ShuyahBF/Claude`).
+

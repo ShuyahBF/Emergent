@@ -9,9 +9,10 @@
 // =====================================================================
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Bot, Volume2, VolumeX, MessageCircle } from "lucide-react";
+import { Volume2, VolumeX, MessageCircle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { apiClient } from "@/lib/api";
+import PastilleLiluvine from "@/components/PastilleLiluvine";
 
 const STORAGE_KEY = "sawali.liluvine.live_toast_muted";
 const POLL_INTERVAL_MS = 20_000;
@@ -54,9 +55,8 @@ export default function LiluvineLiveToast() {
           className="rounded-xl shadow-xl ring-1 ring-fuchsia-200 bg-white p-3 max-w-sm flex items-start gap-3 animate-in slide-in-from-right-4 fade-in"
           data-testid={`liluvine-live-toast-${item.id}`}
         >
-          <div className="rounded-full bg-fuchsia-100 ring-1 ring-fuchsia-200 p-2 flex-shrink-0">
-            <Bot className="h-4 w-4 text-fuchsia-700" />
-          </div>
+          {/* Lot 664 : pastille de Liluvine (logo de SAWALI + avatar) */}
+          <PastilleLiluvine cote={40} />
           <div className="flex-1 min-w-0">
             <p className="text-[10px] uppercase tracking-wider text-fuchsia-700 font-semibold">
               Liluvine vient de répondre à WhatsApp
@@ -77,7 +77,7 @@ export default function LiluvineLiveToast() {
               </button>
             )}
           </div>
-          <button onClick={() => toast.dismiss(t)} className="text-slate-400 hover:text-slate-700 text-sm">×</button>
+          <button type="button" onClick={() => toast.dismiss(t)} aria-label="Fermer" title="Fermer cette bulle" className="text-slate-400 hover:text-slate-700 text-sm">×</button>
         </div>
       ),
       { duration: 9000, position: "bottom-right" },

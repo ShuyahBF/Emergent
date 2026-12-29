@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "664", "date": "2026-12-29",
+        "titre": "💬 Bulles de Liluvine avec sa pastille, en bas de l'écran",
+        "description": "Les bulles « Liluvine vient de répondre » et « Liluvine appelle » portent la pastille (logo SAWALI + avatar) et s'affichent en bas à droite.",
+        "rubrique": "Liluvine PRO — Personnalisation visuelle (Branding)",
+    },
+    {
         "lot": "663", "date": "2026-12-29",
         "titre": "🔔 Pastille de Liluvine pour les notifications",
         "description": "Le logo de SAWALI et l'avatar de Liluvine sont fusionnés en une image servie à toutes les applications ; sans avatar valable, le logo seul.",

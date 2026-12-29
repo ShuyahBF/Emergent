@@ -6,6 +6,7 @@
 // Le toast reste jusqu'à ce que l'utilisateur le ferme (×) ; une alerte fermée n'est plus jamais réaffichée
 // (mémorisé dans le navigateur), même après un rechargement de la page.
 import { useCallback, useEffect, useRef } from "react";
+import PastilleLiluvine from "@/components/PastilleLiluvine";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { apiClient } from "@/lib/api";
@@ -56,7 +57,8 @@ export default function AlertesAppelsLiluvine() {
     toast.custom(() => (
       <div className={`flex w-[22rem] max-w-full items-start gap-3 rounded-xl bg-white p-3 shadow-xl ring-2 ${st.anneau}`}
         data-testid={`alerte-appel-liluvine-${a.id}`}>
-        <div className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-lg ${st.fond}`}>{st.icone}</div>
+        {/* Lot 664 : pastille de Liluvine, avec le pictogramme de l'état de l'appel dans le coin */}
+        <PastilleLiluvine cote={40} badge={st.icone} classeBadge={st.fond} />
         <div className="min-w-0 flex-1">
           <p className={`text-[10px] font-semibold uppercase tracking-wider ${st.titre}`}>
             {a.etat === "appel" ? "Liluvine appelle" : "Appel de Liluvine"} · {heure}
@@ -75,7 +77,7 @@ export default function AlertesAppelsLiluvine() {
         <button type="button" onClick={fermer} aria-label="Fermer" title="Fermer cette alerte"
           className="text-lg leading-none text-slate-400 hover:text-slate-700">×</button>
       </div>
-    ), { id: a.id, duration: Infinity, position: "top-right" });   // persistant : reste jusqu'à fermeture
+    ), { id: a.id, duration: Infinity, position: "bottom-right" });   // lot 664 : en bas (non envahissant) ; persistant : reste jusqu'à fermeture
   }, [navigate]);
 
   // Lecture périodique des alertes nouvelles ou modifiées

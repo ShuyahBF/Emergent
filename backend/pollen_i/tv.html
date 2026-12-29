@@ -6,6 +6,8 @@
 <meta name="robots" content="noindex">
 <title>Pollen-i sur la télé</title>
 <style>
+  /* Miroir du téléphone : mêmes couleurs (crème, bleu marine, miel), mêmes tableaux et cartes, en paysage. 1 point du téléphone = 0,16vw. */
+  *{box-sizing:border-box}
   body{margin:0;font-family:system-ui,sans-serif;background:#FFF9EC;color:#0A1E3D}
   #attente{text-align:center;padding:5vh 4vw;background:#0A1E3D;color:#fff;min-height:90vh}
   #attente h1{font-size:4.5vw;margin:0 0 3vh}
@@ -13,28 +15,63 @@
   #code{font-size:13vw;font-weight:bold;letter-spacing:1vw;color:#E5A100;margin:2vh 0}
   #app{display:none}
   #barre{position:fixed;left:0;right:0;top:0;background:#0A1E3D;color:#fff;padding:1vh 1.5vw;display:flex;align-items:center;flex-wrap:wrap;z-index:2}
-  #titre{font-size:2.6vw;font-weight:bold;margin:0 1.5vw;flex:1}
-  .b{font:inherit;cursor:pointer;border:.35vw solid transparent;border-radius:1.2vw;box-sizing:border-box}
+  #titre{font-size:2.6vw;font-weight:bold;margin:0 1.5vw;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .b{font:inherit;color:inherit;cursor:pointer;border:.35vw solid transparent;border-radius:1.2vw;box-sizing:border-box;background:none;text-align:inherit}
   .b:focus,.b:hover{border-color:#F6A35B;outline:none}
   #barre .b{background:#fff;color:#0A1E3D;font-size:2.2vw;font-weight:bold;padding:.8vh 1.4vw;margin-left:.6vw}
-  #page{padding:2vh 2vw 6vh}
+  #barre .b.suivi{background:#F6A35B;color:#0A1E3D}
+  #page{padding:2vh 2vw 14vh;font-size:2.24vw;line-height:1.35}
+  .t{font-size:3.5vw;font-weight:bold;margin:0 0 1.5vh}
+  .p{font-size:1.92vw}.gris{color:#757575}.vert{color:#2E7D4F;font-weight:bold}.rouge{color:#B00020}
+  .rang{display:flex;align-items:center}
+  .entete{display:flex;background:#FFEBB8;font-weight:bold;font-size:2.08vw}
+  .entete .b{padding:1.2vh 1.2vw;border-radius:0}
+  .entete.marine{background:#0A1E3D;color:#fff;font-size:1.92vw}
+  .rangee{display:flex;align-items:center;width:100%;padding:2.1vh 1.2vw;border-bottom:1px solid #CAC4D0;border-radius:0}
+  .droite{text-align:right}
+  .pastille{display:inline-block;width:1.9vw;height:1.9vw;border-radius:.5vw;margin-right:1.2vw;flex:none}
+  .bloc{display:block;width:100%;padding:0;border-radius:0}
+  .carte{display:block;width:100%;background:#F3EDF7;border-radius:1.9vw;padding:1.6vh 1.3vw;margin-bottom:1.3vh}
+  .puce{display:inline-block;border:1px solid #79747E;border-radius:1.2vw;padding:.7vh 2vw;margin-right:1.2vw;font-weight:500}
+  .puce.oui{background:#FFEBB8;border-color:#FFEBB8}
+  .champ{flex:1;border:1px solid #79747E;border-radius:.7vw;padding:1.4vh 1.5vw;margin:0 .8vw}
+  .champ small{display:block;font-size:1.6vw;color:#49454F}
+  .fleche{font-size:2.6vw;padding:.6vh 1.2vw;background:#fff}
+  .seance{display:flex;align-items:center;border-radius:1.9vw;padding:1.9vh 1.9vw;margin-bottom:1.3vh;width:100%}
+  .onglets{display:flex;margin-bottom:1.5vh}
+  .onglet{flex:1;text-align:center;padding:1vh 0;border-radius:1.6vw;margin-right:1.2vw}
+  .onglet span{display:inline-block;border-bottom:.5vw solid transparent;padding-bottom:.3vh}
+  .onglet.oui{background:#0A1E3D;color:#fff;font-weight:bold}
+  .onglet.oui span{border-bottom-color:#E9A100}
+  .onglet.court{flex:none;padding:1.2vh 2.9vw}
+  .bandeau{background:#0A1E3D;color:#fff;font-size:2.9vw;font-weight:bold;border-radius:1.9vw;padding:1.9vh 1.9vw;margin-bottom:1.6vh}
+  .bandeau i{color:#E9A100;font-style:normal}
+  .total{display:flex;background:#E2E8F0;font-weight:bold;font-size:1.92vw;padding:1.2vh 1.2vw}
+  .vignette{width:17.6vw;height:23.5vw;object-fit:cover;margin-right:1.6vw;flex:none;background:#fff}
+  .extrait{font-size:1.92vw;max-height:20.8vw;overflow:hidden;white-space:pre-wrap}
   .grille{display:flex;flex-wrap:wrap}
   .tuile{width:31.3%;margin:0 1% 2.5vh;padding:3vh 1vw;background:#fff;color:#0A1E3D;font-size:2.8vw;font-weight:bold;box-shadow:0 2px 8px rgba(10,30,61,.18);text-align:center}
   .tuile b{display:block;font-size:6vw;font-weight:normal}
   .tuile small{display:block;font-size:1.9vw;font-weight:normal;color:#4a5875;margin-top:1vh}
-  .ligne{display:block;width:100%;text-align:left;background:#fff;color:#0A1E3D;font-size:2.8vw;padding:2.2vh 2vw;margin-bottom:1.6vh;box-shadow:0 2px 6px rgba(10,30,61,.14)}
-  .ligne small{display:block;font-size:1.9vw;color:#4a5875;margin-top:.6vh}
-  table{width:100%;border-collapse:collapse;table-layout:fixed;background:#fff;font-size:1.6vw}
-  th,td{border:1px solid #c9cfdc;padding:1.4vh .2vw;text-align:center;overflow:hidden;word-wrap:break-word;overflow-wrap:break-word}
-  th{background:#FFE9A8}
-  th.auj,td.heure.auj{background:#F6A35B}
-  #texte{white-space:pre-wrap;line-height:1.6;background:#fff;border-radius:1vw;padding:3vh 3vw}
+  table{width:100%;border-collapse:collapse;table-layout:fixed;background:#fff;font-size:1.92vw}
+  th,td{border:1px solid #D3D3D3;padding:1.4vh .2vw;text-align:center;overflow:hidden;word-wrap:break-word;overflow-wrap:break-word}
+  th{background:#FFEBB8}td.h{font-weight:bold}
+  th.auj{background:#F6A35B}
+  #texte{white-space:pre-wrap;line-height:1.45;padding:1vh 2.6vw}
   #photo{display:block;margin:0 auto 2vh;max-width:96%}
-  .carte{background:#fff;border-radius:1.2vw;padding:2.5vh 2.5vw;margin-bottom:2vh;font-size:2.8vw;line-height:1.5;white-space:pre-wrap}
-  .rep{border-left:1vw solid #1565C0}.cor{border-left:1vw solid #2E7D4F}
-  /* « Suivre mon téléphone » : bascule dans le bandeau du haut */
-  #barre .b.suivi{background:#F6A35B;color:#0A1E3D}
-  #etat{position:fixed;right:1vw;bottom:1vh;font-size:1.3vw;background:#0A1E3D;color:#fff;padding:.5vh 1vw;border-radius:8px}
+  .note{border-radius:.7vw;padding:1.2vh 1.3vw;margin:1.6vh 2.6vw 0}
+  .saisie{border:1px solid #79747E;border-radius:.7vw;padding:2vh 1.5vw;min-height:14vh;color:#49454F}
+  .grand{font-size:5.4vw;font-weight:bold;text-align:center}
+  /* Bas de l'écran : les onglets du téléphone, ou les pages de la lecture */
+  #bas{position:fixed;left:0;right:0;bottom:0;background:#fff;display:flex;align-items:center;z-index:2;box-shadow:0 -2px 8px rgba(10,30,61,.15)}
+  #bas .b{flex:1;text-align:center;font-size:2vw;padding:1vh 0;border-radius:1.6vw;margin:.6vh .4vw}
+  #bas .b span{display:inline-block;border-bottom:.45vw solid transparent}
+  #bas .b.oui{background:#0A1E3D;color:#fff;font-weight:bold}
+  #bas .b.oui span{border-bottom-color:#E9A100}
+  #bas .b.cadre{border:1px solid #79747E;flex:none;padding:1vh 2.5vw}
+  #bas .b[disabled]{opacity:.4}
+  #bas div{flex:1;text-align:center;font-weight:bold;font-size:2.24vw}
+  #etat{position:fixed;right:1vw;bottom:9.5vh;font-size:1.3vw;background:#0A1E3D;color:#fff;padding:.5vh 1vw;border-radius:8px;z-index:3}
 </style>
 </head>
 <body>
@@ -46,23 +83,48 @@
 <div id="app">
   <div id="barre"></div>
   <div id="page"></div>
+  <div id="bas"></div>
 </div>
 <div id="etat"></div>
 <script>
-// Écrit à l'ancienne (var, XMLHttpRequest) : les navigateurs de télé sont souvent anciens.
-var tele = null, version = -1, dossier = null, pile = [], zoom = 3, photoVisible = true;
+// Écrit à l'ancienne (var, XMLHttpRequest) : les navigateurs de télé sont souvent anciens (webOS 3 = Chrome 38).
+// La télé est le MIROIR du téléphone : mêmes écrans, mêmes couleurs, mêmes tableaux ; seul le format (paysage) change.
+var tele = null, version = -1, dossier = null;
 var JOURS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
-var TEINTES = ['#FFE9A8', '#CDEBD5', '#D6E6FB', '#F9D9DF', '#E7DAF6', '#CFEFF2', '#FFDFC2'];
+var TEINTES = ['#FFE3A3', '#CDE9D6', '#D3E4FF', '#F9D2D8', '#E6D8F5', '#D2EFEF'];      // couleurMatiere du téléphone
 var SURLIGNAGES = ['#FFF176', '#A5D6A7', '#F8BBD0'];
+var ONGLETS = [['planning', '📅', 'Planning'], ['matieres', '📖', 'Matières'], ['cours', '📷', 'Cours'], ['eval', '🎓', 'Eval'], ['plus', '▦', 'Plus']];
+// L'application installée sur la télé ajoute ?app=webos ou ?app=android (et sa version) à l'adresse
+var APPLI = (/[?&]app=(\w+)/.exec(window.location.search) || [])[1] || '';
+var VERSION_APPLI = (/[?&]v=([\w.]+)/.exec(window.location.search) || [])[1] || '';
+
+// ---------- Où l'on se trouve : l'onglet, l'état de chaque écran, et la page ouverte par-dessus (lecture, question)
+var onglet = 'planning', dessus = null, zoomTele = 0;
+var vue = {
+  planning: { semaine: false, jour: 1 },
+  matieres: { tri: 0, sens: 0 },
+  cours: { matiere: 0, chapitre: '' },
+  eval: { serie: 0, tri: 0, sens: -1 },
+  plus: { ecran: 'accueil', terminees: false, tri: -1, sens: 1 }
+};
 
 function el(i) { return document.getElementById(i); }
 function cree(balise, classe, texte) { var e = document.createElement(balise); if (classe) e.className = classe; if (texte !== undefined) e.textContent = texte; return e; }
+function ajoute(parent, balise, classe, texte) { return parent.appendChild(cree(balise, classe, texte)); }
 function bouton(classe, texte, action) { var b = cree('button', 'b ' + classe, texte); b.onclick = action; return b; }
+function part(e, poids, aDroite) { e.style.flex = poids; e.style.minWidth = '0'; if (aDroite) e.className += ' droite'; return e; }
 function deux(n) { return (n < 10 ? '0' : '') + n; }
 function heure(m) { return Math.floor(m / 60) + 'h' + (m % 60 ? deux(m % 60) : ''); }
 function aujourdhui() { return (new Date().getDay() + 6) % 7 + 1; }
+function existe(v) { return v !== null && v !== undefined; }
 function matiere(id) { var m = (dossier.matieres || []).filter(function (x) { return x.id === id; })[0]; return m ? m.nom : 'Sans matière'; }
-function teinte(id) { var i = 0; (dossier.matieres || []).forEach(function (m, k) { if (m.id === id) i = k; }); return TEINTES[i % TEINTES.length]; }
+function teinte(id) { return TEINTES[((id % 6) + 6) % 6]; }
+function simple(t) { t = String(t || '').toLowerCase(); try { t = t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) {} return t; }
+function noteFr(v) { return v % 1 === 0 ? String(v) : (Math.round(v * 10) / 10).toFixed(1).replace('.', ','); }
+function couleurNote(v) { return v >= 7 ? '#15803D' : v >= 5 ? '#B45309' : '#B91C1C'; }
+function milliers(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f'); }
+function indice(liste, id) { for (var i = 0; i < (liste || []).length; i++) if (liste[i].id === id) return i; return -1; }
+function trier(liste, cle, sens) { var t = liste.slice().sort(function (a, b) { var x = cle(a), y = cle(b); return x < y ? -1 : x > y ? 1 : 0; }); return sens < 0 ? t.reverse() : t; }
 
 // ---------- Liaison avec le serveur
 function memoire(valeur) {
@@ -92,7 +154,25 @@ function demarrer() {
     interroger();
   });
 }
-// ---------- « Suivre mon téléphone » : la télé ouvre la même page, avec son propre affichage
+// Les photos : gardées en mémoire, demandées deux à la fois au plus
+var images = {}, file = [], enRoute = 0;
+function image(img, cle, absente) {
+  if (images[cle]) { img.src = images[cle]; return; }
+  file.push([img, cle, absente]); suivante();
+}
+function suivante() {
+  if (enRoute >= 2 || !file.length) return;
+  var t = file.shift();
+  if (images[t[1]]) { t[0].src = images[t[1]]; return suivante(); }
+  enRoute++;
+  appel('GET', 'api/tv/' + tele.id + '/image/' + t[1], function (s, r) {
+    enRoute--;
+    if (s === 200) { images[t[1]] = 'data:image/jpeg;base64,' + r.image; t[0].src = images[t[1]]; } else if (t[2]) t[0].alt = t[2];
+    suivante();
+  });
+}
+
+// ---------- « Suivre mon téléphone » : la télé reproduit l'écran du téléphone (page, tri, défilement)
 var suit = false, ouActuel = null, ouVersion = 0;
 function choisirSuivi(oui) {
   el('etat').textContent = oui ? 'Synchronisation en cours…' : 'Arrêt de la synchronisation…';
@@ -105,37 +185,50 @@ function choisirSuivi(oui) {
 function basculer(oui) {
   if (oui === suit) return;
   suit = oui; ouActuel = null; ouVersion = 0;
-  if (dossier && pile.length) dessiner();
+  if (dossier) dessiner();
 }
-function siens(nom) { return (dossier.cours || []).filter(function (c) { return matiere(c.matiere) === nom; }); }
+function pagesDe(m, chapitre) {
+  var connues = (dossier.matieres || []).map(function (x) { return x.id; });
+  return (dossier.cours || []).filter(function (c) {
+    var dedans = m === -1 ? connues.indexOf(c.matiere) < 0 : c.matiere === m;
+    return dedans && (!chapitre || simple(c.chapitre).indexOf(simple(chapitre)) >= 0);
+  });
+}
 function aller(ou) {
   if (!ou || !dossier) return;
-  var chemin = [accueil], bas = 0, trouve = function (liste, id) { for (var i = 0; i < (liste || []).length; i++) if (liste[i].id === id) return i; return -1; };
-  if (ou.ecran === 'cours') chemin.push(mesCours);
-  else if (ou.ecran === 'pages') {
-    var nomM = matiere(ou.matiere);
-    chemin.push(mesCours);
-    if (siens(nomM).length) chemin.push(pagesDe(nomM, siens(nomM)));
-  } else if (ou.ecran === 'lecture') {
-    var k = trouve(dossier.cours, ou.page);
-    if (k < 0) return;                                     // la page arrive : on reviendra avec le prochain envoi
-    var nom = matiere(dossier.cours[k].matiere), liste = siens(nom);
-    photoVisible = !!ou.photo;
-    chemin.push(mesCours, pagesDe(nom, liste), lecture(nom, liste, trouve(liste, ou.page)));
-    bas = ou.defile || 0;
-  } else if (ou.ecran === 'semaine') chemin.push(semaine);
-  else if (ou.ecran === 'jour') chemin.push(semaine, jour(ou.jour));
-  else if (ou.ecran === 'evaluations') chemin.push(evaluations);
-  else if (ou.ecran === 'question') {
-    var serie = (dossier.evaluations || [])[trouve(dossier.evaluations, ou.serie)];
-    var i = serie ? trouve(serie.questions, ou.question) : -1;
-    if (i < 0) return;
-    chemin.push(evaluations, question(serie, i, !!ou.corrigee && serie.questions[i].note !== null));
-  } else if (ou.ecran === 'echeances') chemin.push(echeances);
-  else if (ou.ecran === 'medicaments') chemin.push(medicaments);
-  pile = chemin;
+  var e = ou.ecran, k;
+  if (e === 'lecture') {
+    k = indice(dossier.cours, ou.page);
+    if (k < 0) return;                                       // la page arrive : on reviendra avec le prochain envoi
+    var c = dossier.cours[k], liste = pagesDe(ou.matiere || c.matiere, ou.chapitre || '');
+    if (indice(liste, c.id) < 0) liste = pagesDe(c.matiere, '');
+    onglet = 'cours'; vue.cours.matiere = ou.matiere || c.matiere; vue.cours.chapitre = ou.chapitre || '';
+    dessus = { type: 'lecture', pages: liste, rang: indice(liste, c.id), photo: !!ou.photo, taille: ou.taille || 18 };
+  } else if (e === 'question') {
+    var serie = (dossier.evaluations || [])[indice(dossier.evaluations, ou.serie)];
+    k = serie ? indice(serie.questions, ou.question) : -1;
+    if (k < 0) return;
+    onglet = 'eval'; vue.eval.serie = serie.id;
+    dessus = { type: 'question', serie: serie, rang: k, corrigee: !!ou.corrigee && existe(serie.questions[k].note) };
+  } else {
+    dessus = null;
+    if (e === 'semaine' || e === 'jour') { onglet = 'planning'; vue.planning.semaine = e === 'semaine'; if (e === 'jour') vue.planning.jour = ou.jour || 1; }
+    else if (e === 'matieres' || e === 'cours') { onglet = 'matieres'; vue.matieres.tri = ou.tri > 0 ? ou.tri : 0; vue.matieres.sens = ou.sens || 0; }
+    else if (e === 'pages') { onglet = 'cours'; vue.cours.matiere = ou.matiere || 0; vue.cours.chapitre = ou.chapitre || ''; }
+    else if (e === 'evaluations' || e === 'evaluation') {
+      onglet = 'eval'; vue.eval.serie = e === 'evaluation' ? ou.serie : 0;
+      if (ou.sens) { vue.eval.tri = ou.tri > 0 ? ou.tri : 0; vue.eval.sens = ou.sens; }
+    } else if (e === 'echeances') { onglet = 'plus'; vue.plus.ecran = 'echeances'; vue.plus.terminees = !!ou.terminees; vue.plus.tri = ou.sens ? ou.tri : -1; vue.plus.sens = ou.sens || 1; }
+    else if (e === 'medicaments') { onglet = 'plus'; vue.plus.ecran = 'medicaments'; }
+    else { onglet = 'plus'; vue.plus.ecran = 'accueil'; }
+  }
   dessiner();
-  window.scrollTo(0, Math.max(0, document.documentElement.scrollHeight - window.innerHeight) * bas / 1000);
+  defiler(ou.defile || 0);
+}
+// Même hauteur de défilement que sur le téléphone : 0 = tout en haut, 1000 = tout en bas
+function defiler(milliemes) {
+  var faire = function () { window.scrollTo(0, Math.max(0, document.documentElement.scrollHeight - window.innerHeight) * milliemes / 1000); };
+  faire(); setTimeout(faire, 400);                           // une seconde fois quand les images ont pris leur place
 }
 function attendre(message, code) {
   el('app').style.display = 'none'; el('attente').style.display = 'block';
@@ -146,7 +239,7 @@ function interroger() {
     if (s === 404) { memoire(null); return window.location.reload(); }
     if (s !== 200) el('etat').textContent = '⚠ Pas de réseau, nouvel essai…';
     else {
-      el('etat').textContent = '📺 ' + joli(r.code);
+      el('etat').textContent = '📺 ' + joli(r.code) + (VERSION_APPLI ? ' · application ' + VERSION_APPLI : '');
       basculer(!!(r.suivre && r.appaire));
       if (suit && r.ou) {
         ouActuel = r.ou;
@@ -162,197 +255,348 @@ function interroger() {
 function charger(v) {
   appel('GET', 'api/tv/' + tele.id + '/dossier', function (s, r) {
     if (s !== 200) return;
+    var premier = !dossier;
     version = v; dossier = r.dossier;
     if (!dossier) return;
     el('attente').style.display = 'none'; el('app').style.display = 'block';
-    if (!pile.length) pile = [accueil];
+    if (premier) vue.planning.jour = aujourdhui();
+    // La page lue ou la question ouverte reprend son contenu à jour
+    if (dessus && dessus.type === 'lecture') {
+      var id = (dessus.pages[dessus.rang] || {}).id, liste = pagesDe(vue.cours.matiere, vue.cours.chapitre);
+      if (indice(liste, id) < 0) dessus = null; else { dessus.pages = liste; dessus.rang = indice(liste, id); }
+    } else if (dessus) {
+      var serie = dossier.evaluations[indice(dossier.evaluations, dessus.serie.id)];
+      if (!serie || !serie.questions[dessus.rang]) dessus = null; else dessus.serie = serie;
+    }
+    var haut = window.pageYOffset;
     dessiner();
-    if (suit && ouActuel) aller(ouActuel);                 // les révisions ont changé : la page du téléphone est refaite
+    if (suit && ouActuel) aller(ouActuel);                   // les révisions ont changé : l'écran du téléphone est refait
+    else window.scrollTo(0, haut);
   });
 }
 
-// ---------- Navigation
-var actions = [];          // boutons propres à la page, dans la barre du haut
-function ouvrir(ecran) { pile.push(ecran); dessiner(); window.scrollTo(0, 0); el('page').querySelector('.b') && el('page').querySelector('.b').focus(); }
-function retour() { if (pile.length > 1) { pile.pop(); dessiner(); window.scrollTo(0, 0); } }
-function remplacer(ecran) { pile[pile.length - 1] = ecran; dessiner(); window.scrollTo(0, 0); }
+// ---------- Navigation : les onglets du téléphone en bas, « Retour » pour fermer ce qui est ouvert par-dessus
+var actions = [];            // boutons propres à la page, dans la barre du haut
+function peutRevenir() { return !!dessus || (onglet === 'eval' && vue.eval.serie) || (onglet === 'plus' && vue.plus.ecran !== 'accueil'); }
+function retour() {
+  if (dessus) dessus = null;
+  else if (onglet === 'eval' && vue.eval.serie) vue.eval.serie = 0;
+  else if (onglet === 'plus' && vue.plus.ecran !== 'accueil') vue.plus.ecran = 'accueil';
+  else return false;
+  dessiner(); window.scrollTo(0, 0);
+  return true;
+}
+window.retourTele = retour;                                  // appelé par la touche « Retour » de l'application Android TV
+function montrer(changer) { changer(); dessiner(); window.scrollTo(0, 0); }
 function dessiner() {
-  var page = el('page'), barre = el('barre'), dedans = document.activeElement && document.activeElement.textContent;
-  page.textContent = ''; barre.textContent = ''; actions = [];
-  var titre = pile[pile.length - 1](page);
-  if (pile.length > 1) barre.appendChild(bouton('', '⬅ Retour', retour));
-  barre.appendChild(cree('div', '', titre)).id = 'titre';
+  var page = el('page'), barre = el('barre'), bas = el('bas'), dedans = document.activeElement && document.activeElement.textContent;
+  page.textContent = ''; barre.textContent = ''; bas.textContent = ''; actions = [];
+  document.body.style.background = dessus && dessus.type === 'lecture' ? '#fff' : '#FFF9EC';
+  var titre = dessus ? (dessus.type === 'lecture' ? lecture(page, bas) : question(page)) : ECRANS[onglet](page) || 'Pollen-i';
+  if (peutRevenir()) barre.appendChild(bouton('', dessus && dessus.type === 'lecture' ? '✕ Fermer' : '⬅ Retour', retour));
+  ajoute(barre, 'div', '', titre).id = 'titre';
   actions.forEach(function (a) { barre.appendChild(bouton('', a[0], a[1])); });
   barre.appendChild(bouton(suit ? 'suivi' : '', (suit ? '☑' : '☐') + ' Suivre mon téléphone', function () { choisirSuivi(!suit); }));
+  if (!dessus) ONGLETS.forEach(function (o) {
+    var b = bas.appendChild(bouton(o[0] === onglet ? 'oui' : '', '', function () { montrer(function () { onglet = o[0]; }); }));
+    ajoute(b, 'span', '', o[1] + ' ' + o[2]);
+  });
+  bas.style.display = bas.firstChild ? 'flex' : 'none';
   page.style.paddingTop = (barre.offsetHeight + 16) + 'px';
+  el('etat').style.bottom = (bas.firstChild ? bas.offsetHeight + 8 : 8) + 'px';
   var tous = document.querySelectorAll('#app .b');
   for (var i = 0; i < tous.length; i++) if (tous[i].textContent === dedans) { tous[i].focus(); break; }
 }
-function rien(page, texte) { page.appendChild(cree('div', 'carte', texte)); }
-function tuile(grille, dessin, nom, detail, action) {
-  var b = bouton('tuile', '', action);
-  b.appendChild(cree('b', '', dessin)); b.appendChild(document.createTextNode(nom));
-  if (detail) b.appendChild(cree('small', '', detail));
-  grille.appendChild(b);
-  return b;
+function titrePage(page, texte) { ajoute(page, 'div', 't', texte); }
+function dire(page, texte) { ajoute(page, 'div', '', texte); }
+// Liste déroulante du téléphone : sur la télé, deux flèches autour du champ
+function liste(page, nom, valeur, precedent, suivant) {
+  var r = ajoute(page, 'div', 'rang');
+  r.style.margin = '1.3vh 0';
+  r.appendChild(bouton('fleche', '◀', precedent));
+  var c = ajoute(r, 'div', 'champ'); ajoute(c, 'small', '', nom); c.appendChild(document.createTextNode(valeur + '  ▾'));
+  r.appendChild(bouton('fleche', '▶', suivant));
 }
-function ligne(page, texte, detail, action) {
-  var b = bouton('ligne', texte, action);
-  if (detail) b.appendChild(cree('small', '', detail));
-  page.appendChild(b);
+// En-tête de tableau triable : ⇅ puis ▲ puis ▼, comme sur le téléphone
+function entete(page, classe, colonnes, etat, clic) {
+  var e = ajoute(page, 'div', 'entete ' + classe);
+  colonnes.forEach(function (c, i) {
+    var actif = etat.sens !== 0 && etat.tri === i;
+    var b = e.appendChild(part(bouton('', c[0] + (!actif ? ' ⇅' : etat.sens > 0 ? ' ▲' : ' ▼'), function () { montrer(function () { clic(i); }); }), c[1], c[2]));
+    if (actif) b.style.color = classe ? '#E9A100' : '#B36B00';
+  });
 }
 
-// ---------- Les écrans
-function accueil(page) {
-  var g = page.appendChild(cree('div', 'grille'));
-  tuile(g, '📖', 'Mes Cours', (dossier.cours || []).length + ' page(s)', function () { ouvrir(mesCours); });
-  tuile(g, '📅', 'Mon Planning', 'La semaine', function () { ouvrir(semaine); });
-  tuile(g, '📝', 'Mes Évaluations', (dossier.evaluations || []).length + ' série(s)', function () { ouvrir(evaluations); });
-  tuile(g, '⏰', 'Mes Échéances', (dossier.echeances || []).length + '', function () { ouvrir(echeances); });
-  if ((dossier.medicaments || []).length) tuile(g, '💊', 'Mes Médicaments', '', function () { ouvrir(medicaments); });
-  return '🐝 Que veux-tu réviser ?';
-}
-function mesCours(page) {
-  var g = page.appendChild(cree('div', 'grille'));
-  var avec = (dossier.matieres || []).concat([{ id: 0, nom: 'Sans matière' }]);
-  avec.forEach(function (m) {
-    var siens = (dossier.cours || []).filter(function (c) { return m.id ? c.matiere === m.id : matiere(c.matiere) === 'Sans matière'; });
-    if (!siens.length) return;
-    tuile(g, '📖', m.nom, siens.length + ' page(s)', function () { ouvrir(pagesDe(m.nom, siens)); }).style.background = teinte(m.id);
-  });
-  if (!g.firstChild) rien(page, 'Aucune page de cours pour le moment. Ajoute-en sur le téléphone.');
-  return 'Mes Cours';
-}
-function pagesDe(nom, liste) {
-  return function (page) {
-    liste.forEach(function (c, i) {
-      ligne(page, (i + 1) + '. ' + (c.chapitre || 'Page de cours'), (c.texte || '').slice(0, 90), function () { photoVisible = !c.texte; ouvrir(lecture(nom, liste, i)); });
+// ---------- Les écrans, dans l'ordre des onglets du téléphone
+var ECRANS = {
+  planning: function (page) {
+    var s = dossier.planning || [], v = vue.planning;
+    titrePage(page, 'Mon Planning');
+    var puces = ajoute(page, 'div', 'rang'); puces.style.marginBottom = '1.3vh';
+    puces.appendChild(bouton('puce' + (v.semaine ? '' : ' oui'), (v.semaine ? '' : '✓ ') + 'Jour', function () { montrer(function () { v.semaine = false; }); }));
+    puces.appendChild(bouton('puce' + (v.semaine ? ' oui' : ''), (v.semaine ? '✓ ' : '') + 'Semaine', function () { montrer(function () { v.semaine = true; }); }));
+    if (!s.length) return dire(page, 'Ajoutez vos matières et vos horaires, puis touchez « Générer ».');
+    if (v.semaine) return semaine(page, s);
+    liste(page, 'Jour', JOURS[v.jour - 1], function () { montrer(function () { v.jour = (v.jour + 5) % 7 + 1; }); }, function () { montrer(function () { v.jour = v.jour % 7 + 1; }); });
+    var duJour = s.filter(function (x) { return x.jour === v.jour; }).sort(function (a, b) { return a.debut - b.debut; });
+    if (!duJour.length) dire(page, 'Aucune séance ce jour-là : reposez-vous.');
+    [['Matin', 0, 720], ['Après-Midi', 720, 1080], ['Soir', 1080, 1441]].forEach(function (p) {
+      var siennes = duJour.filter(function (x) { return x.debut >= p[1] && x.debut < p[2]; });
+      if (siennes.length) ajoute(page, 'div', 'vert', p[0]).style.margin = '1.3vh 0';
+      siennes.forEach(function (x) {
+        var r = ajoute(page, 'div', 'seance'); r.style.background = teinte(x.matiere);
+        var h = ajoute(r, 'div', '', heure(x.debut) + ' – ' + heure(x.fin)); h.style.width = '16vw'; h.style.fontWeight = '500';
+        var c = part(ajoute(r, 'div'), 1);
+        ajoute(c, 'div', '', matiere(x.matiere)).style.fontWeight = 'bold';
+        if (x.fin - x.debut >= 120) ajoute(c, 'div', 'p', '20 dernières minutes : revoir une ancienne leçon');
+        if (x.statut === 'faite') ajoute(r, 'div', 'vert', '✔');
+        if (x.statut === 'manquee') ajoute(r, 'div', 'rouge', '✖');
+      });
     });
-    return nom;
-  };
-}
-function lecture(nom, liste, i) {
-  return function (page) {
-    var c = liste[i];
-    if (i > 0) actions.push(['◀ Page', function () { photoVisible = !liste[i - 1].texte; remplacer(lecture(nom, liste, i - 1)); }]);
-    if (i < liste.length - 1) actions.push(['Page ▶', function () { photoVisible = !liste[i + 1].texte; remplacer(lecture(nom, liste, i + 1)); }]);
-    actions.push(['A −', function () { zoom = Math.max(2, zoom - 0.4); dessiner(); }]);
-    actions.push(['A +', function () { zoom = Math.min(6, zoom + 0.4); dessiner(); }]);
-    if (c.image) actions.push([photoVisible ? '🔤 Texte' : '🖼 Photo', function () { photoVisible = !photoVisible; dessiner(); }]);
-    actions.push(['▲', function () { window.scrollBy(0, -window.innerHeight * 0.6); }]);
-    actions.push(['▼', function () { window.scrollBy(0, window.innerHeight * 0.6); }]);
-    if (c.note) rien(page, '📌 ' + c.note);
-    if (c.image && (photoVisible || !c.texte)) {
-      var img = page.appendChild(cree('img')); img.id = 'photo'; img.alt = 'Photo de la page';
-      img.style.width = Math.min(96, zoom * 22) + '%';
-      appel('GET', 'api/tv/' + tele.id + '/image/' + c.image, function (s, r) {
-        if (s === 200) img.src = 'data:image/jpeg;base64,' + r.image; else img.alt = 'La photo arrive : laisse Pollen-i ouvert sur le téléphone.';
+  },
+  matieres: function (page) {
+    var v = vue.matieres, minutes = {};
+    (dossier.planning || []).forEach(function (x) { minutes[x.matiere] = (minutes[x.matiere] || 0) + x.fin - x.debut; });
+    titrePage(page, 'Mes Matières');
+    entete(page, '', [['Matière', 2], ['Coef.', 1, true], ['Par semaine', 1.3, true]], v, function (i) {
+      if (v.tri !== i) { v.tri = i; v.sens = 1; } else v.sens = v.sens === 1 ? -1 : v.sens === -1 ? 0 : 1;
+    });
+    var toutes = dossier.matieres || [];
+    if (!toutes.length) dire(page, 'Aucune matière pour le moment.');
+    if (v.sens) toutes = trier(toutes, [function (m) { return simple(m.nom); }, function (m) { return m.coef || 1; }, function (m) { return minutes[m.id] || 0; }][v.tri], v.sens);
+    toutes.forEach(function (m) {
+      var r = ajoute(page, 'div', 'rangee'), nom = part(ajoute(r, 'div', 'rang'), 2);
+      ajoute(nom, 'span', 'pastille').style.background = teinte(m.id);
+      ajoute(nom, 'span', '', m.nom);
+      part(ajoute(r, 'div', '', noteFr(existe(m.coef) ? m.coef : 1)), 1, true);
+      part(ajoute(r, 'div', '', minutes[m.id] ? heure(minutes[m.id]) : '—'), 1.3, true);
+    });
+  },
+  cours: function (page) {
+    var v = vue.cours, choix = (dossier.matieres || []).map(function (m) { return m.id; });
+    titrePage(page, 'Mes Cours');
+    if (!choix.length) return dire(page, 'Créez d\'abord vos matières (onglet « Matières »), puis photographiez vos cours.');
+    if (pagesDe(-1, '').length) choix.push(-1);
+    if (choix.indexOf(v.matiere) < 0) v.matiere = choix[0];
+    var pas = function (n) { return function () { montrer(function () { v.matiere = choix[(choix.indexOf(v.matiere) + n + choix.length) % choix.length]; v.chapitre = ''; }); }; };
+    liste(page, 'Matière', matiere(v.matiere), pas(-1), pas(1));
+    var filtre = ajoute(page, 'div', 'champ'); filtre.style.margin = '0 0 1.3vh';
+    ajoute(filtre, 'small', '', 'Chapitre (filtre)'); filtre.appendChild(document.createTextNode('🔖 ' + (v.chapitre || '')));
+    var pages = pagesDe(v.matiere, v.chapitre);
+    ajoute(page, 'div', 'p', pages.length + ' page(s)').style.marginBottom = '1.3vh';
+    pages.forEach(function (c, i) {
+      var b = page.appendChild(bouton('carte', '', function () { montrer(function () { dessus = { type: 'lecture', pages: pages, rang: i, photo: false, taille: 18 }; }); }));
+      var r = ajoute(b, 'div', 'rang'); r.style.alignItems = 'flex-start';
+      if (c.image) { var img = ajoute(r, 'img', 'vignette'); img.alt = ''; image(img, c.image); }
+      var d = part(ajoute(r, 'div'), 1);
+      ajoute(d, 'div', '', c.chapitre || 'Sans chapitre').style.fontWeight = 'bold';
+      ajoute(d, 'div', 'extrait', c.texte || 'Texte pas encore lu : touchez la page puis « Lire Le Texte (IA) ».');
+      ajoute(r, 'div', '', '⤢').style.fontSize = '3vw';
+    });
+  },
+  eval: function (page) {
+    var v = vue.eval, series = dossier.evaluations || [];
+    titrePage(page, 'Évaluation Avec Liluvine');
+    if (!(dossier.matieres || []).length) return dire(page, 'Créez d\'abord vos matières, puis photographiez vos cours et lisez leur texte.');
+    var o = ajoute(page, 'div', 'onglets');
+    ajoute(ajoute(o, 'div', 'onglet oui'), 'span', '', '❓ Évaluations');
+    ajoute(ajoute(o, 'div', 'onglet'), 'span', '', '📈 Progression');
+    var bilan = function (e) {
+      var faites = e.questions.filter(function (q) { return existe(q.note); }), somme = 0;
+      faites.forEach(function (q) { somme += q.note; });
+      return { questions: e.questions.length, repondues: faites.length, note: faites.length ? somme / faites.length : null };
+    };
+    var serie = series[indice(series, v.serie)];
+    if (serie) {                                             // une évaluation ouverte : ses questions en cartes
+      var b = bilan(serie), tete = ajoute(page, 'div'); tete.style.margin = '0 0 1.3vh';
+      ajoute(tete, 'div', '', matiere(serie.matiere) + ' · ' + (serie.quand || serie.date)).style.fontWeight = 'bold';
+      ajoute(tete, 'div', 'p', b.repondues + '/' + b.questions + ' répondue(s)' + (b.note === null ? '' : ' · ' + noteFr(b.note) + '/10'));
+      serie.questions.forEach(function (q, i) {
+        var c = page.appendChild(bouton('carte', '', function () { montrer(function () { dessus = { type: 'question', serie: serie, rang: i, corrigee: false }; }); }));
+        var r = ajoute(c, 'div', 'rang'), d = part(ajoute(r, 'div'), 1), essais = existe(q.essais) ? q.essais : existe(q.note) ? 1 : 0;
+        ajoute(d, 'div', '', q.q).style.cssText = 'max-height:9.1vw;overflow:hidden';
+        ajoute(d, 'div', 'p gris', essais ? essais + ' essai(s)' + (q.theme ? ' · ' + q.theme : '') : 'Pas encore répondu');
+        if (existe(q.note)) { var n = ajoute(r, 'div', '', noteFr(q.note) + '/10'); n.style.cssText = 'font-weight:bold;font-size:2.9vw;color:' + couleurNote(q.note); }
+        ajoute(r, 'div', 'vert', essais ? ' ↻' : ' ▶').style.marginLeft = '1.3vw';
       });
+      return;
     }
-    if (c.texte && !(c.image && photoVisible)) {
-      var t = page.appendChild(cree('div')); t.id = 'texte'; t.style.fontSize = zoom + 'vw';
-      var ici = 0;
-      (c.surlignes || []).slice().sort(function (a, b) { return a[0] - b[0]; }).forEach(function (m) {
-        var d = Math.max(ici, m[0]), f = Math.min(c.texte.length, m[1]);
-        if (f <= d) return;
-        t.appendChild(document.createTextNode(c.texte.slice(ici, d)));
-        var s = cree('span', '', c.texte.slice(d, f)); s.style.background = SURLIGNAGES[m[2]] || SURLIGNAGES[0];
-        t.appendChild(s);
-        if (m[3]) t.appendChild(cree('small', '', ' (' + m[3] + ') '));
-        ici = f;
-      });
-      t.appendChild(document.createTextNode(c.texte.slice(ici)));
-    }
-    return nom + ' · ' + (c.chapitre || 'Page') + ' · ' + (i + 1) + '/' + liste.length;
-  };
-}
-function semaine(page) {
-  var s = dossier.planning || [];
-  actions.push(['Jour par jour', function () { ouvrir(jour(aujourdhui())); }]);
-  if (!s.length) { rien(page, 'Aucune séance prévue. Crée le planning sur le téléphone.'); return 'Mon Planning'; }
+    var lignes = series.filter(function (e) { return e.questions.length; });
+    if (!lignes.length) return dire(page, 'Aucune évaluation pour le moment.');
+    var poids = [1.3, 1.5, 0.8, 1];
+    entete(page, 'marine', [['Date / Heure', poids[0]], ['Matière', poids[1]], ['Quest.', poids[2], true], ['Score', poids[3], true]], v, function (i) {
+      if (v.tri === i) v.sens = -v.sens; else { v.tri = i; v.sens = 1; }
+    });
+    var ordre = {}; lignes.forEach(function (e, i) { ordre[e.id] = lignes.length - i; });       // reçues de la plus récente à la plus ancienne
+    trier(lignes, [function (e) { return ordre[e.id]; }, function (e) { return simple(matiere(e.matiere)); }, function (e) { return e.questions.length; },
+      function (e) { var n = bilan(e).note; return n === null ? -1 : n; }][v.tri], v.sens).forEach(function (e) {
+      var b = bilan(e), aTraiter = b.repondues < b.questions, gras = aTraiter ? 'bold' : 'normal';
+      var r = ajoute(page.appendChild(bouton('bloc', '', function () { montrer(function () { v.serie = e.id; }); })), 'div', 'rangee');
+      part(ajoute(r, 'div', 'p', e.quand || e.date), poids[0]).style.fontWeight = gras;
+      part(ajoute(r, 'div', '', matiere(e.matiere)), poids[1]).style.fontWeight = gras;
+      part(ajoute(r, 'div', '', String(b.questions)), poids[2], true);
+      var score = part(ajoute(r, 'div', '', b.repondues === 0 ? 'À traiter' : aTraiter ? b.repondues + '/' + b.questions + ' faites' : noteFr(b.note) + '/10'), poids[3], true);
+      score.style.fontWeight = 'bold'; score.style.color = aTraiter ? '#B45309' : couleurNote(b.note);
+    });
+    var total = ajoute(page, 'div', 'total'), questions = 0;
+    lignes.forEach(function (e) { questions += e.questions.length; });
+    part(ajoute(total, 'div', '', lignes.length + ' évaluation(s)'), poids[0] + poids[1]);
+    part(ajoute(total, 'div', '', String(questions)), poids[2], true);
+    part(ajoute(total, 'div'), poids[3]);
+  },
+  plus: function (page) {
+    if (vue.plus.ecran === 'echeances') return echeances(page);
+    if (vue.plus.ecran === 'medicaments') return medicaments(page);
+    titrePage(page, 'Plus');
+    var g = ajoute(page, 'div', 'grille');
+    var tuile = function (dessin, nom, detail, ecran) {
+      var b = g.appendChild(bouton('tuile', '', function () { montrer(function () { vue.plus.ecran = ecran; }); }));
+      ajoute(b, 'b', '', dessin); b.appendChild(document.createTextNode(nom)); ajoute(b, 'small', '', detail);
+    };
+    tuile('⏰', 'Rappels D\'Échéances', (dossier.echeances || []).length + ' échéance(s)', 'echeances');
+    tuile('💊', 'Mes Médicaments', (dossier.medicaments || []).length + ' traitement(s)', 'medicaments');
+    ajoute(page, 'div', 'p gris', 'Le journal, le portefeuille, le compte et les autres pages privées restent sur le téléphone.');
+  }
+};
+function semaine(page, s) {
   var bornes = [];
   s.forEach(function (x) { [x.debut, x.fin].forEach(function (v) { if (bornes.indexOf(v) < 0) bornes.push(v); }); });
   bornes.sort(function (a, b) { return a - b; });
-  var tableau = page.appendChild(cree('table')), tete = tableau.appendChild(cree('tr'));
-  tete.appendChild(cree('th', '', 'Horaire'));
-  JOURS.forEach(function (j, k) { tete.appendChild(cree('th', k + 1 === aujourdhui() ? 'auj' : '', j)); });
+  var tableau = ajoute(page, 'table'), tete = ajoute(tableau, 'tr');
+  ajoute(tete, 'th', '', 'Horaire');
+  JOURS.forEach(function (j, k) { ajoute(tete, 'th', k + 1 === aujourdhui() ? 'auj' : '', j); });
   var tranches = [];
   for (var i = 0; i + 1 < bornes.length; i++) {
     var d = bornes[i], f = bornes[i + 1];
     if (s.some(function (x) { return x.debut < f && x.fin > d; })) tranches.push([d, f]);
   }
   tranches.forEach(function (t) {
-    var tr = tableau.appendChild(cree('tr'));
-    tr.appendChild(cree('th', '', heure(t[0]) + '–' + heure(t[1])));
+    var tr = ajoute(tableau, 'tr');
+    ajoute(tr, 'td', 'h', heure(t[0]) + '-' + heure(t[1]));
     for (var j = 1; j <= 7; j++) {
       var x = s.filter(function (y) { return y.jour === j && y.debut < t[1] && y.fin > t[0]; })[0];
-      if (!x) { tr.appendChild(cree('td')); continue; }
-      if (x.debut !== t[0]) continue;                                 // la case du dessus couvre déjà cette tranche
-      var td = tr.appendChild(cree('td', '', matiere(x.matiere) + (x.statut === 'faite' ? ' ✓' : x.statut === 'manquee' ? ' ✗' : '')));
+      if (!x) { ajoute(tr, 'td'); continue; }
+      if (x.debut !== t[0]) continue;                                  // la case du dessus couvre déjà cette tranche
+      var td = ajoute(tr, 'td', '', matiere(x.matiere) + (x.statut === 'faite' ? ' ✓' : x.statut === 'manquee' ? ' ✗' : ''));
       td.rowSpan = tranches.filter(function (u) { return u[0] >= x.debut && u[1] <= x.fin; }).length;
       td.style.background = teinte(x.matiere);
     }
   });
-  return 'Mon Planning De La Semaine';
-}
-function jour(n) {
-  return function (page) {
-    actions.push(['◀ ' + JOURS[(n + 5) % 7], function () { remplacer(jour((n + 5) % 7 + 1)); }]);
-    actions.push([JOURS[n % 7] + ' ▶', function () { remplacer(jour(n % 7 + 1)); }]);
-    var s = (dossier.planning || []).filter(function (x) { return x.jour === n; }).sort(function (a, b) { return a.debut - b.debut; });
-    if (!s.length) rien(page, 'Aucune séance ce jour-là : repose-toi.');
-    s.forEach(function (x) {
-      var pages = (dossier.cours || []).filter(function (c) { return c.matiere === x.matiere; });
-      ligne(page, heure(x.debut) + ' – ' + heure(x.fin) + '   ' + matiere(x.matiere), pages.length ? 'Toucher pour réviser le cours' : 'Pas encore de page de cours',
-        function () { if (pages.length) ouvrir(pagesDe(matiere(x.matiere), pages)); });
-    });
-    return JOURS[n - 1] + (n === aujourdhui() ? ' · aujourd\'hui' : '');
-  };
-}
-function evaluations(page) {
-  var liste = dossier.evaluations || [];
-  if (!liste.length) rien(page, 'Aucune évaluation pour le moment.');
-  liste.forEach(function (e) {
-    var faites = e.questions.filter(function (q) { return q.note !== null && q.note !== undefined; }).length;
-    ligne(page, matiere(e.matiere) + ' · ' + e.date, faites + ' réponse(s) sur ' + e.questions.length, function () { ouvrir(question(e, 0, false)); });
-  });
-  return 'Mes Évaluations';
-}
-function question(e, i, voir) {
-  return function (page) {
-    var q = e.questions[i], repondue = q.note !== null && q.note !== undefined;
-    if (i > 0) actions.push(['◀ Question', function () { remplacer(question(e, i - 1, false)); }]);
-    if (i < e.questions.length - 1) actions.push(['Question ▶', function () { remplacer(question(e, i + 1, false)); }]);
-    page.appendChild(cree('div', 'carte', q.q));
-    if (q.schema) {
-      var img = page.appendChild(cree('img')); img.id = 'photo'; img.style.width = '60%';
-      appel('GET', 'api/tv/' + tele.id + '/image/' + q.schema, function (s, r) { if (s === 200) img.src = 'data:image/jpeg;base64,' + r.image; });
-    }
-    if (!repondue) page.appendChild(cree('div', 'carte rep', 'Réfléchis, puis réponds sur le téléphone. La correction viendra après.'));
-    else if (!voir) page.appendChild(bouton('ligne', '👀 Voir ma réponse et la correction', function () { remplacer(question(e, i, true)); }));
-    else {
-      page.appendChild(cree('div', 'carte rep', 'Ma réponse : ' + q.reponse));
-      page.appendChild(cree('div', 'carte cor', '⭐ ' + q.note + '/20\n' + (q.commentaire || '') + (q.corrige ? '\n\nCorrection : ' + q.corrige : '')));
-    }
-    return matiere(e.matiere) + ' · question ' + (i + 1) + '/' + e.questions.length;
-  };
 }
 function echeances(page) {
-  if (!(dossier.echeances || []).length) rien(page, 'Aucune échéance.');
-  (dossier.echeances || []).forEach(function (x) { page.appendChild(cree('div', 'carte', x.date + '  ·  ' + x.titre + (x.categorie ? ' (' + x.categorie + ')' : ''))); });
-  return 'Mes Échéances';
+  var v = vue.plus, toutes = (dossier.echeances || []).filter(function (x) { return !!x.terminee === v.terminees; });
+  titrePage(page, 'Rappels D\'Échéances');
+  page.appendChild(bouton('', (v.terminees ? '☑' : '☐') + ' Voir les échéances terminées', function () { montrer(function () { v.terminees = !v.terminees; }); })).style.marginBottom = '1vh';
+  if (!toutes.length) return dire(page, v.terminees ? 'Aucune échéance terminée.' : 'Aucune échéance. Ajoutez une inscription, des frais, un devoir à rendre…');
+  var poids = [1.4, 1, 0.8], etat = { tri: v.tri, sens: v.tri < 0 ? 0 : v.sens };
+  entete(page, '', [['Échéance', poids[0]], ['Date', poids[1]], ['Montant', poids[2], true]], etat, function (i) {
+    if (v.tri !== i) { v.tri = i; v.sens = 1; } else if (v.sens > 0) v.sens = -1; else v.tri = -1;
+  });
+  page.lastChild.style.background = 'none';
+  if (v.tri >= 0) {
+    toutes = trier(toutes, [function (x) { return simple(x.titre); }, function (x) { return x.jour || 0; }, function (x) { return x.montant || 0; }][v.tri], v.sens);
+    if (v.tri === 2) toutes = toutes.filter(function (x) { return x.montant; }).concat(toutes.filter(function (x) { return !x.montant; }));   // montants vides en dernier
+  }
+  toutes.forEach(function (x) {
+    var c = ajoute(page, 'div', 'carte'), r = ajoute(c, 'div', 'rang'); r.style.alignItems = 'flex-start';
+    part(ajoute(r, 'div', '', x.titre), poids[0]).style.fontWeight = 'bold';
+    part(ajoute(r, 'div', 'p', x.date_fr || x.date), poids[1]);
+    part(ajoute(r, 'div', 'p', x.montant ? milliers(x.montant) + ' F' : '—'), poids[2], true);
+    var detail = [x.categorie, x.terminee ? 'terminée' : x.delai].filter(function (t) { return t; }).join(' · ');
+    if (detail) ajoute(c, 'div', 'p' + (x.retard ? ' rouge' : ''), detail);
+  });
 }
 function medicaments(page) {
-  (dossier.medicaments || []).forEach(function (x) { page.appendChild(cree('div', 'carte', x.nom + (x.dose ? ' · ' + x.dose : '') + ' · ' + x.heures)); });
-  return 'Mes Médicaments';
+  var m = dossier.medicaments || [], prises = dossier.prises || [], d = new Date(), maintenant = deux(d.getHours()) + ':' + deux(d.getMinutes());
+  titrePage(page, 'Mes Médicaments');
+  if (prises.length) ajoute(page, 'div', 'vert', 'Aujourd\'hui');
+  prises.forEach(function (p) {
+    var r = ajoute(page, 'div', 'rang'); r.style.padding = '1.3vh 0';
+    ajoute(r, 'div', '', p.faite ? '☑' : '☐').style.cssText = 'font-size:3vw;margin-right:1.6vw;color:' + (p.faite ? '#0A1E3D' : '#49454F');
+    part(ajoute(r, 'div', '', p.heure + '  ' + p.nom + ' ' + (p.dose || '')), 1);
+    if (!p.faite && p.heure < maintenant) ajoute(r, 'div', 'p rouge', 'en retard');
+  });
+  if (m.length) ajoute(page, 'div', 'vert', 'Mes traitements').style.margin = '1.3vh 0';
+  m.forEach(function (x) {
+    var c = ajoute(page, 'div', 'carte');
+    ajoute(c, 'div', '', x.nom + ' ' + (x.dose || '')).style.fontWeight = 'bold';
+    ajoute(c, 'div', 'p', String(x.heures).replace(/,/g, ' · ') + (x.periode ? ' · ' + x.periode : ''));
+  });
+  ajoute(page, 'div', 'p', 'Pollen-i rappelle seulement vos prises : suivez toujours l\'avis de votre médecin ou pharmacien.').style.fontSize = '1.76vw';
 }
 
-// ---------- Télécommande : les flèches déplacent le cadre orange, OK ouvre, Retour revient
+// ---------- Par-dessus : la lecture d'une page sur tout l'écran, et la question ouverte
+function lecture(page, bas) {
+  var l = dessus, c = l.pages[l.rang], n = l.pages.length;
+  var tourner = function (pas) { return function () { montrer(function () { l.rang += pas; l.photo = false; }); }; };
+  if (!l.photo) {
+    actions.push(['A−', function () { zoomTele = Math.max(-1.5, zoomTele - 0.3); dessiner(); }]);
+    actions.push(['A+', function () { zoomTele = Math.min(3, zoomTele + 0.3); dessiner(); }]);
+  }
+  actions.push(['▲', function () { window.scrollBy(0, -window.innerHeight * 0.6); }]);
+  actions.push(['▼', function () { window.scrollBy(0, window.innerHeight * 0.6); }]);
+  if (c.image) {
+    var o = ajoute(page, 'div', 'onglets');
+    [[false, '📄 Texte'], [true, '🖼️ Photo']].forEach(function (t) {
+      ajoute(o.appendChild(bouton('onglet court' + (l.photo === t[0] ? ' oui' : ''), '', function () { l.photo = t[0]; dessiner(); window.scrollTo(0, 0); })), 'span', '', t[1]);
+    });
+  }
+  if (l.photo && c.image) {
+    var img = ajoute(page, 'img'); img.id = 'photo'; img.alt = 'Page de cours';
+    image(img, c.image, 'La photo arrive : laisse Pollen-i ouvert sur le téléphone.');
+  } else if (!c.texte) dire(page, 'Le texte de cette page n\'est pas encore lu : fermez, touchez la page puis « Lire Le Texte (IA) ».');
+  else {
+    var t = ajoute(page, 'div'); t.id = 'texte'; t.style.fontSize = (l.taille * 0.16 + zoomTele) + 'vw';
+    var ici = 0, notes = [];
+    (c.surlignes || []).slice().sort(function (a, b) { return a[0] - b[0]; }).forEach(function (m) {
+      var d = Math.max(ici, m[0]), f = Math.min(c.texte.length, m[1]);
+      if (m[3]) notes.push(m);
+      if (f <= d) return;
+      t.appendChild(document.createTextNode(c.texte.slice(ici, d)));
+      ajoute(t, 'span', '', c.texte.slice(d, f)).style.background = SURLIGNAGES[m[2]] || SURLIGNAGES[0];
+      ici = f;
+    });
+    t.appendChild(document.createTextNode(c.texte.slice(ici)));
+    notes.forEach(function (m) {                              // les notes, sous le texte, à la couleur de leur surlignage
+      ajoute(page, 'div', 'note', '📝 « ' + c.texte.slice(m[0], m[1]).slice(0, 60) + ' » : ' + m[3]).style.background = SURLIGNAGES[m[2]] || SURLIGNAGES[0];
+    });
+  }
+  var avant = bas.appendChild(bouton('cadre', '‹ Précédente', tourner(-1))); avant.disabled = l.rang <= 0;
+  ajoute(bas, 'div', '', (l.rang + 1) + ' / ' + n);
+  var apres = bas.appendChild(bouton('cadre', 'Suivante ›', tourner(1))); apres.disabled = l.rang >= n - 1;
+  return c.chapitre || 'Page De Cours';
+}
+function question(page) {
+  var l = dessus, q = l.serie.questions[l.rang];
+  ajoute(page, 'div', 'bandeau').innerHTML = '<i>❓</i>  Question';
+  ajoute(page, 'div', '', q.q).style.cssText = 'font-weight:bold;margin-bottom:1.6vh;white-space:pre-wrap';
+  if (q.schema) { var img = ajoute(page, 'img'); img.id = 'photo'; img.style.width = '60%'; img.alt = 'Schéma'; image(img, q.schema); }
+  if (!l.corrigee) {
+    var s = ajoute(page, 'div', 'saisie'); ajoute(s, 'small', '', '✏️ Votre réponse');
+    ajoute(s, 'div', '', existe(q.note) ? '' : 'La réponse s\'écrit ou se dicte sur le téléphone.');
+    if (existe(q.note)) page.appendChild(bouton('carte', '👀 Voir la note et la correction', function () { l.corrigee = true; dessiner(); })).style.marginTop = '1.6vh';
+  } else {
+    ajoute(page, 'div', 'grand', noteFr(q.note) + '/10').style.color = couleurNote(q.note);
+    if (existe(q.exactitude)) ajoute(page, 'div', 'p', 'Exactitude ' + noteFr(q.exactitude) + '/10 · Qualité ' + noteFr(q.qualite) + '/10' + (q.duree ? ' · ' + q.duree : '')).style.margin = '1.6vh 0';
+    ajoute(page, 'div', '', q.commentaire || '').style.cssText = 'white-space:pre-wrap;margin-bottom:1.6vh';
+    if (q.corrige) {
+      ajoute(page, 'div', '', 'Une bonne réponse').style.cssText = 'font-weight:bold;color:#15803D';
+      ajoute(page, 'div', '', q.corrige).style.whiteSpace = 'pre-wrap';
+    }
+  }
+  return matiere(l.serie.matiere) + ' · question ' + (l.rang + 1) + '/' + l.serie.questions.length;
+}
+
+// ---------- Télécommande : les flèches déplacent le cadre orange, OK ouvre, Retour revient (ou quitte l'application)
 document.addEventListener('keydown', function (ev) {
   var k = ev.keyCode;
-  if (k === 461 || k === 27 || k === 8) { ev.preventDefault(); return retour(); }
+  if (k === 461 || k === 27 || k === 8) {
+    ev.preventDefault();
+    if (!retour() && APPLI === 'webos' && window.PalmSystem && window.PalmSystem.platformBack) window.PalmSystem.platformBack();
+    return;
+  }
   if (k < 37 || k > 40) return;
-  var tous = Array.prototype.slice.call(document.querySelectorAll('#app .b')), a = document.activeElement;
+  var tous = Array.prototype.slice.call(document.querySelectorAll('#app .b')).filter(function (b) { return !b.disabled; }), a = document.activeElement;
   if (!tous.length) return;
   ev.preventDefault();
   if (tous.indexOf(a) < 0) return tous[0].focus();
@@ -364,8 +608,11 @@ document.addEventListener('keydown', function (ev) {
     var d = k === 37 || k === 39 ? Math.abs(dx) : Math.abs(dy) * 4 + Math.abs(dx);
     if (bon && d < distance) { distance = d; meilleur = b; }
   });
-  if (meilleur) { meilleur.focus(); meilleur.scrollIntoView(false); }
-  else window.scrollBy(0, k === 38 ? -window.innerHeight / 2 : k === 40 ? window.innerHeight / 2 : 0);
+  if (meilleur && (k === 37 || k === 39 || Math.abs(meilleur.getBoundingClientRect().top - r.top) < window.innerHeight)) {
+    meilleur.focus();
+    var q = meilleur.getBoundingClientRect();                // le bouton choisi reste entre la barre du haut et celle du bas
+    if (q.top < el('barre').offsetHeight || q.bottom > window.innerHeight - el('bas').offsetHeight) window.scrollBy(0, q.top - window.innerHeight / 3);
+  } else window.scrollBy(0, k === 38 ? -window.innerHeight / 2 : k === 40 ? window.innerHeight / 2 : 0);
 });
 demarrer();
 </script>

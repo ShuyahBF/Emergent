@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "651"
-LOT_LIBELLE = "Télé de Pollen-i : elle suit le téléphone avec son propre affichage"
+LOT = "652"
+LOT_LIBELLE = "Télé de Pollen-i : miroir du téléphone (mêmes écrans, tri et défilement) et applications télé"

@@ -64,6 +64,16 @@ def test_la_tele_suit_le_telephone_seulement_si_elle_le_demande():
     assert c.put(f"{racine}/ou", headers=moi, json=ou).json()["suivre"] is True
     etat = c.get(racine, headers=cote_tele).json()
     assert etat["ou"]["ecran"] == "jour" and etat["ou"]["jour"] == 3 and etat["ou_version"] > 0
+    # Miroir du téléphone : le tri, la hauteur de défilement, la taille du texte et le filtre de chapitre suivent aussi
+    miroir = {"ecran": "matieres", "tri": 2, "sens": -1, "defile": 640}
+    assert c.put(f"{racine}/ou", headers=moi, json=miroir).json()["suivre"] is True
+    recu = c.get(racine, headers=cote_tele).json()["ou"]
+    assert (recu["ecran"], recu["tri"], recu["sens"], recu["defile"]) == ("matieres", 2, -1, 640)
+    lecture = {"ecran": "lecture", "page": 4, "taille": 24, "chapitre": "L'eau", "matiere": 1}
+    assert c.put(f"{racine}/ou", headers=moi, json=lecture).json()["suivre"] is True
+    assert c.get(racine, headers=cote_tele).json()["ou"]["taille"] == 24
+    for faux in ({"ecran": "matieres", "tri": 9}, {"ecran": "lecture", "taille": 200}, {"ecran": "pages", "chapitre": "x" * 81}, {"ecran": "jour", "defile": 1001}):
+        assert c.put(f"{racine}/ou", headers=moi, json=faux).status_code == 422
     # « Arrêter » sur le téléphone : la bascule se remet à zéro
     assert c.put(f"{racine}/suivre", headers=autre, json={"suivre": False}).status_code == 404
     assert c.put(f"{racine}/suivre", headers=moi, json={"suivre": False}).status_code == 200

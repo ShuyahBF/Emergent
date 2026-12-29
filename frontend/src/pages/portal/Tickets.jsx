@@ -12,6 +12,9 @@ import {
 } from "lucide-react";
 
 import { Save as Ico15Save, X as Ico15X } from "lucide-react";
+// Lot 669 : ordre de la liste (date d'ouverture la plus récente en haut à l'ouverture) et liste « Trier par »
+import { ArrowUpDown } from "lucide-react";
+import { TRIS_TICKETS, TRI_TICKETS_DEFAUT, trierTickets } from "@/lib/triTickets";
 /*
   Iter35o — Tickets d'intervention.
   Listing + filtres + actions (changer statut, clôturer). Création d'un
@@ -145,15 +148,17 @@ export default function Tickets() {
     }
   };
 
+  // Lot 669 — ordre de la liste : choisi dans « Trier par » ; à l'ouverture, la date d'ouverture la plus récente est en haut.
+  const [ordreTri, setOrdreTri] = useState(TRI_TICKETS_DEFAUT);
   const filtered = useMemo(() => {
-    if (!search.trim()) return items;
     const q = search.toLowerCase();
-    return items.filter((t) =>
+    const retenus = !search.trim() ? items : items.filter((t) =>
       (t.number || "").toLowerCase().includes(q)
       || (t.motif || "").toLowerCase().includes(q)
       || (t.contact_name || "").toLowerCase().includes(q)
     );
-  }, [items, search]);
+    return trierTickets(retenus, ordreTri);      // le tri porte sur les tickets AFFICHÉS (après la recherche)
+  }, [items, search, ordreTri]);
 
   // Iter38d — If the user is searching by ticket number and no result is found,
   // suggest switching to "Tous" because a status filter may be hiding it.
@@ -335,6 +340,16 @@ export default function Tickets() {
             </button>
           ))}
         </div>
+        {/* Lot 669 — « Trier par » : liste finie = liste déroulante ; le choix s'applique tout de suite (rien n'est enregistré) */}
+        <label className="inline-flex items-center gap-1.5 text-xs text-slate-600" title="Ordre de la liste des tickets">
+          <ArrowUpDown className="h-3.5 w-3.5 text-sawali-blue" aria-hidden="true" />
+          <span className="font-medium">Trier par</span>
+          <select value={ordreTri} onChange={(e) => setOrdreTri(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                  data-testid="tickets-tri">
+            {TRIS_TICKETS.map((x) => <option key={x.v} value={x.v}>{x.label}</option>)}
+          </select>
+        </label>
         <span className="text-xs text-slate-500" data-testid="tickets-count">{filtered.length} ticket(s)</span>
       </div>
 

@@ -257,6 +257,17 @@ async def rattacher_contact(ticket: dict, contact_id: Optional[str], *, par: Opt
     return await db.support_tickets.find_one({"id": ticket["id"]}, {"_id": 0}) or ticket
 
 
+async def noter_demande(ticket: dict, motif: str, notes: str, *, par: Optional[dict] = None) -> dict:
+    """Lot 670 — ajoute aux notes du ticket ouvert la demande qui vient d'y être rattachée (date, auteur, motif, notes)."""
+    auteur = (par or {}).get("full_name") or (par or {}).get("email") or "?"
+    ligne = f"[{maintenant():%d/%m/%Y %H:%M}] Demande rattachée ({auteur}) : {motif}" + (f" — {notes}" if notes else "")
+    anciennes = (ticket.get("notes") or "").strip()
+    nouvelles = f"{anciennes}\n{ligne}" if anciennes else ligne
+    await db.support_tickets.update_one({"id": ticket["id"]}, {"$set": {"notes": nouvelles, "updated_at": _iso(maintenant())}})
+    await journaliser(ticket, "demande_rattachee", detail=ligne)
+    return {**ticket, "notes": nouvelles}
+
+
 async def noter_action_liluvine(*, inbound: dict, contact: Optional[dict], resultat: Optional[dict]) -> Optional[str]:
     """Appelé par le webhook WhatsApp après la décision de Liluvine : si un ticket ouvert couvre ce
     contact (ou l'un des contacts de son client), le message et l'action sont rattachés au ticket.

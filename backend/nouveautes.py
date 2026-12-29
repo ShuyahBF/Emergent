@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "670", "date": "2026-12-29",
+        "titre": "🎫 Bulle des tickets : ticket déjà ouvert, vous choisissez",
+        "description": "Ajouter la demande au ticket ouvert (motif et notes gardés) ou créer un nouveau ticket. Loois Mobile lit les longues périodes sans « Trop de requêtes ».",
+        "rubrique": "🎫 Tickets d'intervention — motif",
+    },
+    {
         "lot": "669", "date": "2026-12-29",
         "titre": "↕️ Tickets d'intervention : les plus récents en haut",
         "description": "La liste s'ouvre triée par date d'ouverture décroissante (quelle que soit la façon dont la date a été enregistrée) ; « Trier par » change l'ordre : date, n°, client, contact, statut.",

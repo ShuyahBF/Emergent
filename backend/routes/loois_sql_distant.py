@@ -55,6 +55,9 @@ SANS_REPONSE = timedelta(minutes=10)       # machine qui a pris la requête mais
 EN_LIGNE = timedelta(minutes=12)           # même seuil que « Postes Windows — versions déployées »
 ESSAIS_CLE_MAX = 10                        # clés fausses par adresse IP et par 15 minutes
 CREATIONS_PAR_HEURE = 600          # lot 444 : une session distante (écrans de données) envoie beaucoup de petites requêtes
+# Lot 670 : les LECTURES de Loois Mobile ont leur propre quota, compté PAR TÉLÉPHONE. « Jours sans facture » ou l'historique
+# sur 366 jours demandent au moins une requête par jour : avec le quota commun de 600, la lecture s'arrêtait en route.
+LECTURES_MOBILE_PAR_HEURE = 4000
 ID_TRACE = "sql_distant_trace"              # lot 507 : trace des échanges avec Loois distant (même collection, autre document : aucune nouvelle collection)
 TRACE_MAX = 500                            # lignes gardées (les plus récentes)
 ID_FAVORITES = "sql_distant_favorites"     # lot 449 : machines FAVORITES par client (même collection, autre document : aucune nouvelle collection)
@@ -447,6 +450,7 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
     echecs: Dict[str, Deque[float]] = defaultdict(deque)       # adresse IP → instants des clés fausses
     sessions: Dict[str, float] = {}                            # lot 444 : code client → instant (monotone) du dernier signal d'une session Loois
     creations: Deque[float] = deque()
+    lectures_mobile: Dict[str, Deque[float]] = defaultdict(deque)   # lot 670 : un compteur par téléphone
     scrutations: Dict[str, Dict[str, float]] = defaultdict(dict)   # lot 448.2 : code client → {machine : instant du dernier « prochaine »} (mémoire seulement)
 
     def _ip(request: Request) -> str:
@@ -644,11 +648,14 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
         if not ok:
             raise HTTPException(status_code=422, detail=raison)
         maintenant = time.monotonic()
-        while creations and maintenant - creations[0] > 3600:
-            creations.popleft()
-        if len(creations) >= CREATIONS_PAR_HEURE:
+        # Lot 670 : lecture venant d'un téléphone Loois Mobile → son compteur ; tout le reste (modifications comprises) → compteur commun
+        mobile = nature == "SELECT" and auteur.startswith("Android ")
+        file_ = lectures_mobile[auteur] if mobile else creations
+        while file_ and maintenant - file_[0] > 3600:
+            file_.popleft()
+        if len(file_) >= (LECTURES_MOBILE_PAR_HEURE if mobile else CREATIONS_PAR_HEURE):
             raise HTTPException(status_code=429, detail="Trop de requêtes envoyées cette heure.")
-        creations.append(maintenant)
+        file_.append(maintenant)
         req = {"id": secrets.token_hex(6), "client": client, "sql": sql.rstrip(";").strip(), "nature": nature, "etat": "attente", "machine": None,
                "cree_le": _maintenant().isoformat(), "cree_ip": ip, "cree_par": auteur, "ok": None, "message": "", "base": "", "colonnes": [], "lignes": [],
                "tronque": False, "lignes_affectees": 0, "duree_ms": 0, "schema": [],

@@ -172,13 +172,14 @@ function suivante() {
   enRoute++;
   appel('GET', 'api/tv/' + tele.id + '/image/' + t[1], function (s, r) {
     enRoute--;
-    if (s === 200) { images[t[1]] = 'data:image/jpeg;base64,' + r.image; t[0].src = images[t[1]]; } else if (t[2]) t[0].alt = t[2];
+    if (s === 200) { images[t[1]] = 'data:image/jpeg;base64,' + r.image; t[0].onload = function () { if (suit && defileVoulu) placer(); }; t[0].src = images[t[1]]; } else if (t[2]) t[0].alt = t[2];
     suivante();
   });
 }
 
 // ---------- « Suivre mon téléphone » : la télé reproduit l'écran du téléphone (page, tri, défilement)
-var suit = false, ouActuel = null, ouVersion = 0;
+var suit = false, ouActuel = null, ouVersion = 0, texteEtat = '';
+function montrerEtat() { if (texteEtat) el('etat').textContent = texteEtat + (suit && defileFait ? ' · ' + defileFait : ''); }
 function choisirSuivi(oui) {
   el('etat').textContent = oui ? 'Synchronisation en cours…' : 'Arrêt de la synchronisation…';
   appel('PUT', 'api/tv/' + tele.id + '/suivre', function (s) {
@@ -235,9 +236,22 @@ function aller(ou) {
   defiler(ou.defile || 0);
 }
 // Même hauteur de défilement que sur le téléphone : 0 = tout en haut, 1000 = tout en bas
+var defileVoulu = 0, defileFait = '';
+// Hauteur de la page et de la fenêtre, lues de plusieurs façons : les anciens navigateurs de télé (webOS 3 = Chrome 38)
+// ne rangent pas ces valeurs au même endroit que les navigateurs récents.
+function hauteurPage() { return Math.max(document.documentElement.scrollHeight || 0, document.body.scrollHeight || 0, el('app').offsetHeight || 0); }
+function hauteurFenetre() { return window.innerHeight || document.documentElement.clientHeight || 0; }
+function placer() {
+  var y = Math.round(Math.max(0, hauteurPage() - hauteurFenetre()) * defileVoulu / 1000);
+  window.scrollTo(0, y);
+  // Sur un ancien navigateur, c'est « body » qui défile : on règle aussi sa position
+  if (Math.abs((window.pageYOffset || 0) - y) > 2) { document.body.scrollTop = y; document.documentElement.scrollTop = y; }
+  defileFait = '↕ ' + Math.round(defileVoulu / 10) + ' %';
+  montrerEtat();
+}
 function defiler(milliemes) {
-  var faire = function () { window.scrollTo(0, Math.max(0, document.documentElement.scrollHeight - window.innerHeight) * milliemes / 1000); };
-  faire(); setTimeout(faire, 400);                           // une seconde fois quand les images ont pris leur place
+  defileVoulu = milliemes;
+  placer(); setTimeout(placer, 400); setTimeout(placer, 1200);   // de nouveau quand les images ont pris leur place
 }
 function attendre(message, code) {
   el('app').style.display = 'none'; el('attente').style.display = 'block';
@@ -311,7 +325,7 @@ function interroger() {
     else {
       // Une page plus récente est déployée : on recharge (sauf pendant la démonstration, pour ne pas la couper)
       if (r.page && PAGE.indexOf('__') !== 0 && r.page !== PAGE && !demo) return window.location.reload();
-      el('etat').textContent = '📺 ' + joli(r.code) + (VERSION_APPLI ? ' · application ' + VERSION_APPLI : '');
+      texteEtat = '📺 ' + joli(r.code) + (VERSION_APPLI ? ' · application ' + VERSION_APPLI : ''); montrerEtat();
       basculer(!!(r.suivre && r.appaire));
       if (suit && r.ou) {
         ouActuel = r.ou;

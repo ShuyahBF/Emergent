@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "656", "date": "2026-12-29",
+        "titre": "📺 Télé de Pollen-i : défilement suivi sur les anciennes télés",
+        "description": "La hauteur de défilement du téléphone est appliquée aussi sur les anciens navigateurs de télé (webOS 3) et s'affiche dans la ligne d'état.",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "655", "date": "2026-12-29",
         "titre": "📘 Pollen-i : guide d'utilisation en ligne",
         "description": "Guide public, module par module, avec sommaire et recherche (/pollen-i/aide) ; la télé se recharge seule après un déploiement (Progression n'ouvre plus « Plus »).",

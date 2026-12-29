@@ -104,3 +104,11 @@ def test_une_tele_restee_sur_une_ancienne_page_se_recharge_et_un_ecran_inconnu_n
     assert etat["page"] == marque.group(1)                      # la même empreinte dans la page et dans l'interrogation
     assert "r.page !== PAGE" in page and "window.location.reload()" in page
     assert "else if (e === 'accueil') { onglet = 'plus'" in page and "else return;" in page
+
+
+def test_le_defilement_du_telephone_est_applique_aussi_sur_un_ancien_navigateur_et_reste_visible():
+    # Constat du 29/12/2026 sur une télé webOS 3.9 : le téléphone envoyait bien sa hauteur, la télé ne bougeait pas
+    page = TestClient(creer_application(DepotMemoire())).get("/tv").text
+    assert "document.body.scrollTop = y" in page and "function hauteurPage()" in page     # « body » défile sur un ancien navigateur
+    assert "setTimeout(placer, 1200)" in page and "if (suit && defileVoulu) placer();" in page   # repris après les images
+    assert "defileFait = '↕ '" in page                                                     # la hauteur reçue s'affiche dans la ligne d'état

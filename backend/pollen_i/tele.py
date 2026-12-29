@@ -45,16 +45,22 @@ class Image(BaseModel):
 
 # ----- « Suivre mon téléphone » : la télé va sur la même page que le téléphone, avec son propre affichage -----
 class Ou(BaseModel):
-    """Des numéros seulement : aucun contenu de l'écran du téléphone ne passe par ici."""
-    ecran: str = Field(..., pattern=r"^(accueil|cours|pages|lecture|semaine|jour|evaluations|question|echeances|medicaments)$")
+    """Des numéros et un filtre seulement : aucun contenu de l'écran du téléphone ne passe par ici."""
+    ecran: str = Field(..., pattern=r"^(accueil|matieres|cours|pages|lecture|semaine|jour|evaluations|evaluation|question|echeances|medicaments)$")
     matiere: int = 0
     page: int = 0
     photo: bool = False
-    defile: int = Field(0, ge=0, le=1000)          # position dans le texte : 0 en haut, 1000 en bas
+    defile: int = Field(0, ge=0, le=1000)          # hauteur de défilement : 0 en haut, 1000 en bas
     jour: int = Field(1, ge=1, le=7)
     serie: int = 0
     question: int = 0
     corrigee: bool = False
+    # Miroir du téléphone : colonne triée et sens, taille du texte lu, filtre de chapitre, échéances terminées
+    tri: int = Field(0, ge=-1, le=5)
+    sens: int = Field(0, ge=-1, le=1)
+    taille: int = Field(18, ge=12, le=34)
+    chapitre: str = Field("", max_length=80)
+    terminees: bool = False
 
 
 class Suivre(BaseModel):

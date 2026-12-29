@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "652", "date": "2026-12-29",
+        "titre": "📺 Télé de Pollen-i : le miroir du téléphone",
+        "description": "Mêmes écrans, couleurs et tableaux que le téléphone ; le tri et le défilement suivent ; applications pour télés webOS (LG) et Android TV.",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "651", "date": "2026-12-28",
         "titre": "📺 Télé de Pollen-i : elle suit le téléphone",
         "description": "Bascule « Suivre mon téléphone » dans le bandeau : la télé ouvre la même page (planning jour ou semaine, cours, questions) en paysage.",

@@ -126,6 +126,8 @@ def test_barre_du_haut_zoom_borne_et_a_propos():
     assert "picto('nu', '', 'Quitter Pollen-i', quitter).innerHTML = SORTIE" in page and "dossier.eleve" in page and "var LOGO = '<svg" in page
     assert "window.PolleniTele.quitter()" in page                              # Android TV : le bouton « Quitter » passe par le pont de l'application
     assert "'WhatsApp : +226 25 65 81 65'" in page                             # contact de Liluvine donné par le propriétaire
+    # Android TV (application 1.0.2) : petite fenêtre et démarrage automatique, seulement si l'application offre son pont
+    assert "PONT.peutPip()" in page and "PONT.pip()" in page and "function basculerDemarrage()" in page and "'Démarrage Automatique'" in page
     assert "tuile('ℹ️', 'À Propos'" in page and "© 2026 SAWALI SMART SYSTEMS SARL" in page and "contact@sawalismartsystems.com" in page
 
 

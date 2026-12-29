@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "661", "date": "2026-12-29",
+        "titre": "📺 Pollen-i sur Android TV : petite fenêtre et démarrage automatique",
+        "description": "Avec Pollen-i Télé 1.0.2 : bouton « petite fenêtre » (image dans l'image) et option « Démarrage Automatique » dans « Plus ».",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "660", "date": "2026-12-29",
         "titre": "📺 Télé de Pollen-i : Quitter sur Android TV, WhatsApp de Liluvine",
         "description": "Le bouton « Quitter » apparaît aussi dans l'application Android TV (version 1.0.1) ; « À Propos » donne le numéro WhatsApp de Liluvine.",

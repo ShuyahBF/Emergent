@@ -103,6 +103,7 @@ var VERSION_APPLI = (/[?&]v=([\w.]+)/.exec(window.location.search) || [])[1] || 
 
 // ---------- Où l'on se trouve : l'onglet, l'état de chaque écran, et la page ouverte par-dessus (lecture, question)
 var onglet = 'planning', dessus = null, zoomTele = 0, demo = false, dernierCode = '';
+var PAGE = '__EMPREINTE_PAGE__';   // empreinte de cette page, écrite par le serveur : si elle change, la page se recharge
 var vue = {
   planning: { semaine: false, jour: 1 },
   matieres: { tri: 0, sens: 0 },
@@ -227,7 +228,8 @@ function aller(ou) {
       if (ou.sens) { vue.eval.tri = ou.tri > 0 ? ou.tri : 0; vue.eval.sens = ou.sens; }
     } else if (e === 'echeances') { onglet = 'plus'; vue.plus.ecran = 'echeances'; vue.plus.terminees = !!ou.terminees; vue.plus.tri = ou.sens ? ou.tri : -1; vue.plus.sens = ou.sens || 1; }
     else if (e === 'medicaments') { onglet = 'plus'; vue.plus.ecran = 'medicaments'; }
-    else { onglet = 'plus'; vue.plus.ecran = 'accueil'; }
+    else if (e === 'accueil') { onglet = 'plus'; vue.plus.ecran = 'accueil'; }
+    else return;                                             // écran inconnu de cette page : on reste où l'on est
   }
   dessiner();
   defiler(ou.defile || 0);
@@ -307,6 +309,8 @@ function interroger() {
     if (s === 404) { memoire(null); return window.location.reload(); }
     if (s !== 200) el('etat').textContent = '⚠ Pas de réseau, nouvel essai…';
     else {
+      // Une page plus récente est déployée : on recharge (sauf pendant la démonstration, pour ne pas la couper)
+      if (r.page && PAGE.indexOf('__') !== 0 && r.page !== PAGE && !demo) return window.location.reload();
       el('etat').textContent = '📺 ' + joli(r.code) + (VERSION_APPLI ? ' · application ' + VERSION_APPLI : '');
       basculer(!!(r.suivre && r.appaire));
       if (suit && r.ou) {

@@ -112,3 +112,13 @@ def test_le_defilement_du_telephone_est_applique_aussi_sur_un_ancien_navigateur_
     assert "document.body.scrollTop = y" in page and "function hauteurPage()" in page     # « body » défile sur un ancien navigateur
     assert "setTimeout(placer, 1200)" in page and "if (suit && defileVoulu) placer();" in page   # repris après les images
     assert "defileFait = '↕ '" in page                                                     # la hauteur reçue s'affiche dans la ligne d'état
+
+
+def test_la_demonstration_montre_plusieurs_pages_de_cours_illustrees():
+    # Constat du 29/12/2026 : la démonstration ne montrait qu'une page, sans illustration
+    page = TestClient(creer_application(DepotMemoire())).get("/tv").text
+    exemple = page[page.index("function DEMO()"):page.index("// ---------- Confidentialité")]
+    assert len(re.findall(r"\{ id: \d, matiere: \d, chapitre:", exemple)) >= 7
+    for n in range(1, 7):
+        assert "image: 'demo%d'" % n in exemple and "images.demo%d = page(" % n in page
+    assert "http" not in page[page.index("function imagesDemo()"):page.index("function quitterDemo()")].replace("http://www.w3.org/2000/svg", "")   # aucun fichier pris sur le réseau

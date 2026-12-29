@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plein écran bleu nuit (charte SAWALI) avant l'arrivée de la page, et couleur de fond de l'icône. -->
+<resources>
+    <style name="Theme.Tele" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fond_icone</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+    <color name="fond_icone">#0E1F3D</color>
+</resources>

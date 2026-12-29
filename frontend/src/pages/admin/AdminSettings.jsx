@@ -134,6 +134,7 @@ import IndexMongoSection from "@/pages/admin/sections/IndexMongoSection";   // l
 import AnnonceursPlateformesSection from "@/pages/admin/sections/AnnonceursPlateformesSection";   // lot 235 — annonceurs des plateformes
 import FormulesPlateformesSection from "@/pages/admin/sections/FormulesPlateformesSection";   // lot 227 — formules et parrainage des plateformes
 import PispiSection from "@/pages/admin/sections/PispiSection";  // lot 57.8 — encaissement PI-SPI
+import FileAttenteEcransSection from "@/pages/admin/sections/FileAttenteEcransSection";   // lot 662 — écrans de file d'attente (télé de salle d'attente)
 import ShuMaintLicencesSection from "@/pages/admin/sections/ShuMaintLicencesSection";   // lot 589 — licences et codes d'activation de ShuMaint
 import JournalVoirEnTantQueSection from "@/pages/admin/sections/JournalVoirEnTantQueSection";   // lot 44
 import { BandeauVersion } from "@/components/EtatConnexion";   // lot 57.2 — version détaillée
@@ -1206,6 +1207,11 @@ export default function AdminSettings() {
         <Cadre title="📱 Appareils Android — Loois mobile">
           <AppareilsAndroidSection />
         </Cadre>
+      </Filterable>
+
+      {/* Lot 662 — écrans de file d'attente : télés reliées par code, actualités en alternance */}
+      <Filterable title="📺 Écrans De File D'Attente" anchorId="s-file-attente-ecrans" category="modules">
+        <FileAttenteEcransSection />
       </Filterable>
 
       {/* Lot 589 — licences et codes d'activation de ShuMaint (logiciel Windows de maintenance des disques) */}

@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>File d'attente — SAWALI</title>
+<!--
+  Lot 662 — ÉCRAN DE FILE D'ATTENTE (télé d'une salle d'attente). Page servie par SAWALI : /api/file-attente/tv
+  1. La télé s'annonce et affiche un CODE ; l'administrateur le saisit dans Paramètres → « Écrans De File D'Attente ».
+  2. Reliée, elle affiche les tickets APPELÉS (en grand) et les numéros EN ATTENTE, relus toutes les 3 secondes.
+  3. Si une source d'actualités est réglée, l'écran ALTERNE : la liste, puis les actualités, puis la liste…
+     Un ticket appelé ramène TOUT DE SUITE la liste, avec un signal sonore.
+  Écrit en JavaScript simple (ES5) pour les navigateurs anciens des télés. Charte SAWALI : bleu nuit #0E1F3D, bleu #1E90FF.
+-->
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#0E1F3D;color:#fff;font-family:Arial,Helvetica,sans-serif;overflow:hidden}
+  #haut{position:absolute;left:0;right:0;top:0;height:11vh;display:flex;align-items:center;padding:0 2.5vw;background:#0A1730;border-bottom:.4vh solid #1E90FF}
+  #nom{flex:1;font-size:4.6vh;font-weight:bold;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  #heure{font-size:5.4vh;font-weight:bold;color:#7CC4FF}
+  #liste{position:absolute;left:0;right:0;top:11vh;bottom:9vh;display:flex}
+  #appels{width:56%;padding:2.5vh 2vw;overflow:hidden}
+  #attente{width:44%;padding:2.5vh 2vw;background:#13294F;overflow:hidden}
+  h2{margin:0 0 1.5vh;font-size:3.6vh;color:#7CC4FF;text-transform:uppercase;letter-spacing:.1vw}
+  .appel{display:flex;align-items:center;background:#fff;color:#0E1F3D;border-radius:2vh;padding:1.6vh 2vw;margin-bottom:1.8vh;border-left:1.2vw solid #1E90FF}
+  .appel.premier{background:#F6A35B;border-left-color:#0E1F3D}
+  .appel .n{font-size:13vh;font-weight:bold;line-height:1;min-width:16vw}
+  .appel.premier .n{font-size:17vh}
+  .appel .g{flex:1;font-size:4.4vh;font-weight:bold;padding-left:1.5vw}
+  .appel .g small{display:block;font-size:2.2vh;font-weight:normal;opacity:.75}
+  .appel.eclat{animation:eclat 1s ease-in-out 6}
+  @keyframes eclat{50%{background:#fff;transform:scale(1.02)}}
+  .vide{font-size:3.4vh;color:#B8C7E0;padding:3vh 0}
+  #numeros{display:flex;flex-wrap:wrap}
+  .num{background:#0E1F3D;border:.3vh solid #1E90FF;border-radius:1.4vh;font-size:5.6vh;font-weight:bold;padding:.8vh 1.2vw;margin:0 1vw 1.4vh 0;min-width:7vw;text-align:center}
+  #compte{font-size:3vh;color:#B8C7E0;margin-top:1vh}
+  #bas{position:absolute;left:0;right:0;bottom:0;height:9vh;background:#0A1730;display:flex;align-items:center;padding:0 2.5vw;font-size:3.4vh;overflow:hidden;white-space:nowrap}
+  #message{flex:1;overflow:hidden;text-overflow:ellipsis}
+  #marque{color:#7CC4FF;font-size:2.4vh;padding-left:2vw}
+  /* Actualités : plein écran, avec un bandeau qui garde le dernier ticket appelé sous les yeux */
+  #actus{position:absolute;left:0;right:0;top:0;bottom:0;background:#000;display:none}
+  #actus video,#actus iframe{position:absolute;left:0;top:0;width:100%;height:91%;border:0;background:#000}
+  #bandeau{position:absolute;left:0;right:0;bottom:0;height:9%;background:#0A1730;border-top:.4vh solid #1E90FF;display:flex;align-items:center;padding:0 2.5vw;font-size:3.6vh;font-weight:bold}
+  #bandeau b{color:#F6A35B;font-size:5.4vh;margin:0 1vw}
+  #bandeau span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  /* Télé pas encore reliée : le code */
+  #code{position:absolute;left:0;right:0;top:0;bottom:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:4vh 6vw}
+  #code h1{font-size:6vh;margin:0 0 2vh}
+  #code .c{font-size:22vh;font-weight:bold;letter-spacing:1.5vw;color:#F6A35B;line-height:1.1}
+  #code p{font-size:3.4vh;color:#B8C7E0;max-width:80vw;line-height:1.4}
+  #etat{position:absolute;right:1vw;top:11.5vh;font-size:2vh;color:#B8C7E0;background:rgba(10,23,48,.8);padding:.4vh 1vw;border-radius:1vh;display:none;z-index:5}
+  #quitter{position:absolute;right:1.2vw;top:2vh;z-index:6;background:none;border:.3vh solid transparent;border-radius:1.2vh;padding:.6vh;cursor:pointer;display:none}
+  #quitter:focus{outline:none;border-color:#F6A35B}
+  #quitter svg{display:block;width:6vh;height:6vh}
+</style>
+</head>
+<body>
+<div id="haut"><div id="nom">File d'attente</div><div id="heure"></div></div>
+<div id="liste">
+  <div id="appels"><h2>🔔 Tickets appelés</h2><div id="cartes"></div></div>
+  <div id="attente"><h2>⏳ En attente</h2><div id="numeros"></div><div id="compte"></div></div>
+</div>
+<div id="bas"><div id="message"></div><div id="marque">SAWALI · Liluvine</div></div>
+<div id="actus"><div id="lecteur"></div><div id="bandeau"><span id="dernier"></span></div></div>
+<div id="code"><h1>📺 Écran de file d'attente</h1><div class="c" id="chiffres">······</div>
+  <p>Dans SAWALI : <b>Paramètres → « Écrans De File D'Attente » → Relier Un Écran</b>, puis saisissez ce code.<br>Le code reste valable une heure.</p></div>
+<button id="quitter" type="button" title="Quitter" aria-label="Quitter l'écran de file d'attente"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#FFFFFF" d="M10.09 15.59L11.5 17l5-5-5-5-1.41 1.41L12.67 11H3v2h9.67l-2.58 2.59zM19 3H5c-1.11 0-2 .9-2 2v4h2V5h14v14H5v-4H3v4c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/></svg></button>
+<div id="etat"></div>
+<script>
+'use strict';
+var PAGE = '__EMPREINTE_PAGE__';          // empreinte de cette page, écrite par le serveur : si elle change, la page se recharge
+var API = 'tv';                            // adresses relatives : la page est servie à …/file-attente/tv
+var PONT = window.FileAttenteTele || null; // pont de l'application Android TV (absent dans un navigateur)
+function el(id) { return document.getElementById(id); }
+
+// ---------- Appels au serveur (XMLHttpRequest : connu de tous les navigateurs de télé)
+function appel(methode, adresse, secret, suite) {
+  var x = new XMLHttpRequest();
+  x.open(methode, adresse, true);
+  x.timeout = 10000;
+  if (secret) x.setRequestHeader('X-Tele-Secret', secret);
+  x.onload = function () { var d = null; try { d = JSON.parse(x.responseText); } catch (e) {} suite(x.status, d); };
+  x.onerror = x.ontimeout = function () { suite(0, null); };
+  x.send(null);
+}
+
+// ---------- Identité de la télé, gardée sur la télé (identifiant + secret reçus à la première annonce)
+var tele = null;
+try { tele = JSON.parse(window.localStorage.getItem('sawali_file_tele') || 'null'); } catch (e) { tele = null; }
+function sAnnoncer() {
+  appel('POST', API + '/nouveau', '', function (statut, d) {
+    if (statut === 200 && d && d.id) {
+      tele = { id: d.id, secret: d.secret };
+      try { window.localStorage.setItem('sawali_file_tele', JSON.stringify(tele)); } catch (e) {}
+      montrerCode(d.code);
+    } else avis(statut === 429 ? 'Trop d\'essais depuis cette connexion : nouvel essai dans quelques minutes.' : 'Serveur injoignable : nouvel essai…');
+  });
+}
+
+// ---------- Affichages
+var mode = '';   // 'code', 'liste' ou 'actus'
+function montrer(nouveau) {
+  if (mode === nouveau) return;
+  mode = nouveau;
+  el('code').style.display = nouveau === 'code' ? 'flex' : 'none';
+  el('actus').style.display = nouveau === 'actus' ? 'block' : 'none';
+  el('liste').style.display = el('haut').style.display = el('bas').style.display = nouveau === 'liste' ? '' : 'none';
+  if (nouveau === 'actus') lancerActus(); else arreterActus();
+}
+function montrerCode(code) { el('chiffres').textContent = String(code || '······').replace(/(\d{3})(\d{3})/, '$1 $2'); montrer('code'); }
+function avis(texte) { var e = el('etat'); e.textContent = texte; e.style.display = texte ? 'block' : 'none'; }
+function ajoute(parent, balise, classe, texte) { var n = document.createElement(balise); if (classe) n.className = classe; if (texte !== undefined) n.textContent = texte; parent.appendChild(n); return n; }
+function heureDe(iso) { var d = new Date(iso + 'Z'); return isNaN(d) ? '' : ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+
+var reglages = {}, dernierAppelVu = '', premiereLecture = true;
+function dessiner(d) {
+  reglages = d.reglages || {};
+  el('nom').textContent = reglages.nom || 'File d\'attente';
+  el('heure').textContent = d.heure || '';
+  el('message').textContent = reglages.message || '';
+  // Tickets appelés : le plus récent en premier, en orange
+  var cartes = el('cartes'); cartes.innerHTML = '';
+  if (!d.appels.length) ajoute(cartes, 'div', 'vide', 'Aucun ticket appelé pour le moment.');
+  for (var i = 0; i < d.appels.length; i++) {
+    var a = d.appels[i], c = ajoute(cartes, 'div', 'appel' + (i === 0 ? ' premier' : ''));
+    ajoute(c, 'div', 'n', a.court);
+    var g = ajoute(c, 'div', 'g', a.guichet ? 'Guichet ' + a.guichet : 'Présentez-vous à l\'accueil');
+    ajoute(g, 'small', '', a.numero + (a.appele_le ? ' · appelé à ' + heureDe(a.appele_le) : ''));
+  }
+  // Numéros en attente
+  var nums = el('numeros'); nums.innerHTML = '';
+  if (!d.attente.length) ajoute(nums, 'div', 'vide', 'Personne n\'attend.');
+  for (var j = 0; j < d.attente.length; j++) ajoute(nums, 'div', 'num', d.attente[j].court).title = d.attente[j].numero;
+  el('compte').textContent = d.nb_attente > d.attente.length ? d.nb_attente + ' personnes attendent (les ' + d.attente.length + ' premières sont affichées).' :
+    d.nb_attente > 1 ? d.nb_attente + ' personnes attendent.' : d.nb_attente === 1 ? '1 personne attend.' : '';
+  // Bandeau des actualités : le dernier ticket appelé reste visible
+  var dernier = d.appels[0];
+  el('dernier').innerHTML = '';
+  if (dernier) { el('dernier').appendChild(document.createTextNode('🔔 Ticket')); ajoute(el('dernier'), 'b', '', dernier.court); el('dernier').appendChild(document.createTextNode((dernier.guichet ? '→ guichet ' + dernier.guichet : '') + ' · ' + d.nb_attente + ' en attente')); }
+  else el('dernier').textContent = '⏳ ' + d.nb_attente + ' en attente';
+  // Nouveau ticket appelé (ou rappelé) : la liste revient tout de suite, avec un signal
+  var marque = dernier ? dernier.numero + '|' + dernier.appele_le : '';
+  if (marque && marque !== dernierAppelVu && !premiereLecture) annoncerAppel();
+  dernierAppelVu = marque; premiereLecture = false;
+}
+
+// ---------- Signal sonore : deux notes (aucun fichier à charger). Sans son disponible, l'écran clignote seulement.
+var audio = null;
+function carillon() {
+  try {
+    var C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+    audio = audio || new C();
+    var notes = [880, 660];
+    for (var i = 0; i < notes.length; i++) {
+      var o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime + i * 0.45;
+      o.type = 'sine'; o.frequency.value = notes[i]; o.connect(v); v.connect(audio.destination);
+      v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(0.5, t + 0.05); v.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+      o.start(t); o.stop(t + 0.45);
+    }
+  } catch (e) {}
+}
+var TENUE_APPEL_S = 20;   // après un appel, la liste reste au moins ce temps à l'écran
+function annoncerAppel() {
+  montrer('liste');
+  carillon();
+  var premier = el('cartes').firstChild; if (premier && premier.className.indexOf('appel') === 0) premier.className += ' eclat';
+  finPhase = Math.max(finPhase, Date.now() + TENUE_APPEL_S * 1000);
+  phase = 'liste';
+}
+
+// ---------- Alternance liste / actualités
+var phase = 'liste', finPhase = 0, sourceJouee = '';
+function aDesActus() { return (reglages.source === 'video' || reglages.source === 'page') && !!reglages.adresse; }
+function alterner() {
+  if (mode === 'code') return;
+  if (!aDesActus()) { phase = 'liste'; finPhase = 0; montrer('liste'); return; }
+  var maintenant = Date.now();
+  if (!finPhase) finPhase = maintenant + (reglages.duree_liste || 60) * 1000;
+  if (maintenant >= finPhase) {
+    phase = phase === 'liste' ? 'actus' : 'liste';
+    finPhase = maintenant + (phase === 'liste' ? (reglages.duree_liste || 60) : (reglages.duree_actualites || 180)) * 1000;
+  }
+  montrer(phase === 'actus' ? 'actus' : 'liste');
+}
+function lancerActus() {
+  var boite = el('lecteur'), cle = reglages.source + '|' + reglages.adresse + '|' + (reglages.son ? 1 : 0);
+  if (sourceJouee === cle && boite.firstChild) { var v0 = boite.firstChild; if (v0.play) { try { v0.play(); } catch (e) {} } return; }
+  boite.innerHTML = ''; sourceJouee = cle;
+  if (reglages.source === 'video') {
+    var v = document.createElement('video');
+    v.src = reglages.adresse; v.autoplay = true; v.loop = true; v.muted = !reglages.son; v.setAttribute('playsinline', '');
+    // Une vidéo illisible (adresse fausse, format refusé par la télé) ne bloque pas l'écran : retour à la liste
+    v.onerror = function () { avis('Actualités illisibles sur cette télé : la liste reste affichée.'); sourceJouee = ''; phase = 'liste'; finPhase = Date.now() + (reglages.duree_liste || 60) * 1000; montrer('liste'); };
+    boite.appendChild(v);
+    var p = v.play && v.play();
+    // Le navigateur refuse parfois le son sans geste : on relance sans le son plutôt que de rester sur une image fixe
+    if (p && p['catch']) p['catch'](function () { v.muted = true; try { v.play(); } catch (e) {} });
+  } else {
+    var f = document.createElement('iframe');
+    f.src = reglages.adresse; f.setAttribute('allow', 'autoplay; encrypted-media; fullscreen'); f.setAttribute('referrerpolicy', 'no-referrer');
+    boite.appendChild(f);
+  }
+}
+function arreterActus() {
+  var v = el('lecteur').firstChild; if (!v) return;
+  if (v.pause) { try { v.pause(); } catch (e) {} }             // la vidéo est mise en pause (elle reprend au prochain passage)
+  else { el('lecteur').innerHTML = ''; sourceJouee = ''; }      // une page intégrée est retirée : son lecteur ne joue plus derrière la liste
+}
+
+// ---------- Boucle : état relu toutes les 3 secondes
+var pannes = 0;
+function lire() {
+  if (!tele) { sAnnoncer(); return; }
+  appel('GET', API + '/' + tele.id + '/etat', tele.secret, function (statut, d) {
+    if (statut === 404) {                      // télé retirée par l'administrateur, ou code expiré : elle s'annonce de nouveau
+      tele = null; try { window.localStorage.removeItem('sawali_file_tele'); } catch (e) {}
+      premiereLecture = true; dernierAppelVu = ''; sAnnoncer(); return;
+    }
+    if (statut !== 200 || !d) { pannes++; if (pannes >= 3) avis('Connexion perdue : nouvel essai…'); return; }
+    pannes = 0; avis('');
+    if (d.page && PAGE.indexOf('__') !== 0 && d.page !== PAGE) { window.location.reload(); return; }
+    if (!d.relie) { montrerCode(d.code); return; }
+    if (!d.actif) { el('nom').textContent = (d.reglages && d.reglages.nom) || 'File d\'attente'; el('cartes').innerHTML = ''; ajoute(el('cartes'), 'div', 'vide', 'Écran mis en pause par l\'administrateur.'); el('numeros').innerHTML = ''; el('compte').textContent = ''; reglages = {}; montrer('liste'); return; }
+    if (mode === 'code' || mode === '') montrer('liste');
+    dessiner(d);
+    alterner();
+  });
+}
+// Bouton « Quitter » : seulement dans l'application Android TV (elle offre son pont)
+if (PONT && PONT.quitter) { el('quitter').style.display = 'block'; el('quitter').onclick = function () { PONT.quitter(); }; }
+window.retourTele = function () { return false; };   // touche Retour : rien à fermer dans la page, l'application se ferme
+lire();
+setInterval(lire, 3000);
+setInterval(function () { if (mode !== 'code' && mode !== '') alterner(); }, 1000);
+</script>
+</body>
+</html>

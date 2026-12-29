@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- File D'Attente : l'écran de file d'attente de SAWALI, installé dans le lanceur d'une télé de salle d'attente. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Internet : la page de l'écran vient de SAWALI -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Démarrage automatique (question posée au premier lancement) : être prévenu quand la télé s'allume… -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- … et, à partir d'Android 10, avoir le droit d'ouvrir l'écran sans que personne n'ait touché la télécommande -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Ni écran tactile ni interface « télé » exigés : l'application s'installe sur une télé, un boîtier ou une tablette -->
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <application
+        android:allowBackup="false"
+        android:banner="@drawable/banniere"
+        android:icon="@mipmap/ic_launcher"
+        android:label="File D'Attente"
+        android:theme="@style/Theme.Tele">
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout"
+            android:exported="true"
+            android:screenOrientation="sensorLandscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <!-- Lanceur d'une tablette ou d'un téléphone, et lanceur d'une télé Android TV -->
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Reçoit « la télé vient de s'allumer » ; n'ouvre l'écran que si l'option est allumée -->
+        <receiver android:name=".Demarrage" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

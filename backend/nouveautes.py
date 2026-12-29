@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "654", "date": "2026-12-29",
+        "titre": "📺 Télé de Pollen-i : Progression, démonstration, confidentialité",
+        "description": "L'onglet Progression s'affiche sur la télé ; sans téléphone relié, la télé propose une démonstration et sa page de confidentialité (magasin LG).",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "653", "date": "2026-12-29",
         "titre": "📺 Télé de Pollen-i : montants lisibles sur les anciennes télés",
         "description": "Les milliers des montants s'écrivent avec une espace que toutes les télés savent afficher.",

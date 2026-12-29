@@ -69,6 +69,8 @@ def test_la_tele_suit_le_telephone_seulement_si_elle_le_demande():
     assert c.put(f"{racine}/ou", headers=moi, json=miroir).json()["suivre"] is True
     recu = c.get(racine, headers=cote_tele).json()["ou"]
     assert (recu["ecran"], recu["tri"], recu["sens"], recu["defile"]) == ("matieres", 2, -1, 640)
+    assert c.put(f"{racine}/ou", headers=moi, json={"ecran": "progression", "matiere": 3, "chapitre": "L'eau", "tri": 1, "sens": 1}).json()["suivre"] is True
+    assert c.get(racine, headers=cote_tele).json()["ou"]["ecran"] == "progression"
     lecture = {"ecran": "lecture", "page": 4, "taille": 24, "chapitre": "L'eau", "matiere": 1}
     assert c.put(f"{racine}/ou", headers=moi, json=lecture).json()["suivre"] is True
     assert c.get(racine, headers=cote_tele).json()["ou"]["taille"] == 24
@@ -79,3 +81,12 @@ def test_la_tele_suit_le_telephone_seulement_si_elle_le_demande():
     assert c.put(f"{racine}/suivre", headers=moi, json={"suivre": False}).status_code == 200
     etat = c.get(racine, headers=cote_tele).json()
     assert etat["suivre"] is False and etat["ou"] is None
+
+
+def test_la_page_de_confidentialite_est_publique_et_la_tele_propose_une_demonstration():
+    c = TestClient(creer_application(DepotMemoire()))
+    regles = c.get("/tv/confidentialite")
+    assert regles.status_code == 200 and "30 jours" in regles.text and "30 days" in regles.text
+    tele = c.get("/tv").text
+    # Sans téléphone relié, la télé offre une démonstration (données inventées) et sa page de confidentialité
+    assert "Voir Une Démonstration" in tele and "Confidentialité" in tele and "function DEMO()" in tele

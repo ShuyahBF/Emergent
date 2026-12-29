@@ -9,10 +9,12 @@
   /* Miroir du téléphone : mêmes couleurs (crème, bleu marine, miel), mêmes tableaux et cartes, en paysage. 1 point du téléphone = 0,16vw. */
   *{box-sizing:border-box}
   body{margin:0;font-family:system-ui,sans-serif;background:#FFF9EC;color:#0A1E3D}
-  #attente{text-align:center;padding:5vh 4vw;background:#0A1E3D;color:#fff;min-height:90vh}
+  #attente{text-align:center;padding:5vh 4vw;background:#0A1E3D;color:#fff;min-height:100vh}
   #attente h1{font-size:4.5vw;margin:0 0 3vh}
   #aide{font-size:3.2vw;line-height:1.5}
   #code{font-size:13vw;font-weight:bold;letter-spacing:1vw;color:#E5A100;margin:2vh 0}
+  #choix .b{background:#fff;color:#0A1E3D;font-size:2.4vw;font-weight:bold;padding:1.4vh 2vw;margin:2vh 1vw 0}
+  .regle{background:#fff;border-radius:1.9vw;padding:1.9vh 1.9vw;margin-bottom:1.6vh;white-space:pre-wrap}
   #app{display:none}
   #barre{position:fixed;left:0;right:0;top:0;background:#0A1E3D;color:#fff;padding:1vh 1.5vw;display:flex;align-items:center;flex-wrap:wrap;z-index:2}
   #titre{font-size:2.6vw;font-weight:bold;margin:0 1.5vw;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -79,6 +81,7 @@
   <h1>🐝 Pollen-i sur la télé</h1>
   <p id="aide">Patientez…</p>
   <div id="code"></div>
+  <div id="choix"></div>
 </div>
 <div id="app">
   <div id="barre"></div>
@@ -99,12 +102,12 @@ var APPLI = (/[?&]app=(\w+)/.exec(window.location.search) || [])[1] || '';
 var VERSION_APPLI = (/[?&]v=([\w.]+)/.exec(window.location.search) || [])[1] || '';
 
 // ---------- Où l'on se trouve : l'onglet, l'état de chaque écran, et la page ouverte par-dessus (lecture, question)
-var onglet = 'planning', dessus = null, zoomTele = 0;
+var onglet = 'planning', dessus = null, zoomTele = 0, demo = false, dernierCode = '';
 var vue = {
   planning: { semaine: false, jour: 1 },
   matieres: { tri: 0, sens: 0 },
   cours: { matiere: 0, chapitre: '' },
-  eval: { serie: 0, tri: 0, sens: -1 },
+  eval: { serie: 0, tri: 0, sens: -1, prog: false, pmatiere: 0, pchapitre: '', ptri: 0, psens: -1 },
   plus: { ecran: 'accueil', terminees: false, tri: -1, sens: 1 }
 };
 
@@ -120,6 +123,7 @@ function existe(v) { return v !== null && v !== undefined; }
 function matiere(id) { var m = (dossier.matieres || []).filter(function (x) { return x.id === id; })[0]; return m ? m.nom : 'Sans matière'; }
 function teinte(id) { return TEINTES[((id % 6) + 6) % 6]; }
 function simple(t) { t = String(t || '').toLowerCase(); try { t = t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) {} return t; }
+function duree(s) { return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s'; }
 function noteFr(v) { return v % 1 === 0 ? String(v) : (Math.round(v * 10) / 10).toFixed(1).replace('.', ','); }
 function couleurNote(v) { return v >= 7 ? '#15803D' : v >= 5 ? '#B45309' : '#B91C1C'; }
 function milliers(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0'); }
@@ -215,8 +219,11 @@ function aller(ou) {
     if (e === 'semaine' || e === 'jour') { onglet = 'planning'; vue.planning.semaine = e === 'semaine'; if (e === 'jour') vue.planning.jour = ou.jour || 1; }
     else if (e === 'matieres' || e === 'cours') { onglet = 'matieres'; vue.matieres.tri = ou.tri > 0 ? ou.tri : 0; vue.matieres.sens = ou.sens || 0; }
     else if (e === 'pages') { onglet = 'cours'; vue.cours.matiere = ou.matiere || 0; vue.cours.chapitre = ou.chapitre || ''; }
-    else if (e === 'evaluations' || e === 'evaluation') {
-      onglet = 'eval'; vue.eval.serie = e === 'evaluation' ? ou.serie : 0;
+    else if (e === 'progression') {
+      onglet = 'eval'; vue.eval.prog = true; vue.eval.serie = 0; vue.eval.pmatiere = ou.matiere || 0; vue.eval.pchapitre = ou.chapitre || '';
+      if (ou.sens) { vue.eval.ptri = ou.tri > 0 ? ou.tri : 0; vue.eval.psens = ou.sens; }
+    } else if (e === 'evaluations' || e === 'evaluation') {
+      onglet = 'eval'; vue.eval.prog = false; vue.eval.serie = e === 'evaluation' ? ou.serie : 0;
       if (ou.sens) { vue.eval.tri = ou.tri > 0 ? ou.tri : 0; vue.eval.sens = ou.sens; }
     } else if (e === 'echeances') { onglet = 'plus'; vue.plus.ecran = 'echeances'; vue.plus.terminees = !!ou.terminees; vue.plus.tri = ou.sens ? ou.tri : -1; vue.plus.sens = ou.sens || 1; }
     else if (e === 'medicaments') { onglet = 'plus'; vue.plus.ecran = 'medicaments'; }
@@ -233,6 +240,67 @@ function defiler(milliemes) {
 function attendre(message, code) {
   el('app').style.display = 'none'; el('attente').style.display = 'block';
   el('aide').textContent = message; el('code').textContent = code;
+  var choix = el('choix');
+  if (!choix.firstChild) {
+    choix.appendChild(bouton('', '▶ Voir Une Démonstration', montrerDemo));
+    choix.appendChild(bouton('', '🔒 Confidentialité', function () { montrerApp(); dessus = { type: 'confidentialite' }; dessiner(); window.scrollTo(0, 0); }));
+  }
+}
+function montrerApp() { el('attente').style.display = 'none'; el('app').style.display = 'block'; }
+// ---------- Démonstration : des révisions d'exemple, inventées, pour découvrir la télé sans téléphone relié
+function montrerDemo() {
+  demo = true; dossier = DEMO(); dessus = null; onglet = 'planning'; vue.planning.semaine = false; vue.planning.jour = aujourdhui(); vue.eval.serie = 0; vue.plus.ecran = 'accueil';
+  montrerApp(); dessiner(); window.scrollTo(0, 0);
+}
+function quitterDemo() {
+  demo = false; dossier = null; version = -1; dessus = null;
+  attendre('Sur le téléphone : ouvre Pollen-i, touche « Plus » puis « Ma Télé », et tape ce code.', dernierCode);
+}
+function DEMO() {
+  var noms = ['Français', 'Mathématiques', 'Histoire-Géographie', 'Sciences De La Vie Et De La Terre', 'Anglais', 'Physique-Chimie'], matieres = [], planning = [];
+  noms.forEach(function (n, i) { matieres.push({ id: i + 1, nom: n, coef: [3, 4, 2, 2, 2, 3][i] }); });
+  for (var j = 1; j <= 6; j++) {
+    planning.push({ jour: j, debut: 1080, fin: 1140, matiere: (j - 1) % 6 + 1, statut: j < aujourdhui() ? 'faite' : '' });
+    planning.push({ jour: j, debut: 1140, fin: 1260, matiere: j % 6 + 1, statut: '' });
+  }
+  planning.push({ jour: 7, debut: 540, fin: 660, matiere: 2, statut: '' });
+  var eau = 'Le cycle de l\'eau\n\nL\'eau de la Terre circule sans cesse entre les océans, l\'atmosphère et les continents.\n\n1. Évaporation : chauffée par le Soleil, l\'eau des océans, des lacs et des rivières devient de la vapeur d\'eau.\n\n2. Condensation : en altitude, la vapeur refroidit et forme les gouttelettes des nuages.\n\n3. Précipitations : l\'eau retombe sous forme de pluie, de neige ou de grêle.\n\n4. Ruissellement et infiltration : une partie de l\'eau rejoint les rivières puis l\'océan ; une autre s\'infiltre dans le sol et alimente les nappes souterraines.\n\nÀ retenir : la quantité d\'eau sur Terre ne change pas, elle change seulement d\'état et de lieu.';
+  var cours = [
+    { id: 1, matiere: 4, chapitre: 'Le cycle de l\'eau', note: '', texte: eau, image: '', surlignes: [[59, 127, 0, ''], [eau.indexOf('À retenir'), eau.length, 1, 'Phrase à savoir par cœur']] },
+    { id: 2, matiere: 4, chapitre: 'La cellule', note: '', texte: 'La cellule\n\nTous les êtres vivants sont formés de cellules. Une cellule est limitée par une membrane ; elle contient un cytoplasme et, le plus souvent, un noyau qui renferme l\'information génétique.\n\nLes cellules végétales possèdent en plus une paroi et des chloroplastes, où se fait la photosynthèse.', image: '', surlignes: [] },
+    { id: 3, matiere: 2, chapitre: 'Les fonctions affines', note: '', texte: 'Les fonctions affines\n\nUne fonction affine s\'écrit f(x) = ax + b.\n\n• a est le coefficient directeur : il donne la pente de la droite.\n• b est l\'ordonnée à l\'origine : la droite coupe l\'axe des ordonnées au point (0 ; b).\n\nSi a > 0 la fonction est croissante ; si a < 0 elle est décroissante ; si a = 0 elle est constante.', image: '', surlignes: [[23, 66, 2, '']] }
+  ];
+  var evaluations = [
+    { id: 1, matiere: 2, date: '28/12', quand: '28/12 18:40', questions: [
+      { id: 1, q: 'Qu\'est-ce qu\'une fonction affine ? Donne sa forme générale.', schema: '', theme: 'Les fonctions affines', essais: 1, note: 8, exactitude: 8, qualite: 8, duree: '1 min 12 s', reponse: '', commentaire: 'Bonne réponse : la forme est exacte et le rôle de a est bien expliqué. Pense à préciser le rôle de b.', corrige: 'Une fonction affine s\'écrit f(x) = ax + b, où a est le coefficient directeur et b l\'ordonnée à l\'origine.' },
+      { id: 2, q: 'Que peut-on dire du sens de variation si a est négatif ?', schema: '', theme: 'Les fonctions affines', essais: 0, note: null }] },
+    { id: 2, matiere: 4, date: '27/12', quand: '27/12 09:10', questions: [
+      { id: 3, q: 'Cite les quatre étapes du cycle de l\'eau.', schema: '', theme: 'Le cycle de l\'eau', essais: 2, note: 6.5, exactitude: 7, qualite: 6, duree: '2 min 3 s', reponse: '', commentaire: 'Trois étapes sur quatre : il manque le ruissellement et l\'infiltration.', corrige: 'Évaporation, condensation, précipitations, ruissellement et infiltration.' }] }
+  ];
+  var reponses = [[1, 2, 'Les fonctions affines', '20/12 18:05', 5, 5, 5, 140, false], [1, 2, 'Les fonctions affines', '28/12 18:41', 8, 8, 8, 72, false],
+    [3, 4, 'Le cycle de l\'eau', '22/12 19:10', 4.5, 5, 4, 180, true], [3, 4, 'Le cycle de l\'eau', '27/12 09:12', 6.5, 7, 6, 123, false]].map(function (r, i) {
+    return { id: i + 1, question: r[0], matiere: r[1], theme: r[2], quand: r[3], ms: i, note: r[4], exactitude: r[5], qualite: r[6], delai: r[7], vocal: r[8] };
+  });
+  return { matieres: matieres, planning: planning, cours: cours, evaluations: evaluations, reponses: reponses,
+    echeances: [{ titre: 'Inscription au concours', categorie: 'Concours', date: '15/01', date_fr: '15/01/2027', jour: 3, montant: 15000, terminee: false, delai: 'dans 12 jours', retard: false },
+      { titre: 'Devoir de mathématiques', categorie: 'Devoir', date: '06/01', date_fr: '06/01/2027', jour: 2, montant: 0, terminee: false, delai: 'dans 3 jours', retard: false },
+      { titre: 'Frais de scolarité', categorie: 'Frais', date: '01/12', date_fr: '01/12/2026', jour: 1, montant: 50000, terminee: true, delai: '', retard: false }],
+    medicaments: [{ nom: 'Vitamine C', dose: '1 comprimé', heures: '08:00', periode: 'du 01/01/2027 au 15/01/2027' }],
+    prises: [{ heure: '08:00', nom: 'Vitamine C', dose: '1 comprimé', faite: true }] };
+}
+// ---------- Confidentialité : ce que la télé garde et ce qu'elle ne fait pas (même texte que la page publique tv/confidentialite)
+var CONFIDENTIALITE = [
+  ['Ce que fait cette application', 'Pollen-i sur la télé affiche en grand les révisions qu\'un élève choisit d\'y envoyer depuis l\'application Pollen-i de son téléphone. La télé ne demande ni nom, ni adresse e-mail, ni mot de passe, et n\'utilise ni micro, ni caméra, ni clé USB.'],
+  ['Ce qui est gardé', 'Sur la télé : un identifiant technique tiré au hasard, pour retrouver son code.\nSur le serveur de SAWALI : le code de la télé et les révisions envoyées par le téléphone (planning, matières, pages de cours et leurs photos, évaluations et corrections, échéances, rappels de médicaments). Le journal, le portefeuille et le compte de l\'élève ne sont jamais envoyés à la télé.'],
+  ['Combien de temps', 'Les révisions sont effacées dès que l\'élève touche « Oublier » dans Pollen-i (Plus → Ma Télé), et automatiquement après 30 jours sans nouvelles du téléphone.'],
+  ['Ce que nous ne faisons pas', 'Aucune publicité, aucun traceur, aucun outil d\'un tiers, aucune vente ni partage de données. L\'adresse Internet de la télé ne sert qu\'à limiter les abus (trop de demandes de code).'],
+  ['Démonstration', '« Voir Une Démonstration » montre des révisions inventées : rien n\'est envoyé ni gardé.'],
+  ['Nous écrire', 'SAWALI SMART SYSTEMS SARL, Burkina Faso — sawalismartsystems.com']
+];
+function confidentialite(page) {
+  titrePage(page, 'Confidentialité');
+  CONFIDENTIALITE.forEach(function (r) { var c = ajoute(page, 'div', 'regle'); ajoute(c, 'div', 'vert', r[0]); ajoute(c, 'div', '', r[1]); });
+  return 'Pollen-i';
 }
 function interroger() {
   appel('GET', 'api/tv/' + tele.id, function (s, r) {
@@ -245,9 +313,10 @@ function interroger() {
         ouActuel = r.ou;
         if (r.ou_version !== ouVersion && dossier && r.version === version) { ouVersion = r.ou_version; aller(ouActuel); }
       }
-      if (!r.appaire) { dossier = null; version = -1; attendre('Sur le téléphone : ouvre Pollen-i, touche « Plus » puis « Ma Télé », et tape ce code.', joli(r.code)); }
+      dernierCode = joli(r.code);
+      if (!r.appaire) { if (!demo && !(dessus && dessus.type === 'confidentialite')) { dossier = null; version = -1; attendre('Sur le téléphone : ouvre Pollen-i, touche « Plus » puis « Ma Télé », et tape ce code.', joli(r.code)); } }
       else if (r.version !== version) charger(r.version);
-      else if (!dossier) attendre('✓ La télé est prête. Ouvre Pollen-i sur le téléphone pour envoyer tes cours.', '🐝');
+      else if (!dossier && !(dessus && dessus.type === 'confidentialite')) attendre('✓ La télé est prête. Ouvre Pollen-i sur le téléphone pour envoyer tes cours.', '🐝');
     }
     setTimeout(interroger, suit ? 1500 : 5000);
   });
@@ -255,16 +324,18 @@ function interroger() {
 function charger(v) {
   appel('GET', 'api/tv/' + tele.id + '/dossier', function (s, r) {
     if (s !== 200) return;
-    var premier = !dossier;
+    var premier = !dossier || demo;
+    if (!r.dossier) { version = v; if (!demo) dossier = null; return; }
+    if (demo) { demo = false; dessus = null; }               // un téléphone vient d'être relié : les vraies révisions remplacent l'exemple
     version = v; dossier = r.dossier;
     if (!dossier) return;
-    el('attente').style.display = 'none'; el('app').style.display = 'block';
+    montrerApp();
     if (premier) vue.planning.jour = aujourdhui();
     // La page lue ou la question ouverte reprend son contenu à jour
     if (dessus && dessus.type === 'lecture') {
       var id = (dessus.pages[dessus.rang] || {}).id, liste = pagesDe(vue.cours.matiere, vue.cours.chapitre);
       if (indice(liste, id) < 0) dessus = null; else { dessus.pages = liste; dessus.rang = indice(liste, id); }
-    } else if (dessus) {
+    } else if (dessus && dessus.type === 'question') {
       var serie = dossier.evaluations[indice(dossier.evaluations, dessus.serie.id)];
       if (!serie || !serie.questions[dessus.rang]) dessus = null; else dessus.serie = serie;
     }
@@ -279,6 +350,8 @@ function charger(v) {
 var actions = [];            // boutons propres à la page, dans la barre du haut
 function peutRevenir() { return !!dessus || (onglet === 'eval' && vue.eval.serie) || (onglet === 'plus' && vue.plus.ecran !== 'accueil'); }
 function retour() {
+  if (dessus && !dossier) { dessus = null; el('app').style.display = 'none'; el('attente').style.display = 'block'; var b = el('choix').querySelector('.b'); if (b) b.focus(); return true; }
+  if (!dessus && demo && !peutRevenir()) { quitterDemo(); return true; }
   if (dessus) dessus = null;
   else if (onglet === 'eval' && vue.eval.serie) vue.eval.serie = 0;
   else if (onglet === 'plus' && vue.plus.ecran !== 'accueil') vue.plus.ecran = 'accueil';
@@ -292,11 +365,13 @@ function dessiner() {
   var page = el('page'), barre = el('barre'), bas = el('bas'), dedans = document.activeElement && document.activeElement.textContent;
   page.textContent = ''; barre.textContent = ''; bas.textContent = ''; actions = [];
   document.body.style.background = dessus && dessus.type === 'lecture' ? '#fff' : '#FFF9EC';
-  var titre = dessus ? (dessus.type === 'lecture' ? lecture(page, bas) : question(page)) : ECRANS[onglet](page) || 'Pollen-i';
+  var titre = dessus ? (dessus.type === 'lecture' ? lecture(page, bas) : dessus.type === 'question' ? question(page) : confidentialite(page)) : ECRANS[onglet](page) || 'Pollen-i';
+  if (demo) titre += ' · démonstration (données d\'exemple)';
   if (peutRevenir()) barre.appendChild(bouton('', dessus && dessus.type === 'lecture' ? '✕ Fermer' : '⬅ Retour', retour));
   ajoute(barre, 'div', '', titre).id = 'titre';
   actions.forEach(function (a) { barre.appendChild(bouton('', a[0], a[1])); });
-  barre.appendChild(bouton(suit ? 'suivi' : '', (suit ? '☑' : '☐') + ' Suivre mon téléphone', function () { choisirSuivi(!suit); }));
+  if (demo) barre.appendChild(bouton('suivi', '✕ Quitter La Démonstration', quitterDemo));
+  else if (dossier) barre.appendChild(bouton(suit ? 'suivi' : '', (suit ? '☑' : '☐') + ' Suivre mon téléphone', function () { choisirSuivi(!suit); }));
   if (!dessus) ONGLETS.forEach(function (o) {
     var b = bas.appendChild(bouton(o[0] === onglet ? 'oui' : '', '', function () { montrer(function () { onglet = o[0]; }); }));
     ajoute(b, 'span', '', o[1] + ' ' + o[2]);
@@ -399,8 +474,10 @@ var ECRANS = {
     titrePage(page, 'Évaluation Avec Liluvine');
     if (!(dossier.matieres || []).length) return dire(page, 'Créez d\'abord vos matières, puis photographiez vos cours et lisez leur texte.');
     var o = ajoute(page, 'div', 'onglets');
-    ajoute(ajoute(o, 'div', 'onglet oui'), 'span', '', '❓ Évaluations');
-    ajoute(ajoute(o, 'div', 'onglet'), 'span', '', '📈 Progression');
+    [[false, '❓ Évaluations'], [true, '📈 Progression']].forEach(function (t) {
+      ajoute(o.appendChild(bouton('onglet' + (v.prog === t[0] ? ' oui' : ''), '', function () { montrer(function () { v.prog = t[0]; v.serie = 0; }); })), 'span', '', t[1]);
+    });
+    if (v.prog) return progression(page);
     var bilan = function (e) {
       var faites = e.questions.filter(function (q) { return existe(q.note); }), somme = 0;
       faites.forEach(function (q) { somme += q.note; });
@@ -455,9 +532,51 @@ var ECRANS = {
     };
     tuile('⏰', 'Rappels D\'Échéances', (dossier.echeances || []).length + ' échéance(s)', 'echeances');
     tuile('💊', 'Mes Médicaments', (dossier.medicaments || []).length + ' traitement(s)', 'medicaments');
+    var regles = g.appendChild(bouton('tuile', '', function () { montrer(function () { dessus = { type: 'confidentialite' }; }); }));
+    ajoute(regles, 'b', '', '🔒'); regles.appendChild(document.createTextNode('Confidentialité')); ajoute(regles, 'small', '', 'Ce que la télé garde');
     ajoute(page, 'div', 'p gris', 'Le journal, le portefeuille, le compte et les autres pages privées restent sur le téléphone.');
   }
 };
+// Onglet « Progression » : par matière et chapitre, première et dernière note, barres des notes, puis chaque réponse
+function progression(page) {
+  var v = vue.eval, ids = (dossier.matieres || []).map(function (m) { return m.id; }), reponses = dossier.reponses;
+  if (!reponses) return dire(page, 'Mets Pollen-i à jour sur le téléphone pour voir la progression ici.');
+  if (ids.indexOf(v.pmatiere) < 0) v.pmatiere = ids[0];
+  var chapitres = [''];
+  (dossier.cours || []).forEach(function (c) { var n = String(c.chapitre || '').trim(); if (c.matiere === v.pmatiere && n && chapitres.indexOf(n) < 0) chapitres.push(n); });
+  chapitres.sort();
+  if (chapitres.indexOf(v.pchapitre) < 0) v.pchapitre = '';
+  var tourner = function (liste, cle, pas, suite) { return function () { montrer(function () { v[cle] = liste[(liste.indexOf(v[cle]) + pas + liste.length) % liste.length]; if (suite) suite(); }); }; };
+  var vider = function () { v.pchapitre = ''; };
+  liste(page, 'Matière', matiere(v.pmatiere), tourner(ids, 'pmatiere', -1, vider), tourner(ids, 'pmatiere', 1, vider));
+  liste(page, 'Chapitre', v.pchapitre || 'Tous les chapitres', tourner(chapitres, 'pchapitre', -1), tourner(chapitres, 'pchapitre', 1));
+  var l = reponses.filter(function (r) { return r.matiere === v.pmatiere && (!v.pchapitre || r.theme === v.pchapitre); });
+  if (!l.length) return dire(page, 'Aucune réponse évaluée pour le moment.');
+  var temps = trier(l, function (r) { return r.ms; }, 1), parQuestion = {}, cles = [];
+  temps.forEach(function (r) { if (!parQuestion[r.question]) { parQuestion[r.question] = []; cles.push(r.question); } parQuestion[r.question].push(r); });
+  var moyenne = function (lire) { var t = 0; cles.forEach(function (k) { t += lire(parQuestion[k]); }); return t / cles.length; };
+  var premier = function (champ) { return function (x) { return x[0][champ]; }; }, dernier = function (champ) { return function (x) { return x[x.length - 1][champ]; }; };
+  var fin = moyenne(dernier('note')), c = ajoute(page, 'div', 'carte');
+  ajoute(c, 'div', '', cles.length + ' question(s) · ' + l.length + ' réponse(s)').style.fontWeight = 'bold';
+  ajoute(c, 'div', '', 'Note moyenne : ' + noteFr(moyenne(premier('note'))) + ' la première fois, ' + noteFr(fin) + ' la dernière').style.color = couleurNote(fin);
+  ajoute(c, 'div', 'p', 'Temps de réponse : ' + duree(Math.floor(moyenne(premier('delai')))) + ' puis ' + duree(Math.floor(moyenne(dernier('delai')))));
+  var barres = ajoute(c, 'div', 'rang'), notes = temps.slice(-30);
+  barres.style.cssText = 'height:11vw;align-items:flex-end;margin-top:1vh';
+  notes.forEach(function (r) {                               // une barre par réponse, dans l'ordre du temps (30 au plus)
+    var b = ajoute(barres, 'div'); b.style.cssText = 'width:' + (70 / Math.max(notes.length, 10)) + '%;margin:0 ' + (15 / Math.max(notes.length, 10)) + '%;background:' + couleurNote(r.note) + ';height:' + Math.max(4, r.note * 10) + '%';
+  });
+  var poids = [1.5, 0.8, 0.9, 1, 1.1, 0.8], etat = { tri: v.ptri, sens: v.psens };
+  entete(page, 'marine', [['Date', poids[0]], ['Note', poids[1], true], ['Exact.', poids[2], true], ['Qualité', poids[3], true], ['Délai', poids[4], true], ['Mode', poids[5]]], etat, function (i) {
+    if (v.ptri === i) v.psens = -v.psens; else { v.ptri = i; v.psens = 1; }
+  });
+  trier(l, [function (r) { return r.ms; }, function (r) { return r.note; }, function (r) { return r.exactitude; }, function (r) { return r.qualite; }, function (r) { return r.delai; }, function (r) { return r.vocal ? 1 : 0; }][v.ptri], v.psens).forEach(function (r) {
+    var ligne = ajoute(page, 'div', 'rangee p');
+    [r.quand, noteFr(r.note), noteFr(r.exactitude), noteFr(r.qualite), duree(r.delai), r.vocal ? 'Voix' : 'Écrit'].forEach(function (t, i) {
+      var x = part(ajoute(ligne, 'div', '', t), poids[i], i >= 1 && i <= 4);
+      if (i === 1) x.style.color = couleurNote(r.note);
+    });
+  });
+}
 function semaine(page, s) {
   var bornes = [];
   s.forEach(function (x) { [x.debut, x.fin].forEach(function (v) { if (bornes.indexOf(v) < 0) bornes.push(v); }); });
@@ -596,7 +715,7 @@ document.addEventListener('keydown', function (ev) {
     return;
   }
   if (k < 37 || k > 40) return;
-  var tous = Array.prototype.slice.call(document.querySelectorAll('#app .b')).filter(function (b) { return !b.disabled; }), a = document.activeElement;
+  var tous = Array.prototype.slice.call(document.querySelectorAll('.b')).filter(function (b) { return !b.disabled && b.offsetWidth > 0; }), a = document.activeElement;
   if (!tous.length) return;
   ev.preventDefault();
   if (tous.indexOf(a) < 0) return tous[0].focus();

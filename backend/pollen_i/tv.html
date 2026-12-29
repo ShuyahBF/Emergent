@@ -71,7 +71,7 @@
   #bas .b.cadre{border:1px solid #79747E;flex:none;padding:1vh 2.5vw}
   #bas .b[disabled]{opacity:.4}
   #bas div{flex:1;text-align:center;font-weight:bold;font-size:2.24vw}
-  #etat{position:fixed;right:1vw;bottom:9.5vh;font-size:1.3vw;background:#0A1E3D;color:#fff;padding:.5vh 1vw;border-radius:8px;z-index:3}
+  #etat{position:fixed;right:1vw;bottom:9.5vh;font-size:1.3vw;background:#0A1E3D;color:#fff;padding:.5vh 1vw;border-radius:8px;z-index:3;opacity:.85}
 </style>
 </head>
 <body>
@@ -122,7 +122,7 @@ function teinte(id) { return TEINTES[((id % 6) + 6) % 6]; }
 function simple(t) { t = String(t || '').toLowerCase(); try { t = t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) {} return t; }
 function noteFr(v) { return v % 1 === 0 ? String(v) : (Math.round(v * 10) / 10).toFixed(1).replace('.', ','); }
 function couleurNote(v) { return v >= 7 ? '#15803D' : v >= 5 ? '#B45309' : '#B91C1C'; }
-function milliers(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f'); }
+function milliers(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0'); }
 function indice(liste, id) { for (var i = 0; i < (liste || []).length; i++) if (liste[i].id === id) return i; return -1; }
 function trier(liste, cle, sens) { var t = liste.slice().sort(function (a, b) { var x = cle(a), y = cle(b); return x < y ? -1 : x > y ? 1 : 0; }); return sens < 0 ? t.reverse() : t; }
 

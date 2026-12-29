@@ -596,3 +596,12 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 644 (28/12/2026) : SERVEUR DE POLLEN-I logé dans SAWALI (le service gratuit `polleni-api` avait été suspendu par Render) : dossier `backend/pollen_i/` (SOURCE désormais, le dépôt `ShuyahBF/Claude` ne garde que l'application Android), monté sous `/pollen-i`.
   Base SÉPARÉE « polleni » sur le même cluster ; MONGO_URL, ANTHROPIC_API_KEY, GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET sont celles de SAWALI, sauf si une variable `POLLENI_…` du même nom existe (lot 644.1) ; adresse publique `POLLENI_ADRESSE_PUBLIQUE` (défaut `https://api.sawalismartsystems.com/pollen-i`).
   Les pages HTML utilisent des adresses RELATIVES (`api/…`, `carte/…`) ; imports relatifs dans le paquet. Tests : `python -m pytest pollen_i/tests`.
+
+- Lot 662 (29/12/2026, propriétaire : « l'affichage d'une file d'attente basculerait par moments sur les chaînes d'actualités avant de revenir à la liste ») : ÉCRANS DE FILE D'ATTENTE.
+  Page télé `/api/file-attente/tv` (`backend/file_attente_tv.html`, ES5) : elle affiche un CODE à 6 chiffres (1 h), relié dans Paramètres → « 📺 Écrans De File D'Attente » (`FileAttenteEcransSection.jsx`, administrateur) ;
+  réglages par écran : nom, client suivi, source d'actualités (aucune / flux vidéo / page web, https seulement), durées d'alternance (15 à 3600 s), son, message. Ticket = `tickets_attente` : en attente → APPELÉ (`appele_le`, `guichet`) → terminé (`rappele`) ;
+  « Appeler » et « Nouveau Ticket » (guichet, sans téléphone) sur l'écran Consignes → Tickets d'attente (administrateur et superviseur). Un appel ramène la liste (20 s au moins) avec un signal sonore.
+  La télé ne reçoit que des NUMÉROS (jamais nom ni téléphone) et prouve son identité par un secret gardé chez elle (empreinte en base, collection `file_attente_ecrans`). Règles pures `backend/file_attente.py`, routes `backend/routes/file_attente.py`,
+  tests `backend/tests/test_file_attente_lot662.py`. Application Android TV `android/file-attente` (`bf.sawali.fileattente`, pont `FileAttenteTele.quitter()`, question « ouvrir à l'allumage » au premier lancement). Impossible sur webOS grand public (ni démarrage automatique, ni application de fond).
+  Reste possible : chaîne reçue par l'antenne (image dans l'image), annonce vocale du numéro, plusieurs files par écran.
+

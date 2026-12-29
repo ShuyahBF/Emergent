@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "662", "date": "2026-12-29",
+        "titre": "📺 Écrans de file d'attente",
+        "description": "Une télé de salle d'attente affiche les tickets appelés et les numéros en attente, et alterne avec une chaîne d'actualités ; elle se relie par un code.",
+        "rubrique": "📺 Écrans De File D'Attente",
+    },
+    {
         "lot": "661", "date": "2026-12-29",
         "titre": "📺 Pollen-i sur Android TV : petite fenêtre et démarrage automatique",
         "description": "Avec Pollen-i Télé 1.0.2 : bouton « petite fenêtre » (image dans l'image) et option « Démarrage Automatique » dans « Plus ».",

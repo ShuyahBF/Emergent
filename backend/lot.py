@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "664"
-LOT_LIBELLE = "Bulles de Liluvine sur le site : pastille (logo SAWALI + avatar), en bas de l'écran"
+LOT = "665"
+LOT_LIBELLE = "Loois Mobile : un nombre illisible dans la base du client ne fait plus perdre un jour de pièces"

@@ -6,6 +6,10 @@ import { Plus, X, RefreshCw, Trash2, Wrench, Mic, MicOff, Square, Play, Pause, B
 import { toast } from "sonner";
 import { saisieMajuscules } from "@/lib/saisieMajuscules";
 import ChampClientRecherche from "@/components/ChampClientRecherche";
+// Lot 668 (règle 19) : toutes les colonnes triables ; la page s'ouvre triée par date/heure décroissante
+import ThTri from "@/components/ThTri";
+import { useTri } from "@/lib/tri";
+import { ACCES_FACTURES, TRI_INITIAL_INTERVENTIONS, accesInterventions } from "@/lib/triInterventions";
 
 import { RefreshCw as Ico15RefreshCw, X as Ico15X } from "lucide-react";
 const ELEVATED = new Set(["Moderation", "Administrateur", "Superviseur"]);
@@ -110,6 +114,11 @@ export default function ClientInterventions() {
       return true;
     });
   }, [items, clientFilter, statusFilter, fromDate, toDate]);
+
+  // Lot 668 — tri des lignes AFFICHÉES (après les filtres) : un clic sur un en-tête = croissant, puis décroissant, puis ordre d'origine.
+  // À l'ouverture : date/heure décroissante (la plus récente en haut). On trie sur le texte affiché (nom du client, libellé du statut).
+  const accesTri = accesInterventions(clientLabel, (s) => (STATUSES.find((x) => x.value === s) || { label: s }).label);
+  const { lignes: triees, tri, basculer } = useTri(filtered, accesTri, TRI_INITIAL_INTERVENTIONS);
 
   // Iter43-fix — Totaux affichés pour le set filtré
   const totals = useMemo(() => {
@@ -327,16 +336,14 @@ export default function ClientInterventions() {
                          title={allSelected ? "Tout désélectionner" : "Tout sélectionner (non-facturées)"} />
                 </th>
               )}
-              <th className="text-left px-4 py-3">Référence</th>
-              <th className="text-left px-4 py-3">Titre</th>
-              <th className="text-left px-4 py-3">
-                <div className="flex items-center gap-2">
-                  <Building2 className="h-3 w-3" />
-                  <span>Client lié</span>
+              <ThTri cle="reference" tri={tri} onTri={basculer} className="text-left px-4 py-3" classeBouton="uppercase">Référence</ThTri>
+              <ThTri cle="titre" tri={tri} onTri={basculer} className="text-left px-4 py-3" classeBouton="uppercase">Titre</ThTri>
+              {/* « Client lié » : le bouton trie, la liste à côté filtre (elle ne déclenche pas le tri) */}
+              <ThTri cle="client" tri={tri} onTri={basculer} className="text-left px-4 py-3 whitespace-nowrap" classeBouton="uppercase" apres={
                   <select
                     value={clientFilter}
                     onChange={(e) => setClientFilter(e.target.value)}
-                    className="rounded border border-slate-300 px-1.5 py-0.5 text-[10px] font-normal normal-case bg-white"
+                    className="ml-2 rounded border border-slate-300 px-1.5 py-0.5 text-[10px] font-normal normal-case bg-white"
                     data-testid="interventions-filter-client"
                     title="Filtrer par Client lié"
                   >
@@ -345,14 +352,16 @@ export default function ClientInterventions() {
                       <option key={cid} value={cid}>{clientLabel(cid)} ({items.filter((i) => i.client_id === cid).length})</option>
                     ))}
                   </select>
-                </div>
-              </th>
-              <th className="text-left px-4 py-3">Date</th>
-              <th className="text-left px-4 py-3">Rapporteur</th>
-              <th className="text-left px-4 py-3">Technicien</th>
-              <th className="text-right px-4 py-3" data-testid="interventions-col-duration">Durée (h)</th>
-              <th className="text-left px-4 py-3">Statut</th>
-              <th className="text-left px-4 py-3">N° Facture</th>
+              }>
+                <Building2 className="h-3 w-3" /> Client lié
+              </ThTri>
+              <ThTri cle="date" tri={tri} onTri={basculer} className="text-left px-4 py-3" classeBouton="uppercase">Date</ThTri>
+              <ThTri cle="rapporteur" tri={tri} onTri={basculer} className="text-left px-4 py-3" classeBouton="uppercase">Rapporteur</ThTri>
+              <ThTri cle="technicien" tri={tri} onTri={basculer} className="text-left px-4 py-3" classeBouton="uppercase">Technicien</ThTri>
+              <ThTri cle="duree" tri={tri} onTri={basculer} droite className="px-4 py-3 whitespace-nowrap" classeBouton="uppercase"><span data-testid="interventions-col-duration">Durée (h)</span></ThTri>
+              <ThTri cle="statut" tri={tri} onTri={basculer} className="text-left px-4 py-3" classeBouton="uppercase">Statut</ThTri>
+              <ThTri cle="facture" tri={tri} onTri={basculer} className="text-left px-4 py-3 whitespace-nowrap" classeBouton="uppercase">N° Facture</ThTri>
+              {/* « Note vocale » (lecteur audio) et « Actions » n'ont pas de valeur comparable : non triables */}
               <th className="text-left px-4 py-3">Note vocale</th>
               {(deletable || isAdminOrSup) && <th className="text-right px-4 py-3">Actions</th>}
             </tr>
@@ -362,7 +371,7 @@ export default function ClientInterventions() {
             {!loading && filtered.length === 0 && (
               <tr><td colSpan={12} className="px-4 py-10 text-center text-slate-500">{clientFilter === "all" && !fromDate && !toDate && statusFilter === "all" ? "Aucune intervention enregistrée." : "Aucune intervention pour ces critères."}</td></tr>
             )}
-            {filtered.map((i) => {
+            {triees.map((i) => {
               const status = STATUSES.find((s) => s.value === i.status) || { label: i.status, color: "bg-slate-100 text-slate-700" };
               const dh = Number(i.duration_hours) || 0;
               const invoiced = !!i.invoiced;
@@ -1186,6 +1195,8 @@ const fmtIsoDateTime = (iso) => {
 };
 
 const InvoicesPanel = ({ open, onToggle, invoices, loading, onRefresh, onEdit, onDownload }) => {
+  // Lot 668 — colonnes triables (règle 19) ; sans clic, l'ordre reçu du serveur est gardé
+  const { lignes: facturesTriees, tri, basculer } = useTri(invoices, ACCES_FACTURES);
   const overdueCount = invoices.filter((i) => (i.days_overdue ?? 0) > 0).length;
   const paidCount = invoices.filter((i) => i.payment_status === "paid").length;
   const unpaidCount = invoices.filter((i) => i.payment_status === "unpaid").length;
@@ -1232,13 +1243,13 @@ const InvoicesPanel = ({ open, onToggle, invoices, loading, onRefresh, onEdit, o
             <table className="w-full text-sm min-w-[820px]">
               <thead className="bg-slate-50 text-xs uppercase text-slate-600">
                 <tr>
-                  <th className="text-left px-3 py-2">N° Facture</th>
-                  <th className="text-left px-3 py-2">Tenant</th>
-                  <th className="text-right px-3 py-2">Total (XOF)</th>
-                  <th className="text-left px-3 py-2">Dépôt</th>
-                  <th className="text-left px-3 py-2">Échéance</th>
-                  <th className="text-left px-3 py-2">Paiement</th>
-                  <th className="text-left px-3 py-2">Retard</th>
+                  <ThTri cle="numero" tri={tri} onTri={basculer} className="text-left px-3 py-2 whitespace-nowrap" classeBouton="uppercase">N° Facture</ThTri>
+                  <ThTri cle="tenant" tri={tri} onTri={basculer} className="text-left px-3 py-2" classeBouton="uppercase">Tenant</ThTri>
+                  <ThTri cle="total" tri={tri} onTri={basculer} droite className="px-3 py-2 whitespace-nowrap" classeBouton="uppercase">Total (XOF)</ThTri>
+                  <ThTri cle="depot" tri={tri} onTri={basculer} className="text-left px-3 py-2" classeBouton="uppercase">Dépôt</ThTri>
+                  <ThTri cle="echeance" tri={tri} onTri={basculer} className="text-left px-3 py-2" classeBouton="uppercase">Échéance</ThTri>
+                  <ThTri cle="paiement" tri={tri} onTri={basculer} className="text-left px-3 py-2" classeBouton="uppercase">Paiement</ThTri>
+                  <ThTri cle="retard" tri={tri} onTri={basculer} className="text-left px-3 py-2" classeBouton="uppercase">Retard</ThTri>
                   <th className="text-right px-3 py-2">Actions</th>
                 </tr>
               </thead>
@@ -1249,7 +1260,7 @@ const InvoicesPanel = ({ open, onToggle, invoices, loading, onRefresh, onEdit, o
                 {!loading && invoices.length === 0 && (
                   <tr><td colSpan={8} className="text-center py-6 text-slate-400 italic">Aucune facture émise.</td></tr>
                 )}
-                {!loading && invoices.map((inv) => {
+                {!loading && facturesTriees.map((inv) => {
                   const od = inv.days_overdue;
                   const paid = inv.payment_status === "paid";
                   const isOverdue = (od ?? 0) > 0 && !paid;

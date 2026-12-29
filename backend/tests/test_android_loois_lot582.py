@@ -238,3 +238,12 @@ def test_lot587_logo_recolle_et_controle():
     assert al.assembler_logo([[b.b64encode(b"%PDF-1.4 hello").decode()]]) is None            # pas une image
     assert al.assembler_logo([[b.b64encode(b"BM" + b"x" * (al.LOGO_OCTETS_MAX + 1)).decode()]]) is None
     assert al.sql_logo() == "SELECT [Logo] FROM [AutresParamètresDOC]"
+
+
+def test_lot668_le_matricule_du_patient_est_lu_avec_les_recus():
+    """Même contrat que la passerelle locale de Loois : Matricule en FIN de liste, clé « matricule » ; une ligne de 9 cellules donne un matricule vide."""
+    assert al.COLONNES_RECU.endswith("PArtAssureur, Matricule")
+    ligne = ["R-202600001", "20261126093415000", "C9", "BADINI AWA", "5000", "ASI2020", "80", "1000", "4000"]
+    assert al.lire_recus([ligne])[0]["matricule"] == ""
+    recu = al.lire_recus([ligne + [" 00012345 "]])[0]
+    assert recu["matricule"] == "00012345" and recu["part_assureur"] == 4000 and recu["caissier"] == "ASI2020"

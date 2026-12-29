@@ -625,3 +625,8 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 
 - Lot 667 (29/12/2026, propriétaire : « dans l'extraction des données pour documents caisse (requêtes SQL distantes), insérer la colonne matricule de VenteClinique ») : `android_loois.COLONNES_PIECE` et `COLONNES_PIECE_SURES` lisent `[Matricule]` (texte, n° du patient) EN FIN de liste (les positions 0 à 10 ne bougent pas) ; `lire_pieces` rend `matricule`.
   Loois Mobile 1.25.4 (lot M22.4) : colonne « ID Patient » après « N° Dossier » dans l'Excel et le PDF, ligne « ID patient » dans l'aperçu d'une pièce, recherche possible par ce numéro. Un ancien téléphone ignore le champ.
+
+- Lot 668 (29/12/2026, propriétaire : « rendre toutes les colonnes triables quand cela est possible ; ouvrir cette page avec le tableau trié par date/heure décroissante ») : « Historique De Nos Interventions » (`pages/portal/Interventions.jsx`) :
+  en-têtes `ThTri` sur les deux tableaux (interventions, factures émises), valeurs de tri pures dans `lib/triInterventions.js` (test `triInterventions.test.js`) ; ouverture = `TRI_INITIAL_INTERVENTIONS` (date desc ; l'heure de début ou de création départage un même jour).
+  `ThTri` accepte `apres` (élément placé après le bouton, ex. le filtre « Client lié ») et `classeBouton`. « Note vocale » et « Actions » ne sont pas triables.
+  Même lot : `android_loois.COLONNES_RECU` finit par `Matricule` et `lire_recus` rend `matricule` (même contrat que la passerelle locale de Loois Windows, PR Loois 402).

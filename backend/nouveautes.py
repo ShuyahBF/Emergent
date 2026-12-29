@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "668", "date": "2026-12-29",
+        "titre": "↕️ Historique des interventions : colonnes triables",
+        "description": "Un clic sur un en-tête trie le tableau (interventions et factures émises) ; la page s'ouvre triée par date/heure décroissante, la plus récente en haut.",
+        "rubrique": "🎫 Tickets d'intervention — motif",
+    },
+    {
         "lot": "667", "date": "2026-12-29",
         "titre": "🧾 Documents de caisse : colonne « ID Patient »",
         "description": "L'extraction des reçus et factures lit aussi le Matricule de VenteClinique (n° du patient) : colonne « ID Patient » dans l'Excel et le PDF de Loois Mobile 1.25.4.",

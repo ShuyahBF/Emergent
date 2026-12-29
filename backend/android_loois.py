@@ -137,7 +137,8 @@ def masquer_sql_connexion(espace: Dict[str, Any], login: str) -> str:
     return f"SELECT [{espace['login']}] FROM [{espace['table']}] WHERE [{espace['login']}] = '(identifiant)' AND [{espace['mdp']}] = '(mot de passe masqué)'"
 
 
-COLONNES_RECU = "Référence, [Date Vente], [Code Client], Libellé, MontantRéglé, Machine, PPC, PArtAssuré, PArtAssureur"
+# Lot 668 : Matricule (n° du patient, TEXTE) ajouté EN FIN de liste, comme dans la passerelle locale de Loois (PasserelleAndroidLogique.ColonnesRecu) : les positions 0 à 8 ne bougent pas.
+COLONNES_RECU = "Référence, [Date Vente], [Code Client], Libellé, MontantRéglé, Machine, PPC, PArtAssuré, PArtAssureur, Matricule"
 
 
 def sql_recus_du_jour(jour: date, caissier: Optional[str]) -> str:
@@ -658,7 +659,8 @@ def lire_recus(lignes: List[List[Any]]) -> List[Dict[str, Any]]:
         sortie.append({"reference": _cellule(l, 0), "date_vente": d.strftime("%Y-%m-%d") if d else "", "heure": d.strftime("%H:%M") if d else "",
                        "date_heure_iso": d.strftime("%Y-%m-%dT%H:%M:%S") if d else "", "code_client": _cellule(l, 2), "patient": _cellule(l, 3),
                        "montant": nombre(_cellule(l, 4)), "caissier": _cellule(l, 5), "ppc": nombre(_cellule(l, 6)),
-                       "part_assure": nombre(_cellule(l, 7)), "part_assureur": nombre(_cellule(l, 8))})
+                       "part_assure": nombre(_cellule(l, 7)), "part_assureur": nombre(_cellule(l, 8)),
+                       "matricule": _cellule(l, 9)})          # lot 668 : n° du patient ; vide si la ligne n'a que 9 cellules
     return sortie
 
 

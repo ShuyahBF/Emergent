@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "655", "date": "2026-12-29",
+        "titre": "📘 Pollen-i : guide d'utilisation en ligne",
+        "description": "Guide public, module par module, avec sommaire et recherche (/pollen-i/aide) ; la télé se recharge seule après un déploiement (Progression n'ouvre plus « Plus »).",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "654", "date": "2026-12-29",
         "titre": "📺 Télé de Pollen-i : Progression, démonstration, confidentialité",
         "description": "L'onglet Progression s'affiche sur la télé ; sans téléphone relié, la télé propose une démonstration et sa page de confidentialité (magasin LG).",

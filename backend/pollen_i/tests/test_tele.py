@@ -1,4 +1,5 @@
 import base64
+import re
 
 from fastapi.testclient import TestClient
 
@@ -90,3 +91,16 @@ def test_la_page_de_confidentialite_est_publique_et_la_tele_propose_une_demonstr
     tele = c.get("/tv").text
     # Sans téléphone relié, la télé offre une démonstration (données inventées) et sa page de confidentialité
     assert "Voir Une Démonstration" in tele and "Confidentialité" in tele and "function DEMO()" in tele
+
+
+def test_une_tele_restee_sur_une_ancienne_page_se_recharge_et_un_ecran_inconnu_n_ouvre_pas_plus():
+    # Constat du 29/12/2026 : télé ouverte avant le déploiement + téléphone à jour = « Progression » ouvrait « Plus »
+    client = TestClient(creer_application(DepotMemoire()))
+    page = client.get("/tv").text
+    marque = re.search(r"var PAGE = '([0-9a-f]{12})'", page)
+    assert marque and "__EMPREINTE_PAGE__" not in page
+    t = client.post("/api/tv").json()
+    etat = client.get("/api/tv/" + t["id"], headers={"X-Jeton": t["jeton"]}).json()
+    assert etat["page"] == marque.group(1)                      # la même empreinte dans la page et dans l'interrogation
+    assert "r.page !== PAGE" in page and "window.location.reload()" in page
+    assert "else if (e === 'accueil') { onglet = 'plus'" in page and "else return;" in page

@@ -110,9 +110,14 @@ def monter_tele(app: FastAPI, base) -> None:
         """Page publique (français et anglais) : ce que la télé garde. Son adresse est donnée aux magasins d'applications."""
         return HTMLResponse((Path(__file__).parent / "tv_confidentialite.html").read_text(encoding="utf-8"))
 
+    # Empreinte de la page télé : écrite dans la page servie ET rendue à chaque interrogation. Une télé restée ouverte
+    # sur une ancienne page voit l'empreinte changer après un déploiement et se recharge toute seule.
+    texte_page = (Path(__file__).parent / "tv.html").read_text(encoding="utf-8")
+    empreinte_page = hashlib.sha256(texte_page.encode("utf-8")).hexdigest()[:12]
+
     @app.get("/tv", response_class=HTMLResponse)
     async def page():
-        return HTMLResponse((Path(__file__).parent / "tv.html").read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+        return HTMLResponse(texte_page.replace("__EMPREINTE_PAGE__", empreinte_page), headers={"Cache-Control": "no-store"})
 
     @app.post("/api/tv", status_code=201)
     async def nouvelle(requete: Request):
@@ -146,7 +151,7 @@ def monter_tele(app: FastAPI, base) -> None:
         vues[id_] = time.time()
         place = places.get(id_, {}) if t.get("suivre") else {}
         return {"code": t["code"], "appaire": bool(t["comptes"]), "version": t.get("version", 0),
-                "suivre": bool(t.get("suivre")), "ou": place.get("ou"), "ou_version": place.get("version", 0)}
+                "suivre": bool(t.get("suivre")), "ou": place.get("ou"), "ou_version": place.get("version", 0), "page": empreinte_page}
 
     @app.put("/api/tv/{id_}/suivre")
     async def suivre(id_: str, d: Suivre, x_jeton: Optional[str] = Header(None)):

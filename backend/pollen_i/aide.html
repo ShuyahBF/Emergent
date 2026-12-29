@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pollen-i — Guide d'utilisation</title>
+<meta name="description" content="Guide d'utilisation de Pollen-i, module par module : planning, cours, évaluations, télé, parents, classes, journal intime.">
+<style>
+/* ===== Charte de Pollen-i : bleu marine, miel, crème (mêmes couleurs que l'application) ===== */
+:root{--marine:#0A1E3D;--miel:#E9A100;--miel-clair:#FFD56B;--creme:#FFF8EA;--texte:#0F172A;--gris:#56627A;--bord:#E6DCC6;--vert:#15803D;--rouge:#B91C1C;--bleu:#1D4ED8;--violet:#6D28D9}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,Inter,Arial,sans-serif;color:var(--texte);background:var(--creme);line-height:1.55}
+a{color:var(--bleu)}
+/* ----- Bandeau du haut ----- */
+#haut{position:sticky;top:0;z-index:20;background:var(--marine);color:#fff;display:flex;align-items:center;gap:.75rem;padding:.6rem 1rem}
+#haut .logo{font-size:1.5rem}
+#haut h1{font-size:1.05rem;margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#haut h1 small{font-weight:400;color:var(--miel-clair)}
+#chercher{width:15rem;max-width:42vw;min-width:0;flex-shrink:1;padding:.5rem .7rem .5rem 2rem;border-radius:999px;border:0;font-size:.95rem;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2356627A' stroke-width='2'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='M11 11l4 4'/%3E%3C/svg%3E") .6rem center no-repeat}
+#menu-b{display:none;background:none;border:1px solid #ffffff55;color:#fff;border-radius:.5rem;padding:.35rem .6rem;font-size:1rem}
+/* ----- Mise en page : sommaire à gauche, contenu à droite ----- */
+#cadre{display:flex;max-width:76rem;margin:0 auto}
+#sommaire{width:17rem;flex:none;position:sticky;top:3.3rem;align-self:flex-start;max-height:calc(100vh - 3.3rem);overflow:auto;padding:1rem .5rem 2rem 1rem}
+#sommaire a{display:flex;gap:.5rem;align-items:center;padding:.4rem .6rem;border-radius:.6rem;color:var(--texte);text-decoration:none;font-size:.93rem}
+#sommaire a:hover{background:rgba(56,189,248,.16)}
+#sommaire a.actif{background:var(--marine);color:#fff;font-weight:700}
+#sommaire a.actif span:last-child{border-bottom:2px solid var(--miel)}
+#sommaire .groupe{font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--gris);margin:1rem .6rem .25rem}
+main{flex:1;min-width:0;padding:1rem 1.25rem 4rem;overflow-wrap:anywhere}
+.note>span{min-width:0}
+/* ----- Accueil ----- */
+.accueil{background:var(--marine);color:#fff;border-radius:1.25rem;padding:1.5rem;margin-bottom:1.25rem}
+.accueil h2{margin:.1rem 0 .5rem;font-size:1.6rem}
+.accueil p{margin:.3rem 0;color:#E5ECF7}
+.accueil .puces{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.9rem}
+.accueil .puces a{background:var(--miel);color:var(--marine);font-weight:700;text-decoration:none;border-radius:999px;padding:.45rem .9rem;font-size:.9rem}
+.accueil .puces a.clair{background:#fff}
+/* ----- Un module ----- */
+section.module{background:#fff;border:1px solid var(--bord);border-radius:1.1rem;padding:1.1rem 1.25rem;margin-bottom:1.1rem;scroll-margin-top:4rem}
+section.module>h2{display:flex;align-items:center;gap:.6rem;margin:0 0 .25rem;font-size:1.3rem;color:var(--marine)}
+section.module>h2 .picto{flex:none;width:2.5rem;height:2.5rem;border-radius:.8rem;display:flex;align-items:center;justify-content:center;font-size:1.35rem;background:var(--miel-clair)}
+.ou{display:inline-block;font-size:.82rem;background:#EEF2FF;color:var(--bleu);border-radius:999px;padding:.15rem .7rem;margin:.2rem 0 .6rem;font-weight:600}
+.formule{display:inline-block;font-size:.75rem;border-radius:999px;padding:.12rem .6rem;font-weight:700;margin-left:.35rem;vertical-align:middle}
+.formule.tous{background:#DCFCE7;color:var(--vert)}.formule.pro{background:#E0E7FF;color:var(--bleu)}.formule.plat{background:#EDE9FE;color:var(--violet)}
+h3{font-size:1.02rem;margin:1rem 0 .3rem;color:var(--marine);border-left:4px solid var(--miel);padding-left:.55rem}
+ol.pas{counter-reset:pas;list-style:none;padding:0;margin:.4rem 0}
+ol.pas li{counter-increment:pas;position:relative;padding:.3rem 0 .3rem 2.4rem}
+ol.pas li:before{content:counter(pas);position:absolute;left:0;top:.25rem;width:1.7rem;height:1.7rem;border-radius:50%;background:var(--marine);color:#fff;font-weight:700;font-size:.85rem;display:flex;align-items:center;justify-content:center}
+ul{padding-left:1.2rem;margin:.35rem 0}
+li{margin:.15rem 0}
+.bouton{display:inline-block;background:var(--marine);color:#fff;border-radius:.45rem;padding:0 .45rem;font-size:.88em;font-weight:600;white-space:nowrap}
+.bouton.miel{background:var(--miel);color:var(--marine)}
+.note{border-radius:.8rem;padding:.6rem .8rem;margin:.6rem 0;font-size:.93rem;display:flex;gap:.6rem}
+.note>b{white-space:nowrap}
+.note.astuce{background:#ECFDF5;border:1px solid #A7F3D0}
+.note.attention{background:#FFF7ED;border:1px solid #FDBA74}
+.note.prive{background:#F5F3FF;border:1px solid #C4B5FD}
+.cadre-t{overflow-x:auto;position:relative;border:1px solid var(--bord);border-radius:.8rem;margin:.5rem 0}
+table{border-collapse:collapse;width:100%;font-size:.92rem}
+th{background:var(--marine);color:#fff;text-align:left;padding:.5rem .6rem;white-space:nowrap}
+td{padding:.45rem .6rem;border-top:1px solid var(--bord);vertical-align:top}
+tbody tr:hover{background:rgba(56,189,248,.16)}
+td.c,th.c{text-align:center}
+td:first-child{min-width:12rem}
+.oui{color:var(--vert);font-weight:700}.non{color:var(--rouge);font-weight:700}
+details{border:1px solid var(--bord);border-radius:.8rem;padding:.55rem .8rem;margin:.4rem 0;background:#FFFDF7}
+summary{cursor:pointer;font-weight:700;color:var(--marine)}
+.grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:.6rem;margin:.5rem 0}
+.carte{border:1px solid var(--bord);border-radius:.9rem;padding:.7rem .8rem;background:#FFFDF7}
+.carte b{color:var(--marine)}
+#vide{display:none;background:#fff;border:1px dashed var(--bord);border-radius:1rem;padding:1.2rem;text-align:center;color:var(--gris)}
+footer{color:var(--gris);font-size:.85rem;text-align:center;padding:1rem}
+mark{background:var(--miel-clair);border-radius:.2rem}
+/* ----- Téléphone : le sommaire devient un volet ----- */
+@media (max-width:860px){
+  #menu-b{display:block}
+  #sommaire{position:fixed;left:0;top:3.2rem;bottom:0;background:var(--creme);z-index:15;transform:translateX(-105%);transition:transform .2s;box-shadow:4px 0 16px #0003;max-height:none;height:calc(100vh - 3.2rem);overflow-y:auto}
+  #sommaire.ouvert{transform:none}
+  main{padding:.75rem .7rem 4rem}
+  #haut h1 small{display:none}
+}
+@media print{#haut,#sommaire{display:none}section.module{break-inside:avoid}body{background:#fff}}
+</style>
+</head>
+<body>
+
+<!-- ===== Bandeau : titre, recherche, bouton du sommaire (téléphone) ===== -->
+<div id="haut">
+  <button id="menu-b" type="button" aria-label="Ouvrir le sommaire" title="Sommaire">☰</button>
+  <span class="logo" aria-hidden="true">🐝</span>
+  <h1>Pollen-i <small>· Guide d'utilisation</small></h1>
+  <input id="chercher" type="search" placeholder="Chercher dans le guide" aria-label="Chercher dans le guide">
+</div>
+
+<div id="cadre">
+<!-- ===== Sommaire ===== -->
+<nav id="sommaire" aria-label="Sommaire">
+  <div class="groupe">Commencer</div>
+  <a href="#demarrer"><span>🚀</span><span>Démarrer</span></a>
+  <a href="#espaces"><span>🧭</span><span>Mon Espace Et Les Autres</span></a>
+  <div class="groupe">Réviser</div>
+  <a href="#horaires"><span>🕒</span><span>Mes Horaires</span></a>
+  <a href="#matieres"><span>📖</span><span>Matières</span></a>
+  <a href="#planning"><span>📅</span><span>Planning</span></a>
+  <a href="#cours"><span>📷</span><span>Cours</span></a>
+  <a href="#lecteur"><span>🖍️</span><span>Lecteur De Cours</span></a>
+  <a href="#expliquer"><span>💡</span><span>Explications Et Illustrations</span></a>
+  <a href="#evaluations"><span>🎓</span><span>Évaluations</span></a>
+  <a href="#progression"><span>📈</span><span>Progression</span></a>
+  <a href="#tele"><span>📺</span><span>Ma Télé</span></a>
+  <div class="groupe">Ensemble</div>
+  <a href="#parents"><span>👨‍👩‍👧</span><span>Mes Parents</span></a>
+  <a href="#classes"><span>👥</span><span>Mes Classes</span></a>
+  <a href="#trajets"><span>📍</span><span>Trajets</span></a>
+  <div class="groupe">Au quotidien</div>
+  <a href="#journal"><span>📔</span><span>Journal Intime</span></a>
+  <a href="#echeances"><span>⏰</span><span>Échéances</span></a>
+  <a href="#medicaments"><span>💊</span><span>Médicaments</span></a>
+  <a href="#concentration"><span>🎯</span><span>Concentration Et Temps D'Écran</span></a>
+  <a href="#autres"><span>🧩</span><span>Actualités, Météo, Portefeuille, Formations</span></a>
+  <div class="groupe">Mon compte</div>
+  <a href="#abonnement"><span>⭐</span><span>Abonnement Et Parrainage</span></a>
+  <a href="#compte"><span>🔐</span><span>Compte Et Sécurité</span></a>
+  <a href="#aide"><span>🛟</span><span>Support Et Mises À Jour</span></a>
+  <a href="#questions"><span>❓</span><span>Questions Fréquentes</span></a>
+</nav>
+
+<main>
+<!-- ===== Accueil ===== -->
+<div class="accueil">
+  <div>🐝 Pollen-i</div>
+  <h2>Le guide, module par module</h2>
+  <p>Pollen-i t'aide à organiser tes révisions : un planning calculé pour toi, tes cours photographiés et lus, des évaluations corrigées avec une note, ta progression, et Liluvine, ta coach, qui te prévient au bon moment.</p>
+  <p>Pour les élèves, les étudiants (dont le système LMD) et les candidats aux concours, du primaire au supérieur.</p>
+  <div class="puces">
+    <a href="https://shuyahstore.store/app/com.ouoba.polleni">⬇️ Télécharger Pollen-i</a>
+    <a class="clair" href="#demarrer">🚀 Démarrer en 5 minutes</a>
+    <a class="clair" href="#questions">❓ Questions fréquentes</a>
+  </div>
+</div>
+<div id="vide">Aucun module ne contient ces mots. Essaie un autre mot, ou efface la recherche.</div>
+
+<!-- ===== Démarrer ===== -->
+<section class="module" id="demarrer">
+  <h2><span class="picto">🚀</span>Démarrer</h2>
+  <span class="ou">Première ouverture de l'application</span>
+  <h3>Installer</h3>
+  <ol class="pas">
+    <li>Sur ton téléphone Android, ouvre <a href="https://shuyahstore.store/app/com.ouoba.polleni">la fiche de Pollen-i dans ShuyahStore</a> et touche <span class="bouton miel">Télécharger</span>.</li>
+    <li>Android demande de confirmer l'installation : accepte. Pollen-i se met ensuite à jour tout seul (un bandeau te le propose).</li>
+  </ol>
+  <h3>Les cinq premières minutes</h3>
+  <ol class="pas">
+    <li><b>Ton profil</b> : nom et prénom (exemple : « BADINI Awa »), classe ou filière, numéro WhatsApp.</li>
+    <li><b>Ton niveau</b> : Simple, Moyen ou Avancé. Il règle la difficulté des questions et des explications ; tu peux le changer à tout moment.</li>
+    <li><b>Tes matières</b> (onglet <span class="bouton">Matières</span>) avec leur coefficient.</li>
+    <li><b>Tes horaires libres</b> (icône <span class="bouton">Mes Horaires</span> dans la barre du haut).</li>
+    <li>Dans <span class="bouton">Planning</span>, fais calculer ton planning. C'est prêt : Liluvine te préviendra avant chaque séance.</li>
+  </ol>
+  <h3>Les cinq onglets du bas</h3>
+  <div class="grille">
+    <div class="carte">📅 <b>Planning</b><br>Tes séances du jour et de la semaine.</div>
+    <div class="carte">📖 <b>Matières</b><br>Matières, coefficients, heures par semaine.</div>
+    <div class="carte">📷 <b>Cours</b><br>Tes pages de cours photographiées et lues.</div>
+    <div class="carte">🎓 <b>Eval</b><br>Évaluations, corrections, progression.</div>
+    <div class="carte">▦ <b>Plus</b><br>Tous les autres modules.</div>
+  </div>
+  <div class="note astuce"><b>💡 Astuce</b><span>Une flèche « écran précédent » se trouve à gauche du titre de chaque écran. Le bouton « Actualiser » relit toujours les données et te dit ce qui a été relu.</span></div>
+</section>
+
+<!-- ===== Espaces ===== -->
+<section class="module" id="espaces">
+  <h2><span class="picto">🧭</span>Mon Espace Et Les Autres</h2>
+  <span class="ou">À l'ouverture de l'application</span>
+  <p>Pollen-i range le travail dans des <b>espaces</b> séparés. À l'ouverture, tu choisis celui sur lequel tu veux travailler :</p>
+  <ul>
+    <li><b>Mon Espace</b> : tes matières, ton planning, tes cours, tes évaluations.</li>
+    <li><b>L'espace d'un enfant</b> : pour un parent ou un tuteur qui suit un apprenant (voir <a href="#parents">Mes Parents</a>).</li>
+    <li><b>Une classe</b> : le travail commun d'un groupe (voir <a href="#classes">Mes Classes</a>).</li>
+  </ul>
+  <p>Chaque espace a sa propre base : ce que tu fais dans l'un ne touche jamais aux autres.</p>
+</section>
+
+<!-- ===== Horaires ===== -->
+<section class="module" id="horaires">
+  <h2><span class="picto">🕒</span>Mes Horaires <span class="formule tous">Toutes formules</span></h2>
+  <span class="ou">Barre du haut → icône « Mes Horaires »</span>
+  <p>Tu indiques quand tu es libre pour étudier, et ce qui est déjà pris (cours, sport, repos). Le planning ne place des séances que dans tes heures libres.</p>
+  <ol class="pas">
+    <li>Touche <span class="bouton miel">Nouveau</span>, choisis le jour, l'heure de début et de fin.</li>
+    <li>Dis si c'est un créneau d'<b>étude</b> ou une <b>activité bloquée</b>.</li>
+    <li><span class="bouton">Enregistrer</span>. Recommence pour chaque créneau de la semaine.</li>
+  </ol>
+  <div class="note attention"><b>⚠️ À savoir</b><span>Si deux créneaux se chevauchent (par exemple une étude et le sport le mercredi soir), Pollen-i te le signale.</span></div>
+</section>
+
+<!-- ===== Matières ===== -->
+<section class="module" id="matieres">
+  <h2><span class="picto">📖</span>Matières <span class="formule tous">Toutes formules</span></h2>
+  <span class="ou">Onglet « Matières »</span>
+  <ul>
+    <li>Chaque matière a un <b>coefficient</b> (1 si tu n'en mets pas). Plus il est élevé, plus la matière reçoit d'heures.</li>
+    <li>Système <b>LMD</b> : semestre, unité d'enseignement (UE) et crédits sont prévus sur chaque matière.</li>
+    <li>Le tableau montre les <b>heures par semaine</b> de chaque matière ; un toucher sur un en-tête trie la colonne.</li>
+    <li>Le <b>niveau</b> (Simple, Moyen, Avancé) peut être réglé matière par matière.</li>
+  </ul>
+</section>
+
+<!-- ===== Planning ===== -->
+<section class="module" id="planning">
+  <h2><span class="picto">📅</span>Planning <span class="formule tous">Toutes formules</span></h2>
+  <span class="ou">Onglet « Planning »</span>
+  <h3>Comment il est calculé</h3>
+  <ul>
+    <li>Le temps disponible est partagé entre les matières selon leur <b>coefficient</b> et ta <b>difficulté</b> (une matière où tes notes sont basses reçoit plus de temps).</li>
+    <li>Au moins une heure par matière ; pas deux blocs de la même matière le même jour quand c'est possible.</li>
+    <li>Les 20 dernières minutes d'un long bloc servent à revoir une notion ancienne.</li>
+    <li>Le calcul se fait <b>sur ton téléphone, sans Internet</b> : il est immédiat et gratuit.</li>
+  </ul>
+  <h3>S'en servir</h3>
+  <ul>
+    <li>Vue <span class="bouton">Jour</span> ou <span class="bouton">Semaine</span> ; chaque matière a sa couleur.</li>
+    <li>Tu peux déplacer ou modifier une séance à la main.</li>
+    <li>À la fin d'une séance, coche-la « faite ». Une séance manquée est reportée.</li>
+  </ul>
+  <h3>Les alertes de Liluvine</h3>
+  <p>Liluvine te prévient <b>avant</b> la séance, <b>à l'heure</b>, puis te demande à la fin si elle est faite, même quand l'application est fermée. Tu règles le son (sonnerie ou musique), le volume et le comportement en mode silencieux.</p>
+  <div class="note astuce"><b>💡 Astuce</b><span>La page d'accueil du planning montre aussi la météo du jour et les échéances proches.</span></div>
+</section>
+
+<!-- ===== Cours ===== -->
+<section class="module" id="cours">
+  <h2><span class="picto">📷</span>Cours <span class="formule tous">Toutes formules</span></h2>
+  <span class="ou">Onglet « Cours »</span>
+  <p>Ton cahier dans ton téléphone : chaque page est une photo, <b>lue automatiquement</b> pour devenir un texte que tu peux relire, corriger, surligner et utiliser pour les évaluations.</p>
+  <ol class="pas">
+    <li>Choisis la matière, puis <span class="bouton miel">Photographier</span> (ou prends une photo de la galerie).</li>
+    <li>Indique le <b>chapitre</b> : il sert à classer les pages et à filtrer.</li>
+    <li>Dans la fiche de la page, lance la <b>lecture du texte</b> : la photo est lue (écriture à la main comprise) et le texte s'affiche.</li>
+    <li><b>Relis et corrige</b> le texte : c'est toi qui valides. <span class="bouton">Enregistrer</span>.</li>
+  </ol>
+  <ul>
+    <li>Les pages sont classées par matière et par chapitre ; une liste déroulante filtre les chapitres.</li>
+    <li>Une fois lue, une page reste lisible <b>sans Internet</b>.</li>
+    <li>Le nombre de pages lues par mois dépend de ta formule.</li>
+  </ul>
+  <div class="note attention"><b>⚠️ À savoir</b><span>La lecture automatique peut se tromper sur une écriture difficile ou une photo floue. Photographie à plat, bien éclairé, et relis toujours.</span></div>
+</section>
+
+<!-- ===== Lecteur ===== -->
+<section class="module" id="lecteur">
+  <h2><span class="picto">🖍️</span>Lecteur De Cours <span class="formule tous">Toutes formules</span></h2>
+  <span class="ou">Onglet « Cours » → toucher une page</span>
+  <ul>
+    <li>La page s'ouvre <b>sur tout l'écran</b> ; <span class="bouton">Précédente</span> et <span class="bouton">Suivante</span> passent d'une page à l'autre.</li>
+    <li><span class="bouton">Texte</span> / <span class="bouton">Photo</span> : le texte lu ou la photo d'origine.</li>
+    <li><span class="bouton">A-</span> <span class="bouton">A+</span> : taille du texte.</li>
+    <li><b>Surlignage</b> : choisis une couleur puis sélectionne le passage important.</li>
+    <li><b>Notes</b> : ajoute une remarque sur un passage.</li>
+    <li><b>Dessin sur la photo</b> : entoure, flèche, souligne directement sur l'image.</li>
+  </ul>
+</section>
+
+<!-- ===== Explications et illustrations ===== -->
+<section class="module" id="expliquer">
+  <h2><span class="picto">💡</span>Explications Et Illustrations <span class="formule plat">PLATINIUM</span></h2>
+  <span class="ou">Lecteur de cours → sélectionner un passage</span>
+  <h3>Faire expliquer un passage</h3>
+  <p>Sélectionne un passage que tu ne comprends pas, puis choisis à qui le demander :</p>
+  <div class="grille">
+    <div class="carte">🐝 <b>Liluvine</b><br>Une explication à ton niveau (Simple, Moyen, Avancé), avec des exemples.</div>
+    <div class="carte">👥 <b>Un groupe</b><br>Tes camarades d'une classe répondent : c'est ton groupe d'étude.</div>
+    <div class="carte">👨‍👩‍👧 <b>Tes parents</b><br>Le parent ou le tuteur qui te suit reçoit ta question.</div>
+  </div>
+  <p>L'explication reste attachée au passage : tu la retrouves à chaque relecture.</p>
+  <h3>Illustrer une page</h3>
+  <p>Pollen-i dessine un <b>schéma</b> à partir du contenu de la page (un cycle, des étapes, une comparaison, une frise…) pour t'aider à retenir. L'image est rangée avec la page.</p>
+  <p>Un parent peut aussi illustrer une page dans l'espace de son enfant : l'illustration s'affiche chez lui et arrive chez l'enfant à la synchronisation suivante.</p>
+  <h3>Questions à schéma</h3>
+  <p>Dans les évaluations, certaines questions montrent un schéma à annoter (légendes à placer).</p>
+  <div class="note attention"><b>⚠️ À savoir</b><span>Une explication ou un schéma produit par l'IA est toujours marqué comme tel. Il aide à comprendre, il ne remplace pas le cours de ton professeur : en cas de doute, c'est ton cours qui fait foi.</span></div>
+</section>
+
+<!-- ===== Évaluations ===== -->
+<section class="module" id="evaluations">
+  <h2><span class="picto">🎓</span>Évaluations <span class="formule tous">Toutes formules</span></h2>
+  <span class="ou">Onglet « Eval » → « Évaluations »</span>
+  <h3>Créer une évaluation</h3>
+  <ol class="pas">
+    <li>Touche <span class="bouton miel">Nouvelle Évaluation</span>, choisis la matière et, si tu veux, le chapitre ou la page de cours.</li>
+    <li>Liluvine prépare des questions <b>à partir de TES cours</b>, à ton niveau : QCM et vrai / faux (Simple), réponses courtes et petits exercices (Moyen), problèmes et sujets types (Avancé).</li>
+  </ol>
+  <h3>Évaluations automatiques</h3>
+  <p>Bouton <span class="bouton">Automatiques</span> : choisis un rythme matière par matière. Une évaluation arrive alors toute seule au rythme choisi, sans que tu aies à y penser. Rien ne change avant « Enregistrer ».</p>
+  <h3>Répondre et lire la correction</h3>
+  <ul>
+    <li>Tu réponds en écrivant, ou <b>à la voix</b>.</li>
+    <li>Chaque réponse reçoit une <b>note sur 10</b>, un commentaire et une réponse modèle.</li>
+    <li>Tu peux répondre de nouveau à une question : tous tes essais sont gardés, pour voir tes progrès.</li>
+    <li>Une note te paraît injuste ? Elle vient d'une IA : compare avec ton cours et parles-en à ton professeur.</li>
+  </ul>
+  <div class="note astuce"><b>💡 Astuce</b><span>Le nombre de séries de questions préparées dépend de ta formule ; ce qu'il te reste est affiché dans l'écran.</span></div>
+</section>
+
+<!-- ===== Progression ===== -->
+<section class="module" id="progression">
+  <h2><span class="picto">📈</span>Progression <span class="formule tous">Toutes formules</span></h2>
+  <span class="ou">Onglet « Eval » → « Progression »</span>
+  <ul>
+    <li>Choisis une <b>matière</b> et, si tu veux, un <b>chapitre</b>.</li>
+    <li>Le résumé compare ta note moyenne <b>la première fois</b> et <b>la dernière fois</b>, et ton temps de réponse.</li>
+    <li>Une barre par réponse : rouge sous 5, orange de 5 à 7, vert à partir de 7.</li>
+    <li>Le tableau détaille chaque réponse : date, note, exactitude, qualité, délai, écrit ou voix. Chaque colonne se trie.</li>
+  </ul>
+  <p>Tes points faibles font aussi bouger le planning : une matière en difficulté reçoit plus de temps au prochain calcul.</p>
+</section>
+
+<!-- ===== Télé ===== -->
+<section class="module" id="tele">
+  <h2><span class="picto">📺</span>Ma Télé <span class="formule tous">Toutes formules</span></h2>
+  <span class="ou">Onglet « Plus » → « Ma Télé »</span>
+  <p>Réviser sur le grand écran du salon : la télé est le <b>miroir du téléphone</b>. Mêmes couleurs, mêmes onglets, en grand.</p>
+  <h3>Relier la télé (une seule fois)</h3>
+  <ol class="pas">
+    <li>Sur la télé, ouvre l'application <b>Pollen-i</b> (LG webOS ou Android TV), ou le navigateur de la télé à l'adresse <b>api.sawalismartsystems.com/pollen-i/tv</b>.</li>
+    <li>La télé affiche un <b>code à 6 chiffres</b>.</li>
+    <li>Sur le téléphone : <span class="bouton">Plus</span> → <span class="bouton">Ma Télé</span>, tape le code. La télé garde son code : tu ne le retapes plus.</li>
+  </ol>
+  <h3>Deux façons de s'en servir</h3>
+  <div class="grille">
+    <div class="carte">🎮 <b>À la télécommande</b><br>Flèches, OK et Retour : tu parcours planning, matières, cours, évaluations et progression.</div>
+    <div class="carte">📱 <b>Suivre mon téléphone</b><br>Active la bascule sur la télé : elle ouvre la même page que ton téléphone et défile avec lui.</div>
+  </div>
+  <ul>
+    <li>Sans téléphone relié, <span class="bouton">Voir Une Démonstration</span> montre l'application avec des révisions d'exemple.</li>
+    <li>On répond aux questions <b>sur le téléphone</b> ; la télé montre la question, la note et la correction.</li>
+  </ul>
+  <div class="note prive"><b>🔒 Vie privée</b><span>Le journal intime, le portefeuille, la pièce d'identité, le compte et les mots de passe ne vont jamais sur la télé. <span class="bouton">Oublier</span> efface tout ce qui y a été déposé. <a href="tv/confidentialite">Confidentialité de la télé</a>.</span></div>
+</section>
+
+<!-- ===== Parents ===== -->
+<section class="module" id="parents">
+  <h2><span class="picto">👨‍👩‍👧</span>Mes Parents <span class="formule tous">Gratuit pour le parent</span></h2>
+  <span class="ou">Onglet « Plus » → « Mes Parents »</span>
+  <p>L'apprenant décide de ce qu'il montre, à qui, et peut arrêter à tout moment.</p>
+  <h3>1. Le bulletin (une page à lire)</h3>
+  <p>L'apprenant choisit ce qu'il partage (matières, planning, évaluations) et envoie un lien. Le parent lit sur une page Web : cours, progression, notes. Le bulletin est chiffré sur le téléphone et s'efface après 30 jours sans mise à jour.</p>
+  <h3>2. Suivre dans Pollen-i (travailler ensemble)</h3>
+  <ol class="pas">
+    <li>L'apprenant touche <span class="bouton">Envoyer Mon Travail À Mon Parent</span> et envoie le lien par WhatsApp.</li>
+    <li>Le parent ouvre le lien dans Pollen-i : il obtient <b>l'espace de son enfant</b>, à part de ses propres données.</li>
+    <li>Le parent peut ajouter ou corriger : matières, horaires, planning, cours, échéances, médicaments, évaluations et questions. Ses changements reviennent chez l'enfant.</li>
+  </ol>
+  <ul>
+    <li><span class="bouton">Voir Le Suivi</span> : progression, évaluations, matières et cours de l'enfant.</li>
+    <li>Des bulles signalent les nouveautés depuis la dernière visite.</li>
+    <li>Si le parent et l'enfant changent la même chose, <b>l'enfant garde la sienne</b>.</li>
+    <li>Le suivi est gratuit pour le parent ; l'espace de l'enfant suit la formule de l'enfant.</li>
+  </ul>
+  <div class="note prive"><b>🔒 Reste à l'apprenant</b><span>Le journal intime (jamais envoyé), ses réponses aux évaluations et ses prises de médicaments. « Arrêter Le Suivi » coupe le lien.</span></div>
+</section>
+
+<!-- ===== Classes ===== -->
+<section class="module" id="classes">
+  <h2><span class="picto">👥</span>Mes Classes <span class="formule tous">Compte en ligne requis</span></h2>
+  <span class="ou">Onglet « Plus » → « Mes Classes »</span>
+  <p>Une classe réunit un groupe autour du même travail : un professeur et ses élèves, un répétiteur, ou un <b>groupe d'étude</b> entre camarades.</p>
+  <h3>Créer et animer une classe</h3>
+  <ol class="pas">
+    <li><span class="bouton miel">Créer</span> : donne un nom à la classe. Elle reçoit un <b>code à 8 caractères</b>.</li>
+    <li><span class="bouton">Inviter Par WhatsApp</span> envoie le lien d'inscription.</li>
+    <li><span class="bouton">Administrer La Classe</span> ouvre l'espace de la classe : matières, coefficients, cours, horaires, planning, évaluations.</li>
+    <li><span class="bouton">Publier</span> envoie le travail aux inscrits. <span class="bouton">Inscrits</span> montre la liste et la progression de chacun.</li>
+  </ol>
+  <h3>Rejoindre une classe</h3>
+  <ul>
+    <li>Ouvre le lien reçu, ou tape le code dans <span class="bouton">Rejoindre</span>.</li>
+    <li><span class="bouton">Entrer Dans La Classe</span> : tu lis le planning et les cours, tu passes les évaluations, tu vois ta progression.</li>
+    <li>Tes réponses restent les tiennes quand la classe est mise à jour.</li>
+    <li>La classe a aussi ses <b>messages</b>, et c'est à elle que tu peux demander l'explication d'un passage.</li>
+  </ul>
+</section>
+
+<!-- ===== Trajets ===== -->
+<section class="module" id="trajets">
+  <h2><span class="picto">📍</span>Trajets</h2>
+  <span class="ou">« Mes Trajets » — éteint par défaut</span>
+  <ul>
+    <li>L'apprenant active lui-même le suivi de ses trajets ; une notification reste visible tant qu'il est actif.</li>
+    <li>Il invite un parent par WhatsApp ; le parent répond « Accepter » ou « Plus tard ». Rien ne commence sans son accord.</li>
+    <li>Le parent voit les trajets sur une page Web. Les positions sont chiffrées par le téléphone et s'effacent après 7 jours sans envoi.</li>
+    <li>Chacun peut arrêter et tout effacer.</li>
+  </ul>
+</section>
+
+<!-- ===== Journal ===== -->
+<section class="module" id="journal">
+  <h2><span class="picto">📔</span>Journal Intime <span class="formule pro">PRO et PLATINIUM</span></h2>
+  <span class="ou">Onglet « Plus » → « Journal Intime »</span>
+  <p>Un endroit à toi pour écrire ta journée, ce qui t'a réussi, ce qui t'inquiète avant un examen. Liluvine te propose une question pour commencer ; touche <span class="bouton miel">Écrire Dans Mon Journal</span>.</p>
+  <div class="note prive"><b>🔒 Vraiment privé</b><span>Le journal est <b>chiffré et gardé sur ton téléphone</b>. Il n'est jamais envoyé : ni aux parents, ni à la classe, ni à la télé.</span></div>
+</section>
+
+<!-- ===== Échéances ===== -->
+<section class="module" id="echeances">
+  <h2><span class="picto">⏰</span>Rappels D'Échéances <span class="formule tous">Toutes formules</span></h2>
+  <span class="ou">Onglet « Plus » → « Échéances »</span>
+  <ul>
+    <li>Inscription à un concours, devoir à rendre, frais de scolarité : titre, date, <b>montant</b> facultatif.</li>
+    <li>Rappels <b>avant</b> et <b>le jour même</b> ; répétition possible (chaque mois, chaque année…).</li>
+    <li>La liste montre le délai restant, les retards en rouge, et le total des montants sous la colonne.</li>
+    <li>Une case affiche ou masque les échéances terminées.</li>
+  </ul>
+</section>
+
+<!-- ===== Médicaments ===== -->
+<section class="module" id="medicaments">
+  <h2><span class="picto">💊</span>Mes Médicaments <span class="formule tous">Toutes formules</span></h2>
+  <span class="ou">Onglet « Plus » → « Médicaments »</span>
+  <ul>
+    <li>Nom du médicament, heures de prise, période du traitement.</li>
+    <li>Un rappel sonne à chaque heure ; tu coches la prise.</li>
+  </ul>
+  <div class="note attention"><b>⚠️ À savoir</b><span>Pollen-i rappelle seulement. Il ne donne aucun conseil médical : suis l'ordonnance de ton médecin.</span></div>
+</section>
+
+<!-- ===== Concentration ===== -->
+<section class="module" id="concentration">
+  <h2><span class="picto">🎯</span>Concentration Et Temps D'Écran</h2>
+  <span class="ou">Onglet « Plus » → « Concentration » · « Temps D'Écran »</span>
+  <h3>Concentration <span class="formule pro">PRO et PLATINIUM</span></h3>
+  <p>Pendant tes séances, bloque les applications qui te distraient (réseaux sociaux, jeux). Tu choisis la liste ; elles se rouvrent après la séance.</p>
+  <h3>Temps d'écran <span class="formule tous">Toutes formules</span></h3>
+  <p>Pour protéger tes yeux et ta mémoire, Pollen-i impose une <b>pause</b> de 5 à 30 minutes après 1 h 30 d'utilisation continue. Les alertes continuent de sonner pendant la pause.</p>
+</section>
+
+<!-- ===== Autres ===== -->
+<section class="module" id="autres">
+  <h2><span class="picto">🧩</span>Actualités, Météo, Portefeuille, Formations</h2>
+  <span class="ou">Onglet « Plus »</span>
+  <div class="grille">
+    <div class="carte">📰 <b>Actualités</b><br>Les titres des médias que tu choisis, lus directement par ton téléphone.</div>
+    <div class="carte">☀️ <b>Météo</b><br>Le temps du jour et des jours suivants, pour préparer tes déplacements.</div>
+    <div class="carte">👛 <b>Portefeuille</b> <span class="formule plat">PLATINIUM</span><br>Recettes, dépenses et solde du mois ; un ticket de caisse peut être scanné.</div>
+    <div class="carte">🎓 <b>Formations</b> <span class="formule tous">Abonnés</span><br>Le Centre de formations (vidéos, documents, examens) ouvert dans l'application.</div>
+  </div>
+</section>
+
+<!-- ===== Abonnement ===== -->
+<section class="module" id="abonnement">
+  <h2><span class="picto">⭐</span>Abonnement Et Parrainage</h2>
+  <span class="ou">Onglet « Plus » → « Abonnement »</span>
+  <div class="cadre-t"><table data-sans-defilement>
+    <thead><tr><th>Ce qui est compris</th><th class="c">Essai (10 jours)</th><th class="c">Basique</th><th class="c">PRO</th><th class="c">PLATINIUM</th></tr></thead>
+    <tbody>
+      <tr><td>Matières, horaires, planning, alertes de Liluvine</td><td class="c oui">✓</td><td class="c oui">✓</td><td class="c oui">✓</td><td class="c oui">✓</td></tr>
+      <tr><td>Cours photographiés et lus, lecteur, surlignage</td><td class="c oui">✓</td><td class="c oui">✓</td><td class="c oui">✓</td><td class="c oui">✓</td></tr>
+      <tr><td>Évaluations corrigées et progression</td><td class="c oui">✓</td><td class="c oui">✓</td><td class="c oui">✓</td><td class="c oui">✓</td></tr>
+      <tr><td>Ma Télé, Mes Parents, Mes Classes, échéances, médicaments</td><td class="c oui">✓</td><td class="c oui">✓</td><td class="c oui">✓</td><td class="c oui">✓</td></tr>
+      <tr><td>Journal Intime, Concentration</td><td class="c non">✗</td><td class="c non">✗</td><td class="c oui">✓</td><td class="c oui">✓</td></tr>
+      <tr><td>Portefeuille</td><td class="c non">✗</td><td class="c non">✗</td><td class="c non">✗</td><td class="c oui">✓</td></tr>
+      <tr><td>Explications d'un passage, illustrations, questions à schéma</td><td class="c non">✗</td><td class="c non">✗</td><td class="c non">✗</td><td class="c oui">✓</td></tr>
+      <tr><td>Centre de formations</td><td class="c non">✗</td><td class="c oui">✓</td><td class="c oui">✓</td><td class="c oui">✓</td></tr>
+    </tbody>
+  </table></div>
+  <p>Les <b>prix</b>, la durée de l'essai et le nombre de questions de chaque formule sont affichés dans l'écran « Abonnement » : ce sont eux qui font foi.</p>
+  <h3>Payer</h3>
+  <p>Par mobile money (PawaPay) ou par PI-SPI, depuis l'écran « Abonnement ». L'abonnement démarre dès que le paiement est confirmé.</p>
+  <h3>Parrainer</h3>
+  <p>Partage ton lien de parrainage. Quand tes filleuls s'abonnent, tu gagnes des <b>points</b> qui <b>prolongent ton abonnement</b>. Le barème en cours est affiché dans l'écran.</p>
+  <div class="note attention"><b>⚠️ Après l'essai</b><span>Sans abonnement, l'application se limite à « Plus », « Abonnement », « Compte » et « Profil ». Tes données restent sur ton téléphone et tes alertes continuent de sonner.</span></div>
+</section>
+
+<!-- ===== Compte ===== -->
+<section class="module" id="compte">
+  <h2><span class="picto">🔐</span>Compte Et Sécurité</h2>
+  <span class="ou">Icône du profil, en haut à droite</span>
+  <ul>
+    <li><b>Ouvrir l'application</b> : code PIN, empreinte digitale ou visage. La biométrie reste dans le téléphone.</li>
+    <li><b>Compte en ligne</b> : nécessaire pour les classes, l'abonnement et la télé. Connexion par numéro et mot de passe, ou par compte Google.</li>
+    <li><b>Double authentification</b> (facultative) : un code d'une application d'authentification en plus du mot de passe.</li>
+    <li>Un pictogramme œil affiche ou masque chaque mot de passe ou code que tu saisis.</li>
+    <li><b>Pièce d'identité</b> (« Plus » → « Pièce D'Identité ») : demandée aux parents et aux créateurs de classe quand la vérification est activée, pour protéger les mineurs.</li>
+  </ul>
+  <div class="note prive"><b>🔒 Tes données</b><span>Planning, matières et cours lus fonctionnent sans Internet et vivent d'abord sur ton téléphone. Ce qui est partagé avec un parent est chiffré avec la clé du lien que tu envoies.</span></div>
+</section>
+
+<!-- ===== Support ===== -->
+<section class="module" id="aide">
+  <h2><span class="picto">🛟</span>Support Et Mises À Jour</h2>
+  <ul>
+    <li><b>Support</b> : le bouton en forme de casque ouvre une conversation avec l'équipe. Décris ton problème ; la réponse arrive dans la même fenêtre.</li>
+    <li><b>Mises à jour</b> : un bandeau annonce une nouvelle version ; touche « Mettre à jour » puis confirme à Android. En cas d'échec, la raison s'affiche avec « Réessayer ».</li>
+    <li><b>Partager Pollen-i</b> : depuis le profil, envoie l'application à un camarade.</li>
+  </ul>
+</section>
+
+<!-- ===== Questions ===== -->
+<section class="module" id="questions">
+  <h2><span class="picto">❓</span>Questions Fréquentes</h2>
+  <details><summary>Faut-il Internet pour utiliser Pollen-i ?</summary><p>Non pour le planning, les matières, les alertes et la lecture des cours déjà lus. Oui pour lire une nouvelle photo, préparer et corriger une évaluation, la télé, les parents et les classes.</p></details>
+  <details><summary>Le texte lu sur ma photo contient des fautes.</summary><p>Corrige-le dans la fiche de la page puis enregistre. Reprends la photo si elle est floue, sombre ou de travers.</p></details>
+  <details><summary>Je ne reçois pas les alertes de Liluvine.</summary><p>Autorise les notifications de Pollen-i dans les réglages d'Android, retire Pollen-i de l'économie de batterie, et vérifie le son de l'alerte dans l'application.</p></details>
+  <details><summary>La télé affiche « Serveur injoignable » ou une page vide.</summary><p>Vérifie la connexion Internet de la télé, puis rouvre l'application ou recharge la page. Vérifie l'adresse : <b>api.sawalismartsystems.com/pollen-i/tv</b>.</p></details>
+  <details><summary>Sur la télé, l'onglet Progression demande une mise à jour.</summary><p>Mets Pollen-i à jour sur le téléphone (version 1.46.0 ou plus), puis ouvre de nouveau « Ma Télé ».</p></details>
+  <details><summary>Mon parent ne voit pas mes dernières notes.</summary><p>Ouvre Pollen-i avec Internet et touche « Actualiser » : ton travail est envoyé. Le parent actualise à son tour.</p></details>
+  <details><summary>Mes parents peuvent-ils lire mon journal intime ?</summary><p>Non. Il est chiffré, reste sur ton téléphone et n'est jamais envoyé.</p></details>
+  <details><summary>Je change de téléphone.</summary><p>Connecte-toi avec le même compte en ligne sur le nouveau téléphone. Avant de quitter l'ancien, écris au support depuis l'application : l'équipe te dira ce qui est repris et ce qui doit être recopié.</p></details>
+  <details><summary>Pollen-i existe-t-il sur iPhone ou sur ordinateur ?</summary><p>Pas encore : Pollen-i est une application Android. La télé et les pages des parents s'ouvrent dans un navigateur.</p></details>
+</section>
+
+<footer>Pollen-i · SAWALI SMART SYSTEMS · Ce guide décrit l'application à la version 1.46. <a href="tv/confidentialite">Confidentialité de la télé</a></footer>
+</main>
+</div>
+
+<script>
+// ===== Sommaire : volet sur téléphone, lien actif selon le module affiché =====
+(function () {
+  var sommaire = document.getElementById('sommaire'), liens = sommaire.querySelectorAll('a');
+  document.getElementById('menu-b').onclick = function () { sommaire.classList.toggle('ouvert'); };
+  sommaire.onclick = function (e) { if (e.target.closest('a')) sommaire.classList.remove('ouvert'); };
+  var modules = document.querySelectorAll('section.module');
+  // Le module le plus haut encore visible devient le lien actif du sommaire
+  function actif() {
+    var choisi = modules[0];
+    for (var i = 0; i < modules.length; i++) {
+      if (modules[i].style.display === 'none') continue;
+      if (modules[i].getBoundingClientRect().top <= 90) choisi = modules[i];
+    }
+    for (var j = 0; j < liens.length; j++) liens[j].classList.toggle('actif', liens[j].getAttribute('href') === '#' + choisi.id);
+  }
+  window.addEventListener('scroll', actif, { passive: true }); actif();
+
+  // ===== Recherche : sans majuscules ni accents ; seuls les modules qui contiennent TOUS les mots restent affichés =====
+  function simple(t) { return t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+  var textes = [];
+  for (var k = 0; k < modules.length; k++) textes.push(simple(modules[k].textContent));
+  document.getElementById('chercher').oninput = function () {
+    var mots = simple(this.value).split(/\s+/).filter(Boolean), vus = 0;
+    for (var i = 0; i < modules.length; i++) {
+      var ok = mots.every(function (m) { return textes[i].indexOf(m) >= 0; });
+      modules[i].style.display = ok ? '' : 'none';
+      if (ok) vus++;
+      var lien = sommaire.querySelector('a[href="#' + modules[i].id + '"]');
+      if (lien) lien.style.display = ok ? '' : 'none';
+      // Une réponse repliée qui contient le mot cherché s'ouvre
+      var reps = modules[i].querySelectorAll('details');
+      for (var r = 0; r < reps.length; r++) reps[r].open = mots.length > 0 && mots.every(function (m) { return simple(reps[r].textContent).indexOf(m) >= 0; });
+    }
+    document.getElementById('vide').style.display = vus ? 'none' : 'block';
+    document.querySelector('.accueil').style.display = mots.length ? 'none' : '';
+    actif();
+  };
+})();
+</script>
+</body>
+</html>

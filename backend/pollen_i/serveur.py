@@ -280,6 +280,11 @@ def creer_application(depot=None, transport=None) -> FastAPI:
             raise HTTPException(404, "Fichier introuvable")
         return FileResponse(Path(__file__).parent / "carte" / nom, media_type=genre, headers={"Cache-Control": "public, max-age=86400"})
 
+    @app.get("/aide", response_class=HTMLResponse)
+    async def page_aide():
+        """Guide d'utilisation de Pollen-i, module par module (page publique, sans compte)."""
+        return HTMLResponse((Path(__file__).parent / "aide.html").read_text(encoding="utf-8"), headers={"Cache-Control": "public, max-age=300"})
+
     @app.get("/suivre", response_class=HTMLResponse)
     async def page():
         return HTMLResponse((Path(__file__).parent / "suivre.html").read_text(encoding="utf-8"),

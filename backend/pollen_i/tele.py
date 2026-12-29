@@ -46,7 +46,7 @@ class Image(BaseModel):
 # ----- « Suivre mon téléphone » : la télé va sur la même page que le téléphone, avec son propre affichage -----
 class Ou(BaseModel):
     """Des numéros et un filtre seulement : aucun contenu de l'écran du téléphone ne passe par ici."""
-    ecran: str = Field(..., pattern=r"^(accueil|matieres|cours|pages|lecture|semaine|jour|evaluations|evaluation|question|echeances|medicaments)$")
+    ecran: str = Field(..., pattern=r"^(accueil|matieres|cours|pages|lecture|semaine|jour|evaluations|evaluation|progression|question|echeances|medicaments)$")
     matiere: int = 0
     page: int = 0
     photo: bool = False
@@ -104,6 +104,11 @@ def monter_tele(app: FastAPI, base) -> None:
         if not t or compte["_id"] not in t["comptes"]:
             raise HTTPException(404, "La télé n'est plus reliée : saisissez son code.")
         return t, compte
+
+    @app.get("/tv/confidentialite", response_class=HTMLResponse)
+    async def page_confidentialite():
+        """Page publique (français et anglais) : ce que la télé garde. Son adresse est donnée aux magasins d'applications."""
+        return HTMLResponse((Path(__file__).parent / "tv_confidentialite.html").read_text(encoding="utf-8"))
 
     @app.get("/tv", response_class=HTMLResponse)
     async def page():

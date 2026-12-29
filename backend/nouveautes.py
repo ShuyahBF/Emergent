@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "657", "date": "2026-12-29",
+        "titre": "📺 Télé de Pollen-i : démonstration enrichie",
+        "description": "La démonstration de la télé montre sept pages de cours dans quatre matières, dont six illustrées par un schéma.",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "656", "date": "2026-12-29",
         "titre": "📺 Télé de Pollen-i : défilement suivi sur les anciennes télés",
         "description": "La hauteur de défilement du téléphone est appliquée aussi sur les anciens navigateurs de télé (webOS 3) et s'affiche dans la ligne d'état.",

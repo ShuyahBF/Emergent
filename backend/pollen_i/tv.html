@@ -265,8 +265,41 @@ function attendre(message, code) {
 function montrerApp() { el('attente').style.display = 'none'; el('app').style.display = 'block'; }
 // ---------- Démonstration : des révisions d'exemple, inventées, pour découvrir la télé sans téléphone relié
 function montrerDemo() {
+  imagesDemo();
   demo = true; dossier = DEMO(); dessus = null; onglet = 'planning'; vue.planning.semaine = false; vue.planning.jour = aujourdhui(); vue.eval.serie = 0; vue.plus.ecran = 'accueil';
   montrerApp(); dessiner(); window.scrollTo(0, 0);
+}
+// Illustrations de la démonstration : schémas vectoriels fabriqués sur place, donnés au cache des images sous les clés « demoN »
+function imagesDemo() {
+  var T = function (x, y, t, taille, couleur) { return '<text x="' + x + '" y="' + y + '" font-family="sans-serif" font-size="' + (taille || 26) + '" font-weight="bold" text-anchor="middle" fill="' + (couleur || '#0A1E3D') + '">' + t + '</text>'; };
+  var F = function (x1, y1, x2, y2, c) { return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + (c || '#0A1E3D') + '" stroke-width="6" marker-end="url(#f)"/>'; };
+  var page = function (titre, corps) {
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800" width="600" height="800">' +
+      '<defs><marker id="f" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#0A1E3D"/></marker></defs>' +
+      '<rect width="600" height="800" fill="#FFFFFF"/><rect x="0" y="0" width="600" height="90" fill="#0A1E3D"/>' + T(300, 58, titre, 34, '#FFFFFF') + corps + '</svg>');
+  };
+  images.demo1 = page('Le cycle de l\'eau', '<rect y="90" width="600" height="430" fill="#DCEFFC"/><circle cx="500" cy="170" r="48" fill="#F6C445"/>' +
+    '<ellipse cx="170" cy="210" rx="110" ry="46" fill="#FFFFFF" stroke="#8AA4BF" stroke-width="4"/><path d="M330,520 L470,300 L600,520 z" fill="#8D9A6B"/>' +
+    '<rect y="520" width="600" height="280" fill="#3B82C4"/><rect x="330" y="520" width="270" height="280" fill="#B98B5E"/>' +
+    F(110, 500, 140, 270) + T(120, 400, 'Évaporation', 24) + F(280, 210, 380, 210) + T(330, 190, 'Condensation', 24) +
+    F(470, 250, 470, 330) + T(470, 400, 'Pluie', 24, '#FFFFFF') + F(440, 560, 320, 620) + T(455, 660, 'Ruissellement', 24, '#FFFFFF') + T(150, 700, 'Océan', 30, '#FFFFFF'));
+  images.demo2 = page('La cellule', '<ellipse cx="300" cy="430" rx="230" ry="270" fill="#E6F4D7" stroke="#4F7F2C" stroke-width="10"/>' +
+    '<circle cx="300" cy="420" r="85" fill="#C9A7E0" stroke="#6D3FA0" stroke-width="6"/><circle cx="300" cy="420" r="26" fill="#6D3FA0"/>' +
+    '<ellipse cx="190" cy="600" rx="44" ry="22" fill="#F2A65A"/><ellipse cx="420" cy="270" rx="44" ry="22" fill="#F2A65A"/>' +
+    T(300, 330, 'Noyau', 26) + T(300, 560, 'Cytoplasme', 26) + T(300, 760, 'Membrane', 26, '#4F7F2C') + T(190, 650, 'Mitochondrie', 20));
+  images.demo3 = page('f(x) = ax + b', '<line x1="80" y1="700" x2="560" y2="700" stroke="#0A1E3D" stroke-width="5" marker-end="url(#f)"/>' +
+    '<line x1="140" y1="760" x2="140" y2="130" stroke="#0A1E3D" stroke-width="5" marker-end="url(#f)"/>' +
+    '<line x1="90" y1="640" x2="540" y2="190" stroke="#D32F2F" stroke-width="8"/><circle cx="140" cy="590" r="11" fill="#D32F2F"/>' +
+    T(560, 745, 'x', 30) + T(105, 150, 'y', 30) + T(95, 580, 'b', 34, '#D32F2F') + T(320, 300, 'pente a', 30, '#D32F2F') + T(330, 770, 'a positif : la droite monte', 22));
+  images.demo4 = page('Pythagore', '<path d="M140,640 L140,280 L470,640 z" fill="#DCEFFC" stroke="#0A1E3D" stroke-width="8"/>' +
+    '<rect x="140" y="606" width="34" height="34" fill="none" stroke="#0A1E3D" stroke-width="5"/>' +
+    T(100, 470, 'AB', 30) + T(300, 690, 'AC', 30) + T(350, 430, 'BC', 30, '#D32F2F') + T(120, 680, 'A', 26) + T(120, 265, 'B', 26) + T(495, 665, 'C', 26) +
+    T(300, 190, 'BC² = AB² + AC²', 40, '#D32F2F') + T(300, 760, '3² + 4² = 5²', 30));
+  images.demo5 = page('Figures de style', [['Comparaison', '« fort comme un lion »', '#DCEFFC'], ['Métaphore', '« cet homme est un lion »', '#E6F4D7'], ['Personnification', '« le vent murmure »', '#FFE9B8'], ['Hyperbole', '« je meurs de faim »', '#F9D2D8']]
+    .map(function (f, i) { return '<rect x="50" y="' + (130 + i * 160) + '" width="500" height="130" rx="20" fill="' + f[2] + '"/>' + T(300, 185 + i * 160, f[0], 32) + T(300, 230 + i * 160, f[1], 24, '#56627A'); }).join(''));
+  images.demo6 = page('Climats', [['Zone sahélienne', '3 à 4 mois de pluies', '#F6DFA8'], ['Zone soudanienne', '5 à 6 mois de pluies', '#CDE3A0'], ['Zone guinéenne', 'pluies presque toute l\'année', '#7FB77E']]
+    .map(function (z, i) { return '<rect x="40" y="' + (120 + i * 210) + '" width="520" height="190" fill="' + z[2] + '"/>' + T(300, 205 + i * 210, z[0], 34) + T(300, 250 + i * 210, z[1], 24); }).join('') +
+    F(575, 140, 575, 720) + T(520, 775, 'Sud', 24));
 }
 function quitterDemo() {
   demo = false; dossier = null; version = -1; dessus = null;
@@ -282,9 +315,13 @@ function DEMO() {
   planning.push({ jour: 7, debut: 540, fin: 660, matiere: 2, statut: '' });
   var eau = 'Le cycle de l\'eau\n\nL\'eau de la Terre circule sans cesse entre les océans, l\'atmosphère et les continents.\n\n1. Évaporation : chauffée par le Soleil, l\'eau des océans, des lacs et des rivières devient de la vapeur d\'eau.\n\n2. Condensation : en altitude, la vapeur refroidit et forme les gouttelettes des nuages.\n\n3. Précipitations : l\'eau retombe sous forme de pluie, de neige ou de grêle.\n\n4. Ruissellement et infiltration : une partie de l\'eau rejoint les rivières puis l\'océan ; une autre s\'infiltre dans le sol et alimente les nappes souterraines.\n\nÀ retenir : la quantité d\'eau sur Terre ne change pas, elle change seulement d\'état et de lieu.';
   var cours = [
-    { id: 1, matiere: 4, chapitre: 'Le cycle de l\'eau', note: '', texte: eau, image: '', surlignes: [[59, 127, 0, ''], [eau.indexOf('À retenir'), eau.length, 1, 'Phrase à savoir par cœur']] },
-    { id: 2, matiere: 4, chapitre: 'La cellule', note: '', texte: 'La cellule\n\nTous les êtres vivants sont formés de cellules. Une cellule est limitée par une membrane ; elle contient un cytoplasme et, le plus souvent, un noyau qui renferme l\'information génétique.\n\nLes cellules végétales possèdent en plus une paroi et des chloroplastes, où se fait la photosynthèse.', image: '', surlignes: [] },
-    { id: 3, matiere: 2, chapitre: 'Les fonctions affines', note: '', texte: 'Les fonctions affines\n\nUne fonction affine s\'écrit f(x) = ax + b.\n\n• a est le coefficient directeur : il donne la pente de la droite.\n• b est l\'ordonnée à l\'origine : la droite coupe l\'axe des ordonnées au point (0 ; b).\n\nSi a > 0 la fonction est croissante ; si a < 0 elle est décroissante ; si a = 0 elle est constante.', image: '', surlignes: [[23, 66, 2, '']] }
+    { id: 1, matiere: 4, chapitre: 'Le cycle de l\'eau', note: '', texte: eau, image: 'demo1', surlignes: [[59, 127, 0, ''], [eau.indexOf('À retenir'), eau.length, 1, 'Phrase à savoir par cœur']] },
+    { id: 2, matiere: 4, chapitre: 'La cellule', note: '', texte: 'La cellule\n\nTous les êtres vivants sont formés de cellules. Une cellule est limitée par une membrane ; elle contient un cytoplasme et, le plus souvent, un noyau qui renferme l\'information génétique.\n\nLes cellules végétales possèdent en plus une paroi et des chloroplastes, où se fait la photosynthèse.', image: 'demo2', surlignes: [] },
+    { id: 3, matiere: 2, chapitre: 'Les fonctions affines', note: '', texte: 'Les fonctions affines\n\nUne fonction affine s\'écrit f(x) = ax + b.\n\n• a est le coefficient directeur : il donne la pente de la droite.\n• b est l\'ordonnée à l\'origine : la droite coupe l\'axe des ordonnées au point (0 ; b).\n\nSi a > 0 la fonction est croissante ; si a < 0 elle est décroissante ; si a = 0 elle est constante.', image: 'demo3', surlignes: [[23, 66, 2, '']] },
+    { id: 4, matiere: 2, chapitre: 'Le théorème de Pythagore', note: '', texte: 'Le théorème de Pythagore\n\nDans un triangle rectangle, le carré de l\'hypoténuse est égal à la somme des carrés des deux autres côtés.\n\nSi le triangle ABC est rectangle en A, alors BC² = AB² + AC².\n\nExemple : AB = 3 cm et AC = 4 cm donnent BC² = 9 + 16 = 25, donc BC = 5 cm.\n\nÀ retenir : la réciproque sert à prouver qu\'un triangle est rectangle.', image: 'demo4', surlignes: [[26, 127, 0, '']] },
+    { id: 5, matiere: 1, chapitre: 'Les figures de style', note: '', texte: 'Les figures de style\n\nUne figure de style est une façon de s\'exprimer qui rend le texte plus fort ou plus imagé.\n\n• La comparaison rapproche deux éléments avec un outil (comme, tel, pareil à) : « fort comme un lion ».\n• La métaphore fait le même rapprochement sans outil : « cet homme est un lion ».\n• La personnification prête à une chose le comportement d\'un être humain : « le vent murmure ».\n• L\'hyperbole exagère : « je meurs de faim ».', image: 'demo5', surlignes: [[22, 113, 1, 'Définition']] },
+    { id: 6, matiere: 1, chapitre: 'Le schéma narratif', note: '', texte: 'Le schéma narratif\n\nUn récit suit souvent cinq étapes :\n\n1. La situation initiale : les personnages, le lieu, le moment.\n2. L\'élément perturbateur : un événement rompt l\'équilibre.\n3. Les péripéties : les actions du héros.\n4. L\'élément de résolution : le problème trouve une issue.\n5. La situation finale : un nouvel équilibre s\'installe.', image: '', surlignes: [] },
+    { id: 7, matiere: 3, chapitre: 'Les climats de l\'Afrique de l\'Ouest', note: '', texte: 'Les climats de l\'Afrique de l\'Ouest\n\nDu nord au sud, on rencontre trois grandes zones :\n\n• La zone sahélienne : une courte saison des pluies (3 à 4 mois), une longue saison sèche.\n• La zone soudanienne : 5 à 6 mois de pluies, savanes arborées.\n• La zone guinéenne : des pluies abondantes presque toute l\'année, forêts.\n\nÀ retenir : plus on va vers le sud, plus il pleut.', image: 'demo6', surlignes: [] }
   ];
   var evaluations = [
     { id: 1, matiere: 2, date: '28/12', quand: '28/12 18:40', questions: [

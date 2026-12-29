@@ -751,6 +751,9 @@ class QuickTicketPayload(BaseModel):
     # Lot 453 — notifications WhatsApp : None = oui ; False = aucune notification à cette personne pour ce ticket
     notifier_contact: Optional[bool] = None
     notifier_responsable: Optional[bool] = None
+    # Lot 670 — client qui a déjà un ticket ouvert : "demander" = le dire sans rien écrire ; "nouveau" = créer quand même un
+    # nouveau ticket (personnel habilité seulement) ; vide ou "rattacher" = rattacher la demande au ticket ouvert.
+    si_ouvert: Optional[str] = None
 
     # Convention SAWALI (bulle flottante "Nouveau ticket") : mêmes champs texte
     # que le ticket créé depuis Contacts.jsx, toujours en MAJUSCULES.
@@ -801,6 +804,15 @@ async def me_create_ticket_quick(
         raise HTTPException(status_code=403, detail="Client lié non autorisé pour cet utilisateur.")
     client_id = requested_client_id
 
+    # Lot 670 — un ticket est déjà ouvert pour ce client : la bulle pose la question AVANT toute écriture
+    choix = (payload.si_ouvert or "").strip().lower()
+    partage = await _tickets_clients.ticket_ouvert_du_client(client_id)
+    if partage and choix == "demander":
+        return {"ok": False, "deja_ouvert": True, "peut_creer_nouveau": bool(_is_elevated_creator(user)),
+                "ticket": {k: partage.get(k) for k in ("id", "number", "motif", "status", "opened_at")}}
+    if choix == "nouveau" and _is_elevated_creator(user):
+        partage = None                                  # choix explicite du personnel : un second ticket est créé
+
     # Optional: resolve/create the contact (by phone preferred, then by name)
     contact = None
     cname = (payload.contact_name or "").strip() or None
@@ -839,9 +851,10 @@ async def me_create_ticket_quick(
         contact = {"id": None, "name": cname, "phone": None, "whatsapp": None}
 
     # Lot 54 — un ticket ouvert couvre tous les contacts du client : pas de second ticket.
-    partage = await _tickets_clients.ticket_ouvert_du_client(client_id)
     if partage:
         partage = await _tickets_clients.rattacher_contact(partage, (contact or {}).get("id"), par=user)
+        # Lot 670 — le motif et les notes de la nouvelle demande sont gardés dans le ticket ouvert (ils étaient perdus)
+        partage = await _tickets_clients.noter_demande(partage, reason, (payload.notes or "").strip(), par=user)
         return {"ok": True, "id": partage["id"], "ticket": partage, "rattache": True,
                 "notification": {"sent": False, "error": None},
                 "message": f"Le ticket {partage.get('number')} est déjà ouvert pour ce client : "

@@ -9,6 +9,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Ticket as TicketIcon, X, Send } from "lucide-react";
+import { Link2, FilePlus2 } from "lucide-react";   // lot 670 : choix quand un ticket est déjà ouvert
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -27,6 +28,8 @@ export default function TicketsBubble() {
     || ["admin", "superviseur", "moderateur"].includes(tracked);
 
   const [enabled, setEnabled] = useState(false);
+  // Lot 670 — le client a déjà un ticket ouvert : {ticket, peutCreer, payload} tant que le choix n'est pas fait
+  const [dejaOuvert, setDejaOuvert] = useState(null);
   const [open, setOpen] = useState(false);
   const [clients, setClients] = useState([]);
   const [contacts, setContacts] = useState([]);
@@ -114,9 +117,7 @@ export default function TicketsBubble() {
         if (!ok) return;
       }
     }
-    setSubmitting(true);
-    try {
-      const payload = {
+    const payload = {
         client_id: form.client_id,
         reason: form.reason,
         contact_name: form.contact_name,
@@ -130,7 +131,19 @@ export default function TicketsBubble() {
         notifier_contact: notif.notifier_contact !== false,          // lot 453
         notifier_responsable: notif.notifier_responsable !== false,
       };
-      const r = await apiClient.post("/me/tickets", payload);
+    await envoyer(payload, "demander");
+  };
+
+  // Lot 670 — envoi au serveur. `siOuvert` : "demander" (ne rien écrire si un ticket est déjà ouvert), "rattacher" ou "nouveau".
+  const envoyer = async (payload, siOuvert) => {
+    setSubmitting(true);
+    try {
+      const r = await apiClient.post("/me/tickets", { ...payload, si_ouvert: siOuvert });
+      if (r.data?.deja_ouvert) {
+        setDejaOuvert({ ticket: r.data.ticket, peutCreer: !!r.data.peut_creer_nouveau, payload });
+        return;                                        // la fenêtre reste ouverte : le choix est proposé au-dessus des boutons
+      }
+      setDejaOuvert(null);
       // Lot 54 — un ticket ouvert couvre tous les contacts du client : la demande y est rattachée
       if (r.data?.rattache) toast.info(r.data.message || `Demande rattachée au ticket ${r.data.ticket?.number || ""}`);
       else toast.success("Ticket créé. Modèle WA envoyé au contact si numéro fourni.");
@@ -158,7 +171,9 @@ export default function TicketsBubble() {
         }
       }
       setOpen(false);
-      navigate(`/portal/interventions${r.data?.id ? `?focus=${r.data.id}` : ""}`);
+      // Lot 670 — on ouvre la page des TICKETS (et non l'historique des interventions), filtrée sur le numéro concerné
+      const numero = r.data?.ticket?.number || r.data?.number;
+      navigate(`/portal/tickets${numero ? `?numero=${encodeURIComponent(numero)}` : ""}`);
       setForm({ client_id: "", reason: "", contact_name: "", contact_phone: "", contact_whatsapp: "", incident_at: "", software: "", notes: "" });
     } catch (err) {
       toast.error(err?.response?.data?.detail || "Erreur création ticket");
@@ -289,6 +304,27 @@ export default function TicketsBubble() {
                 <input type="checkbox" checked={attachHistory} onChange={(e) => setAttachHistory(e.target.checked)} data-testid="tickets-bubble-attach-history" />
                 Joindre l'historique des conversations WA/SMS du contact
               </label>
+
+              {dejaOuvert && dejaOuvert.payload.client_id === form.client_id && (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 space-y-2" role="alert" data-testid="tickets-bubble-deja-ouvert">
+                  <p>
+                    <strong>Un ticket est déjà ouvert pour ce client : {dejaOuvert.ticket?.number}</strong>
+                    {dejaOuvert.ticket?.motif ? ` — ${dejaOuvert.ticket.motif}` : ""}. Rien n'a encore été enregistré.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled={submitting} onClick={() => envoyer(dejaOuvert.payload, "rattacher")}
+                            className="rounded-lg bg-sawali-blue text-white px-3 py-1.5 inline-flex items-center gap-1 disabled:opacity-50" data-testid="tickets-bubble-rattacher">
+                      <Link2 className="h-3.5 w-3.5" /> Ajouter à ce ticket
+                    </button>
+                    {dejaOuvert.peutCreer && (
+                      <button type="button" disabled={submitting} onClick={() => envoyer(dejaOuvert.payload, "nouveau")}
+                              className="rounded-lg bg-emerald-600 text-white px-3 py-1.5 inline-flex items-center gap-1 disabled:opacity-50" data-testid="tickets-bubble-nouveau">
+                        <FilePlus2 className="h-3.5 w-3.5" /> Créer un nouveau ticket
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button type="button" onClick={() => setOpen(false)} className="text-sm rounded-lg ring-1 ring-slate-300 px-3 py-1.5 hover:bg-slate-50"><Ico15X className="inline-block h-4 w-4 shrink-0 mr-1" aria-hidden="true" />Annuler</button>

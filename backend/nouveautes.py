@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "658", "date": "2026-12-29",
+        "titre": "📺 Télé de Pollen-i : défilement, zoom, barre du haut, À Propos",
+        "description": "Le défilement du téléphone déplace la page même sur les anciennes télés ; zoom de 60 à 100 %, logo, coccinelle « suivre mon téléphone », quitter, nom de l'apprenant suivi, section À Propos.",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "657", "date": "2026-12-29",
         "titre": "📺 Télé de Pollen-i : démonstration enrichie",
         "description": "La démonstration de la télé montre sept pages de cours dans quatre matières, dont six illustrées par un schéma.",

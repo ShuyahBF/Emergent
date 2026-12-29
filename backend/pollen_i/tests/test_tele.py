@@ -112,6 +112,17 @@ def test_le_defilement_du_telephone_est_applique_aussi_sur_un_ancien_navigateur_
     assert "document.body.scrollTop = y" in page and "function hauteurPage()" in page     # « body » défile sur un ancien navigateur
     assert "setTimeout(placer, 1200)" in page and "if (suit && defileVoulu) placer();" in page   # repris après les images
     assert "defileFait = '↕ '" in page                                                     # la hauteur reçue s'affiche dans la ligne d'état
+    # Second constat : le pourcentage s'affichait mais l'écran restait immobile -> la page est déplacée elle-même si la fenêtre ne défile pas
+    assert "function allerA(y)" in page and "translateY(-" in page and "window.scrollBy" not in page
+
+
+def test_barre_du_haut_zoom_borne_et_a_propos():
+    # Demandes du 29/12/2026 : logo, zoom de 60 à 100 %, coccinelle pour « Suivre mon téléphone », quitter, nom de l'apprenant suivi, « À Propos »
+    page = TestClient(creer_application(DepotMemoire())).get("/tv").text
+    assert "ZOOM_MAX = 100, ZOOM_MIN = 60" in page and "zoomer(-10)" in page and "zoomer(10)" in page
+    assert "'🐞'" in page and "'Suivre mon téléphone'" in page                 # le libellé reste lu par les lecteurs d'écran (aria-label)
+    assert "picto('quitter', '⏻', 'Quitter Pollen-i', quitter)" in page and "dossier.eleve" in page and "var LOGO = '<svg" in page
+    assert "tuile('ℹ️', 'À Propos'" in page and "© 2026 SAWALI SMART SYSTEMS SARL" in page and "contact@sawalismartsystems.com" in page
 
 
 def test_la_demonstration_montre_plusieurs_pages_de_cours_illustrees():

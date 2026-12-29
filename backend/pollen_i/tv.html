@@ -22,7 +22,13 @@
   .b:focus,.b:hover{border-color:#F6A35B;outline:none}
   #barre .b{background:#fff;color:#0A1E3D;font-size:2.2vw;font-weight:bold;padding:.8vh 1.4vw;margin-left:.6vw}
   #barre .b.suivi{background:#F6A35B;color:#0A1E3D}
-  #page{padding:2vh 2vw 14vh;font-size:2.24vw;line-height:1.35}
+  #barre .b[disabled]{opacity:.4}
+  #barre .b.quitter{background:#B00020;color:#fff}
+  #barre .logo{display:inline-block;width:3.6vw;height:3.6vw;flex:none;margin-left:.6vw}
+  #barre .logo svg{display:block;width:100%;height:100%}
+  #eleve{color:#fff;font-size:2vw;font-weight:bold;margin:0 1vw;max-width:26vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  #page{box-sizing:border-box}
+  #page{padding:2vh 2vw 22vh;font-size:2.24vw;line-height:1.35}
   .t{font-size:3.5vw;font-weight:bold;margin:0 0 1.5vh}
   .p{font-size:1.92vw}.gris{color:#757575}.vert{color:#2E7D4F;font-weight:bold}.rouge{color:#B00020}
   .rang{display:flex;align-items:center}
@@ -102,7 +108,24 @@ var APPLI = (/[?&]app=(\w+)/.exec(window.location.search) || [])[1] || '';
 var VERSION_APPLI = (/[?&]v=([\w.]+)/.exec(window.location.search) || [])[1] || '';
 
 // ---------- Où l'on se trouve : l'onglet, l'état de chaque écran, et la page ouverte par-dessus (lecture, question)
-var onglet = 'planning', dessus = null, zoomTele = 0, demo = false, dernierCode = '';
+var onglet = 'planning', dessus = null, demo = false, dernierCode = '';
+// Zoom du contenu, en pour cent : 100 au plus, 60 au moins, par pas de 10 ; retenu par la télé
+var ZOOM_MAX = 100, ZOOM_MIN = 60, zoom = 100;
+try { zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, parseInt(window.localStorage.getItem('polleni_zoom'), 10) || 100)); } catch (e) { zoom = 100; }
+function zoomer(pas) {
+  zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, zoom + pas));
+  try { window.localStorage.setItem('polleni_zoom', String(zoom)); } catch (e) {}
+  dessiner(); allerA(0);
+  el('etat').textContent = '🔍 Zoom ' + zoom + ' %';
+}
+// Logo de Pollen-i (le grain de pollen de l'icône), dessiné sur place
+var LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108"><circle cx="54" cy="54" r="54" fill="#0A1E3D"/><circle cx="54" cy="54" r="20" fill="#E9A100"/>' +
+  [[54, 22], [54, 86], [26, 38], [82, 38], [26, 70], [82, 70]].map(function (p) { return '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="8" fill="#FFD56B"/>'; }).join('') + '</svg>';
+function quitter() {
+  // Application webOS : la fenêtre se ferme ; si elle est encore là, la télé reprend la main (accueil)
+  try { window.close(); } catch (e) {}
+  setTimeout(function () { if (window.PalmSystem && window.PalmSystem.platformBack) window.PalmSystem.platformBack(); }, 400);
+}
 var PAGE = '__EMPREINTE_PAGE__';   // empreinte de cette page, écrite par le serveur : si elle change, la page se recharge
 var vue = {
   planning: { semaine: false, jour: 1 },
@@ -236,17 +259,30 @@ function aller(ou) {
   defiler(ou.defile || 0);
 }
 // Même hauteur de défilement que sur le téléphone : 0 = tout en haut, 1000 = tout en bas
-var defileVoulu = 0, defileFait = '';
+var defileVoulu = 0, defileFait = '', decalage = 0;
 // Hauteur de la page et de la fenêtre, lues de plusieurs façons : les anciens navigateurs de télé (webOS 3 = Chrome 38)
 // ne rangent pas ces valeurs au même endroit que les navigateurs récents.
 function hauteurPage() { return Math.max(document.documentElement.scrollHeight || 0, document.body.scrollHeight || 0, el('app').offsetHeight || 0); }
 function hauteurFenetre() { return window.innerHeight || document.documentElement.clientHeight || 0; }
-function placer() {
-  var y = Math.round(Math.max(0, hauteurPage() - hauteurFenetre()) * defileVoulu / 1000);
+function hauteurMax() { return Math.max(0, hauteurPage() - hauteurFenetre()); }
+function positionY() { return (window.pageYOffset || document.body.scrollTop || document.documentElement.scrollTop || 0) + decalage; }
+// Place la page à la hauteur y. On demande d'abord à la fenêtre de défiler ; si elle ne bouge pas (application webOS 3.9 :
+// la hauteur reçue s'affichait mais l'écran restait immobile), le contenu est remonté lui-même sous la barre du haut.
+function allerA(y) {
+  var p = el('page');
+  decalage = 0; p.style.webkitTransform = ''; p.style.transform = '';
+  y = Math.round(Math.max(0, Math.min(hauteurMax(), y)));
   window.scrollTo(0, y);
-  // Sur un ancien navigateur, c'est « body » qui défile : on règle aussi sa position
-  if (Math.abs((window.pageYOffset || 0) - y) > 2) { document.body.scrollTop = y; document.documentElement.scrollTop = y; }
-  defileFait = '↕ ' + Math.round(defileVoulu / 10) + ' %';
+  if (Math.abs(positionY() - y) > 2) { document.body.scrollTop = y; document.documentElement.scrollTop = y; }
+  var reste = y - positionY();
+  // Le zoom de la page s'applique aussi à ce déplacement : on le compense
+  if (reste > 2) { decalage = reste; var t = 'translateY(-' + Math.round(reste * 100 / zoom) + 'px)'; p.style.webkitTransform = t; p.style.transform = t; }
+}
+function bouger(dy) { allerA(positionY() + dy); }
+function placer() {
+  var max = hauteurMax();
+  allerA(max * defileVoulu / 1000);
+  defileFait = '↕ ' + Math.round(defileVoulu / 10) + ' %' + (max <= 2 ? ' · page entière visible' : '');
   montrerEtat();
 }
 function defiler(milliemes) {
@@ -259,7 +295,7 @@ function attendre(message, code) {
   var choix = el('choix');
   if (!choix.firstChild) {
     choix.appendChild(bouton('', '▶ Voir Une Démonstration', montrerDemo));
-    choix.appendChild(bouton('', '🔒 Confidentialité', function () { montrerApp(); dessus = { type: 'confidentialite' }; dessiner(); window.scrollTo(0, 0); }));
+    choix.appendChild(bouton('', '🔒 Confidentialité', function () { montrerApp(); dessus = { type: 'confidentialite' }; dessiner(); allerA(0); }));
   }
 }
 function montrerApp() { el('attente').style.display = 'none'; el('app').style.display = 'block'; }
@@ -267,7 +303,7 @@ function montrerApp() { el('attente').style.display = 'none'; el('app').style.di
 function montrerDemo() {
   imagesDemo();
   demo = true; dossier = DEMO(); dessus = null; onglet = 'planning'; vue.planning.semaine = false; vue.planning.jour = aujourdhui(); vue.eval.serie = 0; vue.plus.ecran = 'accueil';
-  montrerApp(); dessiner(); window.scrollTo(0, 0);
+  montrerApp(); dessiner(); allerA(0);
 }
 // Illustrations de la démonstration : schémas vectoriels fabriqués sur place, donnés au cache des images sous les clés « demoN »
 function imagesDemo() {
@@ -350,6 +386,21 @@ var CONFIDENTIALITE = [
   ['Démonstration', '« Voir Une Démonstration » montre des révisions inventées : rien n\'est envoyé ni gardé.'],
   ['Nous écrire', 'SAWALI SMART SYSTEMS SARL, Burkina Faso — sawalismartsystems.com']
 ];
+// « Plus » → « À Propos » : qui édite Pollen-i, les droits, comment joindre l'équipe et Liluvine
+var A_PROPOS = [
+  ['Pollen-i', 'Plateforme d\'aide aux études : planning, cours, évaluations, progression. Cette télé affiche en grand les révisions du téléphone.'],
+  ['Éditeur', 'SAWALI SMART SYSTEMS SARL — Ouagadougou, Burkina Faso'],
+  ['Droits', '© 2026 SAWALI SMART SYSTEMS SARL. Tous droits réservés. Pollen-i, Liluvine et leurs logos appartiennent à SAWALI SMART SYSTEMS.'],
+  ['Nous joindre', 'Courriel : contact@sawalismartsystems.com\nTéléphone : +226 25 65 81 65\nSite : sawalismartsystems.com'],
+  ['Liluvine, ta coach', 'Dans Pollen-i sur le téléphone : le bouton d\'assistance (en bas de la page d\'ouverture) ouvre la conversation avec Liluvine et l\'équipe.'],
+  ['Guide d\'utilisation', 'api.sawalismartsystems.com/pollen-i/aide']
+];
+function apropos(page) {
+  titrePage(page, 'À Propos');
+  A_PROPOS.forEach(function (r) { var c = ajoute(page, 'div', 'regle'); ajoute(c, 'div', 'vert', r[0]); ajoute(c, 'div', '', r[1]); });
+  ajoute(page, 'div', 'p gris', 'Pollen-i sur la télé' + (VERSION_APPLI ? ' · application ' + VERSION_APPLI : '') + ' · page ' + PAGE);
+  return 'Pollen-i';
+}
 function confidentialite(page) {
   titrePage(page, 'Confidentialité');
   CONFIDENTIALITE.forEach(function (r) { var c = ajoute(page, 'div', 'regle'); ajoute(c, 'div', 'vert', r[0]); ajoute(c, 'div', '', r[1]); });
@@ -394,10 +445,10 @@ function charger(v) {
       var serie = dossier.evaluations[indice(dossier.evaluations, dessus.serie.id)];
       if (!serie || !serie.questions[dessus.rang]) dessus = null; else dessus.serie = serie;
     }
-    var haut = window.pageYOffset;
+    var haut = positionY();
     dessiner();
     if (suit && ouActuel) aller(ouActuel);                   // les révisions ont changé : l'écran du téléphone est refait
-    else window.scrollTo(0, haut);
+    else allerA(haut);
   });
 }
 
@@ -411,11 +462,11 @@ function retour() {
   else if (onglet === 'eval' && vue.eval.serie) vue.eval.serie = 0;
   else if (onglet === 'plus' && vue.plus.ecran !== 'accueil') vue.plus.ecran = 'accueil';
   else return false;
-  dessiner(); window.scrollTo(0, 0);
+  dessiner(); allerA(0);
   return true;
 }
 window.retourTele = retour;                                  // appelé par la touche « Retour » de l'application Android TV
-function montrer(changer) { changer(); dessiner(); window.scrollTo(0, 0); }
+function montrer(changer) { changer(); dessiner(); allerA(0); }
 function dessiner() {
   var page = el('page'), barre = el('barre'), bas = el('bas'), dedans = document.activeElement && document.activeElement.textContent;
   page.textContent = ''; barre.textContent = ''; bas.textContent = ''; actions = [];
@@ -423,16 +474,26 @@ function dessiner() {
   var titre = dessus ? (dessus.type === 'lecture' ? lecture(page, bas) : dessus.type === 'question' ? question(page) : confidentialite(page)) : ECRANS[onglet](page) || 'Pollen-i';
   if (demo) titre += ' · démonstration (données d\'exemple)';
   if (peutRevenir()) barre.appendChild(bouton('', dessus && dessus.type === 'lecture' ? '✕ Fermer' : '⬅ Retour', retour));
+  ajoute(barre, 'span', 'logo').innerHTML = LOGO;
   ajoute(barre, 'div', '', titre).id = 'titre';
+  // L'apprenant suivi (le parent travaille dans l'espace de son enfant) : son nom, en blanc
+  if (!demo && dossier && dossier.eleve) ajoute(barre, 'div', '', '👤 ' + dossier.eleve).id = 'eleve';
+  var picto = function (classe, dessin, legende, faire) { var b = barre.appendChild(bouton(classe, dessin, faire)); b.title = legende; b.setAttribute('aria-label', legende); return b; };
   actions.forEach(function (a) { barre.appendChild(bouton('', a[0], a[1])); });
+  picto('', 'A−', 'Réduire le contenu (' + zoom + ' %)', function () { zoomer(-10); }).disabled = zoom <= ZOOM_MIN;
+  picto('', 'A+', 'Agrandir le contenu (' + zoom + ' %)', function () { zoomer(10); }).disabled = zoom >= ZOOM_MAX;
   if (demo) barre.appendChild(bouton('suivi', '✕ Quitter La Démonstration', quitterDemo));
-  else if (dossier) barre.appendChild(bouton(suit ? 'suivi' : '', (suit ? '☑' : '☐') + ' Suivre mon téléphone', function () { choisirSuivi(!suit); }));
+  else if (dossier) picto(suit ? 'suivi' : '', '🐞', suit ? 'La télé suit mon téléphone : arrêter' : 'Suivre mon téléphone', function () { choisirSuivi(!suit); });
+  if (APPLI === 'webos') picto('quitter', '⏻', 'Quitter Pollen-i', quitter);
+  // Le zoom rétrécit tout le contenu ; la page garde toute la largeur de l'écran
+  page.style.zoom = zoom / 100; page.style.width = (10000 / zoom) + 'vw';
+  decalage = 0; page.style.webkitTransform = ''; page.style.transform = '';
   if (!dessus) ONGLETS.forEach(function (o) {
     var b = bas.appendChild(bouton(o[0] === onglet ? 'oui' : '', '', function () { montrer(function () { onglet = o[0]; }); }));
     ajoute(b, 'span', '', o[1] + ' ' + o[2]);
   });
   bas.style.display = bas.firstChild ? 'flex' : 'none';
-  page.style.paddingTop = (barre.offsetHeight + 16) + 'px';
+  page.style.paddingTop = Math.round((barre.offsetHeight + 16) * 100 / zoom) + 'px';   // le zoom réduit aussi cette marge : on la compense
   el('etat').style.bottom = (bas.firstChild ? bas.offsetHeight + 8 : 8) + 'px';
   var tous = document.querySelectorAll('#app .b');
   for (var i = 0; i < tous.length; i++) if (tous[i].textContent === dedans) { tous[i].focus(); break; }
@@ -579,6 +640,7 @@ var ECRANS = {
   plus: function (page) {
     if (vue.plus.ecran === 'echeances') return echeances(page);
     if (vue.plus.ecran === 'medicaments') return medicaments(page);
+    if (vue.plus.ecran === 'apropos') return apropos(page);
     titrePage(page, 'Plus');
     var g = ajoute(page, 'div', 'grille');
     var tuile = function (dessin, nom, detail, ecran) {
@@ -589,6 +651,7 @@ var ECRANS = {
     tuile('💊', 'Mes Médicaments', (dossier.medicaments || []).length + ' traitement(s)', 'medicaments');
     var regles = g.appendChild(bouton('tuile', '', function () { montrer(function () { dessus = { type: 'confidentialite' }; }); }));
     ajoute(regles, 'b', '', '🔒'); regles.appendChild(document.createTextNode('Confidentialité')); ajoute(regles, 'small', '', 'Ce que la télé garde');
+    tuile('ℹ️', 'À Propos', 'Éditeur, droits, contacts', 'apropos');
     ajoute(page, 'div', 'p gris', 'Le journal, le portefeuille, le compte et les autres pages privées restent sur le téléphone.');
   }
 };
@@ -703,16 +766,12 @@ function medicaments(page) {
 function lecture(page, bas) {
   var l = dessus, c = l.pages[l.rang], n = l.pages.length;
   var tourner = function (pas) { return function () { montrer(function () { l.rang += pas; l.photo = false; }); }; };
-  if (!l.photo) {
-    actions.push(['A−', function () { zoomTele = Math.max(-1.5, zoomTele - 0.3); dessiner(); }]);
-    actions.push(['A+', function () { zoomTele = Math.min(3, zoomTele + 0.3); dessiner(); }]);
-  }
-  actions.push(['▲', function () { window.scrollBy(0, -window.innerHeight * 0.6); }]);
-  actions.push(['▼', function () { window.scrollBy(0, window.innerHeight * 0.6); }]);
+  actions.push(['▲', function () { bouger(-hauteurFenetre() * 0.6); }]);
+  actions.push(['▼', function () { bouger(hauteurFenetre() * 0.6); }]);
   if (c.image) {
     var o = ajoute(page, 'div', 'onglets');
     [[false, '📄 Texte'], [true, '🖼️ Photo']].forEach(function (t) {
-      ajoute(o.appendChild(bouton('onglet court' + (l.photo === t[0] ? ' oui' : ''), '', function () { l.photo = t[0]; dessiner(); window.scrollTo(0, 0); })), 'span', '', t[1]);
+      ajoute(o.appendChild(bouton('onglet court' + (l.photo === t[0] ? ' oui' : ''), '', function () { l.photo = t[0]; dessiner(); allerA(0); })), 'span', '', t[1]);
     });
   }
   if (l.photo && c.image) {
@@ -720,7 +779,7 @@ function lecture(page, bas) {
     image(img, c.image, 'La photo arrive : laisse Pollen-i ouvert sur le téléphone.');
   } else if (!c.texte) dire(page, 'Le texte de cette page n\'est pas encore lu : fermez, touchez la page puis « Lire Le Texte (IA) ».');
   else {
-    var t = ajoute(page, 'div'); t.id = 'texte'; t.style.fontSize = (l.taille * 0.16 + zoomTele) + 'vw';
+    var t = ajoute(page, 'div'); t.id = 'texte'; t.style.fontSize = (l.taille * 0.16) + 'vw';
     var ici = 0, notes = [];
     (c.surlignes || []).slice().sort(function (a, b) { return a[0] - b[0]; }).forEach(function (m) {
       var d = Math.max(ici, m[0]), f = Math.min(c.texte.length, m[1]);
@@ -785,8 +844,8 @@ document.addEventListener('keydown', function (ev) {
   if (meilleur && (k === 37 || k === 39 || Math.abs(meilleur.getBoundingClientRect().top - r.top) < window.innerHeight)) {
     meilleur.focus();
     var q = meilleur.getBoundingClientRect();                // le bouton choisi reste entre la barre du haut et celle du bas
-    if (q.top < el('barre').offsetHeight || q.bottom > window.innerHeight - el('bas').offsetHeight) window.scrollBy(0, q.top - window.innerHeight / 3);
-  } else window.scrollBy(0, k === 38 ? -window.innerHeight / 2 : k === 40 ? window.innerHeight / 2 : 0);
+    if (q.top < el('barre').offsetHeight || q.bottom > window.innerHeight - el('bas').offsetHeight) bouger(q.top - window.innerHeight / 3);
+  } else bouger(k === 38 ? -window.innerHeight / 2 : k === 40 ? window.innerHeight / 2 : 0);
 });
 demarrer();
 </script>

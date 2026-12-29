@@ -2,9 +2,9 @@
 // Iter38r-fix9e — Liluvine PRO : Branding (nom, avatar, couleur)
 // =====================================================================
 import React, { useCallback, useEffect, useState } from "react";
-import { Bot, Palette, Save, ImagePlus, Sparkles } from "lucide-react";
+import { Bot, Copy, Palette, RefreshCw, Save, ImagePlus, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { apiClient } from "@/lib/api";
+import { apiClient, API } from "@/lib/api";
 
 const COLORS = [
   { id: "fuchsia", label: "Fuchsia", swatch: "bg-fuchsia-500" },
@@ -21,6 +21,24 @@ export default function LiluvineBrandingSection() {
   const [saving, setSaving] = useState(false);
   const [genLoading, setGenLoading] = useState(false);
   const [genPrompt, setGenPrompt] = useState("Un robot mignon style cartoon en couleur fuchsia, fond uni, style icône, expression amicale");
+
+  // Lot 663 — pastille des notifications : logo de SAWALI + avatar de Liluvine, fusionnés par le serveur
+  const [pastille, setPastille] = useState(null);
+  const [avatarCasse, setAvatarCasse] = useState(false);     // l'image de l'avatar ne se charge pas (fichier disparu)
+  const adressePastille = `${API}/liluvine/pastille.png`;
+  const lirePastille = useCallback(async (relire) => {
+    if (relire) toast("Relecture de l'avatar et fabrication de la pastille en cours…");
+    try {
+      const r = relire ? await apiClient.post("/admin/liluvine-pastille/actualiser") : await apiClient.get("/admin/liluvine-pastille");
+      setPastille(r.data);
+      if (relire) (r.data.avatar_utilise ? toast.success : toast.warning)(r.data.message);
+    } catch (e) { if (relire) toast.error(e?.response?.data?.detail || "Lecture de la pastille impossible"); }
+  }, []);
+  useEffect(() => { lirePastille(false); }, [lirePastille]);
+  useEffect(() => { setAvatarCasse(false); }, [form.avatar_url]);
+  const copierPastille = async () => {
+    try { await navigator.clipboard.writeText(adressePastille); toast.success("Adresse de la pastille copiée."); } catch { toast.error("Copie impossible : sélectionnez l'adresse à la main."); }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -43,6 +61,7 @@ export default function LiluvineBrandingSection() {
     try {
       await apiClient.put("/admin/liluvine-pro/branding", form);
       toast.success("Branding enregistré");
+      await lirePastille(true);          // lot 663 : la pastille est refaite avec le nouvel avatar
     } catch (e) {
       toast.error(e?.response?.data?.detail || "Erreur d'enregistrement");
     } finally {
@@ -102,14 +121,15 @@ export default function LiluvineBrandingSection() {
         {/* Preview */}
         <div className="rounded-xl bg-white ring-1 ring-slate-200 p-4 flex flex-col items-center justify-center text-center">
           <div className={`relative h-20 w-20 rounded-full ring-4 ring-${form.color || "fuchsia"}-200 bg-${form.color || "fuchsia"}-100 overflow-hidden flex items-center justify-center`}>
-            {form.avatar_url ? (
-              <img src={form.avatar_url} alt="avatar" className="absolute inset-0 h-full w-full object-cover" />
+            {form.avatar_url && !avatarCasse ? (
+              <img src={form.avatar_url} alt="avatar" onError={() => setAvatarCasse(true)} className="absolute inset-0 h-full w-full object-cover" />
             ) : (
               <Bot className={`h-10 w-10 text-${form.color || "fuchsia"}-600`} />
             )}
           </div>
           <p className="mt-2 text-sm font-semibold text-slate-800" data-testid="liluvine-branding-preview-name">{form.name || "Liluvine PRO"}</p>
           {form.tagline && <p className="text-[10px] text-slate-500">{form.tagline}</p>}
+          {form.avatar_url && avatarCasse && <p className="mt-1 text-[11px] font-semibold text-red-700" data-testid="liluvine-avatar-casse">⚠ L'image de l'avatar est introuvable : générez ou chargez de nouveau l'avatar, puis enregistrez.</p>}
         </div>
 
         {/* Fields */}
@@ -171,6 +191,27 @@ export default function LiluvineBrandingSection() {
             <input type="file" accept="image/*" className="hidden"
               onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadAvatar(f); e.target.value = ""; }} />
           </label>
+        </div>
+      </div>
+
+      {/* Lot 663 — pastille des notifications (logo SAWALI + avatar), préparée par le serveur pour toutes les applications */}
+      <div className="rounded-xl border-l-4 border-sawali-blue bg-white p-3 ring-1 ring-slate-200" data-testid="liluvine-pastille">
+        <h3 className="text-sm font-bold text-slate-800">Pastille Des Notifications</h3>
+        <p className="text-xs text-slate-600">Image utilisée par les bulles de notification de Liluvine : le logo de SAWALI SMART SYSTEMS, avec l'avatar posé par-dessus, un peu décalé. Sans avatar valable, le logo seul.</p>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <div className="flex items-end gap-2 rounded-lg bg-slate-100 p-2">
+            <img src={`${adressePastille}?taille=96&v=${pastille?.version || ""}`} alt="Pastille de Liluvine, 96 pixels" width={96} height={96} />
+            <img src={`${adressePastille}?taille=48&v=${pastille?.version || ""}`} alt="Pastille de Liluvine, 48 pixels" width={48} height={48} />
+          </div>
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className={`text-xs font-semibold ${pastille?.avatar_utilise ? "text-emerald-700" : "text-amber-700"}`}>{pastille ? `${pastille.avatar_utilise ? "✓" : "⚠"} ${pastille.message}` : "Lecture en cours…"}</p>
+            <code className="block break-all rounded bg-slate-100 px-2 py-1 text-[11px]">{adressePastille}?taille=192</code>
+            <p className="text-[11px] text-slate-500">Tailles servies : {(pastille?.tailles || [48, 96, 192, 512]).join(", ")} pixels.</p>
+          </div>
+          <div className="boutons-distincts flex gap-2">
+            <button type="button" onClick={() => lirePastille(true)} className="inline-flex items-center gap-1 rounded-full border border-slate-300 px-3 py-1 text-xs"><RefreshCw className="h-3 w-3" /> Actualiser</button>
+            <button type="button" onClick={copierPastille} className="inline-flex items-center gap-1 rounded-full border border-slate-300 px-3 py-1 text-xs"><Copy className="h-3 w-3" /> Copier l'adresse</button>
+          </div>
         </div>
       </div>
 

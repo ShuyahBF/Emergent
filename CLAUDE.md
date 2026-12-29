@@ -605,3 +605,10 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   tests `backend/tests/test_file_attente_lot662.py`. Application Android TV `android/file-attente` (`bf.sawali.fileattente`, pont `FileAttenteTele.quitter()`, question « ouvrir à l'allumage » au premier lancement). Impossible sur webOS grand public (ni démarrage automatique, ni application de fond).
   Reste possible : chaîne reçue par l'antenne (image dans l'image), annonce vocale du numéro, plusieurs files par écran.
 
+- Lot 663 (29/12/2026, propriétaire : « logo de Sawali Smart Systems fusionné avec l'avatar de Liluvine (à préparer côté SAWALI pour réutilisation)… si avatar absent ou invalide on utilisera juste le logo ») : PASTILLE DE LILUVINE.
+  `GET /api/liluvine/pastille.png?taille=48|96|192|512` (PUBLIQUE, PNG, 10 min de cache) : logo arrondi en haut à gauche, avatar en rond en bas à droite (40 % du côté, liseré blanc). Avatar = celui de Paramètres → « Liluvine PRO — Personnalisation visuelle (Branding) »,
+  lu seulement s'il est un fichier de SAWALI (`/api/files/<id>` ; une adresse extérieure n'est jamais téléchargée) et une vraie image (Pillow) ; une COPIE réduite est gardée en base (`liluvine_pastille`) : le 29/12/2026 le fichier d'origine avait disparu (404).
+  États montrés à l'administrateur (bloc « Pastille Des Notifications », Actualiser, Copier l'adresse) : valide / aucun / absent / invalide / externe. Règles pures `backend/pastille_liluvine.py`, routes `backend/routes/pastille_liluvine.py`, logo `backend/pastille/logo_sawali.png`,
+  tests `backend/tests/test_pastille_liluvine_lot663.py`. Toute bulle de notification de Liluvine (site, applications Android) utilise CETTE adresse, jamais une copie de l'image dans l'application. Android : la petite icône de la barre d'état reste une silhouette d'une couleur (imposé par Android) ; la pastille sert de grande image.
+  Reste : brancher les bulles (site : en bas, non envahissantes ; téléphone et tablette : notifications Android en haut, hors application).
+

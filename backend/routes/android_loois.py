@@ -71,6 +71,7 @@ class DemandePieces(BaseModel):
     fin: str = Field(min_length=10, max_length=10)
     nature: str = Field(default="tous", max_length=10)       # tous / recus / factures
     caissier: str = Field(default="", max_length=40)         # administrateur / laboratoire seulement
+    illisibles: bool = False                                 # lot 666 : le téléphone sait afficher « valeur illisible » (Loois Mobile 1.25.3 et suivants)
 
 
 class DemandeDocument(BaseModel):
@@ -427,21 +428,40 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         await _client_en_ligne(a)
         jours = [debut + timedelta(days=i) for i in range((fin - debut).days + 1)]
         # caissier None = tous les caissiers (administrateur / laboratoire) ; un caissier simple ne reçoit que ses propres pièces
+        illisibles: List[str] = []       # lot 666 : valeurs numériques trop grandes dans la base du client (comptées 0, signalées)
+        heures_coupees: List[str] = []
+
+        async def un_jour(j: Any) -> Dict[str, Any]:
+            """Pièces d'un jour. Lot 666 : si la lecture est refusée pour un NOMBRE trop grand et que le téléphone sait l'afficher (`illisibles`),
+            le jour est relu comme dans la préparation par SAWALI (lot 665) : seule la valeur illisible reste vide. Un ancien téléphone garde l'échec (jamais un zéro silencieux)."""
+            try:
+                vue = await _executer(a, al.sql_pieces_du_jour(j, caissier, corps.nature))
+                lues = al.lire_pieces(vue.get("lignes") or [])
+                # lecture ordinaire : 200 pièces au plus, la ligne en trop signale un jour coupé
+                return {"lues": lues[:al.MAX_RECUS], "tronque": bool(vue.get("tronque")) or len(lues) > al.MAX_RECUS}
+            except HTTPException as e:
+                if not (corps.illisibles and al.est_depassement_numerique(e.detail)):
+                    raise
+            d0 = datetime(j.year, j.month, j.day)
+            avant = len(heures_coupees)
+            lues = await _lire_plage(a, d0, d0 + timedelta(days=1), caissier, corps.nature, heures_coupees, "", illisibles)
+            return {"lues": lues, "tronque": len(heures_coupees) > avant}
         vues, preneurs = await asyncio.gather(
-            _par_lots(lambda j: _executer(a, al.sql_pieces_du_jour(j, caissier, corps.nature)), jours),
+            _par_lots(un_jour, jours),
             _toutes_les_fiches(a, "preneur", pages_max=6, tolerant=True))
         pieces: List[Dict[str, Any]] = []
         jours_coupes: List[str] = []
         for j, vue in zip(jours, vues):
-            lues = al.lire_pieces(vue.get("lignes") or [])
-            if len(lues) > al.MAX_RECUS or vue.get("tronque"):
+            # un jour relu heure par heure (lot 666) peut porter plus de 200 pièces sans être coupé : c'est le drapeau du jour qui compte
+            if vue["tronque"]:
                 jours_coupes.append(j.isoformat())
-            pieces.extend(lues[:al.MAX_RECUS])
+            pieces.extend(vue["lues"])
         noms = {str(f.get("id") or ""): str(f.get("nom") or "") for f in preneurs}
         for p in pieces:
             p["preneur"] = noms.get(p["code_client"], "")
         await _journal(a, s["login"], "caisse_pieces_periode", f"{debut}→{fin} {corps.nature} {len(pieces)}", "ok")
         return {"debut": debut.isoformat(), "fin": fin.isoformat(), "nature": corps.nature, "nombre": len(pieces), "pieces": pieces, "jours_coupes": jours_coupes,
+                "valeurs_illisibles": illisibles[:30],
                 "portee": "tous les caissiers" if caissier is None else caissier}
 
     @api.post("/android/caisse/comptes-jours", tags=["Loois mobile (Android)"])
@@ -639,7 +659,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
     async def document_etat(corps: DemandeTravail, s: Dict[str, Any] = Depends(_session)):
         t = await _travail_du_demandeur(corps, s)
         return {"etat": t["etat"], "fait": t.get("fait", 0), "total": t.get("total", 0), "nombre": t.get("nombre", 0), "pages": t.get("pages", 0), "type": t["type"],
-                "erreur": t.get("erreur", ""), "jours_non_lus": t.get("jours_non_lus", []), "heures_coupees": t.get("heures_coupees", []), "comptes": t.get("comptes", [])}
+                "erreur": t.get("erreur", ""), "jours_non_lus": t.get("jours_non_lus", []), "valeurs_illisibles": t.get("valeurs_illisibles", []), "heures_coupees": t.get("heures_coupees", []), "comptes": t.get("comptes", [])}
 
     @api.post("/android/caisse/document/page", tags=["Loois mobile (Android)"])
     async def document_page(corps: DemandeTravail, s: Dict[str, Any] = Depends(_session)):

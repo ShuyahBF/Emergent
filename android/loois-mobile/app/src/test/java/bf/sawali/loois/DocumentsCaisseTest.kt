@@ -123,4 +123,15 @@ class ReimpressionRecuTest {
         org.junit.Assert.assertEquals("Recu_0461-2026_2026-11-27.pdf", nomFichierRecu("0461/2026", "2026-11-27 11:00:00"))
         org.junit.Assert.assertEquals("Recu_R-0003_2026-11-26.pdf", nomFichierRecu("R-0003", "2026-11-26"))
     }
+
+    @Test fun une_valeur_illisible_n_est_pas_un_jour_non_lu() {
+        // lot M22.3 : SAWALI nomme la valeur trop grande ; elle est dite « Valeur illisible », jamais « NON LU », et jamais deux fois
+        val valeur = "part assureur de la pièce 0715/2026 du 27/04/2026 (valeur trop grande dans la base du client : comptée 0)"
+        val j = JSONObject().put("valeurs_illisibles", org.json.JSONArray().put(valeur))
+        assertEquals(listOf(valeur), lireIllisibles(j))
+        assertEquals(emptyList<String>(), lireIllisibles(JSONObject()))                 // ancienne réponse de SAWALI : rien
+        assertEquals(listOf("NON LU : 12/03/2026 (délai dépassé)", "Valeur illisible : $valeur"),
+            mentionsDeLecture(listOf("12/03/2026 (délai dépassé)", valeur), listOf(valeur, valeur)))
+        assertEquals(listOf("NON LU : 12/03/2026"), mentionsDeLecture(listOf("12/03/2026"), emptyList()))
+    }
 }

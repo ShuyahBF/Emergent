@@ -620,3 +620,6 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   toute la requête échouait, donc tout le jour. `routes/android_loois._lire_plage` coupe la plage en échec en deux jusqu'à l'heure ronde, puis `android_loois.lire_plage_sans_nombres_illisibles` lit les colonnes sans nombre, chaque colonne numérique à part, et la colonne fautive pièce par pièce :
   seule la valeur illisible reste vide (comptée 0) et elle est annoncée avec les jours non lus (« NON LU : montant de la pièce R-… du … »). Rien ne change chez le client ni dans l'application. Non couvert : la méthode « page par page » du téléphone (`/android/caisse/pieces`). Tests : `tests/test_android_nombres_illisibles_lot665.py`.
 
+- Lot 666 (29/12/2026) : suite du lot 665. `/android/caisse/pieces` (méthode « Page par page ») relit aussi un jour refusé pour un nombre trop grand, MAIS seulement si le téléphone envoie `illisibles: true` (Loois Mobile 1.25.3, lot M22.3) : un ancien téléphone garde l'échec, jamais un zéro silencieux.
+  Les réponses portent `valeurs_illisibles` ; Loois Mobile les affiche « Valeur illisible : … » (`mentionsDeLecture` dans `DocumentsCaisse.kt`), « NON LU » restant réservé aux jours réellement non lus. `jours_non_lus` contient toujours ces valeurs pour les téléphones d'avant la 1.25.3.
+

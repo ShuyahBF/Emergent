@@ -456,6 +456,20 @@ fun lirePiecesTranche(j: JSONObject): Triple<List<PieceCaisse>, List<String>, In
     return Triple(pieces, coupes, j.optInt("nombre", pieces.size))
 }
 
+/** Lot M22.3 — valeurs numériques que le serveur du client n'a pas pu lire (trop grandes dans sa base) : SAWALI les compte 0 et les nomme (`valeurs_illisibles`). */
+fun lireIllisibles(j: JSONObject): List<String> =
+    j.optJSONArray("valeurs_illisibles")?.let { c -> (0 until c.length()).map { c.getString(it) } } ?: emptyList()
+
+/**
+ * Lot M22.3 — mentions affichées en rouge après une lecture : « NON LU » est réservé à ce qui n'a vraiment pas été lu (un jour, une période) ;
+ * une valeur trop grande dans la base du client est dite « Valeur illisible » (sa pièce et son jour, eux, sont lus).
+ * SAWALI répète ces valeurs dans les jours non lus pour les anciennes versions : elles en sont retirées ici (jamais annoncées deux fois).
+ */
+fun mentionsDeLecture(nonLus: List<String>, illisibles: List<String>): List<String> {
+    val valeurs = illisibles.distinct()
+    return nonLus.filter { it !in valeurs }.map { "NON LU : $it" } + valeurs.map { "Valeur illisible : $it" }
+}
+
 /** Lecture des comptes par jour renvoyés par SAWALI (`/android/caisse/comptes-jours`). */
 fun lireComptesJours(j: JSONObject): Map<LocalDate, Int> {
     val a = j.optJSONArray("jours") ?: return emptyMap()

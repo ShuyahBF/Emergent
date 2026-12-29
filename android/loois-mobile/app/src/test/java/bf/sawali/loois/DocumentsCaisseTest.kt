@@ -48,13 +48,18 @@ class DocumentsCaisseTest {
     }
 
     @Test fun `les colonnes de l'historique sont celles du tableau de Loois et la ligne d'export les suit`() {
-        assertEquals(listOf("Référence", "Patient", "N° Dossier", "Date/Heure", "Réglé", "Montant", "Part Assuré", "Part Assureur", "% PEC", "Pour (client preneur en charge)", "Caissier"), COLONNES_HISTORIQUE.map { it.titre })
+        assertEquals(listOf("Référence", "Patient", "N° Dossier", "ID Patient", "Date/Heure", "Réglé", "Montant", "Part Assuré", "Part Assureur", "% PEC", "Pour (client preneur en charge)", "Caissier"), COLONNES_HISTORIQUE.map { it.titre })
         val l = ligneHistorique(piece("0461/2026", "facture", "2026-03-17 11:00:00", 40000.0, 8000.0, 32000.0))
         assertEquals(COLONNES_HISTORIQUE.size, l.size)
-        assertEquals(LocalDateTime.of(2026, 3, 17, 11, 0, 0), l[3]); assertEquals("Oui", l[4])
+        assertEquals(LocalDateTime.of(2026, 3, 17, 11, 0, 0), l[4]); assertEquals("Oui", l[5])
+        // lot M22.4 : l'ID patient (Matricule de VenteClinique) suit le n° de dossier ; vide quand le serveur ne l'a pas envoyé
+        assertEquals("", l[3])
+        assertEquals("00012345", ligneHistorique(piece("R-202600001", "recu", "2026-03-17 11:00:00", 1000.0, 1000.0, 0.0).copy(matricule = "00012345"))[3])
+        val lue = lirePiecesTranche(org.json.JSONObject("""{"pieces":[{"reference":"R-202600001","matricule":"00012345"}]}""")).first.single()
+        assertEquals("00012345", lue.matricule)
         // règle 3 : nombres à droite, en-tête compris ; règle 25 : totaux sur les montants seulement (jamais sur le pourcentage)
-        assertTrue(COLONNES_HISTORIQUE[5].aDroite && COLONNES_HISTORIQUE[8].aDroite && !COLONNES_HISTORIQUE[0].aDroite)
-        assertEquals(listOf(5, 6, 7), COLONNES_HISTORIQUE.mapIndexedNotNull { i, c -> if (c.total) i else null })
+        assertTrue(COLONNES_HISTORIQUE[6].aDroite && COLONNES_HISTORIQUE[9].aDroite && !COLONNES_HISTORIQUE[0].aDroite && !COLONNES_HISTORIQUE[3].aDroite)
+        assertEquals(listOf(6, 7, 8), COLONNES_HISTORIQUE.mapIndexedNotNull { i, c -> if (c.total) i else null })
     }
 
     @Test fun `le nom du fichier est sain et le totaux sont justes`() {
@@ -91,7 +96,7 @@ class DocumentsCaisseTest {
         assertEquals(1 + Math.ceil((p1 + 5 - p1).toDouble() / p2).toInt(), ExportPdf.nombreDePages(p1 + 4, false, true))      // les totaux comptent pour une ligne
         val largeurs = ExportPdf.largeursColonnes(COLONNES_HISTORIQUE)
         assertEquals(842f - 56f, largeurs.sum(), 0.5f)                                            // le tableau remplit la largeur de la page A4 paysage
-        assertTrue(largeurs[1] > largeurs[4])                                                     // « Patient » plus large que « Réglé »
+        assertTrue(largeurs[1] > largeurs[5])                                                     // « Patient » plus large que « Réglé »
     }
 
     @Test fun `lecture des reponses de SAWALI`() {

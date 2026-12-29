@@ -48,6 +48,9 @@ def test_lecture_des_pieces_nature_et_reglement():
     p = al.lire_pieces([ligne])[0]
     assert p["nature"] == "facture" and p["regle"] is True and p["montant"] == 40000 and p["dossier"] == "D-12" and p["date_heure"] == "2026-11-26 11:00:00"
     assert al.lire_pieces([["R-1", "20261126", "A", "", "0", "10", "", "", "", "", ""]])[0]["nature"] == "recu"
+    # lot 667 : le matricule (n° du patient) est la 12e cellule ; une ligne de 11 cellules (ancienne lecture) donne un matricule vide, jamais une erreur
+    assert p["matricule"] == "" and al.lire_pieces([ligne + [" 00012345 "]])[0]["matricule"] == "00012345"
+    assert al.COLONNES_PIECE.endswith(", [Matricule]") and al.COLONNES_PIECE in al.sql_pieces_du_jour(date(2026, 11, 26), None, "tous")
 
 
 def test_periode_valide_refuse_les_periodes_fausses_ou_trop_longues():

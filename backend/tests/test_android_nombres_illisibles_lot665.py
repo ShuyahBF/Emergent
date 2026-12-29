@@ -20,7 +20,7 @@ def _client():
     async def lire(sql):
         journal.append(sql)
         if al.COLONNES_PIECE_SURES in sql:
-            return [[r, v[0], v[1], v[2], v[3], v[5], v[6]] for r, v in PIECES.items()]
+            return [[r, v[0], v[1], v[2], v[3], v[5], v[6], "M-" + r] for r, v in PIECES.items()]      # lot 667 : + matricule (texte)
         position = {"[Montant]": 4, "[PArtAssuré]": 7, "[PArtAssureur]": 8, "PPC": 9}
         colonne = next(c for c in position if f" {c} FROM" in sql or f", {c} FROM" in sql)
         une_seule = "[Référence] = '" in sql                 # lecture d'UNE pièce (et non d'une plage)
@@ -50,6 +50,7 @@ def test_seule_la_valeur_illisible_est_laissee_vide_et_signalee():
     abimee = pieces["R-202600011"]
     assert abimee["montant"] == 0 and abimee["part_assure"] == 2000 and abimee["part_assureur"] == 1000 and abimee["ppc"] == 33
     assert abimee["patient"] == "SANOU ALI" and abimee["caissier"] == "AWA" and abimee["code_client"] == "C1"
+    assert abimee["matricule"] == "M-R-202600011"                    # lot 667 : le matricule est lu avec les colonnes sans nombre
     # jamais un zéro silencieux : la valeur est nommée, avec sa pièce et son jour
     assert illisibles == ["montant de la pièce R-202600011 du 27/04/2026 (valeur trop grande dans la base du client : comptée 0)"]
     # la lecture « sûre » ne demande aucune colonne numérique

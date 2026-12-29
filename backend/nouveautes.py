@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "663", "date": "2026-12-29",
+        "titre": "🔔 Pastille de Liluvine pour les notifications",
+        "description": "Le logo de SAWALI et l'avatar de Liluvine sont fusionnés en une image servie à toutes les applications ; sans avatar valable, le logo seul.",
+        "rubrique": "Liluvine PRO — Personnalisation visuelle (Branding)",
+    },
+    {
         "lot": "662", "date": "2026-12-29",
         "titre": "📺 Écrans de file d'attente",
         "description": "Une télé de salle d'attente affiche les tickets appelés et les numéros en attente, et alterne avec une chaîne d'actualités ; elle se relie par un code.",

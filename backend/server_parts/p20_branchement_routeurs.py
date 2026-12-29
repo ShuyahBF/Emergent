@@ -1745,3 +1745,6 @@ _setup_shumaint_distant(db=db, api=api, get_current_user=get_current_user)
 # Lot 662 — écran de file d'attente (télé de salle d'attente : tickets appelés, numéros en attente, actualités en alternance)
 from routes.file_attente import setup_file_attente_routes as _setup_file_attente  # noqa: E402
 _setup_file_attente(db=db, api=api, get_current_user=get_current_user)
+# Lot 663 — pastille de Liluvine (logo de SAWALI + avatar), servie à toutes les applications pour leurs bulles de notification
+from routes.pastille_liluvine import setup_pastille_liluvine_routes as _setup_pastille_liluvine  # noqa: E402
+_setup_pastille_liluvine(db=db, api=api, get_current_user=get_current_user)

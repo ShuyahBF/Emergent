@@ -23,7 +23,8 @@
   #barre .b{background:#fff;color:#0A1E3D;font-size:2.2vw;font-weight:bold;padding:.8vh 1.4vw;margin-left:.6vw}
   #barre .b.suivi{background:#F6A35B;color:#0A1E3D}
   #barre .b[disabled]{opacity:.4}
-  #barre .b.quitter{background:#B00020;color:#fff}
+  #barre .b.nu{background:none;color:#fff;padding:.2vh .5vw}
+  #barre .b.nu svg{display:block;width:4vw;height:4vw}
   #barre .logo{display:inline-block;width:3.6vw;height:3.6vw;flex:none;margin-left:.6vw}
   #barre .logo svg{display:block;width:100%;height:100%}
   #eleve{color:#fff;font-size:2vw;font-weight:bold;margin:0 1vw;max-width:26vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -121,6 +122,18 @@ function zoomer(pas) {
 // Logo de Pollen-i (le grain de pollen de l'icône), dessiné sur place
 var LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108"><circle cx="54" cy="54" r="54" fill="#0A1E3D"/><circle cx="54" cy="54" r="20" fill="#E9A100"/>' +
   [[54, 22], [54, 86], [26, 38], [82, 38], [26, 70], [82, 70]].map(function (p) { return '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="8" fill="#FFD56B"/>'; }).join('') + '</svg>';
+// Coccinelle dessinée sur place (les télés anciennes affichent les émojis sans couleur) : rouge à points noirs, ou trait blanc
+function coccinelle(couleurs) {
+  var trait = couleurs ? '#111111' : '#FFFFFF', corps = couleurs ? '#E53935' : 'none', tete = couleurs ? '#111111' : 'none', point = couleurs ? '#111111' : '#FFFFFF';
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">' +
+    '<path d="M16 9 L11 3 M32 9 L37 3 M9 22 L2 19 M39 22 L46 19 M8 31 L2 35 M40 31 L46 35" stroke="' + (couleurs ? '#FFFFFF' : trait) + '" stroke-width="2.6" stroke-linecap="round" fill="none"/>' +
+    '<circle cx="24" cy="13" r="8" fill="' + tete + '" stroke="' + trait + '" stroke-width="2.6"/>' +
+    '<ellipse cx="24" cy="28" rx="16" ry="17" fill="' + corps + '" stroke="' + trait + '" stroke-width="2.6"/>' +
+    '<line x1="24" y1="12" x2="24" y2="45" stroke="' + trait + '" stroke-width="2.6"/>' +
+    [[16, 22, 3.4], [32, 22, 3.4], [15, 33, 3], [33, 33, 3], [20, 40, 2.2], [28, 40, 2.2]].map(function (p) { return '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="' + p[2] + '" fill="' + point + '"/>'; }).join('') + '</svg>';
+}
+// « Quitter » : la porte et la flèche du téléphone (pictogramme « sortir de l'application »), en blanc
+var SORTIE = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#FFFFFF" d="M10.09 15.59L11.5 17l5-5-5-5-1.41 1.41L12.67 11H3v2h9.67l-2.58 2.59zM19 3H5c-1.11 0-2 .9-2 2v4h2V5h14v14H5v-4H3v4c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/></svg>';
 function quitter() {
   // Application webOS : la fenêtre se ferme ; si elle est encore là, la télé reprend la main (accueil)
   try { window.close(); } catch (e) {}
@@ -483,8 +496,10 @@ function dessiner() {
   picto('', 'A−', 'Réduire le contenu (' + zoom + ' %)', function () { zoomer(-10); }).disabled = zoom <= ZOOM_MIN;
   picto('', 'A+', 'Agrandir le contenu (' + zoom + ' %)', function () { zoomer(10); }).disabled = zoom >= ZOOM_MAX;
   if (demo) barre.appendChild(bouton('suivi', '✕ Quitter La Démonstration', quitterDemo));
-  else if (dossier) picto(suit ? 'suivi' : '', '🐞', suit ? 'La télé suit mon téléphone : arrêter' : 'Suivre mon téléphone', function () { choisirSuivi(!suit); });
-  if (APPLI === 'webos') picto('quitter', '⏻', 'Quitter Pollen-i', quitter);
+  // Coccinelle sans fond : en couleurs quand la télé suit le téléphone, en simple trait blanc sinon
+  else if (dossier) { var c = picto('nu', '', suit ? 'La télé suit mon téléphone : arrêter' : 'Suivre mon téléphone', function () { choisirSuivi(!suit); }); c.innerHTML = coccinelle(suit); c.setAttribute('aria-pressed', suit ? 'true' : 'false'); }
+  // Quitter : le même pictogramme que sur le téléphone (porte et flèche), sans fond
+  if (APPLI === 'webos') picto('nu', '', 'Quitter Pollen-i', quitter).innerHTML = SORTIE;
   // Le zoom rétrécit tout le contenu ; la page garde toute la largeur de l'écran
   page.style.zoom = zoom / 100; page.style.width = (10000 / zoom) + 'vw';
   decalage = 0; page.style.webkitTransform = ''; page.style.transform = '';

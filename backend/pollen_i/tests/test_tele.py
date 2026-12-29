@@ -120,8 +120,10 @@ def test_barre_du_haut_zoom_borne_et_a_propos():
     # Demandes du 29/12/2026 : logo, zoom de 60 à 100 %, coccinelle pour « Suivre mon téléphone », quitter, nom de l'apprenant suivi, « À Propos »
     page = TestClient(creer_application(DepotMemoire())).get("/tv").text
     assert "ZOOM_MAX = 100, ZOOM_MIN = 60" in page and "zoomer(-10)" in page and "zoomer(10)" in page
-    assert "'🐞'" in page and "'Suivre mon téléphone'" in page                 # le libellé reste lu par les lecteurs d'écran (aria-label)
-    assert "picto('quitter', '⏻', 'Quitter Pollen-i', quitter)" in page and "dossier.eleve" in page and "var LOGO = '<svg" in page
+    assert "coccinelle(suit)" in page and "'Suivre mon téléphone'" in page      # le libellé reste lu par les lecteurs d'écran (aria-label)
+    assert "#barre .b.nu{background:none" in page                               # coccinelle et « Quitter » sans fond
+    assert "var corps = couleurs ? '#E53935' : 'none'" in page.replace("trait = couleurs ? '#111111' : '#FFFFFF', corps", "var corps")   # en couleurs seulement quand la télé suit
+    assert "picto('nu', '', 'Quitter Pollen-i', quitter).innerHTML = SORTIE" in page and "dossier.eleve" in page and "var LOGO = '<svg" in page
     assert "tuile('ℹ️', 'À Propos'" in page and "© 2026 SAWALI SMART SYSTEMS SARL" in page and "contact@sawalismartsystems.com" in page
 
 

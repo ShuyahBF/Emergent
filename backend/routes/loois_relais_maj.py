@@ -8,6 +8,7 @@ publics, et le volume envoyé à une même adresse IP est plafonné.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections import defaultdict, deque
@@ -63,26 +64,48 @@ def trouver_fichier(publications: List[Dict[str, Any]], version: str, nom: str) 
     return None
 
 
+_cache: Dict[str, Any] = {"lu_a": 0.0, "publications": []}   # dernière liste lue (partagée avec le tableau des postes)
+_taches: set = set()
+
+
+async def _lire_publications() -> List[Dict[str, Any]]:
+    if _cache["publications"] and time.monotonic() - _cache["lu_a"] < DUREE_CACHE:
+        return _cache["publications"]
+    try:
+        async with httpx.AsyncClient(timeout=20, headers={"User-Agent": "SAWALI-relais-Loois"}) as client:
+            reponse = await client.get(URL_PUBLICATIONS)
+            reponse.raise_for_status()
+            lues = publications_utiles(reponse.json())
+        if lues:
+            _cache.update(lu_a=time.monotonic(), publications=lues)
+    except Exception as exc:  # GitHub indisponible : on sert la dernière liste connue
+        logger.warning("Relais Loois : liste des publications illisible (%s)", type(exc).__name__)
+    return _cache["publications"]
+
+
+def plus_recente(publications: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    return max(publications, key=lambda p: tuple(int(x) for x in p["tag_name"].split(".") if x), default=None)
+
+
+def derniere_version_connue() -> Optional[str]:
+    """Version en cours de Loois SANS attendre GitHub : valeur en mémoire, relecture en arrière-plan si elle est ancienne."""
+    if not _cache["publications"] or time.monotonic() - _cache["lu_a"] >= DUREE_CACHE:
+        tache = asyncio.create_task(_lire_publications())
+        _taches.add(tache)
+        tache.add_done_callback(_taches.discard)
+    derniere = plus_recente(_cache["publications"])
+    return derniere["tag_name"] if derniere else None
+
+
 def setup_loois_relais_maj_routes(*, api: APIRouter, get_current_user) -> None:
-    cache: Dict[str, Any] = {"lu_a": 0.0, "publications": []}
     envois: Dict[str, Deque[Tuple[float, int]]] = defaultdict(deque)   # adresse IP → (instant, octets)
     compteurs = {"listes": 0, "fichiers": 0, "octets": 0}              # depuis le dernier redémarrage du serveur
 
     async def _publications() -> List[Dict[str, Any]]:
-        if cache["publications"] and time.monotonic() - cache["lu_a"] < DUREE_CACHE:
-            return cache["publications"]
-        try:
-            async with httpx.AsyncClient(timeout=20, headers={"User-Agent": "SAWALI-relais-Loois"}) as client:
-                reponse = await client.get(URL_PUBLICATIONS)
-                reponse.raise_for_status()
-                lues = publications_utiles(reponse.json())
-            if lues:
-                cache.update(lu_a=time.monotonic(), publications=lues)
-        except Exception as exc:  # GitHub indisponible : on sert la dernière liste connue
-            logger.warning("Relais Loois : liste des publications illisible (%s)", type(exc).__name__)
-        if not cache["publications"]:
+        lues = await _lire_publications()
+        if not lues:
             raise HTTPException(status_code=503, detail="Publications de Loois momentanément illisibles : réessayez plus tard.")
-        return cache["publications"]
+        return lues
 
     def _reserver(ip: str, octets: int) -> None:
         maintenant = time.monotonic()
@@ -142,7 +165,7 @@ def setup_loois_relais_maj_routes(*, api: APIRouter, get_current_user) -> None:
         if (user or {}).get("role") not in ("admin", "superviseur"):
             raise HTTPException(status_code=403, detail="Réservé à l'administrateur")
         publications = await _publications()
-        derniere = max(publications, key=lambda p: tuple(int(x) for x in p["tag_name"].split(".") if x))
+        derniere = plus_recente(publications)
         return {"derniere_version": derniere["tag_name"],
                 "fichiers": [{"nom": a["name"], "taille": a["size"]} for a in derniere["assets"]],
                 "depuis_redemarrage": compteurs}

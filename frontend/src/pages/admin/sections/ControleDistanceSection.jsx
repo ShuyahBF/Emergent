@@ -37,6 +37,8 @@ export default function ControleDistanceSection({ lienPage = true }) {
   const [erreur, setErreur] = useState("");
   // Lot 131.1 — postes Loois munis d'une clé client
   const [postes, setPostes] = useState([]);
+  // Lot 676 — version en cours de Loois (les postes en retard affichent la leur)
+  const [versionCourante, setVersionCourante] = useState(null);
   // Liste des postes : recherche par nom, filtre par client, tri (par défaut : par client, avec ruptures)
   const [recherche, setRecherche] = useState("");
   const [clientFiltre, setClientFiltre] = useState("");
@@ -75,6 +77,7 @@ export default function ControleDistanceSection({ lienPage = true }) {
       ]);
       setSessions(r.data.sessions || []);
       setPostes(p.data.postes || []);
+      setVersionCourante(p.data.version_courante || null);
       setSuperAdmin(Boolean(p.data.super_admin));
       setDerniere(p.data.derniere_prise_en_main || null);
       setReglages(g.data);
@@ -102,6 +105,7 @@ export default function ControleDistanceSection({ lienPage = true }) {
     try {
       const p = await apiClient.get("/controle-distance/postes");
       setPostes(p.data.postes || []);
+      setVersionCourante(p.data.version_courante || null);
       setSuperAdmin(Boolean(p.data.super_admin));
       setDerniere(p.data.derniere_prise_en_main || null);
       setMaintenantMs(Date.now());
@@ -257,6 +261,12 @@ export default function ControleDistanceSection({ lienPage = true }) {
                 className="inline-flex items-center gap-1 rounded border border-sky-300 px-2 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-50 disabled:opacity-60">
           <RefreshCw className={`h-3.5 w-3.5 ${relecturePostes ? "animate-spin" : ""}`} aria-hidden="true" />Actualiser
         </button>
+        {versionCourante && (
+          <span className="text-xs text-slate-600" data-testid="postes-version-courante">
+            Version en cours de Loois : <b className="text-blue-700">{versionCourante}</b>
+            {lignesPostes.some((p) => p.ancienne) && <b className="ml-1 text-amber-700">· {lignesPostes.filter((p) => p.ancienne).length} poste(s) à mettre à jour</b>}
+          </span>
+        )}
       </div>
       {postes.length === 0 && !chargement && <p className="text-xs text-slate-500">Aucun poste muni d'une clé client pour l'instant.</p>}
       {postes.length > 0 && (
@@ -366,6 +376,13 @@ export default function ControleDistanceSection({ lienPage = true }) {
                       })()}
                       <span className={`mr-1 inline-block h-2 w-2 rounded-full ${enLigne ? "bg-emerald-500" : "bg-slate-300"}`} title={enLigne ? "En ligne" : "Hors ligne"} />
                       {p.nom}
+                      {/* Lot 676 : la version n'est écrite que si elle est en retard sur la version en cours */}
+                      {p.ancienne && (
+                        <span className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800" title={`À mettre à jour : version en cours ${versionCourante}`}>
+                          <ArrowUp className="h-3 w-3" aria-hidden="true" />{p.version}
+                        </span>
+                      )}
+                      {!p.version && <span className="ml-1 text-[10px] text-slate-400">version inconnue</span>}
                       {p.agent_service && (
                         <span className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-sky-100 px-1.5 text-[10px] font-semibold text-sky-700" title="Agent du service Windows : écran verrouillé, écran de connexion, session fermée">
                           <ServerCog className="h-3 w-3" aria-hidden="true" />service Windows

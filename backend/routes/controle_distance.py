@@ -76,6 +76,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from routes import controle_distance_outils as outils   # lot 135 : numéro, mesures, identifiants, vidéo, réglages
+from routes.loois_relais_maj import derniere_version_connue
+from versions_postes_loois import completer as completer_versions
 
 logger = logging.getLogger("sawali.controle_distance")
 
@@ -713,6 +715,8 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                               "agent_service": agent_service, "ecole": ecole, "poste": nom_poste,
                               "utilisateur": utilisateur, "cle_client_code": identite.get("code"),
                               "cle_client_libelle": identite.get("libelle"),
+                              # Lot 676 : version de Loois annoncée par le poste (postes à jour du lot 676)
+                              **({"version_poste": (h.get("x-loois-version") or "").strip()[:30]} if h.get("x-loois-version") else {}),
                               "sans_surveillance": bool(identite.get("sans_surveillance")),
                               "signal_controle_distance": iso(maintenant())},
                      "$setOnInsert": nouveaux},
@@ -907,13 +911,22 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
             {"_id": 0, "id": 1, "nom": 1, "cle_client_code": 1, "cle_client_libelle": 1, "sans_surveillance": 1,
              "signal_controle_distance": 1, "dernier_contact": 1,
              # Lot 135 : agent du service Windows, site, ordinateur, client
-             "agent_service": 1, "ecole": 1, "poste": 1, "client_id": 1}).sort("signal_controle_distance", -1).limit(500)
+             "agent_service": 1, "ecole": 1, "poste": 1, "client_id": 1,
+             # Lot 676 : version de Loois du poste
+             "version_poste": 1, "version_loois": 1}).sort("signal_controle_distance", -1).limit(500)
         # Lot 581 : dernière prise en main DU technicien connecté (machine à mettre en évidence dans la liste, même après la fin)
         derniere = await db.controle_distance_sessions.find(
             {"technicien_id": user.get("id"), "statut": {"$in": ["acceptee", "en_cours", "terminee"]}},
             {"_id": 0, "poste_id": 1, "poste_nom": 1, "numero": 1, "statut": 1, "client_nom": 1, "cree_le": 1, "fin_le": 1}
         ).sort("cree_le", -1).limit(1).to_list(1)
-        return {"postes": [p async for p in curseur], "super_admin": est_super_admin(user),
+        liste = [p async for p in curseur]
+        # Lot 676 : version de chaque poste comparée à la version en cours (sans attendre GitHub)
+        presences = await db.presences_logiciels.find(
+            {"application": {"$in": ["Loois", "LooisSyncService"]}},
+            {"_id": 0, "application": 1, "machine": 1, "version": 1, "verifie_client": 1, "vu_le": 1}).to_list(5000)
+        courante = derniere_version_connue()
+        completer_versions(liste, presences, courante)
+        return {"postes": liste, "version_courante": courante, "super_admin": est_super_admin(user),
                 "derniere_prise_en_main": derniere[0] if derniere else None}
 
     # --- Lot 131.1 : le technicien peut-il prendre la main sur ce poste ? ---------------------------------------------

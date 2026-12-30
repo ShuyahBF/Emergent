@@ -66,3 +66,26 @@ def test_file_du_service_et_fichier():
         r = c.get(f"/api/admin/historique-distant/demandes/{ident}/fichier")
         assert r.content.startswith(b"%PDF") and "Historique_PHL_20261201_20261230_0.pdf" in r.headers["content-disposition"]
         assert c.get("/api/public/historique-distant/faux.9999999999.x").status_code == 404
+
+
+def test_boutons_mobile_selon_le_numero_rattache():
+    """Lot 684 : sans numéro (ou caissier) le téléphone garde sa fabrication ; la clinique et les détails viennent du serveur."""
+    db = AsyncMongoMockClient()["t684"]
+    seance = {"appareil": {"id": "a1", "client_code": "PHL"}, "d": {"caisse": True, "voir_tous_les_recus": True}}
+    api = APIRouter(prefix="/api")
+    setup_historique_distant_routes(db=db, api=api, get_current_user=lambda: {"id": "u", "role": "admin"}, identifier_cle=None,
+                                    session_android=lambda: seance)
+    app = FastAPI()
+    app.include_router(api)
+    corps = {"client": "CMC", "debut": "2026-12-01", "fin": "2026-12-30", "format": "excel", "details": True}
+    with TestClient(app) as c:
+        assert c.post("/api/android/historique", json=corps).json() == {"actif": False}
+        seance["appareil"]["numero_historique"] = "00000011"
+        assert c.post("/api/android/historique", json=corps).status_code == 403
+        c.post("/api/admin/historique-distant/autorises", json={"numero": "00000011", "identite": "BADINI Awa", "clients": "PHL"})
+        ident = c.post("/api/android/historique", json=corps).json()["id"]
+        assert c.get(f"/api/android/historique/{ident}").json()["etat"] == "attente"
+        d = asyncio.run(db["histo_demandes"].find_one({"id": ident}))
+        assert (d["client"], d["details"], d["demandeur"]) == ("PHL", False, "android:a1")
+        seance["d"]["voir_tous_les_recus"] = False
+        assert c.post("/api/android/historique", json=corps).json() == {"actif": False}

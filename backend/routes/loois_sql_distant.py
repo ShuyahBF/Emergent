@@ -727,6 +727,7 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
             await db.loois_reglages.update_one({"id": ID_DOC, "requetes.id": requete_id}, {"$set": {"requetes.$.lignes": []}})
         return vue
 
+    INTERNE["proprietaire"] = _proprietaire          # lot 684 : contrôle de la clé du propriétaire, réutilisé par l'historique à distance
     INTERNE.update(creer=_creer_impl, detail=_detail_impl, clients=_clients_impl)      # lot 458 : utilisés par `commande_hfsql_wa`
 
     # ----------------------------------------------------------------- routes avec la clé « SQL à distance » (Loois sous Windows)

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "684", "date": "2026-12-30",
+        "titre": "📄 Boutons Excel / PDF : fichier produit par la clinique",
+        "description": "Loois Mobile (numéro autorisé rattaché au téléphone) et Loois Windows (client distant) demandent le fichier au poste de la clinique.",
+        "rubrique": "📄 Historique des documents de caisse à distance",
+    },
+    {
         "lot": "683", "date": "2026-12-30",
         "titre": "📄 Historique des documents de caisse à distance",
         "description": "Numéros autorisés (cliniques, avec ou sans détails), demande par WhatsApp ou ici ; nécessite Loois à jour sur un poste de la clinique.",

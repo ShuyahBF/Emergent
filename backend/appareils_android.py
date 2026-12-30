@@ -132,6 +132,9 @@ def valider_modifications(donnees: Dict[str, Any]) -> Tuple[Dict[str, Any], str]
         sortie["nom_utilisateur"] = nettoyer(donnees["nom_utilisateur"], 120)
     if "notes" in donnees:
         sortie["notes"] = nettoyer(donnees["notes"], 500)
+    if "numero_historique" in donnees:
+        # Lot 684 : numéro autorisé de « Historique à distance » au nom duquel ce téléphone demande ses fichiers Excel / PDF
+        sortie["numero_historique"] = re.sub(r"[^\d+ ]", "", str(donnees["numero_historique"] or ""))[:30]
     if "profil" in donnees:
         if donnees["profil"] not in PROFILS:
             return {}, "Profil invalide : « agent » ou « client »."

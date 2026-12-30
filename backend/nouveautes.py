@@ -18,9 +18,9 @@
 
 NOUVEAUTES = [
     {
-        "lot": "673", "date": "2026-12-30",
+        "lot": "673.1", "date": "2026-12-30",
         "titre": "🔵 Prise en main : noms des sites en bleu",
-        "description": "Dans la liste des postes, le nom du site et du client ressort en bleu vif et gras, pour repérer le bon serveur d'un coup d'œil.",
+        "description": "Dans la liste des postes, les bandeaux des sites ressortent en bleu vif et gras ; les lignes des postes gardent leur couleur.",
         "rubrique": "🖥️ Contrôle à distance Loois",
     },
     {

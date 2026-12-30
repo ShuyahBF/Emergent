@@ -290,7 +290,7 @@ export default function ControleDistanceSection({ lienPage = true }) {
                 return (<React.Fragment key={p.id}>
                   {rupture && (
                     <tr className="bg-slate-100">
-                      <td colSpan={4} className="px-2 py-1 font-semibold text-slate-700">{clientP} <span className="font-normal text-slate-500">· {nbClient} poste{nbClient > 1 ? "s" : ""}</span></td>
+                      <td colSpan={4} className="px-2 py-1 text-slate-700"><span className="font-bold text-blue-700">{clientP}</span> <span className="font-normal text-slate-500">· {nbClient} poste{nbClient > 1 ? "s" : ""}</span></td>
                     </tr>
                   )}
                   {(() => {
@@ -313,7 +313,14 @@ export default function ControleDistanceSection({ lienPage = true }) {
                         );
                       })()}
                       <span className={`mr-1 inline-block h-2 w-2 rounded-full ${enLigne ? "bg-emerald-500" : "bg-slate-300"}`} title={enLigne ? "En ligne" : "Hors ligne"} />
-                      {p.nom}
+                      {/* Lot 673 : le site en bleu vif et gras ; sur la ligne orange il garde la couleur de la ligne (lisibilité) */}
+                      {(() => {
+                        const [site, ...suite] = String(p.nom || "").split(" — ");
+                        return (<>
+                          <span className={`font-bold ${derniere?.poste_id === p.id ? "" : "text-blue-700"}`}>{site}</span>
+                          {suite.length > 0 && ` — ${suite.join(" — ")}`}
+                        </>);
+                      })()}
                       {p.agent_service && (
                         <span className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-sky-100 px-1.5 text-[10px] font-semibold text-sky-700" title="Agent du service Windows : écran verrouillé, écran de connexion, session fermée">
                           <ServerCog className="h-3 w-3" aria-hidden="true" />service Windows
@@ -325,7 +332,7 @@ export default function ControleDistanceSection({ lienPage = true }) {
                         </span>
                       )}
                     </td>
-                    <td className="px-2 py-1">{p.cle_client_libelle || p.cle_client_code}</td>
+                    <td className={`px-2 py-1 font-bold ${derniere?.poste_id === p.id ? "" : "text-blue-700"}`}>{p.cle_client_libelle || p.cle_client_code}</td>
                     <td className="px-2 py-1 whitespace-nowrap">{dateLisible(signal)}</td>
                     <td className="px-2 py-1">
                       <span className="flex gap-1">

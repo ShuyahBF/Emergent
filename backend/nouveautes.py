@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "673", "date": "2026-12-30",
+        "titre": "🔵 Prise en main : noms des sites en bleu",
+        "description": "Dans la liste des postes, le nom du site et du client ressort en bleu vif et gras, pour repérer le bon serveur d'un coup d'œil.",
+        "rubrique": "🖥️ Contrôle à distance Loois",
+    },
+    {
         "lot": "672", "date": "2026-12-30",
         "titre": "🖥️ Prise en main : serveurs de même nom distingués",
         "description": "Deux clients dont le serveur s'appelle XERVEUR ont chacun leur fiche, affichée avec le nom du client : la prise en main ouvre le bon serveur.",

@@ -938,6 +938,11 @@ def lire_donnees_biolog(entete: List[List[Any]], dossier_regle: List[List[Any]],
     }
 
 
+def comptant(ppc: Any) -> bool:
+    """Lot 685 — « % PEC = 0 » désigne un client comptant. Une valeur non lue (cellule vide) ne décide rien."""
+    return str(ppc if ppc is not None else "").strip() != "" and nombre(str(ppc)) == 0
+
+
 def montant_piece(reference: str, montant: Any, assure: Any, assureur: Any) -> Any:
     """Lot 682 — facture d'hospitalisation : « Montant » de VenteClinique ne porte que la part du patient ; le total est part assuré + part
     assureur. Parts toutes deux à zéro, ou reçu de caisse : le montant enregistré (même règle que Loois Windows)."""
@@ -964,9 +969,13 @@ def lire_pieces(lignes: List[List[Any]]) -> List[Dict[str, Any]]:
         d = avec_heure(ref, date_vente(_cellule(l, 1)), _cellule(l, 12))
         regle = _cellule(l, 4)
         assure, assureur = nombre(_cellule(l, 8)), nombre(_cellule(l, 9))
+        total = montant_piece(ref, nombre(_cellule(l, 5)), assure, assureur)
+        if comptant(_cellule(l, 10)):           # lot 685 : on reporte « Montant », les parts enregistrées ne sont pas utilisées
+            total = nombre(_cellule(l, 5))
+            assure, assureur = total, 0
         sortie.append({"reference": ref, "nature": "facture" if est_facture_hospi(ref) else "recu",
                        "date_heure": d.strftime("%Y-%m-%d %H:%M:%S") if d else "", "patient": _cellule(l, 2), "dossier": _cellule(l, 3),
-                       "regle": vrai(regle) if regle != "" else False, "montant": montant_piece(ref, nombre(_cellule(l, 5)), assure, assureur), "code_client": _cellule(l, 6), "caissier": _cellule(l, 7),
+                       "regle": vrai(regle) if regle != "" else False, "montant": total, "code_client": _cellule(l, 6), "caissier": _cellule(l, 7),
                        "part_assure": assure, "part_assureur": assureur, "ppc": nombre(_cellule(l, 10)),
                        # lot 667 : matricule = n° du patient (colonne « Matricule » de VenteClinique) ; vide si la ligne vient d'une ancienne lecture
                        "matricule": _cellule(l, 11)})

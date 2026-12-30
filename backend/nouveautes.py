@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "685", "date": "2026-12-30",
+        "titre": "💵 Client comptant (% PEC = 0) : montant de la pièce reporté",
+        "description": "Documents de caisse et pointage des consultations : pour un client comptant, le montant enregistré est repris et les parts sont ignorées.",
+        "rubrique": "📄 Historique des documents de caisse à distance",
+    },
+    {
         "lot": "684", "date": "2026-12-30",
         "titre": "📄 Boutons Excel / PDF : fichier produit par la clinique",
         "description": "Loois Mobile (numéro autorisé rattaché au téléphone) et Loois Windows (client distant) demandent le fichier au poste de la clinique.",

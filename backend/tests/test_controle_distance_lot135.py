@@ -203,12 +203,13 @@ def test_video_par_parties_et_lien_signe():
 
 
 def test_agent_du_service_windows_a_sa_fiche_machine():
-    from routes.support_loois import poste_id
     client, base, _, _ = _app()
     en_tetes = {"x-loois-cle": CLE_A, "x-loois-ecole": "Pharmacie%20A", "x-loois-poste": "CAISSE-1",
                 "x-loois-utilisateur": "SYSTEM", "x-loois-agent": "service"}
     assert client.get("/api/controle-distance/poste/demande", headers=en_tetes).json()["demande"] is None
-    pid = poste_id("Pharmacie A", "CAISSE-1", "")
+    # Lot 672 : le client fait partie de l'identifiant de la fiche « machine »
+    from routes.controle_distance import id_fiche_service
+    pid = id_fiche_service("A", "Pharmacie A", "CAISSE-1")
     fiche = _run(base.support_loois_postes.find_one({"id": pid}))
     assert fiche["agent_service"] and fiche["nom"].endswith("service Windows")
     # Le chat de la fiche « service » est celui de l'utilisateur du même ordinateur ; identifiants communs à l'ordinateur

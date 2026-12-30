@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "671"
-LOT_LIBELLE = "SQL à distance : clinique et pharmacie d'un même client ; la réponse d'une autre base est refusée"
+LOT = "672"
+LOT_LIBELLE = "Contrôle à distance : deux serveurs de même nom chez deux clients ne sont plus confondus"

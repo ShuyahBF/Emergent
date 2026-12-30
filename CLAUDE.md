@@ -640,3 +640,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 
 - Lot 671 (30/12/2026) : un même code client peut avoir une CLINIQUE (Biolog) et une PHARMACIE (Aizenta). Toute demande « SQL à distance » porte `application` (« biolog » / « aizenta ») et la réponse d'une autre base est refusée
   (`base_attendue`, exception PHL = « myAurora »). Constat : le service de PHL, en /doc=PHL, répondait à la clinique depuis « myAizenta-PHL » sans message. Tout nouvel appelant de la file fournit `application`. Tests : `tests/test_lot671_bases_clinique_pharmacie.py`.
+
+- Lot 672 (30/12/2026) : la fiche « service Windows » d'un poste inclut le CLIENT (`controle_distance.id_fiche_service`) : deux serveurs « XERVEUR » de clients différents partageaient une fiche et « Prendre la main » ouvrait le mauvais. Sans nom de site, le nom affiché porte le client. Tests : `tests/test_controle_distance_lot672.py`.

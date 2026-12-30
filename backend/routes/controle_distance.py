@@ -140,6 +140,14 @@ def nouveau_jeton() -> str:
     return secrets.token_urlsafe(32)
 
 
+def id_fiche_service(code: Optional[str], ecole: str, poste: str) -> str:
+    """Lot 672 — fiche « machine » du service Windows : le CLIENT (clé Loois) fait partie de l'identifiant. Avant, deux clients
+    dont le serveur s'appelle « XERVEUR », sans nom de site, partageaient la MÊME fiche : « Prendre la main » ouvrait le
+    serveur du premier qui interrogeait SAWALI."""
+    from routes.support_loois import poste_id as calculer_poste_id
+    return calculer_poste_id(f"{code or ''}|{ecole}", poste, "")
+
+
 def est_super_admin(user: Optional[Dict[str, Any]]) -> bool:
     """Lot 131.1 — seul le super-admin SAWALI (SUPER_ADMIN_EMAIL) prend la main sur un poste SANS SURVEILLANCE."""
     email = str((user or {}).get("email") or "").strip().lower()
@@ -677,20 +685,37 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
             agent_service = (h.get("x-loois-agent") or "").strip().lower() == "service"
             if agent_service:
                 utilisateur = ""
-            poste_id = calculer_poste_id(ecole, nom_poste, utilisateur)
+            ancien_id = poste_id = calculer_poste_id(ecole, nom_poste, utilisateur)
+            if agent_service:
+                poste_id = id_fiche_service(identite.get("code"), ecole, nom_poste)
+            # Sans nom de site, le service envoie le nom de la machine : on affiche alors le client à la place
+            site_affiche = ecole
+            if agent_service and ecole.lower() == nom_poste.lower() and identite.get("libelle"):
+                site_affiche = identite["libelle"]
             # Lot 131.1 : fiche du poste tenue à jour (au plus une écriture par minute), même s'il n'a jamais ouvert le
             # chat du support : il apparaît ainsi dans la liste des postes de la rubrique « Contrôle à distance »
             if time.monotonic() - _derniere_fiche.get(poste_id, 0.0) > 60:
                 _derniere_fiche[poste_id] = time.monotonic()
+                nouveaux = {"id": poste_id, "premier_contact": iso(maintenant())}
+                if agent_service:
+                    # Lot 672 : ancienne fiche (partagée entre homonymes) reprise puis retirée. Le client choisi n'est gardé
+                    # que si la machine avait un nom de site : sinon il pouvait venir d'un autre client.
+                    ancienne = await db.support_loois_postes.find_one({"id": ancien_id, "agent_service": True}, {"_id": 0})
+                    if ancienne:
+                        if ancienne.get("cle_client_code") == identite.get("code") and ecole.lower() != nom_poste.lower():
+                            for champ in ("client_id", "premier_contact"):
+                                if ancienne.get(champ):
+                                    nouveaux[champ] = ancienne[champ]
+                        await db.support_loois_postes.delete_one({"id": ancien_id, "agent_service": True})
                 await db.support_loois_postes.update_one(
                     {"id": poste_id},
-                    {"$set": {"nom": nom_affiche(ecole, nom_poste, utilisateur) + (" · service Windows" if agent_service else ""),
+                    {"$set": {"nom": nom_affiche(site_affiche, nom_poste, utilisateur) + (" · service Windows" if agent_service else ""),
                               "agent_service": agent_service, "ecole": ecole, "poste": nom_poste,
                               "utilisateur": utilisateur, "cle_client_code": identite.get("code"),
                               "cle_client_libelle": identite.get("libelle"),
                               "sans_surveillance": bool(identite.get("sans_surveillance")),
                               "signal_controle_distance": iso(maintenant())},
-                     "$setOnInsert": {"id": poste_id, "premier_contact": iso(maintenant())}},
+                     "$setOnInsert": nouveaux},
                     upsert=True)
         cle_cache = (poste_id, identite.get("code"))
         vu = _sans_demande["postes"].get(cle_cache)
@@ -905,13 +930,15 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         fil_id, fiche_service = poste_id, None
         if p.get("agent_service"):
             autre = await db.support_loois_postes.find_one(
-                {"ecole": p.get("ecole"), "poste": p.get("poste"), "agent_service": {"$ne": True}, "id": {"$ne": poste_id}},
+                {"ecole": p.get("ecole"), "poste": p.get("poste"), "cle_client_code": p.get("cle_client_code"),
+                 "agent_service": {"$ne": True}, "id": {"$ne": poste_id}},
                 {"_id": 0, "id": 1}, sort=[("dernier_contact", -1)])
             fil_id = (autre or {}).get("id")
         elif p.get("poste"):
             # Fiche « service Windows » du même ordinateur (proposée quand l'écran de connexion est affiché)
             fiche_service = await db.support_loois_postes.find_one(
-                {"ecole": p.get("ecole"), "poste": p.get("poste"), "agent_service": True}, {"_id": 0, "id": 1, "nom": 1})
+                {"ecole": p.get("ecole"), "poste": p.get("poste"), "cle_client_code": p.get("cle_client_code"),
+                 "agent_service": True}, {"_id": 0, "id": 1, "nom": 1})
         client = await _client_du_poste(p, None)
         identifiants = await db.controle_distance_identifiants.find_one({"id": _id_machine(p)}, {"_id": 0})
         dossiers_machine = await db.controle_distance_dossiers.find_one({"id": _id_machine(p)}, {"_id": 0, "rappel": 1}) or {}   # lot 282

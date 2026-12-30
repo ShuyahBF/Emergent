@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "679"
-LOT_LIBELLE = "Contrôle à distance : après « Coller », Entrée va au poste et ne recolle plus"
+LOT = "680"
+LOT_LIBELLE = "Contrôle à distance : flèche sur le poste, viseur dans les zones de saisie"

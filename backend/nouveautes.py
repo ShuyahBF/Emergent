@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "672", "date": "2026-12-30",
+        "titre": "🖥️ Prise en main : serveurs de même nom distingués",
+        "description": "Deux clients dont le serveur s'appelle XERVEUR ont chacun leur fiche, affichée avec le nom du client : la prise en main ouvre le bon serveur.",
+        "rubrique": "🖥️ Contrôle à distance Loois",
+    },
+    {
         "lot": "671", "date": "2026-12-30",
         "titre": "🏥 SQL à distance : clinique et pharmacie d'un même client",
         "description": "Chaque demande vise la clinique (Biolog) ou la pharmacie (Aizenta) ; une réponse venue de l'autre base est refusée avec un message clair.",

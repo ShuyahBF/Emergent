@@ -214,7 +214,9 @@ async def _deposer(db, acces: Dict[str, Any], zone: str, client: str, sql: str, 
         await _journaliser(db, {"numero": acces["numero"], "nom": acces.get("nom"), "zone": zone, "nature": nature, "sql": sql[:300], "issue": "refusée : client hors ligne"})
         return f"⚠️ Aucune machine du client {client} n'est en ligne : la modification n'est PAS déposée (elle ne doit jamais s'exécuter plus tard par surprise). Réessayez quand le client est connecté."
     try:
-        vue = await INTERNE["creer"]({"client": client, "sql": sql, "ephemere": False}, "whatsapp", f"WhatsApp {acces.get('nom') or acces['numero']}"[:120])
+        # Lot 671 : « docx=… » vise la clinique (Biolog), « doc=… » la pharmacie (Aizenta)
+        application = "biolog" if zone.lower().startswith("docx=") else "aizenta" if zone.lower().startswith("doc=") else ""
+        vue = await INTERNE["creer"]({"client": client, "application": application, "sql": sql, "ephemere": False}, "whatsapp", f"WhatsApp {acces.get('nom') or acces['numero']}"[:120])
     except Exception as exc:  # noqa: BLE001
         detail = getattr(exc, "detail", None) or str(exc)
         await _journaliser(db, {"numero": acces["numero"], "nom": acces.get("nom"), "zone": zone, "nature": nature, "sql": sql[:300], "issue": f"refusée : {detail}"[:200]})

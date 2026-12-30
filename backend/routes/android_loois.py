@@ -251,7 +251,8 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         interne = _interne()
         code = appareil["client_code"]
         try:
-            vue = await interne["creer"]({"client": code, "sql": sql, "ephemere": True}, appareil.get("_ip", ""), f"Android {appareil['id']}")
+            vue = await interne["creer"]({"client": code, "application": al.application_de_la_zone(appareil["zone"]), "sql": sql, "ephemere": True},
+                                         appareil.get("_ip", ""), f"Android {appareil['id']}")
         except HTTPException:
             raise
         debut = time.monotonic()
@@ -352,7 +353,8 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
     async def _executer_connexion(appareil: Dict[str, Any], sql: str, masque: str) -> Dict[str, Any]:
         """Comme `_executer`, mais le texte (mot de passe compris) est remplacé dans l'historique de la file DÈS que la requête est terminée."""
         interne = _interne()
-        vue = await interne["creer"]({"client": appareil["client_code"], "sql": sql, "ephemere": True}, appareil.get("_ip", ""), f"Android {appareil['id']} (connexion)")
+        vue = await interne["creer"]({"client": appareil["client_code"], "application": al.application_de_la_zone(appareil["zone"]), "sql": sql, "ephemere": True},
+                                     appareil.get("_ip", ""), f"Android {appareil['id']} (connexion)")
         asyncio.get_event_loop().create_task(_masquer_plus_tard(vue["id"], masque))
         debut = time.monotonic()
         while time.monotonic() - debut < ATTENTE_RESULTAT_S:

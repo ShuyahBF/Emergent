@@ -135,7 +135,7 @@ def setup_pointage_consultations_routes(*, db, api, get_current_user, lire_image
         """Dépose une lecture pour le client et attend ses lignes ; RuntimeError avec le message du moteur sinon."""
         interne = _interne()
         try:
-            vue = await interne["creer"]({"client": client, "sql": sql, "ephemere": True}, "admin", auteur)
+            vue = await interne["creer"]({"client": client, "application": "biolog", "sql": sql, "ephemere": True}, "admin", auteur)   # lot 671 : clinique
         except HTTPException as e:
             raise RuntimeError(str(e.detail)) from e
         debut = time.monotonic()

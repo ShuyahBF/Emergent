@@ -51,6 +51,12 @@ def espace_de_la_zone(zone: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def application_de_la_zone(zone: str) -> str:
+    """Lot 671 — application visée par une zone, pour la file « SQL à distance » : « biolog », « aizenta » ou vide."""
+    espace = espace_de_la_zone(zone)
+    return espace["nom"].lower() if espace else ""
+
+
 # ------------------------------------------------------------------------------------------------------------------------ outils SQL
 def echapper(texte: Any) -> str:
     """Texte placé entre apostrophes : les apostrophes sont doublées (jamais de paramètre « ? » avec le fournisseur HFSQL, comme dans Loois)."""

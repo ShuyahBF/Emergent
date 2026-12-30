@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "671", "date": "2026-12-30",
+        "titre": "🏥 SQL à distance : clinique et pharmacie d'un même client",
+        "description": "Chaque demande vise la clinique (Biolog) ou la pharmacie (Aizenta) ; une réponse venue de l'autre base est refusée avec un message clair.",
+        "rubrique": "🧾 Loois — SQL distant (téléphone)",
+    },
+    {
         "lot": "670", "date": "2026-12-29",
         "titre": "🎫 Bulle des tickets : ticket déjà ouvert, vous choisissez",
         "description": "Ajouter la demande au ticket ouvert (motif et notes gardés) ou créer un nouveau ticket. Loois Mobile lit les longues périodes sans « Trop de requêtes ».",

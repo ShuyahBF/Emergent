@@ -87,6 +87,32 @@ export default function ControleDistanceSection({ lienPage = true }) {
   }, []);
   useEffect(() => { lire(); }, [lire]);
 
+  // Lot 674 — sites repliés à l'ouverture : on clique sur un nom de site pour voir ses postes
+  const [sitesOuverts, setSitesOuverts] = useState(() => new Set());
+  const basculerSite = (site) => setSitesOuverts((avant) => {
+    const apres = new Set(avant);
+    if (apres.has(site)) apres.delete(site); else apres.add(site);
+    return apres;
+  });
+  // Lot 674 — « Actualiser » : relit seulement le tableau des postes, sans recharger la page
+  const [relecturePostes, setRelecturePostes] = useState(false);
+  const actualiserPostes = async () => {
+    setRelecturePostes(true);
+    const attente = toast.loading("Actualisation des postes en cours…");
+    try {
+      const p = await apiClient.get("/controle-distance/postes");
+      setPostes(p.data.postes || []);
+      setSuperAdmin(Boolean(p.data.super_admin));
+      setDerniere(p.data.derniere_prise_en_main || null);
+      setMaintenantMs(Date.now());
+      toast.success(`${(p.data.postes || []).length} poste(s) relu(s)`, { id: attente });
+    } catch {
+      toast.error("Actualisation impossible", { id: attente });
+    } finally {
+      setRelecturePostes(false);
+    }
+  };
+
   // ---- Lot 135 : enregistrement d'un réglage ----
   const regler = async (champ, valeur) => {
     try {
@@ -225,7 +251,13 @@ export default function ControleDistanceSection({ lienPage = true }) {
         </div>
       )}
 
-      <h4 className="font-semibold text-slate-800">Postes Loois <span className="text-xs font-normal text-slate-500">({lignesPostes.length}{lignesPostes.length !== postes.length ? ` sur ${postes.length}` : ""})</span></h4>
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="font-semibold text-slate-800">Postes Loois <span className="text-xs font-normal text-slate-500">({lignesPostes.length}{lignesPostes.length !== postes.length ? ` sur ${postes.length}` : ""})</span></h4>
+        <button type="button" onClick={actualiserPostes} disabled={relecturePostes} data-testid="postes-actualiser"
+                className="inline-flex items-center gap-1 rounded border border-sky-300 px-2 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-50 disabled:opacity-60">
+          <RefreshCw className={`h-3.5 w-3.5 ${relecturePostes ? "animate-spin" : ""}`} aria-hidden="true" />Actualiser
+        </button>
+      </div>
       {postes.length === 0 && !chargement && <p className="text-xs text-slate-500">Aucun poste muni d'une clé client pour l'instant.</p>}
       {postes.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="postes-filtres">
@@ -287,13 +319,33 @@ export default function ControleDistanceSection({ lienPage = true }) {
                 const clientP = p.cle_client_libelle || p.cle_client_code || "(sans client)";
                 const rupture = tri === "client" && (i === 0 || (lignesPostes[i - 1].cle_client_libelle || lignesPostes[i - 1].cle_client_code || "(sans client)") !== clientP);
                 const nbClient = rupture ? lignesPostes.filter((q) => (q.cle_client_libelle || q.cle_client_code || "(sans client)") === clientP).length : 0;
+                // Lot 674 : une recherche ou un client choisi déplie d'office ; les autres tris n'ont pas de bandeau
+                const deplie = tri !== "client" || recherche.trim() !== "" || clientFiltre !== "" || sitesOuverts.has(clientP);
+                const duSite = rupture ? lignesPostes.filter((q) => (q.cle_client_libelle || q.cle_client_code || "(sans client)") === clientP) : [];
+                const nbEnLigne = duSite.filter((q) => {
+                  const s = q.signal_controle_distance || q.dernier_contact;
+                  return s && Date.now() - new Date(s).getTime() < 2 * 60 * 1000;
+                }).length;
                 return (<React.Fragment key={p.id}>
                   {rupture && (
                     <tr className="bg-slate-100">
-                      <td colSpan={4} className="px-2 py-1 text-slate-700"><span className="font-bold text-blue-700">{clientP}</span> <span className="font-normal text-slate-500">· {nbClient} poste{nbClient > 1 ? "s" : ""}</span></td>
+                      <td colSpan={4} className="px-2 py-1 text-slate-700">
+                        <button type="button" onClick={() => basculerSite(clientP)} aria-expanded={deplie}
+                                title={deplie ? "Replier ce site" : "Voir les postes de ce site"}
+                                className="flex w-full items-center gap-1 text-left">
+                          {deplie ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}
+                          <span className="font-bold text-blue-700">{clientP}</span>
+                          <span className="font-normal text-slate-500">· {nbClient} poste{nbClient > 1 ? "s" : ""} · {nbEnLigne} en ligne</span>
+                          {duSite.some((q) => q.id === derniere?.poste_id) && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#0A1E3D] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                              <Radio className="h-3 w-3" aria-hidden="true" />Dernière prise en main
+                            </span>
+                          )}
+                        </button>
+                      </td>
                     </tr>
                   )}
-                  {(() => {
+                  {deplie && (() => {
                 const signal = p.signal_controle_distance || p.dernier_contact;
                 const enLigne = signal && Date.now() - new Date(signal).getTime() < 2 * 60 * 1000;   // signal toutes les 5 s
                 const interdit = p.sans_surveillance && !superAdmin;

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "674", "date": "2026-12-30",
+        "titre": "🗂️ Prise en main : sites repliés et bouton Actualiser",
+        "description": "Un clic sur le nom d'un site déroule ses postes. « Actualiser » relit le tableau sans recharger la page.",
+        "rubrique": "🖥️ Contrôle à distance Loois",
+    },
+    {
         "lot": "673.1", "date": "2026-12-30",
         "titre": "🔵 Prise en main : noms des sites en bleu",
         "description": "Dans la liste des postes, les bandeaux des sites ressortent en bleu vif et gras ; les lignes des postes gardent leur couleur.",

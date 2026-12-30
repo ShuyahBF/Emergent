@@ -74,6 +74,7 @@ import SondeCommunauteSection from "@/pages/admin/sections/SondeCommunauteSectio
 import LibererEspaceSection from "@/pages/admin/sections/LibererEspaceSection";   // Lot 113 : bouton unique « 🧹 Libérer l'Espace »
 import LooisSqlDistantSection from "@/pages/admin/sections/LooisSqlDistantSection";   // Lot 446 : page SQL distant pour le téléphone
 import LooisDossiersHospitalisationSection from "@/pages/admin/sections/LooisDossiersHospitalisationSection";   // Lot 448 : page web des dossiers d'hospitalisation
+import LooisRelaisMajSection from "@/pages/admin/sections/LooisRelaisMajSection";   // Lot 675 : relais des mises à jour de Loois
 import LooisSecretsHfsqlSection from "@/pages/admin/sections/LooisSecretsHfsqlSection";   // Lot 79.11 : mots de passe HFSQL de Loois
 import LiluvinePartageSection from "@/pages/admin/sections/LiluvinePartageSection";   // Lot 73
 import { ReglagesAgenda } from "@/pages/admin/LiluvineAgenda";   // Lot 71.3 : réglages de l'agenda intégrés ici
@@ -163,6 +164,7 @@ const NEW_LOTS = {
   "🔐 Connexion par empreinte digitale (passkeys)": "369",   // lot 369 : passkeys WebAuthn, activées par l'administrateur
   "📲 Application Android d'administration": "243",   // lot 243 : administration installable comme application Android (PWABuilder), bouton d'installation
   "🎓 Portail e-Kol (élèves et parents)": "134",   // lot 134 : export signé des tables e-Kol vers le portail élèves et parents
+  "📦 Loois — relais des mises à jour": "675",
   "🖥️ Contrôle à distance Loois": "135.1",   // lot 131 : voir / contrôler un poste Loois ; lot 135 : écran verrouillé, fichiers, onglets, vidéo, actions système ; lot 135.1 : purge des vidéos, menu Plateformes
   "⌨️ Saisie — reprendre le texte par défaut d'un champ": "130",   // lot 130 : Ctrl + Espace / double-clic recopie le texte gris (placeholder) dans le champ
   "🤖📞 Liluvine décroche les appels WhatsApp": "125",   // lot 125 : résumé d'appel avec l'identité de l'appelant
@@ -252,6 +254,7 @@ const NEW_SECTIONS = {
   "🔐 Connexion par empreinte digitale (passkeys)": "2026-11-04",   // lot 369
   "📲 Application Android d'administration": "2026-10-18",   // lot 243
   "🎓 Portail e-Kol (élèves et parents)": "2026-10-12",   // lot 134
+  "📦 Loois — relais des mises à jour": "2026-12-30",
   "🖥️ Contrôle à distance Loois": "2026-10-13",   // lot 131 ; lot 135 ; lot 135.1
   "⌨️ Saisie — reprendre le texte par défaut d'un champ": "2026-10-12",   // lot 130
   "🤖📞 Liluvine décroche les appels WhatsApp": "2026-10-12",   // lot 125
@@ -385,6 +388,7 @@ const NEW_DESCRIPTIONS = {
   "🔐 Connexion par empreinte digitale (passkeys)": "Connexion d'un doigt (lecteur d'empreintes avec Windows Hello, téléphone, clé de sécurité) : l'empreinte reste sur l'appareil, SAWALI ne reçoit qu'une signature ; activation, domaine, comptes et révocation (lot 369).",
   "📲 Application Android d'administration": "L'administration s'installe comme une application (icône « SAWALI Admin ») et se transforme en APK avec PWABuilder ; bouton d'installation et état ici (lot 243).",
   "🎓 Portail e-Kol (élèves et parents)": "Le portail e-Kol lit les tables e-Kol synchronisées par Loois (liaison signée) ; état de la clé et des tables par école (lot 134).",
+  "📦 Loois — relais des mises à jour": "Quand un poste ne joint pas GitHub, Loois télécharge sa mise à jour par SAWALI ; dernière version relayée et usage (lot 675).",
   "🖥️ Contrôle à distance Loois": "Voir ou contrôler un poste Loois depuis le navigateur (lot 131) ; postes sans surveillance avec la clé « LKS-… », réservés au super-admin, et liste des postes (lot 131.1) ; écran verrouillé et session fermée par le service Windows, fichiers, image DXGI, onglets, vidéo, clavier virtuel, blocage clavier/souris, actions système, identifiant Windows mémorisé, ticket et n° CD automatiques, temps de connexion, volet caractéristiques et chat (lot 135) ; purge automatique des vidéos après la durée de conservation et écran Plateformes → Contrôle à distance (lot 135.1).",
   "⌨️ Saisie — reprendre le texte par défaut d'un champ": "Dans tout champ qui affiche un texte gris par défaut : Ctrl + Espace (ou double-clic / double appui sur le champ vide) recopie ce texte pour le modifier (lot 130).",
   "🤖📞 Liluvine décroche les appels WhatsApp": "Le résumé d'appel connaît l'appelant (nom, société, numéro) et n'invente rien au-delà de ce qui a été dit (lot 125).",
@@ -1844,6 +1848,11 @@ export default function AdminSettings() {
       {/* Lot 71.3 — Loois : synchronisation des tables HFSQL et clés par client (lots 68 et 68.1) */}
       <Filterable title="🔄 Loois — synchronisation des tables et clés clients" anchorId="s-loois" category="modules">
         <LooisSection />
+      </Filterable>
+
+      {/* Lot 675 — relais des mises à jour de Loois par SAWALI (quand GitHub ne répond pas chez le client) */}
+      <Filterable title="📦 Loois — relais des mises à jour" anchorId="s-loois-relais-maj" category="modules">
+        <LooisRelaisMajSection />
       </Filterable>
 
       {/* Lot 79.11 — mots de passe HFSQL saisis ici (chiffrés) et remis à Loois avec sa clé client */}

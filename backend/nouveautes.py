@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "679", "date": "2026-12-30",
+        "titre": "⌨️ Contrôle à distance : coller puis Entrée",
+        "description": "Après un clic sur un bouton, le clavier reste sur le poste : Entrée ne recolle plus le texte.",
+        "rubrique": "🖥️ Contrôle à distance Loois",
+    },
+    {
         "lot": "678", "date": "2026-12-30",
         "titre": "🪪 Loois mobile : noms des patients par ID Patient",
         "description": "Le nom montré vient du fichier Patient ; sinon le libellé de la vente est marqué « non vérifié ».",

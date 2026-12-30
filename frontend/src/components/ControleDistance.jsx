@@ -635,6 +635,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       const texte = await navigator.clipboard.readText();
       if (texte) { envoyer({ type: "texte", texte }); toast.success("Texte envoyé au poste"); }
     } catch { toast.error("Le navigateur n'autorise pas la lecture du presse-papiers"); }
+    canvasRef.current?.focus();   // la frappe suivante (Entrée) doit aller au poste, pas au bouton
   };
 
   // Lot 332 : demander le presse-papiers du poste (bouton), au cas où la copie automatique n'a rien envoyé
@@ -867,7 +868,8 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       {/* ---- Barre d'actions latérale (pictogrammes ronds et colorés, lot 142 : à gauche de l'écran du poste) ---- */}
       {/* Lot 142 : barre latérale GAUCHE (verticale, défilante si l'écran est bas) : l'écran du poste gagne toute la largeur du bandeau */}
       <div className={barreHaut ? "relative z-20 mx-2 mt-1 shrink-0" : "relative z-20 my-2 ml-2 flex min-h-0 shrink-0 flex-col"}>
-      <div className={`flex items-center gap-1.5 rounded-2xl bg-white/5 p-1.5 ring-1 ring-white/10 backdrop-blur [scrollbar-width:none] ${barreHaut ? "flex-row flex-wrap justify-center" : "min-h-0 flex-col overflow-y-auto"}`}>
+      {/* Lot 679 : un bouton cliqué ne prend JAMAIS le clavier ; sinon « Entrée » le réactivait (texte collé une 2e fois) */}
+      <div onMouseDown={(e) => e.preventDefault()} className={`flex items-center gap-1.5 rounded-2xl bg-white/5 p-1.5 ring-1 ring-white/10 backdrop-blur [scrollbar-width:none] ${barreHaut ? "flex-row flex-wrap justify-center" : "min-h-0 flex-col overflow-y-auto"}`}>
         {etat === "active" && ecrans.length > 1 && ecrans.map((e) => (
           <button key={e.index} type="button" title={`Écran ${e.index + 1} (${e.largeur}×${e.hauteur})`}
                   onClick={() => { setEcranActif(e.index); envoyer({ type: "choix_ecran", index: e.index }); }}

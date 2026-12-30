@@ -12,6 +12,7 @@ import HistoriqueIncidentsSection from "@/pages/admin/sections/HistoriqueInciden
 import ListeNoireWaAdminSection from "@/pages/admin/sections/ListeNoireWaAdminSection";   // Lot 453
 import ConsignesLiluvineAccesSection from "@/pages/admin/sections/ConsignesLiluvineAccesSection";   // Lot 454
 import CommandeHfsqlLiluvineSection from "@/pages/admin/sections/CommandeHfsqlLiluvineSection";   // Lot 458
+import HistoriqueDistantSection from "@/pages/admin/sections/HistoriqueDistantSection";   // Lot 683
 import GoogleConnexionAdminSection from "@/pages/admin/sections/GoogleConnexionAdminSection";   // Lot 452
 import PasskeysAdminSection from "@/pages/admin/sections/PasskeysAdminSection";   // Lot 369
 import AgentBioAdminSection from "@/pages/admin/sections/AgentBioAdminSection";   // Lot 370
@@ -1733,6 +1734,13 @@ export default function AdminSettings() {
       <Filterable title="📡 Commande HFSQL distante via Liluvine" anchorId="s-commande-hfsql-liluvine" category="comms">
         <Cadre title="📡 Commande HFSQL distante via Liluvine">
           <CommandeHfsqlLiluvineSection />
+        </Cadre>
+      </Filterable>
+
+      {/* Lot 683 — historique des documents de caisse à distance : numéros autorisés, demandes et fichiers */}
+      <Filterable title="📄 Historique des documents de caisse à distance" anchorId="s-historique-distant" category="comms">
+        <Cadre title="📄 Historique des documents de caisse à distance">
+          <HistoriqueDistantSection />
         </Cadre>
       </Filterable>
 

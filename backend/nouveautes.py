@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "683", "date": "2026-12-30",
+        "titre": "📄 Historique des documents de caisse à distance",
+        "description": "Numéros autorisés (cliniques, avec ou sans détails), demande par WhatsApp ou ici ; nécessite Loois à jour sur un poste de la clinique.",
+        "rubrique": "📄 Historique des documents de caisse à distance",
+    },
+    {
         "lot": "682", "date": "2026-12-30",
         "titre": "📱 Loois Mobile : factures d'hospitalisation",
         "description": "Montant = part assuré + part assureur, avec l'heure de la facture (documents de caisse).",

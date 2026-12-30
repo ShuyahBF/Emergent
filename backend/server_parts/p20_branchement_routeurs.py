@@ -1751,3 +1751,9 @@ _setup_file_attente(db=db, api=api, get_current_user=get_current_user)
 # Lot 663 — pastille de Liluvine (logo de SAWALI + avatar), servie à toutes les applications pour leurs bulles de notification
 from routes.pastille_liluvine import setup_pastille_liluvine_routes as _setup_pastille_liluvine  # noqa: E402
 _setup_pastille_liluvine(db=db, api=api, get_current_user=get_current_user)
+
+# =====================================================================
+# Lot 683 — Historique des documents de caisse à distance (WhatsApp, SAWALI ; produit par le service Windows Loois).
+# =====================================================================
+from routes.historique_distant import setup_historique_distant_routes as _setup_historique_distant  # noqa: E402
+_setup_historique_distant(db=db, api=api, get_current_user=get_current_user, wa_send_media=_wa_send_media, send_email=send_email)

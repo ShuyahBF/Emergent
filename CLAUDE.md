@@ -660,3 +660,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 682 (30/12/2026) : Documents de caisse de Loois Mobile — facture : montant = part assuré + part assureur, heure lue dans « HAppel » (même règle que Loois Windows).
 
 - Lot 683 (30/12/2026) : HISTORIQUE DES DOCUMENTS DE CAISSE À DISTANCE (`backend/historique_distant.py`, routes `historique_distant.py`) : numéros autorisés (cliniques obligatoires, avec / sans détails, e-mail, expiration), commande WhatsApp « historique PHL … », file servie au service Windows Loois (`/api/loois-histo/poste/…`, clé CLIENT), fichier gardé 24 h puis remis par WhatsApp et e-mail. Reste : boutons dans Loois Mobile et Loois Windows.
+
+- Lot 684 (30/12/2026, propriétaire : « pas de boutons spécifiques ») : les boutons Excel / PDF EXISTANTS appellent la fonction distante. Loois Mobile : routes `/android/historique` (téléphone avec `numero_historique` réglé par le super-administrateur, superviseur ou laboratoire ; sinon fabrication sur le téléphone comme avant). Loois Windows en client distant : `/loois-sql/historique` (clé « SQL à distance »).

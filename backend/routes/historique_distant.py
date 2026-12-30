@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import hmac
 import logging
@@ -43,7 +44,8 @@ class Demande(BaseModel):
     details: bool = False
 
 
-def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle=None, wa_send_media=None, send_email=None) -> None:
+def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle=None, wa_send_media=None, send_email=None,
+                                    session_android=None) -> None:
     if identifier_cle is None:
         from routes.loois_cles_clients import identifier_cle as _identifier
         identifier_cle = _identifier
@@ -155,6 +157,64 @@ def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle
                 or not hmac.compare_digest(parties[2], _signer(parties[0], int(parties[1])))):
             raise HTTPException(status_code=404, detail="Lien expiré.")
         return await _fichier(parties[0])
+
+    # ------------------------------------------------------------------ lot 684 : les boutons Excel / PDF existants
+    async def _suivi(ident: str, demandeur: str, avec_fichier: bool) -> Dict[str, Any]:
+        """État d'une demande de CE demandeur ; le fichier (base64) n'est joint que s'il est demandé."""
+        await _vieillir()
+        d = await demandes.find_one({"id": ident, "demandeur": demandeur})
+        if not d:
+            raise HTTPException(status_code=404, detail="Demande inconnue ou effacée.")
+        r = {"id": ident, "etat": d["etat"], "erreur": d.get("erreur", ""), "nom": d.get("nom_fichier", "")}
+        if avec_fichier and d.get("fichier"):
+            r["fichier"] = base64.b64encode(bytes(d["fichier"])).decode()
+        return r
+
+    async def _deposer(corps: Demande, **qui) -> Dict[str, Any]:
+        try:
+            d = hd.nouvelle_demande(corps.model_dump(), **qui)
+            await hd.deposer(db, d)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from None
+        return {"actif": True, "id": d["id"]}
+
+    # Loois Windows, session « client distant » : la clé « SQL à distance » du propriétaire, avec détails
+    from routes.loois_sql_distant import INTERNE as _sql
+
+    def _cle_proprietaire(request: Request) -> None:
+        """Même contrôle (et même limite d'essais) que les requêtes SQL à distance."""
+        if "proprietaire" not in _sql:
+            raise HTTPException(status_code=503, detail="Service SQL à distance indisponible.")
+        _sql["proprietaire"](request)
+
+    @api.post("/loois-sql/historique", tags=["Historique à distance"])
+    async def windows_demander(corps: Demande, request: Request):
+        _cle_proprietaire(request)
+        return await _deposer(corps, origine="loois_windows", demandeur="windows")
+
+    @api.get("/loois-sql/historique/{ident}", tags=["Historique à distance"])
+    async def windows_suivre(ident: str, request: Request, fichier: bool = False):
+        _cle_proprietaire(request)
+        return await _suivi(ident, "windows", fichier)
+
+    # Loois Mobile : le téléphone agit au nom du numéro autorisé que le super-administrateur lui a rattaché
+    if session_android:
+        @api.post("/android/historique", tags=["Loois mobile (Android)"])
+        async def mobile_demander(corps: Demande, s: Dict[str, Any] = Depends(session_android)):
+            a, d = s["appareil"], s["d"]
+            numero = a.get("numero_historique") or ""
+            # Sans numéro rattaché, ou pour un caissier (il ne voit que SES reçus) : le téléphone fabrique le fichier comme avant
+            if not numero or not d.get("caisse") or not d.get("voir_tous_les_recus"):
+                return {"actif": False}
+            fiche = await hd.autorise_du_numero(db, numero)
+            if not fiche or a["client_code"].upper() not in fiche["clients"]:
+                raise HTTPException(status_code=403, detail="Le numéro rattaché à ce téléphone n'est pas (ou plus) autorisé pour cette clinique.")
+            corps.client, corps.details = a["client_code"], fiche["avec_details"]      # jamais choisis par le téléphone
+            return await _deposer(corps, origine="loois_mobile", demandeur=f"android:{a['id']}")
+
+        @api.get("/android/historique/{ident}", tags=["Loois mobile (Android)"])
+        async def mobile_suivre(ident: str, fichier: bool = False, s: Dict[str, Any] = Depends(session_android)):
+            return await _suivi(ident, f"android:{s['appareil']['id']}", fichier)
 
     # ------------------------------------------------------------------ service Windows Loois
     async def _poste(request: Request) -> Dict[str, str]:

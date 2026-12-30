@@ -69,11 +69,11 @@ export default function AppareilsAndroidSection() {
   const enregistrer = async () => {
     setEnCours(true); toast("Enregistrement en cours…");
     try {
-      const { nom_utilisateur, application, base, client_code, etat, notes, profil, mode } = edition;
+      const { nom_utilisateur, application, base, client_code, etat, notes, profil, mode, numero_historique } = edition;
       // Lot 503 : les zones au choix sont la liste PARTAGÉE (bloc dédié) ; jusqu'à 5 adresses du serveur local, lignes vides ignorées
       const urls_locales = (edition.urls_locales || []).map((u) => u.trim()).filter(Boolean);
       await apiClient.put(`/admin/android-appareils/${edition.id}`, { nom_utilisateur, application, base, client_code, etat, notes, profil: profil || "agent",
-        mode: mode || "auto", urls_locales });
+        mode: mode || "auto", urls_locales, numero_historique: numero_historique || "" });
       toast.success("Appareil enregistré."); setEdition(null); await charger(false);
     } catch (e) { toast.error(e?.response?.data?.detail || "Enregistrement impossible"); }
     finally { setEnCours(false); }
@@ -227,6 +227,10 @@ export default function AppareilsAndroidSection() {
               <fieldset disabled={!peutModifier} className="space-y-3">
               <label className="block font-semibold text-slate-700">Nom de l'utilisateur
                 <input value={edition.nom_utilisateur || ""} onChange={(e) => setEdition({ ...edition, nom_utilisateur: e.target.value })} placeholder="BADINI Awa" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" data-testid="appareil-nom" /></label>
+              {/* Lot 684 : numéro autorisé au nom duquel ce téléphone demande les fichiers Excel / PDF à la clinique */}
+              <label className="block font-semibold text-slate-700">Numéro autorisé « Historique à distance »
+                <input type="tel" value={edition.numero_historique || ""} onChange={(e) => setEdition({ ...edition, numero_historique: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" data-testid="appareil-numero-historique" />
+                <span className="block text-xs font-normal text-slate-500">Vide : le téléphone fabrique ses fichiers lui-même. Rempli : les boutons Excel / PDF les demandent au poste de la clinique (superviseur ou laboratoire).</span></label>
               <label className="block font-semibold text-slate-700">État de l'accès
                 <select value={edition.etat} onChange={(e) => setEdition({ ...edition, etat: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal" data-testid="appareil-etat">
                   <option value="interdit">Interdit</option><option value="autorise">Autorisé</option></select></label>

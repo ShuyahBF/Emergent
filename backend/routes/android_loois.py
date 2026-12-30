@@ -199,6 +199,10 @@ class DemandeRecherche(BaseModel):
     numero: str = Field(min_length=1, max_length=30)        # lot 490 : « R-202630889 », « 202630889 » ou la fin du numéro
 
 
+# Lot 684 : la dépendance « appareil + session » est réutilisée par l'historique des documents de caisse à distance
+DEPENDANCES: Dict[str, Any] = {}
+
+
 def setup_android_loois_routes(*, db, api, get_current_user) -> None:
     def _interne() -> Dict[str, Any]:
         from routes.loois_sql_distant import INTERNE        # fonctions internes de la file « SQL à distance » (lot 458)
@@ -233,6 +237,8 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         if s.get("zone") and s["zone"] != appareil["zone"]:          # lot 501 : une session ouverte dans une zone ne sert pas dans une autre
             raise HTTPException(status_code=401, detail="Session ouverte dans une autre zone : reconnectez-vous.")
         return {**s, "appareil": appareil}
+
+    DEPENDANCES["session"] = _session
 
     # ------------------------------------------------------------------------------------------------------------------ journal d'audit
     async def _journal(appareil: Dict[str, Any], login: str, action: str, detail: str, resultat: str) -> None:

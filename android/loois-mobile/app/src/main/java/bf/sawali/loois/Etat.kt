@@ -438,6 +438,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         jobDocument = viewModelScope.launch {
             maj { it.copy(enCours = true, message = "Patientez… génération du document en cours", documents = it.documents.copy(progression = "Préparation…", avertissement = "", erreur = "", procedureVue = false)) }
             try {
+                // Lot SAWALI 684 : l'historique est d'abord demandé au poste de la clinique (même fichier que Loois Windows), quand ce téléphone y est autorisé
+                if (!sansFacture) {
+                    val distant = historiqueDistant(d0)
+                    if (distant != null) {
+                        maj { it.copy(documents = it.documents.copy(dernier = distant, avertissement = "", progression = ""), message = "Document téléchargé : ${distant.nom}") }
+                        return@launch
+                    }
+                }
                 val debut = java.time.LocalDate.parse(d0.debut); val fin = java.time.LocalDate.parse(d0.fin)
                 val zone = codeZone(_etat.value.statut)
                 val document: DocumentCaisse
@@ -466,6 +474,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 majDocuments { it.copy(progression = "", erreur = (e.message ?: e.javaClass.simpleName)) }; gerer(e)
             } finally { maj { it.copy(enCours = false) } }
         }
+    }
+
+    /**
+     * Lot SAWALI 684 — demande l'historique à un poste de la clinique par SAWALI, attend le fichier puis l'enregistre dans Téléchargements / Loois.
+     * Rend null quand ce téléphone n'est pas concerné (aucun numéro autorisé rattaché, caissier, ou SAWALI injoignable) : le fichier est alors fabriqué sur le téléphone.
+     */
+    private suspend fun historiqueDistant(d0: DocumentsUi): FichierGenere? {
+        val corps = JSONObject().put("client", codeZone(_etat.value.statut).ifBlank { "X" }).put("debut", d0.debut).put("fin", d0.fin)
+            .put("type", when (d0.nature) { "recus" -> 1; "factures" -> 2; else -> 0 }).put("format", if (d0.format == "pdf") "pdf" else "excel")
+        val reponse = try { appelSawali { base -> api.appeler(base, "/api/android/historique", corps) } }
+                      catch (e: ErreurReseau) { return null }
+                      catch (e: ErreurApi) { if (e.code == 404) return null else throw e }          // serveur pas encore à jour
+        if (!reponse.optBoolean("actif")) return null
+        val id = reponse.getString("id")
+        majDocuments { it.copy(progression = "Demande envoyée à la clinique… en attente d'un poste") }
+        repeat(400) {                                                                                 // 20 minutes au plus
+            kotlinx.coroutines.delay(3_000)
+            val suivi = appelSawali { base -> api.appeler(base, "/api/android/historique/$id", methode = "GET") }
+            when (suivi.optString("etat")) {
+                "prise" -> majDocuments { it.copy(progression = "La clinique prépare le fichier…") }
+                "echec", "expiree" -> throw ErreurReseau(suivi.optString("erreur").ifBlank { "La clinique n'a pas pu produire le fichier." })
+                "terminee" -> {
+                    val complet = appelSawali { base -> api.appeler(base, "/api/android/historique/$id?fichier=true", methode = "GET", delaiLectureMs = 180_000) }
+                    val octets = android.util.Base64.decode(complet.getString("fichier"), android.util.Base64.DEFAULT)
+                    return FichiersTelechargement.enregistrer(getApplication(), complet.getString("nom"), if (d0.format == "pdf") MIME_PDF else MIME_XLSX, octets)
+                }
+            }
+        }
+        throw ErreurReseau("La clinique n'a pas répondu à temps.")
     }
 
     /** Lot M19 — cherche les pièces de la période (méthode choisie) qui répondent au critère (n° de reçu, patient, dossier, preneur) ; le tableau de résultats montre les 50 premières. */

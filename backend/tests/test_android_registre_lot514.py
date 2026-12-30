@@ -36,8 +36,8 @@ def _banc_registre():
         {"Référence": "R-202683991", "Code Produit": "P1", "Qte Livrée": "1", "Prix Public": "8000", "Domaine": "CONSULT", "Realisé_par": "", "IdentitéPrestataire": ""},
         {"Référence": "R-202684067", "Code Produit": "P2", "Qte Livrée": "1", "Prix Public": "10000", "Domaine": "NEURO", "Realisé_par": "M7", "IdentitéPrestataire": "BARRAALI (DR)"},
     ]
-    recus = [{"Référence": "R-202683991", "Date Vente": "20261003", "Libellé": "diallo karfa", "Dossier": "340167", "PArtAssuré": "0", "PArtAssureur": "8000", "Code Client": "CL1"},
-             {"Référence": "R-202684067", "Date Vente": "20261003", "Libellé": "barraali x", "Dossier": "340253", "PArtAssuré": "10000", "PArtAssureur": "0", "Code Client": "CL2   "}]
+    recus = [{"Référence": "R-202683991", "Date Vente": "20261003", "Libellé": "diallo karfa", "Dossier": "340167", "PArtAssuré": "0", "PArtAssureur": "8000", "Code Client": "CL1", "Matricule": "00101"},
+             {"Référence": "R-202684067", "Date Vente": "20261003", "Libellé": "barraali x", "Dossier": "340253", "PArtAssuré": "10000", "PArtAssureur": "0", "Code Client": "CL2   ", "Matricule": ""}]
     medecins = [["M7", "DR", "BARRAALI", "", "", "", "", "", "NEURO", "1", "0", "0"], ["M9", "DR", "TRAORE", "Ali", "", "", "", "", "GYNECO", "1", "0", "0"]]
     original = lsd.INTERNE["detail"]
     b["ecritures"] = []
@@ -47,11 +47,13 @@ def _banc_registre():
         sql = b["envoyees"][int(rid[1:])][0]
         lignes = []
         if "FROM VenteClinique" in sql and "LIMIT 200 OFFSET" in sql:
-            lignes = [[r[k] for k in ("Référence", "Date Vente", "Libellé", "Dossier", "PArtAssuré", "PArtAssureur", "Code Client")] for r in recus
+            lignes = [[r[k] for k in ("Référence", "Date Vente", "Libellé", "Dossier", "PArtAssuré", "PArtAssureur", "Code Client", "Matricule")] for r in recus
                       if (not re.search(r"\[Code Client\] LIKE '([^']*)%'", sql) or r["Code Client"].startswith(re.search(r"\[Code Client\] LIKE '([^']*)%'", sql).group(1))) and (not re.search(r"Libellé LIKE '%([^%]*)%'", sql) or re.search(r"Libellé LIKE '%([^%]*)%'", sql).group(1).lower() in r["Libellé"].lower())]
         elif "FROM A_Acheté WHERE Référence IN" in sql:
             refs = re.findall(r"'(R-[^']*)'", sql)
             lignes = [[x[k] for k in ("Référence", "Code Produit", "Qte Livrée", "Prix Public", "Domaine", "Realisé_par", "IdentitéPrestataire")] for x in lignes_achat if x["Référence"] in refs]
+        elif "FROM [Patient] WHERE [Numéro_Enreg] IN" in sql:          # lot 678 : nom lu dans le fichier Patient par ID Patient
+            lignes = [["101", "Diallo", "Karfa Issa"]]
         elif "FROM PreneurC" in sql:
             lignes = [["CL2", "SONABEL"], ["CL1", "AIR BURKINA"]]
         elif "FROM ProduitClinique" in sql:
@@ -94,7 +96,8 @@ def test_lecture_par_page_filtres_et_referentiels():
     c, b, h, _ = _banc_registre()
     r = c.post("/api/android/registre/lire", json={"debut": "2026-10-03", "fin": "2026-10-03"}, headers=h).json()
     assert r["recus_lus"] == 2 and r["a_suite"] is False and r["suivant"] == 2 and [l["reference"] for l in r["lignes"]] == ["R-202683991", "R-202684067"]
-    assert r["lignes"][0]["produit"] == "CONSULTATION GENERALE (-)" and r["lignes"][1]["prestataire"] == "BARRAALI (DR)" and r["lignes"][0]["patient"] == "DIALLO KARFA"
+    assert r["lignes"][0]["produit"] == "CONSULTATION GENERALE (-)" and r["lignes"][1]["prestataire"] == "BARRAALI (DR)" and r["lignes"][0]["patient"] == "DIALLO KARFA ISSA"
+    assert r["lignes"][1]["patient"] == "BARRAALI X (non vérifié)"      # pas d'ID Patient sur la vente
     assert [m["code"] for m in r["medecins"]] == ["M7", "M9"] and r["medecins"][1]["identite"] == "TRAORE Ali (DR)" and {d["code"] for d in r["domaines"]} == {"NEURO", "CONSULT"}
     sans = c.post("/api/android/registre/lire", json={"debut": "2026-10-03", "fin": "2026-10-03", "medecin": al.SANS_PRESTATAIRE}, headers=h).json()
     assert [l["reference"] for l in sans["lignes"]] == ["R-202683991"] and "medecins" in sans

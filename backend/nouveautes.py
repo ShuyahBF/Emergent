@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "678", "date": "2026-12-30",
+        "titre": "🪪 Loois mobile : noms des patients par ID Patient",
+        "description": "Le nom montré vient du fichier Patient ; sinon le libellé de la vente est marqué « non vérifié ».",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "677", "date": "2026-12-30",
         "titre": "🔑 Identifiant Windows mémorisé pour de bon",
         "description": "Il suit l'ordinateur même si le site change ; saisi devant l'écran de connexion, il est retenu et tapé.",

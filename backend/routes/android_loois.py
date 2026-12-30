@@ -269,6 +269,17 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
             return {"lignes": [], "colonnes": [], "ok": False}
         raise HTTPException(status_code=504, detail="Le serveur du client ne répond pas (aucune machine du client n'a traité la demande). Réessayez.")
 
+    async def _avec_noms(appareil: Dict[str, Any], elements: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Lot 678 : remplace les noms par ceux du fichier Patient (par ID Patient), paquets lus en parallèle ; une lecture qui échoue laisse « (non vérifié) »."""
+        requetes = al.sql_noms_patients([e.get("matricule") for e in elements])
+        noms: Dict[str, str] = {}
+        for d in range(0, len(requetes), 6):
+            vues = await asyncio.gather(*[_executer(appareil, q, tolerant=True) for q in requetes[d:d + 6]], return_exceptions=True)
+            for vue in vues:
+                if isinstance(vue, dict):
+                    noms.update(al.lire_noms_patients(vue.get("lignes") or []))
+        return al.avec_noms_patients(elements, noms)
+
     async def _client_en_ligne(appareil: Dict[str, Any]) -> None:
         """Refuse tout de suite (503) quand aucune machine du client n'est en ligne : inutile d'attendre 40 secondes."""
         liste = (await _interne()["clients"]()).get("clients") or []
@@ -398,7 +409,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         vue = await _executer(s["appareil"], al.sql_recus_du_jour(jour, caissier))
         recus = al.lire_recus(vue.get("lignes") or [])
         tronque = len(recus) > al.MAX_RECUS or bool(vue.get("tronque"))
-        return recus[:al.MAX_RECUS], tronque, jour
+        return await _avec_noms(s["appareil"], recus[:al.MAX_RECUS]), tronque, jour
 
     @api.post("/android/caisse/historique", tags=["Loois mobile (Android)"])
     async def historique(corps: DemandeJour = Body(default_factory=DemandeJour), s: Dict[str, Any] = Depends(_session)):
@@ -461,6 +472,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         noms = {str(f.get("id") or ""): str(f.get("nom") or "") for f in preneurs}
         for p in pieces:
             p["preneur"] = noms.get(p["code_client"], "")
+        await _avec_noms(a, pieces)
         await _journal(a, s["login"], "caisse_pieces_periode", f"{debut}→{fin} {corps.nature} {len(pieces)}", "ok")
         return {"debut": debut.isoformat(), "fin": fin.isoformat(), "nature": corps.nature, "nombre": len(pieces), "pieces": pieces, "jours_coupes": jours_coupes,
                 "valeurs_illisibles": illisibles[:30],
@@ -597,6 +609,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
                 return
             for p in pieces:
                 p["preneur"] = noms.get(p["code_client"], "")
+            await _avec_noms(a, pieces)
             pieces.sort(key=lambda p: (p["date_heure"], p["reference"]))
             await db.android_docs_pieces.delete_many({"travail": tid})
             for n in range(0, len(pieces), al.PIECES_PAR_PAGE):
@@ -699,10 +712,12 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
             _executer(a, al.sql_type_paiement(reference), tolerant=True), _executer(a, al.sql_validite_recu(reference), tolerant=True),
             _executer(a, al.sql_autres_parametres_doc(), tolerant=True))             # lot 586 : lignes d'en-tête et signature du DG
         dr = dossier_regle.get("lignes") or []
-        sql_p = al.sql_patient_du_dossier(str(dr[0][0]) if dr and dr[0] else "")
+        # Lot 678 : l'ID Patient de la vente (Matricule) désigne le patient ; le dossier ne sert que si cet ID est vide
+        matricule = str(dr[0][2] or "").strip() if dr and len(dr[0]) > 2 else ""
+        sql_p = None if matricule else al.sql_patient_du_dossier(str(dr[0][0]) if dr and dr[0] else "")
         patient_dossier = await _executer(a, sql_p, tolerant=True) if sql_p else {"lignes": []}
         lignes_pd = patient_dossier.get("lignes") or []
-        sql_pat = al.sql_patient(str(lignes_pd[0][0]) if lignes_pd and lignes_pd[0] else "")
+        sql_pat = al.sql_patient(matricule or (str(lignes_pd[0][0]) if lignes_pd and lignes_pd[0] else ""))
         patient = await _executer(a, sql_pat, tolerant=True) if sql_pat else {"lignes": []}
         donnees = al.lire_donnees_biolog(entete.get("lignes") or [], dr, lignes_pd, patient.get("lignes") or [], paiement.get("lignes") or [], validite.get("lignes") or [],
                                        al.lire_autres_parametres_doc(doc.get("colonnes") or [], doc.get("lignes") or []))
@@ -744,7 +759,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         recus = al.lire_recus(entete.get("lignes") or [])
         if not recus:
             raise HTTPException(status_code=404, detail="Reçu introuvable.")
-        recu = recus[0]
+        recu = (await _avec_noms(a, recus[:1]))[0]
         if not al.est_facture_hospi(reference) and not s["d"].get("voir_tous_les_recus") and recu["caissier"].strip().upper() != s["login"].upper():
             await _journal(a, s["login"], "detail_recu", reference, "refuse")
             raise HTTPException(status_code=403, detail="Ce reçu appartient à un autre caissier.")
@@ -834,7 +849,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         await _journal(a, s["login"], "modifier_recu", detail, "ok" if confirme else "non confirmé")
         if not confirme:
             raise HTTPException(status_code=502, detail="La modification a été envoyée mais la base ne la confirme pas : rouvrez le reçu pour vérifier.")
-        return {"reference": reference, "infos": apres, "recu": recu_apres}
+        return {"reference": reference, "infos": apres, "recu": (await _avec_noms(a, [recu_apres]))[0]}
 
     # ------------------------------------------------------------------------------------------------------------------ lot 510 : comptes des médecins (table MédecinT)
     def _superviseur_medecins(s: Dict[str, Any]) -> Dict[str, Any]:
@@ -1096,6 +1111,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
             recus = [r for r in recus if r["caissier"].strip().upper() == s["login"].upper()]
         # Un numéro EXACT passe en premier : « 30889 » peut aussi finir d'autres numéros plus anciens
         recus.sort(key=lambda r: r["reference"].upper() != n["reference"].upper())
+        await _avec_noms(a, recus)
         await _journal(a, s["login"], "recherche_recu", n["reference"], "ok" if recus else "introuvable")
         return {"numero": n["reference"], "nombre": len(recus), "recus": recus}
 
@@ -1179,6 +1195,7 @@ def setup_android_loois_routes(*, db, api, get_current_user) -> None:
         if corps.client.strip():                                  # égalité EXACTE du souscripteur, sans espaces ni casse (le début de code a déjà été filtré par HFSQL)
             voulu = corps.client.strip().upper()
             recus = [r for r in recus if str(r.get("code_client", "")).strip().upper() == voulu]
+        await _avec_noms(a, recus)
         refs = [r["reference"] for r in recus]
         groupes = [refs[i:i + 30] for i in range(0, len(refs), 30)]
         lignes_brutes = [l for g in await asyncio.gather(*[_lignes_registre(a, g) for g in groupes]) for l in g] if groupes else []

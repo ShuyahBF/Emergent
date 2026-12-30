@@ -648,3 +648,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 676 (30/12/2026) : tableau « Postes Loois » : version en cours (cache du relais, jamais d'attente de GitHub) et version des postes en retard (`versions_postes_loois.py` : en-tête X-Loois-Version, sinon présence de la même machine sans confondre les homonymes). Test `tests/test_versions_postes_lot676.py`.
 
 - Lot 677 (30/12/2026) : identifiants Windows du contrôle à distance cherchés par client + nom de machine (`_identifiants_du_poste`), plus seulement par nom de site. Test `tests/test_controle_distance_lot677.py`.
+
+- Lot 678 (30/12/2026) : Loois mobile — le nom d'un patient est celui du fichier `Patient` pour l'ID Patient (`VenteClinique.Matricule`), jamais la copie `Libellé` ; sinon libellé + « (non vérifié) » (même règle que Loois Windows). Test `tests/test_android_noms_patients_lot678.py`.

@@ -859,7 +859,7 @@ def assembler_logo(lignes: List[List[Any]]) -> Optional[bytes]:
 
 
 def sql_dossier_et_regle(reference: str) -> str:
-    return f"SELECT [Dossier], [Réglé] FROM VenteClinique WHERE Référence = '{echapper(reference)}'"
+    return f"SELECT [Dossier], [Réglé], [Matricule], [Libellé] FROM VenteClinique WHERE Référence = '{echapper(reference)}'"
 
 
 def sql_patient_du_dossier(dossier: str) -> Optional[str]:
@@ -881,6 +881,45 @@ def sql_validite_recu(reference: str) -> str:
     return f"SELECT MAX([JoursValidité]) FROM [A_Acheté] WHERE [Référence] = '{echapper(reference)}'"
 
 
+# ------------------------------------------------------------------------------------------------------------------------ lot 678 : noms des patients par ID Patient
+NOM_NON_VERIFIE = "(non vérifié)"
+PAQUET_PATIENTS = 150                                     # moins de 200 lignes par réponse
+
+
+def _id_patient(valeur: Any) -> str:
+    """ID Patient (Matricule, un TEXTE) sous forme de nombre comparable ; "" s'il est vide ou illisible."""
+    t = str(valeur or "").strip()
+    return str(int(t)) if t.isdigit() and 0 < int(t) < 2_000_000_000 else ""
+
+
+def sql_noms_patients(matricules: List[Any]) -> List[str]:
+    """Une requête par paquet d'ID Patient distincts : SELECT Numéro_Enreg, Nom, Prénoms FROM Patient."""
+    ids = list(dict.fromkeys(i for i in map(_id_patient, matricules) if i))
+    return [f"SELECT [Numéro_Enreg], [Nom], [Prénoms] FROM [Patient] WHERE [Numéro_Enreg] IN ({', '.join(ids[d:d + PAQUET_PATIENTS])})"
+            for d in range(0, len(ids), PAQUET_PATIENTS)]
+
+
+def lire_noms_patients(lignes: List[List[Any]]) -> Dict[str, str]:
+    noms = {}
+    for l in lignes:
+        ident, nom = _id_patient(_cellule(l, 0)), " ".join(x for x in (_cellule(l, 1), _cellule(l, 2)) if x).upper()
+        if ident and nom:
+            noms[ident] = nom
+    return noms
+
+
+def avec_noms_patients(elements: List[Dict[str, Any]], noms: Dict[str, str]) -> List[Dict[str, Any]]:
+    """Le nom montré (`patient`) est celui du fichier Patient pour l'ID Patient (`matricule`), jamais la copie « Libellé » de la vente.
+    ID absent ou introuvable : le libellé reste, suivi de « (non vérifié) » (même règle que Loois Windows)."""
+    for e in elements:
+        nom = noms.get(_id_patient(e.get("matricule")))
+        if nom:
+            e["patient"] = nom
+        elif e.get("patient") and not e["patient"].endswith(NOM_NON_VERIFIE):
+            e["patient"] = f"{e['patient']} {NOM_NON_VERIFIE}"
+    return elements
+
+
 def lire_donnees_biolog(entete: List[List[Any]], dossier_regle: List[List[Any]], patient_dossier: List[List[Any]], patient: List[List[Any]],
                         paiement: List[List[Any]], validite: List[List[Any]], doc: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """Assemble les données du reçu au format Biolog à partir des lectures tolérantes (chacune peut être vide)."""
@@ -890,7 +929,9 @@ def lire_donnees_biolog(entete: List[List[Any]], dossier_regle: List[List[Any]],
     return {
         "entete": {"nom": _cellule(e, 0), "adresse": _cellule(e, 1), "telephone": _cellule(e, 2), "email": _cellule(e, 3), "pays": _cellule(e, 4)},
         "dossier": _cellule(dr, 0), "regle": vrai(_cellule(dr, 1)) if _cellule(dr, 1) != "" else None,
-        "code_patient": _cellule(p, 0), "nom_patient": " ".join(x for x in (_cellule(p, 1), _cellule(p, 2)) if x),
+        "code_patient": _cellule(p, 0),
+        # sans fiche Patient, le reçu imprimé porte le libellé de la vente (sans la mention « non vérifié », réservée à l'écran)
+        "nom_patient": " ".join(x for x in (_cellule(p, 1), _cellule(p, 2)) if x) or _cellule(dr, 3).upper(),
         "type_paiement": _cellule(paiement[0], 0) if paiement else "",
         "validite_jours": int(nombre(_cellule(validite[0], 0))) if validite else 0,
         "doc": doc or {"ligne1": "", "ligne2": "", "sign_labo": "", "sign_dg": ""},     # lot 586 : en-tête et signature configurés dans AutresParamètresDOC
@@ -1047,7 +1088,7 @@ def sql_registre_recus(debut: date, fin: date, decalage: int = 0, patient: str =
         filtre += f" AND Référence LIKE '%{n}%'"
     if client.strip():
         filtre += f" AND [Code Client] LIKE '{echapper(client.strip())}%'"          # début du code (HFSQL garde parfois des espaces à la fin) ; l'égalité exacte est refaite par SAWALI
-    return (f"SELECT Référence, [Date Vente], Libellé, Dossier, PArtAssuré, PArtAssureur, [Code Client] FROM VenteClinique WHERE {_FILTRE_RECUS} AND [Date Vente] >= '{b1}' AND [Date Vente] < '{b2}'{filtre} "
+    return (f"SELECT Référence, [Date Vente], Libellé, Dossier, PArtAssuré, PArtAssureur, [Code Client], Matricule FROM VenteClinique WHERE {_FILTRE_RECUS} AND [Date Vente] >= '{b1}' AND [Date Vente] < '{b2}'{filtre} "
             f"ORDER BY Référence LIMIT {PAGE_REGISTRE} OFFSET {max(0, int(decalage))}")
 
 
@@ -1063,7 +1104,7 @@ def lire_registre_recus(lignes: List[List[Any]]) -> List[Dict[str, Any]]:
     for l in lignes:
         d = date_vente(_cellule(l, 1))
         sortie.append({"reference": _cellule(l, 0), "date": d.strftime("%Y-%m-%d") if d else "", "patient": _cellule(l, 2).upper(), "dossier": _cellule(l, 3),
-                       "part_assure": nombre(_cellule(l, 4)), "part_assureur": nombre(_cellule(l, 5)), "code_client": _cellule(l, 6)})
+                       "part_assure": nombre(_cellule(l, 4)), "part_assureur": nombre(_cellule(l, 5)), "code_client": _cellule(l, 6), "matricule": _cellule(l, 7)})
     return [r for r in sortie if r["reference"]]
 
 

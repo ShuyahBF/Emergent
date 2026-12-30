@@ -850,6 +850,11 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
   };
   const fermer = async () => { await arreter(true); onClose?.(); };
   // Écran sécurisé affiché sur un poste suivi par l'icône de l'utilisateur : l'image n'est pas disponible
+  // Lot 677 : écran de connexion sans identifiant mémorisé → on le dit, pour qu'il soit saisi dans la fenêtre « clé » (et retenu)
+  const aMemoriser = etat === "active" && Boolean(bureau?.securise) && Boolean(fiche?.agent_service) && !fiche?.identifiants?.enregistre;
+  useEffect(() => {
+    if (aMemoriser) toast.info("Aucun identifiant mémorisé pour ce poste : saisissez-le avec le bouton clé, il sera retenu et tapé sur l'écran.", { id: "cd-identifiant", duration: 12000 });
+  }, [aMemoriser]);
   const ecranSecuriseInaccessible = etat === "active" && bureau?.securise && !fiche?.agent_service;
 
   const racine = embedded
@@ -1317,7 +1322,13 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       {/* ---- Identifiant Windows mémorisé (le mot de passe n'est jamais réaffiché) ---- */}
       {identifiantsOuvert && (
         <FenetreIdentifiants posteId={posteId} actuel={fiche?.identifiants}
-                             onFermer={(maj) => { setIdentifiantsOuvert(false); if (maj) setFiche((f) => ({ ...f, identifiants: maj })); }} />
+                             onFermer={(maj) => {
+                               setIdentifiantsOuvert(false);
+                               if (!maj) return;
+                               setFiche((f) => ({ ...f, identifiants: maj }));
+                               // Lot 677 : saisi devant l'écran de connexion → enregistré ET tapé sur le poste, une seule saisie
+                               if (maj.enregistre && etat === "active" && bureau?.securise && fiche?.agent_service) envoyer({ type: "identifiants_windows" });
+                             }} />
       )}
     </div>
   );

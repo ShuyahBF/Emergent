@@ -50,7 +50,7 @@ def test_lecture_des_pieces_nature_et_reglement():
     assert al.lire_pieces([["R-1", "20261126", "A", "", "0", "10", "", "", "", "", ""]])[0]["nature"] == "recu"
     # lot 667 : le matricule (n° du patient) est la 12e cellule ; une ligne de 11 cellules (ancienne lecture) donne un matricule vide, jamais une erreur
     assert p["matricule"] == "" and al.lire_pieces([ligne + [" 00012345 "]])[0]["matricule"] == "00012345"
-    assert al.COLONNES_PIECE.endswith(", [Matricule]") and al.COLONNES_PIECE in al.sql_pieces_du_jour(date(2026, 11, 26), None, "tous")
+    assert al.COLONNES_PIECE.endswith(", [Matricule], [HAppel]") and al.COLONNES_PIECE in al.sql_pieces_du_jour(date(2026, 11, 26), None, "tous")
 
 
 def test_periode_valide_refuse_les_periodes_fausses_ou_trop_longues():
@@ -247,3 +247,13 @@ def test_lot668_le_matricule_du_patient_est_lu_avec_les_recus():
     assert al.lire_recus([ligne])[0]["matricule"] == ""
     recu = al.lire_recus([ligne + [" 00012345 "]])[0]
     assert recu["matricule"] == "00012345" and recu["part_assureur"] == 4000 and recu["caissier"] == "ASI2020"
+
+
+def test_facture_total_des_deux_parts_et_heure_lot682():
+    """Lot 682 — facture 2697/2026 : 420 en base, total 126 675, heure lue dans HAppel ; un reçu n'est pas recalculé."""
+    f = al.lire_pieces([["2697/2026", "20261230", "", "468043", "0", "420", "C1", "", "420", "126255", "80", "262639", "101734"]])[0]
+    assert (f["montant"], f["part_assure"], f["part_assureur"], f["date_heure"]) == (126675, 420, 126255, "2026-12-30 10:17:34")
+    z = al.lire_pieces([["2694/2026", "20261229", "", "", "0", "839500", "", "", "0", "0", "0", "", ""]])[0]
+    assert z["montant"] == 839500 and z["date_heure"].endswith("00:00:00")
+    r = al.lire_pieces([["R-1", "20261126", "", "", "1", "1000", "", "", "600", "0", "0", "", "101734"]])[0]
+    assert r["montant"] == 1000 and r["date_heure"].endswith("00:00:00")

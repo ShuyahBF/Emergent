@@ -656,3 +656,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 680 (30/12/2026) : contrôle à distance — pointeur flèche, viseur seulement quand le poste signale une zone de saisie (message `curseur` de Loois, déjà relayé par le serveur).
 
 - Lot 681 (30/12/2026, captures du propriétaire) : une facture d'hospitalisation a Caisse = « NTC » (« FCT » est dans « Mag ») : la nature se lit dans la RÉFÉRENCE ; son montant = PArtAssuré + PArtAssureur (« Montant » = part patient seule). Corrige les lots 608-609.
+
+- Lot 682 (30/12/2026) : Documents de caisse de Loois Mobile — facture : montant = part assuré + part assureur, heure lue dans « HAppel » (même règle que Loois Windows).

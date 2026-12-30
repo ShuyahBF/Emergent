@@ -637,3 +637,6 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 670 (29/12/2026, propriétaire : « j'ai créé un ticket aujourd'hui et il n'apparaît pas », bulle noire) : la demande était rattachée au ticket déjà ouvert du client (lot 54), motif et notes perdus. La bulle envoie `si_ouvert="demander"` puis propose « Ajouter à ce ticket » ou « Créer un nouveau ticket » (ce dernier : personnel habilité seulement) ; `tickets_clients.noter_demande` garde la demande dans les notes ; la bulle ouvre `/portal/tickets?numero=…`.
   Même lot : « Trop de requêtes envoyées cette heure » (Loois Mobile, jours sans facture) : les LECTURES d'un téléphone ont leur quota (`LECTURES_MOBILE_PAR_HEURE` = 4000 par téléphone), le quota commun de 600 reste pour le reste. Tests : `tests/test_lot670_bulle_ticket_et_quota_mobile.py`.
 
+
+- Lot 671 (30/12/2026) : un même code client peut avoir une CLINIQUE (Biolog) et une PHARMACIE (Aizenta). Toute demande « SQL à distance » porte `application` (« biolog » / « aizenta ») et la réponse d'une autre base est refusée
+  (`base_attendue`, exception PHL = « myAurora »). Constat : le service de PHL, en /doc=PHL, répondait à la clinique depuis « myAizenta-PHL » sans message. Tout nouvel appelant de la file fournit `application`. Tests : `tests/test_lot671_bases_clinique_pharmacie.py`.

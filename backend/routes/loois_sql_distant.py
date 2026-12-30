@@ -211,7 +211,7 @@ def resultat_borne(corps: Dict[str, Any]) -> Dict[str, Any]:
 
 def vue_requete(req: Dict[str, Any], avec_lignes: bool = True) -> Dict[str, Any]:
     """Représentation envoyée à Loois (jamais l'adresse IP ni l'identifiant de clé)."""
-    sortie = {k: req.get(k) for k in ("id", "client", "sql", "etat", "machine", "cree_le", "prise_le", "fin_le", "ok", "message", "base",
+    sortie = {k: req.get(k) for k in ("id", "client", "application", "sql", "etat", "machine", "cree_le", "prise_le", "fin_le", "ok", "message", "base",
                                        "colonnes", "tronque", "lignes_affectees", "duree_ms", "schema", "machine_ip")}
     sortie["colonnes"] = sortie["colonnes"] or []
     sortie["schema"] = sortie["schema"] or []
@@ -421,6 +421,47 @@ def argument_consigne(application: Any, code: Any) -> Optional[str]:
     if not prefixe or not CODE_CONSIGNE_RE.match(c):
         return None
     return prefixe + c.upper()
+
+
+# ------------------------------------------------------------------------------------------------- lot 671 : base visée par une requête
+# Constat du 30/12/2026 (PHL) : la clinique (Biolog, base « myAurora ») et la pharmacie (Aizenta, « myAizenta-PHL ») portent le MÊME code ;
+# le service du serveur, lancé en /doc=PHL, répondait à la clinique depuis la base de la pharmacie, sans aucun message. Chaque demande dit
+# désormais quelle application elle vise ; la réponse d'une autre base est refusée.
+APPLICATIONS_BASE = ("biolog", "aizenta")
+
+
+def application_demandee(valeur: Any) -> str:
+    """« biolog », « aizenta », ou vide (base par défaut du service)."""
+    a = str(valeur or "").strip().lower()
+    return a if a in APPLICATIONS_BASE else ""
+
+
+def base_attendue(application: str, client: str) -> str:
+    """Base que doit lire une demande (règle d'accès HFSQL du 08/10/2026 ; EXCEPTION : la clinique PHL est « myAurora », sans suffixe)."""
+    code = str(client or "").upper()
+    if application == "biolog":
+        return "myAurora" if code == "PHL" else f"myAurora-{code}"
+    if application == "aizenta":
+        return f"myAizenta-{code}"
+    return ""
+
+
+def refus_de_base(application: str, client: str, base_lue: Any) -> str:
+    """Message de refus quand la base qui a répondu n'est pas celle demandée ; vide si tout va bien (ou rien à vérifier)."""
+    attendue, lue = base_attendue(application, client), str(base_lue or "").strip()
+    if not attendue or not lue or lue.casefold() == attendue.casefold():
+        return ""
+    nom = "la clinique (Biolog)" if application == "biolog" else "la pharmacie (Aizenta)"
+    return (f"Réponse refusée : {nom} attend la base « {attendue} » et le service a lu « {lue} ». "
+            "Mettez à jour le service Windows Loois du serveur du client, puis recommencez.")
+
+
+def derniere_base_de(requetes: Any, machine: str) -> str:
+    """Base de la dernière réponse d'une machine (pour un service pas encore à jour, qui ne sert qu'une base)."""
+    for r in reversed(requetes or []):
+        if r.get("machine") == machine and r.get("base"):
+            return str(r["base"])
+    return ""
 
 
 def code_de_argument(argument: Any) -> str:
@@ -659,6 +700,7 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
         req = {"id": secrets.token_hex(6), "client": client, "sql": sql.rstrip(";").strip(), "nature": nature, "etat": "attente", "machine": None,
                "cree_le": _maintenant().isoformat(), "cree_ip": ip, "cree_par": auteur, "ok": None, "message": "", "base": "", "colonnes": [], "lignes": [],
                "tronque": False, "lignes_affectees": 0, "duree_ms": 0, "schema": [],
+               "application": application_demandee((corps or {}).get("application")),      # lot 671 : clinique ou pharmacie
                "ephemere": bool((corps or {}).get("ephemere"))}
         sessions[client] = time.monotonic()                      # envoyer une requête vaut signal de session
         await db.loois_reglages.update_one({"id": ID_DOC}, {"$push": {"requetes": {"$each": [req], "$slice": -MAX_REQUETES}}}, upsert=True)
@@ -961,6 +1003,19 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
                                                    {"$set": {"requetes.$.etat": "refusee", "requetes.$.message": raison, "requetes.$.fin_le": _maintenant().isoformat()}})
                 await _tracer(poste["base"], r["id"], "refusee", poste["machine"], raison, _ip(request))
                 continue
+            # Lot 671 : un service pas encore à jour ignore l'application et lit SA base. Une MODIFICATION ne lui est confiée que si sa
+            # dernière réponse venait de la base visée (sinon elle s'écrirait ailleurs) ; une lecture d'une autre base sera refusée au retour.
+            application = r.get("application") or ""
+            multi = request.headers.get("X-Loois-Multi") == "1"
+            if application and not multi and r.get("nature") != "SELECT":
+                lue = derniere_base_de(doc.get("requetes"), poste["machine"])
+                if lue.casefold() != base_attendue(application, poste["base"]).casefold():
+                    message = ("Modification NON exécutée : le service Windows Loois de ce client doit être mis à jour avant de pouvoir écrire dans la base "
+                               f"« {base_attendue(application, poste['base'])} ».")
+                    await db.loois_reglages.update_one({"id": ID_DOC, "requetes": {"$elemMatch": {"id": r["id"], "etat": "attente"}}},
+                                                       {"$set": {"requetes.$.etat": "refusee", "requetes.$.ok": False, "requetes.$.message": message, "requetes.$.fin_le": _maintenant().isoformat()}})
+                    await _tracer(poste["base"], r["id"], "refusee", poste["machine"], message, _ip(request))
+                    continue
             res = await db.loois_reglages.update_one(
                 {"id": ID_DOC, "requetes": {"$elemMatch": {"id": r["id"], "etat": "attente"}}},
                 {"$set": {"requetes.$.etat": "prise", "requetes.$.machine": poste["machine"], "requetes.$.prise_le": _maintenant().isoformat(),
@@ -970,7 +1025,7 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
                 await _tracer(poste["base"], r["id"], "prise", poste["machine"], "", _ip(request))
                 # Lot 449.1 : la réponse « 200 » porte AUSSI l'en-tête X-Sql-Rapide (session ouverte) : sans lui, le service Windows retombait à 5 s d'attente
                 # après CHAQUE requête exécutée (≈ 6 s par requête mesurées chez IPM le 18/11/2026) au lieu de 1 s.
-                return JSONResponse({"id": r["id"], "sql": r["sql"]}, headers={"X-Sql-Rapide": "1"} if _rapide(poste["base"]) else {})
+                return JSONResponse({"id": r["id"], "sql": r["sql"], "application": application}, headers={"X-Sql-Rapide": "1"} if _rapide(poste["base"]) else {})
         # Lot 444 : rien à faire ; si une session Loois est ouverte pour ce client, on dit au service d'interroger toutes les secondes
         return Response(status_code=204, headers={"X-Sql-Rapide": "1"} if _rapide(poste["base"]) else {})
 
@@ -1019,6 +1074,11 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
             raise HTTPException(status_code=422, detail="corps JSON attendu")
         rid = str((corps or {}).get("id") or "")
         champs = resultat_borne(corps or {})
+        # Lot 671 : la base qui a répondu doit être celle de l'application demandée, sinon rien n'est rendu
+        demande = next((x for x in (await _lire_file_sans_resultats()).get("requetes", []) if x.get("id") == rid), None)
+        refus = refus_de_base((demande or {}).get("application") or "", poste["base"], champs["base"]) if champs["ok"] else ""
+        if refus:
+            champs.update(ok=False, message=refus, colonnes=[], lignes=[], schema=[], tronque=False)
         # Lot 445 : adresse IP vue par SAWALI pour la machine qui répond (journal du client distant de Loois)
         maj = {"etat": "terminee" if champs["ok"] else "echec", "fin_le": _maintenant().isoformat(), "machine_ip": _ip(request), **champs}
         res = await db.loois_reglages.update_one(

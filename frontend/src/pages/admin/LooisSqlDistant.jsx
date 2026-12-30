@@ -440,6 +440,7 @@ function TraceLoois({ clients, rafraichir }) {
 export default function LooisSqlDistant() {
   const [clients, setClients] = useState([]);
   const [client, setClient] = useState("");
+  const [application, setApplication] = useState("");     // lot 671 : clinique ou pharmacie (vide = base du service)
   const [sql, setSql] = useState("");
   const [courante, setCourante] = useState(null);           // requête suivie (dernier résultat)
   const [historique, setHistorique] = useState([]);
@@ -498,7 +499,7 @@ export default function LooisSqlDistant() {
     setCourante(null);
     const t = toast.loading("Patientez… requête envoyée au client.");
     try {
-      const r = (await apiClient.post(`${BASE}/requetes`, { client, sql, confirme_modification: confirmeModification })).data;
+      const r = (await apiClient.post(`${BASE}/requetes`, { client, application, sql, confirme_modification: confirmeModification })).data;
       toast.success("Requête déposée : une machine du client va la prendre.", { id: t });
       setCourante(r);
       setVersionTrace((v) => v + 1);          // lot 507-508 : trace et diagnostic relus tout de suite
@@ -572,6 +573,15 @@ export default function LooisSqlDistant() {
           <select value={client} onChange={(e) => setClient(e.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2 text-base" data-testid="choix-client">
             <option value="">— Choisir le client —</option>
             {clients.map((c) => <option key={c.code} value={c.code}>{c.code} · {c.en_ligne ? "en ligne" : "hors ligne"} · {c.machines.length} machine(s){(c.interdites || []).length ? ` · ${c.interdites.length} interdite(s)` : ""}{(c.favorites || []).length ? ` · ${c.favorites.length} favorite(s)` : ""}</option>)}
+          </select>
+        </label>
+        {/* Lot 671 : un même code peut avoir une clinique ET une pharmacie, chacune avec sa base */}
+        <label className="block text-sm font-medium text-slate-800">
+          Base visée
+          <select value={application} onChange={(e) => setApplication(e.target.value)} className="mt-1 block w-full rounded border border-slate-300 p-2 text-base" data-testid="choix-application">
+            <option value="">Base du service (par défaut)</option>
+            <option value="biolog">Clinique — Biolog (myAurora)</option>
+            <option value="aizenta">Pharmacie — Aizenta (myAizenta)</option>
           </select>
         </label>
         {clientChoisi && (

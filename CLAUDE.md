@@ -658,3 +658,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 681 (30/12/2026, captures du propriétaire) : une facture d'hospitalisation a Caisse = « NTC » (« FCT » est dans « Mag ») : la nature se lit dans la RÉFÉRENCE ; son montant = PArtAssuré + PArtAssureur (« Montant » = part patient seule). Corrige les lots 608-609.
 
 - Lot 682 (30/12/2026) : Documents de caisse de Loois Mobile — facture : montant = part assuré + part assureur, heure lue dans « HAppel » (même règle que Loois Windows).
+
+- Lot 683 (30/12/2026) : HISTORIQUE DES DOCUMENTS DE CAISSE À DISTANCE (`backend/historique_distant.py`, routes `historique_distant.py`) : numéros autorisés (cliniques obligatoires, avec / sans détails, e-mail, expiration), commande WhatsApp « historique PHL … », file servie au service Windows Loois (`/api/loois-histo/poste/…`, clé CLIENT), fichier gardé 24 h puis remis par WhatsApp et e-mail. Reste : boutons dans Loois Mobile et Loois Windows.

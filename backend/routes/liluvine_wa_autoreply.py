@@ -597,6 +597,12 @@ async def autoreply_to_inbound(
     # (zone, base, commande rappelée, réponse du moteur HFSQL). Une modification demande « OUI ». Toute autre phrase suit le traitement habituel.
     if (inbound_doc.get("message_type") or "text") == "text":
         try:
+            # Lot 683 — « historique PHL 01/12/2026 30/12/2026 … » d'un numéro autorisé : demande déposée, le fichier suivra
+            import historique_distant
+            rep_histo = await historique_distant.traiter_whatsapp(db, phone_digits, text)
+            if rep_histo:
+                await _send_mirrored(from_num, rep_histo, "historique_distant")
+                return {"ok": True, "reason": "historique_distant", "autoreply": True}
             import commande_hfsql_wa
             rep_hfsql = await commande_hfsql_wa.traiter(db, phone_digits, text, envoyer=lambda t: _send_mirrored(from_num, t, "hfsql_resultat"))
             if rep_hfsql:

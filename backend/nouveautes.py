@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "681", "date": "2026-12-30",
+        "titre": "🧾 Pointages : factures d'hospitalisation retrouvées",
+        "description": "Les factures sont reconnues par leur référence (numéro/année) ; leur montant est la part assuré + la part assureur.",
+        "rubrique": "🧾 Pointages des consultations (lecture de photos)",
+    },
+    {
         "lot": "680", "date": "2026-12-30",
         "titre": "🖱️ Contrôle à distance : pointeur flèche",
         "description": "Flèche sur l'écran distant ; viseur dans les zones de saisie (avec Loois à jour sur le poste).",

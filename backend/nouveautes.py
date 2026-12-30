@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "682", "date": "2026-12-30",
+        "titre": "📱 Loois Mobile : factures d'hospitalisation",
+        "description": "Montant = part assuré + part assureur, avec l'heure de la facture (documents de caisse).",
+        "rubrique": "📱 Appareils Android — Loois mobile",
+    },
+    {
         "lot": "681", "date": "2026-12-30",
         "titre": "🧾 Pointages : factures d'hospitalisation retrouvées",
         "description": "Les factures sont reconnues par leur référence (numéro/année) ; leur montant est la part assuré + la part assureur.",

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "676", "date": "2026-12-30",
+        "titre": "🖥️ Postes Loois : version et postes en retard",
+        "description": "Le tableau des postes affiche la version en cours de Loois et le numéro des postes en retard.",
+        "rubrique": "🖥️ Contrôle à distance Loois",
+    },
+    {
         "lot": "675", "date": "2026-12-30",
         "titre": "📦 Loois : mises à jour relayées par SAWALI",
         "description": "Quand un poste ne joint pas GitHub, Loois vérifie et télécharge sa mise à jour par SAWALI, sans réglage.",

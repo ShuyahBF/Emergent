@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "675", "date": "2026-12-30",
+        "titre": "📦 Loois : mises à jour relayées par SAWALI",
+        "description": "Quand un poste ne joint pas GitHub, Loois vérifie et télécharge sa mise à jour par SAWALI, sans réglage.",
+        "rubrique": "📦 Loois — relais des mises à jour",
+    },
+    {
         "lot": "674", "date": "2026-12-30",
         "titre": "🗂️ Prise en main : sites repliés et bouton Actualiser",
         "description": "Un clic sur le nom d'un site déroule ses postes. « Actualiser » relit le tableau sans recharger la page.",

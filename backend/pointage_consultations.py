@@ -168,7 +168,7 @@ def classer_patients(nom: str, lignes: List[List[Any]], maximum: int = 30) -> Li
     return [{"numero": n, "nom": v} for n, v in tri[:maximum]]
 
 
-_COLONNES_RECU = "[Référence], [Date Vente], [Dossier], [Montant], [PArtAssuré], [PArtAssureur], [Matricule], [Caisse]"
+_COLONNES_RECU = "[Référence], [Date Vente], [Dossier], [Montant], [PArtAssuré], [PArtAssureur], [Matricule], [Caisse], [PPC]"
 _NON_SUPPRIME = "(Mag <> 'SUP' OR Mag IS NULL)"
 # Lot 681 — la nature se lit dans la RÉFÉRENCE : « R-… » = reçu de caisse, « numéro/année » = facture d'hospitalisation.
 # (Constat du 30/12/2026 : une facture porte Caisse = « NTC » comme un reçu, « FCT » est dans « Mag » ; l'ancien filtre les écartait toutes.)
@@ -190,12 +190,15 @@ def sql_recus_par_reference(references: List[str]) -> str:
 
 
 def recu_de(ligne: List[Any]) -> Dict[str, Any]:
-    c = list(ligne) + [""] * 8
+    c = list(ligne) + [""] * 9
     reference = str(c[0] or "").strip()
     facture = "/" in reference
     montant, assure, assureur = nombre(c[3]), nombre(c[4]), nombre(c[5])
     if facture and (assure or assureur):
         montant = (assure or 0) + (assureur or 0)       # lot 681 : « Montant » d'une facture = les deux parts
+    if str(c[8] if c[8] is not None else "").strip() != "" and nombre(c[8]) == 0:
+        montant = nombre(c[3])                          # lot 685 : % PEC = 0, client comptant : on reporte « Montant »
+        assure, assureur = montant, 0
     return {"reference": reference, "date": date_iso(c[1]), "dossier": str(c[2] or "").strip(),
             "montant": montant, "part_assure": assure, "part_assureur": assureur,
             "matricule": str(c[6] or "").strip(),

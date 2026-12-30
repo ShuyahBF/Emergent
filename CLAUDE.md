@@ -652,3 +652,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 678 (30/12/2026) : Loois mobile — le nom d'un patient est celui du fichier `Patient` pour l'ID Patient (`VenteClinique.Matricule`), jamais la copie `Libellé` ; sinon libellé + « (non vérifié) » (même règle que Loois Windows). Test `tests/test_android_noms_patients_lot678.py`.
 
 - Lot 679 (30/12/2026) : contrôle à distance — les boutons de la barre et le clavier virtuel ne prennent jamais le focus (`onMouseDown` + `preventDefault`) : « Entrée » après « Coller » réactivait le bouton et recollait le texte.
+
+- Lot 680 (30/12/2026) : contrôle à distance — pointeur flèche, viseur seulement quand le poste signale une zone de saisie (message `curseur` de Loois, déjà relayé par le serveur).

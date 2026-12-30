@@ -90,6 +90,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
   const [motif, setMotif] = useState("");             // motif de l'intervention (journal)
   const [ecrans, setEcrans] = useState([]);           // écrans du poste [{index, largeur, hauteur}]
   const [ecranActif, setEcranActif] = useState(0);
+  const [saisieDistante, setSaisieDistante] = useState(false);   // lot 680 : le pointeur du poste est dans une zone de saisie
   const [qualite, setQualite] = useState(85);         // qualité JPEG demandée au poste (85 par défaut depuis le lot 141 : texte plus net)
   const [stats, setStats] = useState({ ips: 0, latence: null, debit: 0 });
   const [pleinEcran, setPleinEcran] = useState(false);
@@ -384,6 +385,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       }
     }
     else if (m.type === "presse_papiers" && typeof m.texte === "string") copierPressePapiersDuPoste(m.texte);
+    else if (m.type === "curseur") setSaisieDistante(m.forme === "texte");   // lot 680 : pointeur du poste
     else if (m.type === "infos_poste") setInfos(m);
     else if (m.type === "perf") setPerf(m);
     else if (m.type === "bureau") setBureau(m);
@@ -1184,7 +1186,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
               width={1280}
               height={720}
               tabIndex={0}
-              className={`${zoomVue > 100 ? "h-full w-full" : "max-h-full max-w-full"} rounded-lg bg-black shadow-2xl shadow-black/60 ring-1 ring-white/10 outline-none ${etat === "active" ? "" : "hidden"} ${peutAgir ? "cursor-crosshair" : "cursor-default"}`}
+              className={`${zoomVue > 100 ? "h-full w-full" : "max-h-full max-w-full"} rounded-lg bg-black shadow-2xl shadow-black/60 ring-1 ring-white/10 outline-none ${etat === "active" ? "" : "hidden"} ${peutAgir && saisieDistante ? "cursor-crosshair" : "cursor-default"}`}
               style={{ objectFit: "contain" }}
               onMouseMove={souris("deplacer")}
               onMouseDown={(ev) => { terminerCopieEnAttente(); souris("bas")(ev); }}

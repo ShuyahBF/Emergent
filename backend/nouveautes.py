@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "680", "date": "2026-12-30",
+        "titre": "🖱️ Contrôle à distance : pointeur flèche",
+        "description": "Flèche sur l'écran distant ; viseur dans les zones de saisie (avec Loois à jour sur le poste).",
+        "rubrique": "🖥️ Contrôle à distance Loois",
+    },
+    {
         "lot": "679", "date": "2026-12-30",
         "titre": "⌨️ Contrôle à distance : coller puis Entrée",
         "description": "Après un clic sur un bouton, le clavier reste sur le poste : Entrée ne recolle plus le texte.",

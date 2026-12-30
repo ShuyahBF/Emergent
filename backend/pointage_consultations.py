@@ -170,9 +170,10 @@ def classer_patients(nom: str, lignes: List[List[Any]], maximum: int = 30) -> Li
 
 _COLONNES_RECU = "[Référence], [Date Vente], [Dossier], [Montant], [PArtAssuré], [PArtAssureur], [Matricule], [Caisse]"
 _NON_SUPPRIME = "(Mag <> 'SUP' OR Mag IS NULL)"
-# Lot 609 — « Caisse » : NTC = reçu de caisse (référence « R-… »), FCT = facture d'hospitalisation (référence « numéro/année »).
+# Lot 681 — la nature se lit dans la RÉFÉRENCE : « R-… » = reçu de caisse, « numéro/année » = facture d'hospitalisation.
+# (Constat du 30/12/2026 : une facture porte Caisse = « NTC » comme un reçu, « FCT » est dans « Mag » ; l'ancien filtre les écartait toutes.)
 # Les deux sont cherchés et la nature est affichée ; les brouillons (autres références) restent écartés.
-_PIECES = "(([Caisse] = 'NTC' AND [Référence] LIKE 'R-%') OR ([Caisse] = 'FCT' AND [Référence] LIKE '%/%'))"
+_PIECES = "([Référence] LIKE 'R-%' OR [Référence] LIKE '%/%')"
 NATURES = {"recu": "Reçu de caisse", "facture": "Facture d'hospitalisation"}
 
 
@@ -190,10 +191,15 @@ def sql_recus_par_reference(references: List[str]) -> str:
 
 def recu_de(ligne: List[Any]) -> Dict[str, Any]:
     c = list(ligne) + [""] * 8
-    return {"reference": str(c[0] or "").strip(), "date": date_iso(c[1]), "dossier": str(c[2] or "").strip(),
-            "montant": nombre(c[3]), "part_assure": nombre(c[4]), "part_assureur": nombre(c[5]),
+    reference = str(c[0] or "").strip()
+    facture = "/" in reference
+    montant, assure, assureur = nombre(c[3]), nombre(c[4]), nombre(c[5])
+    if facture and (assure or assureur):
+        montant = (assure or 0) + (assureur or 0)       # lot 681 : « Montant » d'une facture = les deux parts
+    return {"reference": reference, "date": date_iso(c[1]), "dossier": str(c[2] or "").strip(),
+            "montant": montant, "part_assure": assure, "part_assureur": assureur,
             "matricule": str(c[6] or "").strip(),
-            "nature": "facture" if str(c[7] or "").strip().upper() == "FCT" else "recu"}
+            "nature": "facture" if facture else "recu"}
 
 
 # ------------------------------------------------------------------ rapprochement

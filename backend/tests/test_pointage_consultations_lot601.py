@@ -164,7 +164,7 @@ def test_numero_ecrit_est_le_matricule():
     """Lot 607 — le numéro écrit est « Matricule » : les reçus sont lus par cette colonne, jamais par « Dossier »."""
     sql = P.sql_recus_des_patients(["118000", "x'; DROP"])
     assert "[Matricule] IN ('118000')" in sql and "[Dossier] IN" not in sql
-    assert "[Caisse] = 'NTC'" in sql and "[Caisse] = 'FCT'" in sql
+    assert "[Référence] LIKE 'R-%'" in sql and "[Référence] LIKE '%/%'" in sql and "[Caisse] =" not in sql
     verifier(sql)
     r = P.recu_de(["R-202600001", "20261215090000000", "357000", "5000", "5000", "0", " 118000 "])
     assert r["matricule"] == "118000" and r["dossier"] == "357000"
@@ -173,6 +173,9 @@ def test_numero_ecrit_est_le_matricule():
     facture = P.recu_de(["0001/2026", "20261215090000000", "", "5000", "5000", "0", "118000", "FCT"])
     r = P.rapprocher(ligne, [facture], True, "ESSAI FICTIF", "")
     assert (r["reference"], r["nature"], r["verdict"]) == ("0001/2026", "facture", "trouve")
+    # Lot 681 : facture avec Caisse = « NTC » ; son montant est la somme des deux parts.
+    f = P.recu_de(["2697/2026", "20261230000000000", "468043", "420", "420", "126255", "262639", "NTC"])
+    assert (f["nature"], f["montant"], f["part_assure"], f["part_assureur"]) == ("facture", 126675, 420, 126255)
     assert P.construire_pdf({"client": "CMC", "lignes": [r], "pages": []}, "").startswith(b"%PDF")
 
 

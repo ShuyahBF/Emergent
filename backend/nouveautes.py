@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "677", "date": "2026-12-30",
+        "titre": "🔑 Identifiant Windows mémorisé pour de bon",
+        "description": "Il suit l'ordinateur même si le site change ; saisi devant l'écran de connexion, il est retenu et tapé.",
+        "rubrique": "🖥️ Contrôle à distance Loois",
+    },
+    {
         "lot": "676", "date": "2026-12-30",
         "titre": "🖥️ Postes Loois : version et postes en retard",
         "description": "Le tableau des postes affiche la version en cours de Loois et le numéro des postes en retard.",

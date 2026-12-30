@@ -646,3 +646,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 675 (30/12/2026) : relais des mises à jour de Loois (`routes/loois_relais_maj.py`, `/api/loois-maj/releases` et `/fichier/{version}/{nom}`, publics : dépôt Loois-MAJ seulement, 700 Mo par heure et par adresse IP ; Loois n'y passe que si GitHub ne répond pas). Test `tests/test_loois_relais_maj_lot675.py`.
 
 - Lot 676 (30/12/2026) : tableau « Postes Loois » : version en cours (cache du relais, jamais d'attente de GitHub) et version des postes en retard (`versions_postes_loois.py` : en-tête X-Loois-Version, sinon présence de la même machine sans confondre les homonymes). Test `tests/test_versions_postes_lot676.py`.
+
+- Lot 677 (30/12/2026) : identifiants Windows du contrôle à distance cherchés par client + nom de machine (`_identifiants_du_poste`), plus seulement par nom de site. Test `tests/test_controle_distance_lot677.py`.

@@ -69,7 +69,7 @@ import os
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, Dict, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
@@ -489,6 +489,22 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
             return calculer_poste_id(ecole, poste.get("poste") or "", "")
         return str(poste.get("id") or "")
 
+    async def _ids_identifiants(poste: Dict[str, Any]) -> List[str]:
+        """Lot 677 : toutes les clés d'identifiants d'un même ordinateur (client + nom de machine). Le nom du SITE peut changer
+        d'une prise en main à l'autre (clinique / pharmacie) : l'identifiant mémorisé ne doit pas être perdu pour autant."""
+        ids = [_id_machine(poste)]
+        nom = str(poste.get("poste") or "").lower()
+        if nom and poste.get("cle_client_code"):
+            fiches = await db.support_loois_postes.find(
+                {"cle_client_code": poste.get("cle_client_code")}, {"_id": 0, "id": 1, "poste": 1, "ecole": 1, "cle_client_code": 1}).to_list(500)
+            ids += [_id_machine(f) for f in fiches if str(f.get("poste") or "").lower() == nom]
+        return list(dict.fromkeys(ids))
+
+    async def _identifiants_du_poste(poste: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Lot 677 : l'identifiant Windows le plus récent de cet ordinateur, quel que soit le site sous lequel il a été saisi."""
+        docs = await db.controle_distance_identifiants.find({"id": {"$in": await _ids_identifiants(poste)}}, {"_id": 0}).to_list(50)
+        return max((d for d in docs if d.get("mdp_chiffre")), key=lambda d: d.get("maj_le") or "", default=None)
+
     async def _ouvrir_ticket(session: Dict[str, Any]) -> None:
         """Ticket du client ouvert au DÉBUT de la prise en main (même forme que les tickets du support Loois)."""
         if session.get("ticket_id") or not session.get("client_id") or not (await _reglages())["ticket_automatique"]:
@@ -568,8 +584,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
     async def _injecter_identifiants(sid: str, session: Dict[str, Any], origine: str) -> Optional[str]:
         """Envoie au POSTE l'identifiant Windows mémorisé (le navigateur ne le reçoit jamais). Renvoie une erreur lisible."""
         poste = await db.support_loois_postes.find_one({"id": session.get("poste_id")}, {"_id": 0}) or {}
-        doc = await db.controle_distance_identifiants.find_one({"id": _id_machine(poste or {"id": session.get("poste_id")})},
-                                                               {"_id": 0})
+        doc = await _identifiants_du_poste(poste or {"id": session.get("poste_id")})
         trame = outils.trame_identifiants(doc or {})
         if not trame:
             return "Aucun identifiant Windows mémorisé pour ce poste (ou à saisir de nouveau)."
@@ -953,7 +968,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                 {"ecole": p.get("ecole"), "poste": p.get("poste"), "cle_client_code": p.get("cle_client_code"),
                  "agent_service": True}, {"_id": 0, "id": 1, "nom": 1})
         client = await _client_du_poste(p, None)
-        identifiants = await db.controle_distance_identifiants.find_one({"id": _id_machine(p)}, {"_id": 0})
+        identifiants = await _identifiants_du_poste(p)
         dossiers_machine = await db.controle_distance_dossiers.find_one({"id": _id_machine(p)}, {"_id": 0, "rappel": 1}) or {}   # lot 282
         return {"possible": bool(p.get("cle_client_code")), "sans_surveillance": bool(p.get("sans_surveillance")),
                 "rappel": dossiers_machine.get("rappel"),   # lot 282 : note laissée à la dernière intervention (ou null)
@@ -970,8 +985,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         p = await db.support_loois_postes.find_one({"id": poste_id}, {"_id": 0})
         if not p:
             raise HTTPException(status_code=404, detail="Poste Loois inconnu")
-        doc = await db.controle_distance_identifiants.find_one({"id": _id_machine(p)}, {"_id": 0})
-        return outils.identifiants_publics(doc)
+        return outils.identifiants_publics(await _identifiants_du_poste(p))
 
     @router.put("/controle-distance/postes/{poste_id}/identifiants")
     async def enregistrer_identifiants(poste_id: str, payload: IdentifiantsWindows,
@@ -986,9 +1000,10 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         if payload.mot_de_passe:
             champs["mdp_chiffre"] = outils.chiffrer(payload.mot_de_passe)
         else:
-            existant = await db.controle_distance_identifiants.find_one({"id": mid}, {"_id": 0, "mdp_chiffre": 1})
-            if not (existant or {}).get("mdp_chiffre"):
+            existant = await _identifiants_du_poste(p)
+            if not existant:
                 raise HTTPException(status_code=400, detail="Saisissez le mot de passe Windows.")
+            champs["mdp_chiffre"] = existant["mdp_chiffre"]
         await db.controle_distance_identifiants.update_one({"id": mid}, {"$set": champs, "$setOnInsert": {"id": mid}},
                                                            upsert=True)
         logger.info("[controle_distance] identifiant Windows mémorisé pour %s par %s", p.get("nom"), champs["maj_par"])
@@ -999,7 +1014,8 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         p = await db.support_loois_postes.find_one({"id": poste_id}, {"_id": 0})
         if not p:
             raise HTTPException(status_code=404, detail="Poste Loois inconnu")
-        await db.controle_distance_identifiants.delete_one({"id": _id_machine(p)})
+        # Lot 677 : « Oublier » retire aussi les copies saisies sous un autre nom de site
+        await db.controle_distance_identifiants.delete_many({"id": {"$in": await _ids_identifiants(p)}})
         return outils.identifiants_publics(None)
 
     # --- Lot 135 : dossiers des transferts de fichiers mémorisés par ordinateur ----------------------------------------
@@ -1244,7 +1260,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                     if (message.get("type") == "bureau" and message.get("securise") and mode == "controler"
                             and session.get("agent_service") and sid not in _identifiants_saisis):
                         poste = await db.support_loois_postes.find_one({"id": session.get("poste_id")}, {"_id": 0}) or {}
-                        doc = await db.controle_distance_identifiants.find_one({"id": _id_machine(poste)}, {"_id": 0})
+                        doc = await _identifiants_du_poste(poste)
                         if doc and doc.get("saisie_auto", True) and doc.get("mdp_chiffre"):
                             _identifiants_saisis.add(sid)
                             if not await _injecter_identifiants(sid, session, "saisie automatique"):

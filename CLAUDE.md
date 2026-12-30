@@ -650,3 +650,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 677 (30/12/2026) : identifiants Windows du contrôle à distance cherchés par client + nom de machine (`_identifiants_du_poste`), plus seulement par nom de site. Test `tests/test_controle_distance_lot677.py`.
 
 - Lot 678 (30/12/2026) : Loois mobile — le nom d'un patient est celui du fichier `Patient` pour l'ID Patient (`VenteClinique.Matricule`), jamais la copie `Libellé` ; sinon libellé + « (non vérifié) » (même règle que Loois Windows). Test `tests/test_android_noms_patients_lot678.py`.
+
+- Lot 679 (30/12/2026) : contrôle à distance — les boutons de la barre et le clavier virtuel ne prennent jamais le focus (`onMouseDown` + `preventDefault`) : « Entrée » après « Coller » réactivait le bouton et recollait le texte.

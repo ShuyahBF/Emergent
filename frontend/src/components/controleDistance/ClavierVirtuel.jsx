@@ -62,7 +62,8 @@ export default function ClavierVirtuel({ envoyer, actif, onFermer }) {
   const touche = "h-8 rounded-md bg-slate-700 px-1.5 text-[11px] font-medium text-slate-100 shadow hover:bg-slate-600 active:translate-y-px disabled:opacity-40";
 
   return (
-    <div className="mx-auto mb-2 w-full max-w-5xl rounded-2xl bg-slate-900/95 p-2 ring-1 ring-white/10 backdrop-blur" data-testid="controle-distance-clavier">
+    // Lot 679 : les touches virtuelles ne prennent pas le clavier (la vraie touche « Entrée » reste pour le poste)
+    <div onMouseDown={(e) => e.preventDefault()} className="mx-auto mb-2 w-full max-w-5xl rounded-2xl bg-slate-900/95 p-2 ring-1 ring-white/10 backdrop-blur" data-testid="controle-distance-clavier">
       <div className="mb-1.5 flex flex-wrap items-center gap-1">
         {MODIFICATEURS.map(([code, libelle]) => (
           <button key={code} type="button" disabled={!actif} onClick={() => basculer(code)}

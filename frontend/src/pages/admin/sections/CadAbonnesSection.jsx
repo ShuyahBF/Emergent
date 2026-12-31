@@ -60,6 +60,13 @@ export default function CadAbonnesSection() {
 
   const maj = (cle) => (e) => setSaisie((s) => ({ ...s, [cle]: e.target.value }));
 
+  // Lot 704 : révoque un poste mémorisé (il redemandera un code WhatsApp)
+  const oublierPilote = async (p) => {
+    if (!window.confirm(`Révoquer le poste « ${p.libelle || "sans nom"} » ?`)) return;
+    try { await apiClient.delete(`/admin/cad/pilotes/${p.id}`); toast.success("Poste révoqué"); charger(); }
+    catch { toast.error("Révocation impossible"); }
+  };
+
   return (
     <div data-testid="cad-abonnes">
       <p className="text-xs text-slate-500">
@@ -131,6 +138,15 @@ export default function CadAbonnesSection() {
                       <Smartphone className="h-3 w-3 text-sky-600" aria-hidden="true" />{a.nom}
                       <span className="text-slate-400">{a.modele} · Android {a.android}</span>
                       <button type="button" onClick={() => retirer(a)} title="Retirer cet appareil" aria-label={`Retirer l'appareil ${a.nom}`} className="text-rose-600">
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                  {/* Lot 704 : postes qui pilotent sans redemander de code WhatsApp */}
+                  {(c.pilotes || []).map((p) => (
+                    <div key={p.id || p.cree_le} className="flex items-center gap-1 text-[11px] text-slate-500">
+                      🔑 {p.libelle || "Poste"} · jusqu'au {new Date(p.expire_le).toLocaleDateString("fr-FR")}
+                      <button type="button" onClick={() => oublierPilote(p)} title="Révoquer ce poste mémorisé" aria-label={`Révoquer le poste ${p.libelle || ""}`} className="text-rose-600">
                         <Trash2 className="h-3 w-3" />
                       </button>
                     </div>

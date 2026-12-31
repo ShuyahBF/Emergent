@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 EN_TETE = "x-cad-appareil"
 EN_TETE_PILOTE = "x-cad-pilote"      # lot 700 : abonné qui PILOTE ses appareils (jeton de 12 heures, obtenu par code WhatsApp)
 PILOTE_HEURES = 12
+PILOTE_JOURS_MEMORISE = 10    # lot 704 : poste mémorisé (WhatsApp n'est demandé que la première fois)
+APPAIRAGE_S = 600             # lot 704 : code d'ajout d'un appareil affiché par un poste déjà connecté
 
 
 def empreinte(valeur: str) -> str:
@@ -118,6 +120,11 @@ class Entree(BaseModel):
     code: str = Field(max_length=10)
 
 
+class EntreePilote(Entree):
+    memoriser: bool = True
+    poste: str = Field(default="", max_length=80)     # « Chrome · Android », pour reconnaître le poste dans la liste
+
+
 class Rattachement(BaseModel):
     telephone: str = Field(max_length=25)
     code: str = Field(max_length=10)
@@ -187,10 +194,12 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
         jour = maintenant.date().isoformat()
         nombre = ancien.get("nombre", 0) if ancien.get("jour") == jour else 0
         trop_tot = ancien.get("demande_le") and (maintenant - datetime.fromisoformat(ancien["demande_le"])).total_seconds() < R.CODE_DELAI_S
-        if R.etat_compte(compte, maintenant.date()) == "actif" and not trop_tot and nombre < R.CODES_PAR_JOUR:
+        # Lot 704 : un code d'ajout encore valable (affiché par le poste) n'est pas remplacé par un code WhatsApp
+        en_attente = bool(ancien.get("appairage") and ancien.get("code_h") and maintenant.isoformat() <= ancien.get("expire_le", ""))
+        if R.etat_compte(compte, maintenant.date()) == "actif" and not trop_tot and not en_attente and nombre < R.CODES_PAR_JOUR:
             code = f"{secrets.randbelow(1_000_000):06d}"
             await db.cad_codes.update_one({"telephone": cle}, {"$set": {
-                "telephone": cle, "code_h": empreinte(numero + code), "essais": 0, "jour": jour, "nombre": nombre + 1,
+                "telephone": cle, "code_h": empreinte(numero + code), "essais": 0, "jour": jour, "nombre": nombre + 1, "appairage": False,
                 "demande_le": maintenant.isoformat(), "expire_le": (maintenant + timedelta(seconds=R.CODE_VALIDITE_S)).isoformat()}}, upsert=True)
             asyncio.create_task(envoi_en_fond(numero, code, usage, cle))
         return {"ok": True, "message": "Si ce numéro a un abonnement actif, un code lui est envoyé par WhatsApp."}
@@ -215,7 +224,7 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
         return await demande_de_code(d.telephone, request, "piloter")
 
     @api.post("/cad/pilote/entrer", tags=["Contrôle à distance — abonnés"])
-    async def entrer(d: Entree, request: Request):
+    async def entrer(d: EntreePilote, request: Request):
         numero = R.numero(d.telephone)
         await verifier_code(numero, d.code, f"p:{numero}")
         compte = await db.cad_comptes.find_one({"telephone": numero}, {"_id": 0})
@@ -223,15 +232,54 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
             raise HTTPException(status_code=409, detail="Cet abonnement n'est pas actif.")
         await db.cad_codes.update_one({"telephone": f"p:{numero}"}, {"$set": {"code_h": ""}})
         jeton = secrets.token_urlsafe(32)
-        await db.cad_pilotes.insert_one({"jeton_h": empreinte(jeton), "compte_id": compte["id"], "ip": ip_de(request),
-                                         "cree_le": horloge().isoformat(),
-                                         "expire_le": (horloge() + timedelta(hours=PILOTE_HEURES)).isoformat()})
-        return {"jeton": jeton, "compte": R.compte_public(compte)}
+        # Lot 704 : 10 jours sur un poste mémorisé, 12 heures sinon (la durée ne se prolonge pas à l'usage)
+        duree = timedelta(days=PILOTE_JOURS_MEMORISE) if d.memoriser else timedelta(hours=PILOTE_HEURES)
+        expire = (horloge() + duree).isoformat()
+        await db.cad_pilotes.insert_one({"id": uuid.uuid4().hex[:12], "jeton_h": empreinte(jeton), "compte_id": compte["id"],
+                                         "ip": ip_de(request), "libelle": R.texte(d.poste, 80), "memorise": d.memoriser,
+                                         "cree_le": horloge().isoformat(), "expire_le": expire})
+        return {"jeton": jeton, "compte": R.compte_public(compte), "expire_le": expire}
 
     @api.post("/cad/pilote/sortir", tags=["Contrôle à distance — abonnés"])
     async def sortir(request: Request):
         await db.cad_pilotes.delete_one({"jeton_h": empreinte(request.headers.get(EN_TETE_PILOTE) or "-")})
         return {"ok": True}
+
+    async def pilote(request: Request) -> Dict[str, Any]:
+        compte = await identifier_pilote(db, request.headers.get(EN_TETE_PILOTE) or "")
+        if not compte:
+            raise HTTPException(status_code=401, detail="Accès expiré : saisissez un nouveau code WhatsApp.")
+        return compte
+
+    async def pilotes_valides(compte_id: str) -> list:
+        lignes = await db.cad_pilotes.find({"compte_id": compte_id}, {"_id": 0, "ip": 0}).to_list(200)
+        limite = horloge().isoformat()
+        return sorted((x for x in lignes if x.get("expire_le", "") > limite), key=lambda x: x.get("cree_le", ""), reverse=True)
+
+    @api.get("/cad/pilote/postes-memorises", tags=["Contrôle à distance — abonnés"])
+    async def mes_postes(request: Request):
+        compte = await pilote(request)
+        courant = empreinte(request.headers.get(EN_TETE_PILOTE) or "-")
+        return {"postes": [{"id": x.get("id"), "libelle": x.get("libelle"), "cree_le": x.get("cree_le"),
+                            "expire_le": x.get("expire_le"), "courant": x.get("jeton_h") == courant}
+                           for x in await pilotes_valides(compte["id"])]}
+
+    @api.delete("/cad/pilote/postes-memorises/{pilote_id}", tags=["Contrôle à distance — abonnés"])
+    async def oublier_poste(pilote_id: str, request: Request):
+        compte = await pilote(request)
+        await db.cad_pilotes.delete_one({"id": pilote_id, "compte_id": compte["id"]})
+        return {"ok": True}
+
+    @api.post("/cad/pilote/code-ajout", tags=["Contrôle à distance — abonnés"])
+    async def code_ajout(request: Request):
+        """Lot 704 — code à saisir sur un nouvel appareil, sans aucun message WhatsApp (10 minutes, usage unique)."""
+        compte = await pilote(request)
+        numero, maintenant = compte["telephone"], horloge()
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        await db.cad_codes.update_one({"telephone": numero}, {"$set": {
+            "telephone": numero, "code_h": empreinte(numero + code), "essais": 0, "appairage": True,
+            "expire_le": (maintenant + timedelta(seconds=APPAIRAGE_S)).isoformat()}}, upsert=True)
+        return {"code": code, "telephone": f"+{numero}", "valable_s": APPAIRAGE_S}
 
     @api.post("/cad/streamer/rattacher", tags=["Contrôle à distance — abonnés"])
     async def rattacher(d: Rattachement, request: Request):
@@ -307,13 +355,15 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
     @api.get("/admin/cad/comptes", tags=["Contrôle à distance — abonnés"])
     async def lister(user: dict = Depends(get_current_user)):
         admin(user)
-        comptes, appareils = await asyncio.gather(
+        comptes, appareils, pilotes = await asyncio.gather(
             db.cad_comptes.find({}, {"_id": 0}).sort("cree_le", -1).to_list(2000),
-            db.cad_appareils.find({"actif": True}, {"_id": 0, "jeton_h": 0, "empreinte": 0, "ip": 0}).to_list(20000))
+            db.cad_appareils.find({"actif": True}, {"_id": 0, "jeton_h": 0, "empreinte": 0, "ip": 0}).to_list(20000),
+            db.cad_pilotes.find({"expire_le": {"$gt": horloge().isoformat()}}, {"_id": 0, "jeton_h": 0, "ip": 0}).to_list(20000))
         aujourdhui = horloge().date()
         for c in comptes:
             c["etat"] = R.etat_compte(c, aujourdhui)
             c["appareils"] = [a for a in appareils if a.get("compte_id") == c["id"]]
+            c["pilotes"] = [p for p in pilotes if p.get("compte_id") == c["id"]]     # lot 704 : postes mémorisés
         return {"comptes": comptes}
 
     @api.post("/admin/cad/comptes", tags=["Contrôle à distance — abonnés"])
@@ -337,7 +387,16 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
         r = await db.cad_comptes.update_one({"id": compte_id}, {"$set": {**champs, "modifie_le": horloge().isoformat()}})
         if not r.matched_count:
             raise HTTPException(status_code=404, detail="Compte introuvable")
+        if champs.get("statut") == "revoquee":
+            # Lot 704 : une clé révoquée fait tomber les postes mémorisés ; la rétablir ne les ressuscite pas
+            await db.cad_pilotes.delete_many({"compte_id": compte_id})
         return await db.cad_comptes.find_one({"id": compte_id}, {"_id": 0})
+
+    @api.delete("/admin/cad/pilotes/{pilote_id}", tags=["Contrôle à distance — abonnés"])
+    async def retirer_pilote(pilote_id: str, user: dict = Depends(get_current_user)):
+        admin(user)
+        await db.cad_pilotes.delete_one({"id": pilote_id})
+        return {"ok": True}
 
     @api.delete("/admin/cad/appareils/{appareil_id}", tags=["Contrôle à distance — abonnés"])
     async def retirer_appareil(appareil_id: str, user: dict = Depends(get_current_user)):

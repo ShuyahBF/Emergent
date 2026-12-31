@@ -148,6 +148,50 @@ async def _envoyer_code_whatsapp(db, numero: str, code: str, formule: str) -> bo
     return False
 
 
+async def _envoyer_rapport_whatsapp(db, numero: str, texte: str) -> bool:
+    """Lot 697 — rapport journalier : texte libre si la fenêtre de 24 h est ouverte, sinon modèle de la Transmission universelle.
+    Un numéro en liste noire ne reçoit rien."""
+    import httpx
+    import liste_noire_wa
+    from routes.liluvine_send_webhook import date_heure_affichee, fenetre_ouverte, texte_variable
+    if await liste_noire_wa.est_bloque(db, numero):
+        return False
+    s = await db.settings.find_one({"_id": "global"}) or {}
+    jeton, ligne = s.get("wa_access_token") or "", s.get("wa_phone_number_id") or ""
+    if not jeton or not ligne:
+        return False
+    essais: List[dict] = []
+    if await fenetre_ouverte(db, numero, datetime.now(timezone.utc)):
+        essais.append({"messaging_product": "whatsapp", "to": numero, "type": "text", "text": {"body": texte}})
+    modele = (s.get("liluvine_transmission_modele") or "").strip()
+    if modele:
+        valeurs = [date_heure_affichee(datetime.now(timezone.utc)), "Rapport journalier ShuMaint", texte_variable(texte)[:900]]
+        essais.append({"messaging_product": "whatsapp", "to": numero, "type": "template",
+                       "template": {"name": modele, "language": {"code": (s.get("liluvine_transmission_langue") or "fr").strip() or "fr"},
+                                    "components": [{"type": "body", "parameters": [{"type": "text", "text": v} for v in valeurs]}]}})
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        for corps in essais:
+            try:
+                r = await client.post(f"https://graph.facebook.com/v21.0/{ligne}/messages", json=corps, headers={"Authorization": f"Bearer {jeton}"})
+                if r.status_code == 200:
+                    return True
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[shumaint] rapport WhatsApp : %s", type(exc).__name__)
+    return False
+
+
+class RapportJournalier(BaseModel):
+    """Lot 697 — rapport quotidien d'un poste ; les tâches sont nettoyées par `SL.texte_rapport`."""
+    preuve: str = Field(max_length=2000)
+    signature: str = Field(max_length=1000)
+    empreinte_poste: str = Field(default="", max_length=64)
+    empreinte_cle: str = Field(default="", max_length=64)
+    machine: str = Field(default="", max_length=80)
+    version: str = Field(default="", max_length=20)
+    telephone: str = Field(max_length=20)
+    taches: List[Dict[str, Any]] = Field(default_factory=list, max_length=40)
+
+
 class AnalyseReseau(BaseModel):
     """Lot 592 — mesures du sondage réseau d'un poste (formule Entreprise) ; le contenu est nettoyé par `SL.nettoyer_mesures_reseau`."""
     preuve: str = Field(max_length=2000)
@@ -198,6 +242,7 @@ def setup_shumaint_licences_routes(*, db, api, get_current_user,
                                    envoyer_code: Optional[Callable] = None,
                                    envoyer_alerte: Optional[Callable] = None,
                                    interpreter_reseau: Optional[Callable] = None,
+                                   envoyer_rapport: Optional[Callable] = None,
                                    expliquer_processus: Optional[Callable] = None,
                                    analyser_demarrage: Optional[Callable] = None,
                                    horloge: Optional[Callable[[], datetime]] = None) -> None:
@@ -376,6 +421,29 @@ def setup_shumaint_licences_routes(*, db, api, get_current_user,
             p["client"] = clients.get(p.get("licence"), "")
             p["machine_id"] = fiches.get(p.pop("empreinte", None), "")
         return {"postes": postes}
+
+    # ============================================================ lot 697 : rapport journalier par WhatsApp (Pro et Entreprise)
+    @api.post("/shumaint/rapport-journalier", tags=["ShuMaint"])
+    async def rapport_journalier(d: RapportJournalier):
+        """Le poste donne le numéro réglé chez lui et la liste des tâches ; SAWALI compose et envoie. Preuve signée exigée, envois plafonnés."""
+        licence = await licence_entreprise(d, "Le rapport par WhatsApp fait partie des formules Pro et Entreprise.", SL.FORMULES_RAPPORT)
+        numero = SL.numero_rapport(d.telephone)
+        if not numero:
+            raise HTTPException(status_code=422, detail="Numéro WhatsApp non valable.")
+        jour = maintenant().date().isoformat()
+        empreinte = d.empreinte_cle or d.empreinte_poste
+        du_jour = await db.shumaint_envois_wa.find({"licence": licence["id"], "jour": jour}, {"_id": 0}).to_list(SL.RAPPORTS_PAR_LICENCE_JOUR + 1)
+        autres = {e.get("numero") for e in du_jour}
+        if (len(du_jour) >= SL.RAPPORTS_PAR_LICENCE_JOUR or sum(1 for e in du_jour if e.get("empreinte") == empreinte) >= SL.RAPPORTS_PAR_POSTE_JOUR
+                or (numero not in autres and len(autres) >= SL.NUMEROS_PAR_LICENCE_JOUR)):
+            raise HTTPException(status_code=429, detail="Trop de rapports envoyés aujourd'hui pour cette licence : réessayez demain.")
+        # L'essai est compté AVANT l'envoi : un échec répété ne doit pas contourner le plafond
+        await db.shumaint_envois_wa.insert_one({"licence": licence["id"], "empreinte": empreinte, "numero": numero, "jour": jour,
+                                                "le": maintenant().isoformat()})
+        envoi = envoyer_rapport or (lambda n, t: _envoyer_rapport_whatsapp(db, n, t))
+        if not await envoi(numero, SL.texte_rapport(licence.get("client") or "", d.machine, d.taches)):
+            raise HTTPException(status_code=502, detail="WhatsApp n'a pas accepté le message. Vérifiez le numéro, ou écrivez d'abord à Liluvine depuis ce téléphone.")
+        return {"ok": True}
 
     # ============================================================ lot 592 : sondage réseau interprété par l'IA (formule Entreprise)
     interpreter = interpreter_reseau or _interpreter_par_ia

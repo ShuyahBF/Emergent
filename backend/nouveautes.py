@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "697", "date": "2026-12-31",
+        "titre": "🛠️ ShuMaint : rapport journalier par WhatsApp",
+        "description": "Un poste en formule Pro envoie chaque jour le compte rendu de ses tâches programmées au numéro réglé dans ShuMaint.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "696", "date": "2026-12-31",
         "titre": "🛠️ ShuMaint : mises à jour relayées par SAWALI",
         "description": "Un poste qui ne joint pas GitHub reçoit la mise à jour de ShuMaint par SAWALI.",

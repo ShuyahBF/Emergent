@@ -514,3 +514,43 @@ def texte_demarrage(brut: Any) -> str:
     if memoire:
         lignes.append(f"Mémoire vive : {memoire} Go")
     return "\n".join(lignes)
+
+
+# ============================================================ lot 697 : rapport journalier des tâches par WhatsApp (formules Pro et Entreprise)
+FORMULES_RAPPORT = ("pro", "entreprise")
+RAPPORTS_PAR_POSTE_JOUR = 4          # l'envoi quotidien et quelques essais
+RAPPORTS_PAR_LICENCE_JOUR = 60
+NUMEROS_PAR_LICENCE_JOUR = 3         # empêche d'utiliser une licence pour écrire à beaucoup de monde
+TEXTE_RAPPORT_MAX = 900              # limite d'une variable de modèle WhatsApp
+
+
+def numero_rapport(brut: Any) -> str:
+    """Chiffres seuls, 10 à 15 (indicatif compris) ; « » si le numéro n'est pas valable."""
+    chiffres = "".join(c for c in str(brut or "") if c.isdigit())
+    return chiffres if 10 <= len(chiffres) <= 15 else ""
+
+
+def texte_rapport(client: str, machine: str, taches: Any) -> str:
+    """Message composé PAR LE SERVEUR à partir de champs bornés : le poste ne choisit jamais la forme du message."""
+    lignes, echecs, total = [], 0, 0
+    for t in (taches if isinstance(taches, list) else [])[:30]:
+        if not isinstance(t, dict):
+            continue
+        total += 1
+        reussie = t.get("reussie") is True
+        echecs += 0 if reussie else 1
+        quand = nettoyer_texte(t.get("quand"), 16)
+        quand = f"{quand[8:10]}/{quand[5:7]} {quand[11:16]}" if len(quand) == 16 else quand
+        genre = "Sauvegarde" if t.get("genre") == "sauvegarde" else "Entretien"
+        ligne = f"{'✅' if reussie else '❌'} {quand} {genre} : {nettoyer_texte(t.get('nom'), 60)}"
+        if not reussie:
+            ligne += f" — {nettoyer_texte(t.get('detail'), 120)}"
+        lignes.append((reussie, ligne))
+    tete = f"ShuMaint — rapport du poste {nettoyer_texte(machine, 60)} ({nettoyer_texte(client, 60)})"
+    if not total:
+        return tete + "\nAucune tâche programmée exécutée depuis le précédent rapport."
+    tete += f"\n{total} tâche(s), {echecs} en échec."
+    # Les échecs d'abord : si le message est trop long, ce sont eux qu'il faut garder
+    corps = "\n".join(l for _, l in sorted(lignes, key=lambda x: x[0]))
+    texte = tete + "\n" + corps
+    return texte if len(texte) <= TEXTE_RAPPORT_MAX else texte[:TEXTE_RAPPORT_MAX - 1] + "…"

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "703", "date": "2026-12-31",
+        "titre": "📱 Contrôle à distance Android : SAWALI Assistance 1.1.1",
+        "description": "Appareil joignable écran éteint, discussion pendant la séance, liste des applications et bouton Verrouiller.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "702", "date": "2026-12-31",
         "titre": "📋 Contrôle à distance : journal d'activité",
         "description": "Qui a pris la main, quand, durée, fichiers échangés ; tri, totaux et export CSV. L'abonné voit le sien.",

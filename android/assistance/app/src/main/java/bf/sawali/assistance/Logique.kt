@@ -6,6 +6,12 @@ object Logique {
     const val TAILLE_MAX_FICHIER = 2L * 1024 * 1024 * 1024
     const val MORCEAU = 256 * 1024
 
+    /** Texte du bandeau rouge : l'abonné qui pilote lui-même n'est pas « le support ». */
+    fun bandeau(technicien: String, controle: Boolean): String {
+        val verbe = if (controle) "contrôle" else "voit"
+        return if (technicien.endsWith("(abonné)")) "Votre compte $verbe cet écran" else "Le support $verbe votre écran"
+    }
+
     data class Zone(val x: Int, val y: Int, val largeur: Int, val hauteur: Int)
 
     /**

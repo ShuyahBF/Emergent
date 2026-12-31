@@ -21,6 +21,7 @@ import kotlin.concurrent.thread
 class Accord : Activity() {
     private var sid = ""
     private var mode = "controler"
+    private var technicien = ""
     private var choisi = "controler"
     private var repondu = false
     private var minuterie: CountDownTimer? = null
@@ -31,7 +32,10 @@ class Accord : Activity() {
         sid = d.optString("session_id")
         if (sid.isEmpty()) { finish(); return }
         mode = d.optString("mode", "controler")
+        technicien = d.optString("technicien")
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // La demande allume l'écran, même verrouillé : la personne doit la voir (elle reste libre de refuser)
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
         getSystemService(NotificationManager::class.java).cancel(2)
         window.statusBarColor = Ui.NUIT
 
@@ -74,7 +78,7 @@ class Accord : Activity() {
         repondu = true
         minuterie?.cancel()
         startForegroundService(Intent(this, ServiceSeance::class.java).putExtra("sid", sid).putExtra("mode", choisi)
-            .putExtra("resultat", resultat).putExtra("donnees", data))
+            .putExtra("resultat", resultat).putExtra("donnees", data).putExtra("technicien", technicien))
         finish()
     }
 

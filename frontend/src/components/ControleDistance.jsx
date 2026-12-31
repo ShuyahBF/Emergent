@@ -153,6 +153,8 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
   const [maintenances, setMaintenances] = useState([]);
   const [identifiantsOuvert, setIdentifiantsOuvert] = useState(false);
   const [listeFichiers, setListeFichiers] = useState(null);
+  const [applications, setApplications] = useState(null);   // lot 703 : applications d'un appareil Android
+  const [messages, setMessages] = useState([]);             // lot 703 : discussion de la séance (non enregistrée)
   const [transferts, setTransferts] = useState([]);
   const [survolDepot, setSurvolDepot] = useState(false);
   const [enregistre, setEnregistre] = useState(false);
@@ -407,6 +409,11 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       if (m.etat === "termine") toast.success(`${m.libelle} (${m.volume}) : terminé`);
       else if (m.etat === "echec") toast.error(`${m.libelle} (${m.volume}) : ${(m.resume || "échec").split("\n")[0]}`);
     }
+    else if (m.type === "applications_liste") setApplications(Array.isArray(m.liste) ? m.liste : []);
+    else if (m.type === "message" && typeof m.texte === "string") {
+      setMessages((l) => [...l.slice(-199), { moi: false, texte: m.texte }]);
+      toast.info(`Message de l'appareil : ${m.texte.slice(0, 120)}`);
+    }
     else if (m.type === "systeme_resultat") (m.ok ? toast.success : toast.error)(m.detail || "Action système");
     else if (m.type === "fichiers_liste") {
       setListeFichiers(m);
@@ -504,6 +511,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     setEchec(null);
     setEtat("demande");
     setInfos(null); setPerf(null); setBureau(null); setMaintenances([]); setListeFichiers(null); setEntreesBloquees(false); setTicket("");
+    setApplications(null); setMessages([]);
     setRappelMasque(false); chargerFiche();   // lot 282 : le rappel laissé à la prise en main précédente est relu et affiché
     const attente = toast.loading("Patientez… demande envoyée au poste");
     try {
@@ -950,7 +958,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
               <button type="button" className={picto(clavierOuvert ? "bg-fuchsia-500 ring-2 ring-white" : "bg-fuchsia-700")} disabled={!peutAgir}
                       onClick={() => { setClavierOuvert((v) => !v); setSaisieTexte(false); }} title="Clavier virtuel (touches de fonction, Windows, raccourcis)" aria-label="Touches de fonction"><Keyboard className="h-4 w-4" /></button>
             )}
-            {android && [["retour", "Retour", ArrowLeft], ["accueil", "Accueil", Home], ["recents", "Applications récentes", Layers], ["notifications", "Notifications", Bell]].map(([action, titre, Icone]) => (
+            {android && [["retour", "Retour", ArrowLeft], ["accueil", "Accueil", Home], ["recents", "Applications récentes", Layers], ["notifications", "Notifications", Bell], ["verrouiller", "Verrouiller l'écran", Lock]].map(([action, titre, Icone]) => (
               <button key={action} type="button" className={picto("bg-blue-600")} disabled={!peutAgir} title={titre} aria-label={titre}
                       onClick={() => envoyer({ type: "systeme", action })}><Icone className="h-4 w-4" /></button>
             ))}
@@ -1285,7 +1293,8 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
           )}
         </div>
         {voletOuvert && (
-          <VoletPoste onglet={ongletVolet} setOnglet={setOngletVolet} infos={infos} perf={perf} filId={fiche?.fil_id} sansChat={abonne || android} android={android} onEnvoyerFichiers={envoyerFichiers}
+          <VoletPoste onglet={ongletVolet} setOnglet={setOngletVolet} infos={infos} perf={perf} filId={fiche?.fil_id} sansChat={abonne} android={android} applications={applications} messages={messages}
+                      onMessage={(texte) => { envoyer({ type: "message", texte }); setMessages((l) => [...l.slice(-199), { moi: true, texte }]); }} onEnvoyerFichiers={envoyerFichiers}
                       liste={listeFichiers} transferts={transferts} envoyer={envoyer} peutAgir={peutAgir} actif={etat === "active"}
                       posteId={posteId} dossiers={dossiers} onDossierBase={definirDossierBase} onDemanderFichier={demanderFichier}
                       onReprendre={reprendreTransfert} onAnnuler={annulerTransfert} onReprendreTous={reprendreTous} onEffacer={effacerHistorique} onProlonger={prolongerSession} />

@@ -124,6 +124,14 @@ class Principal : Activity() {
             if (!notifs) addView(Ui.bouton(context, "🔔 Autoriser Les Notifications", Ui.ORANGE) { requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1) })
             addView(Ui.texte(context, if (reveil) "Économie de batterie désactivée pour l'application." else "L'économie de batterie peut retarder les demandes (choisissez « Sans restriction »)."))
             if (!reveil) addView(Ui.bouton(context, "🔋 Réglage De La Batterie", Ui.ORANGE) { ouvrir(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) })
+            addView(Ui.texte(context, if (stockage.eveil) "Joignable écran éteint : oui (consomme un peu plus de batterie)."
+                else "Joignable écran éteint : non. L'appareil passe « Hors ligne » quand il s'endort.").apply { setPadding(0, dp(8), 0, 0) })
+            addView(Ui.bouton(context, if (stockage.eveil) "🌙 Économiser La Batterie" else "☀️ Rester Joignable", Ui.GRIS) {
+                stockage.eveil = !stockage.eveil
+                ServiceVeille.demarrer(this@Principal)
+                message(if (stockage.eveil) "Enregistré : l'appareil reste joignable." else "Enregistré : économie de batterie.")
+                dessiner()
+            })
         })
         val choisi = nomDossierChoisi()
         corps.addView(Ui.carte(this, "📁 Fichiers", etat = choisi != null, mot = if (choisi != null) "Dossier choisi" else "Aucun dossier").apply {

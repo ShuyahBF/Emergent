@@ -94,10 +94,12 @@ COMMANDES_ENTREE = {"souris", "clavier", "presse_papiers", "texte", "maintenance
                     "presse_papiers_demander",   # lot 332 : le technicien réclame le presse-papiers du poste (mode « contrôler » seulement)
                     # Lot 135 : système, blocage des entrées, fichiers
                     "systeme", "bloquer_entrees", "fichier_debut", "fichier_fin", "fichier_annuler",
-                    "fichiers_lister", "fichier_demander", "fichier_arreter"}   # lot 284 : arrêter l'envoi d'un fichier par le poste
+                    "fichiers_lister", "fichier_demander", "fichier_arreter",   # lot 284 : arrêter l'envoi d'un fichier par le poste
+                   "applications_lister", "application_ouvrir"}   # lot 703 : applications d'un appareil Android
 # Commandes du technicien autorisées dans tous les modes (réglages de l'affichage)
 COMMANDES_AFFICHAGE = {"choix_ecran", "qualite", "image_complete", "ping", "arreter",
-                       "echelle", "infos_demander"}   # lot 135
+                       "echelle", "infos_demander",   # lot 135
+                       "message"}   # lot 703 : discussion pendant la séance (relayée, jamais enregistrée)
 # Lot 135 — commandes TRAITÉES PAR LE SERVEUR (jamais relayées telles quelles), mode « contrôler » seulement
 COMMANDES_SERVEUR = {"identifiants_windows"}
 # Lot 281 — le technicien peut PROLONGER la session de 2 h (plafond 12 h) ; traité par le serveur, jamais relayé au poste
@@ -121,7 +123,8 @@ RE_VOLUME = re.compile(r"^[A-Za-z]:?$")
 MESSAGES_POSTE = {"ecrans", "curseur", "stats", "presse_papiers", "pong", "arreter", "erreur",
                   # Lot 135
                   "infos_poste", "perf", "bureau", "capture", "fichier_debut", "fichier_fin", "fichier_recu", "fichier_pret",   # lot 281 : fichier_pret = reprise d'un envoi
-                  "fichiers_liste", "systeme_resultat", "entrees_bloquees", "maintenance_etat"}
+                  "fichiers_liste", "systeme_resultat", "entrees_bloquees", "maintenance_etat",
+                  "applications_liste", "message"}   # lot 703
 # Lot 135 — types des trames binaires (octet 0)
 TRAME_TUILE, TRAME_FICHIER_VERS_POSTE, TRAME_FICHIER_VERS_TECHNICIEN = 1, 2, 3
 
@@ -250,6 +253,8 @@ def action_journal(message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         dossier = str(message.get("chemin") or "")[:260]
         return {"type": "fichier_envoye", "detail": f"{str(message.get('nom') or '')[:120]} ({message.get('taille') or 0} o)"
                 + (f" → {dossier}" if dossier else "")}
+    if type_ == "application_ouvrir":
+        return {"type": "application_ouverte", "detail": str(message.get("paquet") or "")[:120]}
     if type_ == "fichier_demander":
         return {"type": "fichier_recupere", "detail": str(message.get("chemin") or "")[:260]}
     return None

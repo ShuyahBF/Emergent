@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { toast } from "sonner";
 import { Upload,
-  Cpu, MemoryStick, HardDrive, Network, Monitor, Package, Send, MessageSquare, FolderOpen, Folder, FileText,
+  Cpu, MemoryStick, HardDrive, Network, Monitor, Package, Send, MessageSquare, LayoutGrid, FolderOpen, Folder, FileText,
   ArrowUp, RefreshCw, Download, Activity, Info, Home, Copy, Pin, X, RotateCcw, Trash2, TimerReset,
 } from "lucide-react";
 import { dateLisible, tailleLisible, dureeLisible, autresPostes } from "./outils";
@@ -407,12 +407,70 @@ function OngletFichiers({ liste, transferts, envoyer, actif, posteId, dossiers, 
 }
 
 // ---------------------------------------------------------------------
+// Lot 703 — appareil Android : discussion de la séance et liste des applications
+// ---------------------------------------------------------------------
+function OngletDiscussion({ messages, onMessage, actif }) {
+  const [texte, setTexte] = useState("");
+  const partir = (e) => {
+    e.preventDefault();
+    if (!actif || !texte.trim()) return;
+    onMessage?.(texte.trim().slice(0, 500));
+    setTexte("");
+  };
+  return (
+    <div className="space-y-2">
+      <p className="text-[10px] text-slate-400">La personne reçoit une notification et peut répondre. Rien n'est enregistré.</p>
+      <ul className="space-y-1" data-testid="discussion-seance">
+        {messages.map((m, i) => (
+          <li key={i} className={`w-fit max-w-[90%] rounded-lg px-2 py-1 text-xs ${m.moi ? "ml-auto bg-sky-600 text-white" : "bg-white/10 text-slate-100"}`}>{m.texte}</li>
+        ))}
+      </ul>
+      <form onSubmit={partir} className="flex gap-1">
+        <input value={texte} onChange={(e) => setTexte(e.target.value)} maxLength={500} placeholder="Votre message" aria-label="Message"
+               className="min-w-0 flex-1 rounded-lg bg-white/10 px-2 py-1.5 text-xs text-white outline-none" />
+        <button type="submit" disabled={!actif || !texte.trim()} className="rounded-lg bg-sky-600 px-2 py-1 text-xs font-semibold text-white disabled:opacity-40">➤ Envoyer</button>
+      </form>
+    </div>
+  );
+}
+
+function OngletApplications({ applications, envoyer, actif }) {
+  const [filtre, setFiltre] = useState("");
+  useEffect(() => { if (actif && !applications) envoyer({ type: "applications_lister" }); }, [actif, applications]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const vues = (applications || []).filter((a) => `${a.nom} ${a.paquet}`.toLowerCase().includes(filtre.toLowerCase()));
+  return (
+    <div className="space-y-2">
+      <div className="flex gap-1">
+        <input value={filtre} onChange={(e) => setFiltre(e.target.value)} placeholder="Rechercher" aria-label="Rechercher une application"
+               className="min-w-0 flex-1 rounded-lg bg-white/10 px-2 py-1.5 text-xs text-white outline-none" />
+        <button type="button" disabled={!actif} onClick={() => envoyer({ type: "applications_lister" })} className="rounded-lg bg-white/10 px-2 text-xs text-slate-200">↻ Actualiser</button>
+      </div>
+      <p className="text-[10px] text-slate-400">{applications ? `${vues.length} application(s)` : "Lecture en cours…"}</p>
+      <ul className="space-y-1">
+        {vues.map((a) => (
+          <li key={a.paquet} className="flex items-center gap-2 rounded-lg bg-white/5 px-2 py-1">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-xs text-white">{a.nom}</span>
+              <span className="block truncate text-[10px] text-slate-400">{a.paquet}{a.version ? ` · ${a.version}` : ""}</span>
+            </span>
+            <button type="button" disabled={!actif} onClick={() => envoyer({ type: "application_ouvrir", paquet: a.paquet })}
+                    className="rounded bg-emerald-700 px-2 py-1 text-[11px] text-white disabled:opacity-40">▶ Ouvrir</button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------
 // Le volet lui-même
 // ---------------------------------------------------------------------
-export default function VoletPoste({ onglet, setOnglet, infos, perf, filId, sansChat = false, android = false, onEnvoyerFichiers, liste, transferts, envoyer, peutAgir, actif,
+export default function VoletPoste({ onglet, setOnglet, infos, perf, filId, sansChat = false, android = false, applications = null, messages = [], onMessage, onEnvoyerFichiers, liste, transferts, envoyer, peutAgir, actif,
                                      posteId, dossiers, onDossierBase, onDemanderFichier, onReprendre, onReprendreTous, onEffacer, onProlonger }) {
-  const ONGLETS = [["poste", "Poste", Info], ["chat", "Chat", MessageSquare], ["fichiers", "Fichiers", FolderOpen]]
-    .filter(([cle]) => !(sansChat && cle === "chat"));
+  // Lot 703 : sur un appareil Android, la discussion passe par la séance et un onglet liste les applications
+  const ONGLETS = [["poste", "Poste", Info], ["chat", android ? "Discussion" : "Chat", MessageSquare],
+    ...(android ? [["applis", "Applis", LayoutGrid]] : []), ["fichiers", "Fichiers", FolderOpen]]
+    .filter(([cle]) => !(sansChat && !android && cle === "chat"));
   return (
     <aside className="flex w-80 shrink-0 flex-col border-l border-white/10 bg-slate-950/70 backdrop-blur" data-testid="controle-distance-volet">
       <div className="flex gap-1 p-2">
@@ -425,7 +483,8 @@ export default function VoletPoste({ onglet, setOnglet, infos, perf, filId, sans
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
         {onglet === "poste" && <OngletPoste infos={infos} perf={perf} actif={actif} onActualiser={() => envoyer({ type: "infos_demander" })} />}
-        {onglet === "chat" && <OngletChat filId={filId} />}
+        {onglet === "chat" && (android ? <OngletDiscussion messages={messages} onMessage={onMessage} actif={actif} /> : <OngletChat filId={filId} />)}
+        {onglet === "applis" && <OngletApplications applications={applications} envoyer={envoyer} actif={peutAgir} />}
         {onglet === "fichiers" && <OngletFichiers onEnvoyerFichiers={onEnvoyerFichiers} liste={liste} transferts={transferts} envoyer={envoyer} actif={peutAgir} posteId={posteId}
                                                   dossiers={dossiers} onDossierBase={onDossierBase} onDemanderFichier={onDemanderFichier}
                                                   onReprendre={onReprendre} onReprendreTous={onReprendreTous} onEffacer={onEffacer} onProlonger={onProlonger} android={android} />}

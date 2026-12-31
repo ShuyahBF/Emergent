@@ -664,3 +664,9 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 684 (30/12/2026, propriétaire : « pas de boutons spécifiques ») : les boutons Excel / PDF EXISTANTS appellent la fonction distante. Loois Mobile : routes `/android/historique` (téléphone avec `numero_historique` réglé par le super-administrateur, superviseur ou laboratoire ; sinon fabrication sur le téléphone comme avant). Loois Windows en client distant : `/loois-sql/historique` (clé « SQL à distance »).
 
 - Lot 685 (30/12/2026, propriétaire : « %PEC=0 implique un client comptant ») : documents de caisse (`android_loois.lire_pieces`) et pointage des consultations (`recu_de`) : pour % PEC = 0, montant = colonne « Montant », part assuré = montant, part assureur = 0 (même règle que Loois Windows). Un % PEC non lu ne décide rien. Test `tests/test_comptant_lot685.py`.
+
+## Couleurs des libellés et des valeurs (règle du propriétaire, 31/12/2026)
+- Sur tout écran et page (web, WinForms, Android) : les TEXTES (libellés de champs, en-têtes de colonnes, intitulés) sont en BLEU NUIT (`#0A1E3D`)
+  et en GRAS ; les VALEURS des données (listes, champs de saisie, cellules de tableau) sont en NOIR. Les couleurs qui signalent un état (montant,
+  alerte, référence, ligne sélectionnée, onglet actif) restent. Mise en œuvre globale (feuille de style ou fonction unique) ; les écrans existants
+  suivent lot par lot, tout écran créé ou retouché applique la règle.

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "698", "date": "2026-12-31",
+        "titre": "📱 Contrôle à distance des téléphones et tablettes",
+        "description": "Abonnés par numéro WhatsApp et appareils Android rattachés avec l'application SAWALI Assistance.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "697", "date": "2026-12-31",
         "titre": "🛠️ ShuMaint : rapport journalier par WhatsApp",
         "description": "Un poste en formule Pro envoie chaque jour le compte rendu de ses tâches programmées au numéro réglé dans ShuMaint.",

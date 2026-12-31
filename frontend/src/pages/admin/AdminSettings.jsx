@@ -137,6 +137,7 @@ import AnnonceursPlateformesSection from "@/pages/admin/sections/AnnonceursPlate
 import FormulesPlateformesSection from "@/pages/admin/sections/FormulesPlateformesSection";   // lot 227 — formules et parrainage des plateformes
 import PispiSection from "@/pages/admin/sections/PispiSection";  // lot 57.8 — encaissement PI-SPI
 import FileAttenteEcransSection from "@/pages/admin/sections/FileAttenteEcransSection";   // lot 662 — écrans de file d'attente (télé de salle d'attente)
+import CadAbonnesSection from "@/pages/admin/sections/CadAbonnesSection";   // lot 698 — abonnés au contrôle à distance
 import ShuMaintLicencesSection from "@/pages/admin/sections/ShuMaintLicencesSection";   // lot 589 — licences et codes d'activation de ShuMaint
 import JournalVoirEnTantQueSection from "@/pages/admin/sections/JournalVoirEnTantQueSection";   // lot 44
 import { BandeauVersion } from "@/components/EtatConnexion";   // lot 57.2 — version détaillée
@@ -204,6 +205,7 @@ const NEW_LOTS = {
   "📦 Remise des données (Aizenta, Biolog, e-Kol)": "619",
   "Liluvine PRO — Auto-réponse WhatsApp (sans n8n)": "600",
   "🛠️ ShuMaint — licences et codes d'activation": "610",   // lot 592 : sondage réseau interprété par l'IA ;   // lot 591 : tarifs des formules et des mises à niveau ;   // lot 590 : suivi des postes (santé des disques) ;   // lot 589 : formules Basic / Pro / Entreprise, licence au poste ou à la clé USB
+  "📱 Contrôle à distance — abonnés et appareils": "698",
   "📱 Appareils Android — Loois mobile": "588",   // lot 587 : logo de la clinique ; lot 586 : en-tête et signature du DG (AutresParamètresDOC) ; lot 583 : documents préparés en arrière-plan par SAWALI ; lot 582 : documents de caisse (Excel / PDF) sur une période ; lot 468 : registre ; 501 : choix de la zone ; 502 : paramétrage par le super-administrateur ; 503 : liste partagée, 5 adresses locales
   "⏱️ Performance du serveur — mémoire et appels lents": "463",   // lot 463 : jauge de mémoire, alerte WhatsApp, appels les plus lents
   "📶 Sonde réseau — débit et stabilité de la connexion": "470",   // lot 470 : mesures de latence, perte, débit et vidéo toutes les 15 min, rapport HTML à partager
@@ -294,6 +296,7 @@ const NEW_SECTIONS = {
   "📦 Remise des données (Aizenta, Biolog, e-Kol)": "2026-12-24",
   "Liluvine PRO — Auto-réponse WhatsApp (sans n8n)": "2026-12-24",
   "🛠️ ShuMaint — licences et codes d'activation": "2026-12-21",   // lots 589 et 590
+  "📱 Contrôle à distance — abonnés et appareils": "2026-12-31",
   "📱 Appareils Android — Loois mobile": "2026-12-18",   // lot 583, 582 ; lot 468, lot 501
   "⏱️ Performance du serveur — mémoire et appels lents": "2026-11-26",   // lot 463
   "📶 Sonde réseau — débit et stabilité de la connexion": "2026-11-26",   // lot 470
@@ -399,6 +402,7 @@ const NEW_DESCRIPTIONS = {
   "📦 Remise des données (Aizenta, Biolog, e-Kol)": "Remettre à un client Aizenta, Biolog ou e-Kol ses données : fichiers Excel / JSON, lien signé avec code WhatsApp, journal et blocages (lot 596).",
   "Liluvine PRO — Auto-réponse WhatsApp (sans n8n)": "Un contact déjà en base n'est plus marqué « Prospect » automatiquement (lot 600).",
   "🛠️ ShuMaint — licences et codes d'activation": "Licences du logiciel Windows ShuMaint (maintenance des disques) : formule Basic, Pro ou Entreprise, liée au poste ou à la clé USB, code d'activation envoyé par WhatsApp (Liluvine), postes activés, échéance, désactivation (lot 589).",
+  "📱 Contrôle à distance — abonnés et appareils": "Abonnés par numéro WhatsApp (formule, échéance, nombre d'appareils) et appareils Android rattachés avec l'application SAWALI Assistance (lot 698).",
   "📱 Appareils Android — Loois mobile": "Téléphones et tablettes de l'application Loois mobile : identifiant, utilisateur, adresse IP vue par le serveur, état de l'accès (Autorisé / Interdit), zone de lancement et base de données (lot 468) ; zones au choix au lancement pour un téléphone de super-administrateur (lot 501) ; paramétrage réservé au super-administrateur, zone par application, réglages réseau (lot 502) ; liste partagée des zones au choix, 5 adresses du serveur local (lot 503).",
   "⏱️ Performance du serveur — mémoire et appels lents": "Jauge de la mémoire du serveur (mesure toutes les heures, alerte WhatsApp au-delà du seuil) et classement des appels les plus lents par route : moyenne, 5 derniers, dernier, maximum (lot 463).",
   "📶 Sonde réseau — débit et stabilité de la connexion": "Page à laisser ouverte sur le PC branché à la box : mesure la latence, la perte, les connexions HTTPS, les débits et la lecture vidéo vers Cloudflare, courbes dans le temps, rapport HTML à partager avec l'opérateur et export CSV (lot 470).",
@@ -1217,6 +1221,11 @@ export default function AdminSettings() {
       {/* Lot 662 — écrans de file d'attente : télés reliées par code, actualités en alternance */}
       <Filterable title="📺 Écrans De File D'Attente" anchorId="s-file-attente-ecrans" category="modules">
         <FileAttenteEcransSection />
+      </Filterable>
+
+      {/* Lot 698 — abonnés au contrôle à distance et leurs appareils */}
+      <Filterable title="📱 Contrôle à distance — abonnés et appareils" anchorId="s-cad-abonnes" category="modules">
+        <CadAbonnesSection />
       </Filterable>
 
       {/* Lot 589 — licences et codes d'activation de ShuMaint (logiciel Windows de maintenance des disques) */}

@@ -105,7 +105,9 @@ COMMANDE_PROLONGER = "prolonger"
 # Lot 135 — actions système acceptées
 # Lot 135.2 : bureaux virtuels de Windows (Win+Tab) — bascule VISIBLE de l'écran de l'utilisateur (raccourcis Win+Ctrl+→ / ← / D)
 ACTIONS_SYSTEME = {"deconnecter", "redemarrer", "eteindre", "verrouiller", "ctrl_alt_suppr",
-                   "bureau_suivant", "bureau_precedent", "bureau_nouveau"}
+                   "bureau_suivant", "bureau_precedent", "bureau_nouveau",
+                   # Lot 698 : navigation d'un appareil Android
+                   "retour", "accueil", "recents", "notifications"}
 # Lot 140 — MAINTENANCE DU DISQUE (outils Windows seulement, mode « contrôler », confirmée dans la visionneuse) :
 # {"type":"maintenance","id","action","chemin":"C:"} ; le poste répond {"type":"maintenance_etat","etat":"demarre|en_cours|termine|echec",…}.
 ACTIONS_MAINTENANCE = {
@@ -439,6 +441,14 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
 
     async def _poste_de_la_requete(request: Request) -> Dict[str, Any]:
         """Le poste prouve son identité par sa clé CLIENT (en-tête X-Loois-Cle) ; la clé commune est refusée."""
+        # Lot 698 : un appareil Android d'un abonné prouve la sienne par son jeton propre (X-CaD-Appareil)
+        jeton_cad = request.headers.get("x-cad-appareil")
+        if jeton_cad:
+            from routes.cad import identifier_appareil
+            appareil = await identifier_appareil(db, jeton_cad)
+            if not appareil:
+                raise HTTPException(status_code=401, detail="Appareil non rattaché à un abonnement actif")
+            return appareil
         identite = await identifier_cle(db, request.headers.get("x-loois-cle"))
         if not identite or identite.get("type") != "client":
             raise HTTPException(status_code=401, detail="Clé client Loois requise")
@@ -643,6 +653,10 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         if not poste.get("cle_client_code"):
             raise HTTPException(status_code=403,
                                 detail="Ce poste n'utilise pas de clé client : prise en main impossible")
+        if poste.get("type_poste") == "android":
+            from routes.cad import appareil_utilisable
+            if not await appareil_utilisable(db, payload.poste_id[4:]):
+                raise HTTPException(status_code=403, detail="Appareil retiré ou abonnement inactif : prise en main impossible")
         # Lot 131.1 : poste sans surveillance (clé « LKS-… ») → il accepte seul : réservé au super-admin
         if poste.get("sans_surveillance") and not est_super_admin(user):
             raise HTTPException(status_code=403, detail="Poste sans surveillance : prise en main réservée au super-admin")
@@ -669,6 +683,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
             "id": str(uuid.uuid4()), "numero": await _numero(),   # lot 135 : « CD-AAAA-NNNNN »
             "poste_id": payload.poste_id, "poste_nom": poste.get("nom"),
             "agent_service": bool(poste.get("agent_service")),
+            "type_poste": poste.get("type_poste") or "windows",   # lot 698
             "client_id": (client or {}).get("id"),
             "client_nom": (client or {}).get("company") or (client or {}).get("full_name"),
             "cle_client_code": poste.get("cle_client_code"),
@@ -700,7 +715,22 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                                  identite: Dict[str, Any] = Depends(_poste_de_la_requete)):
         # Sans poste_id : identifiant déduit des en-têtes X-Loois-Ecole / -Poste / -Utilisateur (même calcul
         # que le support Loois, donc le même fil de discussion et la même fiche de poste)
-        if not poste_id:
+        if identite.get("type_poste") == "android":
+            # Lot 698 : l'identifiant vient du REGISTRE, jamais de ce que l'appareil déclare
+            a = identite["appareil"]
+            poste_id = f"cad-{a['id']}"
+            if time.monotonic() - _derniere_fiche.get(poste_id, 0.0) > 60:
+                _derniere_fiche[poste_id] = time.monotonic()
+                await db.support_loois_postes.update_one(
+                    {"id": poste_id},
+                    {"$set": {"nom": f"{identite.get('libelle')} — {a.get('nom')} · Android", "type_poste": "android",
+                              "agent_service": False, "ecole": identite.get("libelle"), "poste": a.get("nom"), "utilisateur": "",
+                              "cle_client_code": identite.get("code"), "cle_client_libelle": identite.get("libelle"),
+                              "version_poste": a.get("version"), "sans_surveillance": False,
+                              "signal_controle_distance": iso(maintenant())},
+                     "$setOnInsert": {"id": poste_id, "premier_contact": iso(maintenant())}},
+                    upsert=True)
+        elif not poste_id:
             from urllib.parse import unquote
             from routes.support_loois import nettoyer, nom_affiche, poste_id as calculer_poste_id
             h = request.headers
@@ -772,8 +802,10 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
     # --- 3. Le poste accepte ou refuse -----------------------------------------------------------------------------
     @router.post("/controle-distance/poste/sessions/{sid}/reponse")
     async def repondre(sid: str, payload: ReponsePoste, identite: Dict[str, Any] = Depends(_poste_de_la_requete)):
-        s = await db.controle_distance_sessions.find_one({"id": sid, "cle_client_code": identite.get("code")},
-                                                         {"_id": 0})
+        filtre = {"id": sid, "cle_client_code": identite.get("code")}
+        if identite.get("type_poste") == "android":
+            filtre["poste_id"] = f"cad-{identite['appareil']['id']}"      # un appareil ne répond que pour lui-même
+        s = await db.controle_distance_sessions.find_one(filtre, {"_id": 0})
         if not s:
             raise HTTPException(status_code=404, detail="Demande introuvable")
         s = await _expirer(s)
@@ -936,7 +968,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
             {"_id": 0, "id": 1, "nom": 1, "cle_client_code": 1, "cle_client_libelle": 1, "sans_surveillance": 1,
              "signal_controle_distance": 1, "dernier_contact": 1,
              # Lot 135 : agent du service Windows, site, ordinateur, client
-             "agent_service": 1, "ecole": 1, "poste": 1, "client_id": 1,
+             "agent_service": 1, "ecole": 1, "poste": 1, "client_id": 1, "type_poste": 1,
              # Lot 676 : version de Loois du poste
              "version_poste": 1, "version_loois": 1}).sort("signal_controle_distance", -1).limit(500)
         # Lot 581 : dernière prise en main DU technicien connecté (machine à mettre en évidence dans la liste, même après la fin)
@@ -950,7 +982,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
             {"application": {"$in": ["Loois", "LooisSyncService"]}},
             {"_id": 0, "application": 1, "machine": 1, "version": 1, "verifie_client": 1, "vu_le": 1}).to_list(5000)
         courante = derniere_version_connue()
-        completer_versions(liste, presences, courante)
+        completer_versions([p for p in liste if p.get("type_poste") != "android"], presences, courante)
         return {"postes": liste, "version_courante": courante, "super_admin": est_super_admin(user),
                 "derniere_prise_en_main": derniere[0] if derniere else None}
 
@@ -984,6 +1016,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                 "rappel": dossiers_machine.get("rappel"),   # lot 282 : note laissée à la dernière intervention (ou null)
                 "poste_nom": p.get("nom"), "dernier_contact": p.get("dernier_contact"),
                 "session_ouverte": bool(ouverte),
+                "type_poste": p.get("type_poste") or "windows",
                 "agent_service": bool(p.get("agent_service")), "fil_id": fil_id, "fiche_service": fiche_service,
                 "client_id": (client or {}).get("id"),
                 "client_nom": (client or {}).get("company") or (client or {}).get("full_name"),

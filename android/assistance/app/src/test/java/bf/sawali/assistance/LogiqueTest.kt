@@ -1,0 +1,35 @@
+package bf.sawali.assistance
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class LogiqueTest {
+    @Test fun zones_modifiees() {
+        val a = IntArray(640 * 640)
+        assertEquals(listOf(Logique.Zone(0, 0, 640, 640)), Logique.zonesModifiees(null, a, 640, 640))
+        assertEquals(emptyList<Logique.Zone>(), Logique.zonesModifiees(a, a.copyOf(), 640, 640))
+        val b = a.copyOf().also { it[70 * 640 + 70] = 1; it[70 * 640 + 130] = 1 }
+        assertEquals(listOf(Logique.Zone(64, 64, 128, 64)), Logique.zonesModifiees(a, b, 640, 640))
+        assertEquals(listOf(Logique.Zone(0, 0, 640, 640)), Logique.zonesModifiees(a, IntArray(640 * 640) { 1 }, 640, 640))
+    }
+
+    @Test fun trames() {
+        val t = Logique.trameTuile(Logique.Zone(256, 1, 64, 2), byteArrayOf(9))
+        assertArrayEquals(byteArrayOf(1, 0, 0, 0, 1, 1, 0, 64, 0, 2, 0, 9), t)
+        val f = Logique.trameFichier(258, byteArrayOf(7, 8), 2)
+        assertArrayEquals(byteArrayOf(3, 2, 1, 0, 0, 7, 8), f)
+        assertEquals(258L, Logique.identifiantTrame(f))
+    }
+
+    @Test fun chemins_sans_remontee() {
+        assertEquals(listOf("Dossier partagé", "a"), Logique.morceaux("Dossier partagé\\..\\a\\"))
+        assertEquals("secret.txt", Logique.nomSur("../../secret.txt"))
+        assertEquals("fichier", Logique.nomSur(".."))
+    }
+
+    @Test fun taille_de_capture() {
+        assertEquals(Pair(720, 1600), Logique.tailleCapture(1080, 2400, 100))
+        assertEquals(Pair(360, 800), Logique.tailleCapture(1080, 2400, 50))
+    }
+}

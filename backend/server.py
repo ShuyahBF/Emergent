@@ -1337,6 +1337,9 @@ async def admin_sentinelle(_: dict = Depends(get_admin_or_supervisor)):
 # relais WebSocket, mode « voir seulement » imposé par le serveur, journal des sessions
 from routes import controle_distance as _controle_distance
 api.include_router(_controle_distance.creer_routeur(db=db, get_current_user=get_current_user))
+# Lot 698 — abonnés au contrôle à distance et appareils « streamer »
+from routes.cad import setup_cad_routes
+setup_cad_routes(db=db, api=api, get_current_user=get_current_user)
 
 app.include_router(api)
 

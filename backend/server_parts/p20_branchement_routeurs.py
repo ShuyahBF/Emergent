@@ -300,6 +300,9 @@ _setup_loois_sql_distant(db=db, api=api, get_current_user=get_current_user)
 # Lot 675 : relais des mises à jour de Loois (quand GitHub ne répond pas chez le client)
 from routes.loois_relais_maj import setup_loois_relais_maj_routes as _setup_loois_relais_maj  # noqa: E402
 _setup_loois_relais_maj(api=api, get_current_user=get_current_user)
+# Lot 696 — relais des mises à jour de ShuMaint
+from routes.shumaint_relais_maj import setup_shumaint_relais_maj_routes as _setup_shumaint_relais_maj  # noqa: E402
+_setup_shumaint_relais_maj(api=api)
 # Lot 80 — Équipements : découverte du réseau des clients par Loois (appareils « À valider », alertes, réglages)
 from routes.decouverte_reseau import setup_decouverte_reseau_routes as _setup_decouverte_reseau  # noqa: E402
 _setup_decouverte_reseau(db=db, api=api, get_current_user=get_current_user)

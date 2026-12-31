@@ -831,7 +831,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     try {
       const r = await api.put(`/controle-distance/postes/${encodeURIComponent(posteId)}/dossiers`, { dossier_base: chemin || "" });
       setDossiers(r.data);
-      toast.success(chemin ? `Dossier de base : ${chemin}` : "Dossier de base effacé (« Reçu du support SAWALI » sur le Bureau)");
+      toast.success(chemin ? `Dossier de base : ${chemin}` : android ? "Dossier de base effacé (dossier choisi sur l'appareil)" : "Dossier de base effacé (« Reçu du support SAWALI » sur le Bureau)");
     } catch { toast.error("Dossier de base non enregistré"); }
   };
 
@@ -1061,7 +1061,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
           </button>
         )}
         {/* Lot 581 : client / tenant bien visible, modifiable à tout moment pendant la prise en main */}
-        {(etat === "active" || etat === "attente_poste" || etat === "terminee") && (
+        {!abonne && (etat === "active" || etat === "attente_poste" || etat === "terminee") && (
           <button type="button" onClick={ouvrirChangementClient} data-testid="client-modifier"
                   className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2 py-0.5 text-[11px] font-semibold text-sky-100 ring-1 ring-sky-400/40 hover:bg-sky-500/30"
                   title="Client / tenant de cette prise en main — cliquer pour le changer">
@@ -1280,7 +1280,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
           )}
         </div>
         {voletOuvert && (
-          <VoletPoste onglet={ongletVolet} setOnglet={setOngletVolet} infos={infos} perf={perf} filId={fiche?.fil_id} sansChat={abonne || android} onEnvoyerFichiers={envoyerFichiers}
+          <VoletPoste onglet={ongletVolet} setOnglet={setOngletVolet} infos={infos} perf={perf} filId={fiche?.fil_id} sansChat={abonne || android} android={android} onEnvoyerFichiers={envoyerFichiers}
                       liste={listeFichiers} transferts={transferts} envoyer={envoyer} peutAgir={peutAgir} actif={etat === "active"}
                       posteId={posteId} dossiers={dossiers} onDossierBase={definirDossierBase} onDemanderFichier={demanderFichier}
                       onReprendre={reprendreTransfert} onAnnuler={annulerTransfert} onReprendreTous={reprendreTous} onEffacer={effacerHistorique} onProlonger={prolongerSession} />

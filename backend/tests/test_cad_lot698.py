@@ -98,6 +98,11 @@ def test_l_abonne_pilote_seulement_ses_appareils():
     assert len(liste) == 1 and liste[0]["en_ligne"]
     base_url = "/api/cad/pilote/controle-distance"
     assert client.post(f"{base_url}/sessions", json={"poste_id": "loois-autre", "mode": "voir"}, headers=p).status_code == 404
+    # Lot 701 : dossier de base de SON appareil enregistré et relu ; l'appareil d'un autre est introuvable
+    dossiers = f"{base_url}/postes/{liste[0]['poste_id']}/dossiers"
+    assert client.put(dossiers, json={"dossier_base": "Dossier partagé"}, headers=p).status_code == 200
+    assert client.get(dossiers, headers=p).json()["dossier_base"] == "Dossier partagé"
+    assert client.put(f"{base_url}/postes/loois-autre/dossiers", json={"dossier_base": "x"}, headers=p).status_code == 404
     sid = client.post(f"{base_url}/sessions", json={"poste_id": liste[0]["poste_id"], "mode": "controler"}, headers=p).json()["session_id"]
     demande = client.get("/api/controle-distance/poste/demande", headers=entetes).json()["demande"]
     assert demande["session_id"] == sid and demande["enregistree"] is False

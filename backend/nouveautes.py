@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "701", "date": "2026-12-31",
+        "titre": "📱 Contrôle à distance abonné : dossier de base enregistré",
+        "description": "Le dossier de base se mémorise pour chaque appareil ; textes adaptés au téléphone.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "700", "date": "2026-12-31",
         "titre": "📱 Contrôle à distance : pilotage depuis un téléphone",
         "description": "L'abonné pilote ses appareils (page « /piloter » ou application) ; gestes du doigt, saisie et envoi de fichiers.",

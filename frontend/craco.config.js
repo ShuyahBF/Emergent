@@ -26,8 +26,11 @@ let webpackConfig = {
   eslint: {
     configure: {
       extends: ["plugin:react-hooks/recommended"],
+            plugins: ["react"],
       rules: {
         "react-hooks/rules-of-hooks": "error",
+                // Lot 699 : un composant ou un pictogramme non importé arrête la compilation (au lieu de planter l'écran en ligne)
+                "react/jsx-no-undef": "error",
         "react-hooks/exhaustive-deps": "warn",
       },
     },

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "699", "date": "2026-12-31",
+        "titre": "📱 Contrôle à distance : la liste des postes s'affiche avec les appareils Android",
+        "description": "L'écran plantait dès qu'un appareil Android était dans la liste.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "698", "date": "2026-12-31",
         "titre": "📱 Contrôle à distance des téléphones et tablettes",
         "description": "Abonnés par numéro WhatsApp et appareils Android rattachés avec l'application SAWALI Assistance.",

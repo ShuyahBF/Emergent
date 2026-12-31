@@ -1758,4 +1758,4 @@ _setup_pastille_liluvine(db=db, api=api, get_current_user=get_current_user)
 from routes.historique_distant import setup_historique_distant_routes as _setup_historique_distant  # noqa: E402
 from routes.android_loois import DEPENDANCES as _deps_android  # noqa: E402  (lot 684 : boutons Excel / PDF de Loois Mobile)
 _setup_historique_distant(db=db, api=api, get_current_user=get_current_user, wa_send_media=_wa_send_media, send_email=send_email,
-                          session_android=_deps_android.get("session"), wa_send_text=_wa_send_text)
+                          session_android=_deps_android.get("session"), wa_send_text=_wa_send_text, wa_send_template=_wa_send_template)

@@ -82,6 +82,7 @@ const RessaisieRecusAdmin = paresseux(() => import("@/pages/admin/RessaisieRecus
 const RemiseTelechargement = paresseux(() => import("@/pages/public/RemiseTelechargement"));   // Lot 596 : fichiers remis à un client (lien sécurisé, code WhatsApp)
 const RemiseDonneesAdmin = paresseux(() => import("@/pages/admin/RemiseDonneesAdmin"));   // Lot 596 : remise des données (administrateur)
 const PointageConsultationsAdmin = paresseux(() => import("@/pages/admin/PointageConsultationsAdmin"));   // Lot 601 : lecture des pointages, recherche des reçus
+const HistoriqueLien = paresseux(() => import("@/pages/public/HistoriqueLien"));   // Lot 689 : historique de caisse par lien + code WhatsApp
 const PointageRecus = paresseux(() => import("@/pages/public/PointageRecus"));   // Lot 602 : envoi des pointages par lien sécurisé
 const PointageTelephone = paresseux(() => import("@/pages/public/PointageTelephone"));   // Lot 496 : pointage d'inventaire au téléphone (QR code)
 const PointageEspace = paresseux(() => import("@/pages/public/PointageEspace"));   // Lot 498 : Espace pointage du responsable (clé + mot de passe)
@@ -382,6 +383,7 @@ export default function App() {
           <Route path="/remise/:jeton" element={<RemiseTelechargement />} />
           {/* Lot 602 — pointages des consultations envoyés par un correspondant autorisé */}
           <Route path="/pointage-recus/:jeton" element={<PointageRecus />} />
+          <Route path="/historique/:jeton" element={<HistoriqueLien />} />
           <Route path="/pointage-espace" element={<PointageEspace />} />
           <Route path="/uptime" element={<StatusPage />} />
           <Route path="/launch" element={<Launch />} />

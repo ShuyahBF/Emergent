@@ -4,7 +4,7 @@
 // Lot 687 : demander et suivre se font dans le menu Loois SQL distant (pages/admin/HistoriqueDistant.jsx). Backend : /api/admin/historique-distant/*.
 // ============================================================================
 import React, { useCallback, useEffect, useState } from "react";
-import { Pencil, Plus, RefreshCw, RotateCcw, Save, Send, Trash2, X } from "lucide-react";
+import { Ban, Copy, Link2, Pencil, Plus, RefreshCw, RotateCcw, Save, Send, Trash2, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
@@ -12,12 +12,17 @@ import { useTri } from "@/lib/tri";
 import ThTri from "@/components/ThTri";
 
 const VIDE = { numero: "", identite: "", email: "", clients: "", expire: "", actif: true, avec_details: false, par_jour: 2, ecart_h: 6 };
+const jour = (t) => (t ? t.slice(0, 10).split("-").reverse().join("/") : "");
+const EVENEMENTS = { lien_cree: "Lien créé", lien_envoye: "Lien envoyé", lien_echec_envoi: "Lien non envoyé", lien_retire: "Lien retiré",
+  code_envoye: "Code envoyé", code_echec_envoi: "Code non envoyé", code_refuse_autre_numero: "Autre numéro saisi (aucun code)", code_faux: "Code faux ou expiré",
+  acces_ouvert: "Accès ouvert", demande: "Demande de document", telechargement: "Téléchargement" };
 const CHAMP = "mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm";
 const BOUTON = "inline-flex items-center gap-1 rounded-full px-3 py-2 text-sm font-semibold";
 
 export default function HistoriqueDistantSection() {
   const [autorises, setAutorises] = useState(null);
   const [fiche, setFiche] = useState(null);
+  const [journal, setJournal] = useState([]);          // lot 689 : ce qui s'est passé sur les liens
   const aujourdHui = new Date().toISOString().slice(0, 10);
 
   const charger = useCallback(async () => {
@@ -25,6 +30,7 @@ export default function HistoriqueDistantSection() {
     try {
       const a = await apiClient.get("/admin/historique-distant/autorises");
       setAutorises(a.data.autorises);
+      apiClient.get("/admin/historique-distant/journal").then((j) => setJournal(j.data.lignes)).catch(() => {});
       toast.success(`${a.data.autorises.length} numéro(s).`, { id: "histo" });
     } catch (e) { setAutorises([]); toast.error(e?.response?.data?.detail || "Lecture impossible", { id: "histo" }); }
   }, []);
@@ -45,6 +51,20 @@ export default function HistoriqueDistantSection() {
   const reinitialiser = (a) => window.confirm(`Remettre à zéro le compteur de ${a.identite} (${a.numero}) ?`)
     && agir(() => apiClient.post(`/admin/historique-distant/autorises/${a.cle}/reinitialiser`), "Remise à zéro en cours…", "Compteur remis à zéro.");
 
+  const adresse = (chemin) => `${window.location.origin}${chemin}`;
+  const copierLien = async (a) => {
+    try {
+      const { data } = await apiClient.post(`/admin/historique-distant/autorises/${a.cle}/lien`, { envoyer: false });
+      try { await navigator.clipboard.writeText(adresse(data.lien)); toast.success("Lien copié."); } catch { window.prompt("Copiez ce lien :", adresse(data.lien)); }
+      await charger();
+    } catch (e) { toast.error(e?.response?.data?.detail || "Action impossible"); }
+  };
+  const envoyerLien = (a) => window.confirm(`Envoyer par WhatsApp le lien personnel à ${a.identite} (${a.numero}) ?`)
+    && agir(() => apiClient.post(`/admin/historique-distant/autorises/${a.cle}/lien`, { envoyer: true }), "Envoi du lien en cours…", "Envoi lancé : « Actualiser » montre le résultat.");
+  const retirerLien = (a) => window.confirm(`Retirer le lien de ${a.identite} ? Sa session est fermée aussitôt.`)
+    && agir(() => apiClient.delete(`/admin/historique-distant/autorises/${a.cle}/lien`), "Retrait en cours…", "Lien retiré.");
+  const triJ = useTri(journal, { le: (l) => l.le, evenement: (l) => EVENEMENTS[l.evenement] || l.evenement, numero: (l) => l.numero, detail: (l) => l.detail, ip: (l) => l.ip });
+
   if (autorises === null) return null;
   const thA = (cle, titre) => <ThTri cle={cle} tri={triA.tri} onTri={triA.basculer}>{titre}</ThTri>;
 
@@ -62,7 +82,7 @@ export default function HistoriqueDistantSection() {
       </div>
       <div className="overflow-x-auto">
         <table className="min-w-full text-sm">
-          <thead><tr className="text-left">{thA("identite", "Identité")}{thA("numero", "Numéro WA")}{thA("email", "E-mail")}{thA("clients", "Cliniques")}{thA("details", "Détails")}{thA("par_jour", "Par Jour")}{thA("ecart", "Écart (h)")}{thA("utilisees", "Faites Aujourd'hui")}{thA("expire", "Expire Le")}{thA("actif", "Actif")}<th /></tr></thead>
+          <thead><tr className="text-left">{thA("identite", "Identité")}{thA("numero", "Numéro WA")}{thA("email", "E-mail")}{thA("clients", "Cliniques")}{thA("details", "Détails")}{thA("par_jour", "Par Jour")}{thA("ecart", "Écart (h)")}{thA("utilisees", "Faites Aujourd'hui")}{thA("expire", "Expire Le")}{thA("actif", "Actif")}<th className="p-2">Lien</th><th /></tr></thead>
           <tbody>
             {triA.lignes.map((a) => (
               <tr key={a.cle} className="border-t">
@@ -72,17 +92,42 @@ export default function HistoriqueDistantSection() {
                 <td className={`p-2 text-right tabular-nums ${a.utilisees >= a.par_jour ? "text-red-600 font-semibold" : ""}`}>{a.utilisees}</td>
                 <td className={`p-2 ${a.expire && a.expire < aujourdHui ? "text-red-600" : ""}`}>{jour(a.expire) || "Jamais"}</td>
                 <td className="p-2">{a.actif ? "✅ Oui" : "⛔ Non"}</td>
+                <td className="p-2 whitespace-nowrap text-xs">
+                  {a.lien ? `jusqu'au ${jour(a.lien_expire_le)}` : "—"}
+                  {a.lien_envoi && <span className={`block ${a.lien_envoi.ok ? "text-emerald-700" : "text-red-600"}`}>{a.lien_envoi.ok ? "envoyé" : "envoi refusé"} le {jour(a.lien_envoi.le)}</span>}
+                </td>
                 <td className="p-2 whitespace-nowrap">
+                  <button type="button" title="Envoyer le lien par WhatsApp" aria-label="Envoyer le lien par WhatsApp" className="p-2 text-emerald-700" onClick={() => envoyerLien(a)}><Link2 className="h-4 w-4" /></button>
+                  <button type="button" title="Copier le lien" aria-label="Copier le lien" className="p-2 text-violet-700" onClick={() => copierLien(a)}><Copy className="h-4 w-4" /></button>
+                  {a.lien && <button type="button" title="Retirer le lien" aria-label="Retirer le lien" className="p-2 text-amber-700" onClick={() => retirerLien(a)}><Ban className="h-4 w-4" /></button>}
                   <button type="button" title="Modifier" aria-label="Modifier" className="p-2 text-sky-700" onClick={() => setFiche({ ...a, clients: a.clients.join(", ") })}><Pencil className="h-4 w-4" /></button>
                   <button type="button" title="Réinitialiser le compteur" aria-label="Réinitialiser le compteur" className="p-2 text-emerald-700" onClick={() => reinitialiser(a)}><RotateCcw className="h-4 w-4" /></button>
                   <button type="button" title="Retirer" aria-label="Retirer" className="p-2 text-red-600" onClick={() => supprimer(a)}><Trash2 className="h-4 w-4" /></button>
                 </td>
               </tr>
             ))}
-            {!autorises.length && <tr><td colSpan={11} className="p-3 text-slate-500">Aucun numéro autorisé.</td></tr>}
+            {!autorises.length && <tr><td colSpan={12} className="p-3 text-slate-500">Aucun numéro autorisé.</td></tr>}
           </tbody>
         </table>
       </div>
+
+      <p className="text-xs text-slate-600">Lien personnel : la personne saisit son numéro, reçoit un code par WhatsApp, demande le document et décide de le télécharger (gardé 24 h). Mêmes cliniques et mêmes limites.</p>
+      {journal.length > 0 && (
+        <div className="max-h-72 overflow-auto">
+          <h4 className="mb-1 text-sm font-semibold">Journal Des Accès Par Lien</h4>
+          <table className="min-w-full text-xs">
+            <thead><tr className="text-left">{[["le", "Date"], ["evenement", "Évènement"], ["numero", "Numéro"], ["detail", "Détail"], ["ip", "Adresse IP"]].map(([cle, titre]) => <ThTri key={cle} cle={cle} tri={triJ.tri} onTri={triJ.basculer}>{titre}</ThTri>)}</tr></thead>
+            <tbody>
+              {triJ.lignes.map((l, i) => (
+                <tr key={`${l.le}-${i}`} className="border-t">
+                  <td className="whitespace-nowrap p-2">{new Date(l.le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</td>
+                  <td className={`p-2 ${l.ok ? "" : "text-red-600"}`}>{EVENEMENTS[l.evenement] || l.evenement}</td><td className="p-2">{l.numero}</td><td className="p-2">{l.detail}</td><td className="p-2">{l.ip}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {fiche && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" role="dialog" aria-label="Numéro autorisé">

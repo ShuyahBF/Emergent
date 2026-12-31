@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "689", "date": "2026-12-31",
+        "titre": "🔗 Historique de caisse par lien et code WhatsApp",
+        "description": "Envoyez un lien à un numéro autorisé : code WhatsApp, demande du document, téléchargement. Journal des accès.",
+        "rubrique": "📄 Historique des documents de caisse à distance",
+    },
+    {
         "lot": "688", "date": "2026-12-31",
         "titre": "⏱️ Historique à distance : limites par numéro",
         "description": "2 demandes par jour espacées de 6 h par défaut, réglables par numéro, compteur réinitialisable ; le numéro est prévenu d'un refus.",

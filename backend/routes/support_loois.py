@@ -203,7 +203,7 @@ class LimiteDebit:
 # =====================================================================
 async def ids_postes(db) -> List[str]:
     """Identifiants de tous les postes Loois connus (membres de l'espace virtuel)."""
-    return [p["id"] async for p in db.support_loois_postes.find({}, {"_id": 0, "id": 1})]
+    return [p["id"] async for p in db.support_loois_postes.find({"type_poste": {"$ne": "android"}}, {"_id": 0, "id": 1})]
 
 
 async def nom_du_poste(db, uid: str) -> Optional[str]:
@@ -217,7 +217,7 @@ async def nom_du_poste(db, uid: str) -> Optional[str]:
 async def membres_postes(db, est_en_ligne: Callable[[str], bool]) -> List[Dict[str, Any]]:
     """Postes au format de /me/chat/{client}/members (nom, en ligne…)."""
     out = []
-    async for p in db.support_loois_postes.find({}, {"_id": 0}):
+    async for p in db.support_loois_postes.find({"type_poste": {"$ne": "android"}}, {"_id": 0}):
         out.append({
             "id": p["id"], "name": p.get("nom") or p["id"], "email": None, "role": "poste_loois",
             "online": est_en_ligne(p["id"]), "is_self": False,
@@ -270,7 +270,7 @@ async def fils(db, uid: str) -> List[Dict[str, Any]]:
     Lot 57.12.1 — partagé entre TOUS les administrateurs (avant : seul l'admin destinataire voyait le fil).
     """
     out: List[Dict[str, Any]] = []
-    async for p in db.support_loois_postes.find({}, {"_id": 0}):
+    async for p in db.support_loois_postes.find({"type_poste": {"$ne": "android"}}, {"_id": 0}):
         pid = p["id"]
         dernier = await db.internal_chat_messages.find_one(requete_fil(pid), {"_id": 0}, sort=[("created_at", -1)])
         if not dernier:

@@ -54,7 +54,7 @@ function OngletPoste({ infos, perf, onActualiser, actif }) {
         <h5 className="flex items-center gap-1 text-xs font-semibold text-sky-300"><Activity className="h-3.5 w-3.5" />Performances {perf ? "" : "(pendant la session)"}</h5>
         {perf && (
           <>
-            <Jauge valeur={perf.cpu} libelle="Processeur" icone={Cpu} />
+            {perf.cpu !== null && <Jauge valeur={perf.cpu} libelle="Processeur" icone={Cpu} />}
             <Jauge valeur={perf.memoire_pct} libelle={`Mémoire (${(perf.memoire_utilisee_mo / 1024).toFixed(1)} / ${(perf.memoire_totale_mo / 1024).toFixed(1)} Go)`} icone={MemoryStick} />
             <Jauge valeur={perf.disque_pct} libelle={`Disque système (${perf.disque_libre_go} Go libres)`} icone={HardDrive} />
             <Ligne l="Réseau ↓ / ↑" v={`${perf.reseau_recu_ko} / ${perf.reseau_envoye_ko} Ko/s`} />
@@ -81,7 +81,7 @@ function OngletPoste({ infos, perf, onActualiser, actif }) {
         {infos && (
           <>
             <Ligne l="Ordinateur" v={infos.machine} />
-            <Ligne l="Utilisateur Windows" v={infos.utilisateur_session || "personne (écran de connexion)"} />
+            {!infos.android && <Ligne l="Utilisateur Windows" v={infos.utilisateur_session || "personne (écran de connexion)"} />}
             <Ligne l="Session" v={infos.session_verrouillee ? "verrouillée" : "ouverte"} />
             <Ligne l="Système" v={[sys.nom, sys.version].filter(Boolean).join(" · ")} />
             <Ligne l="Architecture" v={sys.architecture} />
@@ -97,14 +97,15 @@ function OngletPoste({ infos, perf, onActualiser, actif }) {
               <Ligne key={r.nom} l={<span className="inline-flex items-center gap-1"><Network className="h-3 w-3" />{r.nom}</span>}
                      v={[(r.ipv4 || []).join(", "), r.mac, r.vitesse_mbps ? `${r.vitesse_mbps} Mb/s` : null].filter(Boolean).join(" · ")} />
             ))}
-            <Ligne l="Loois" v={infos.version_loois} />
-            <Ligne l="Capture" v={infos.capture === "dxgi" ? "DXGI (carte graphique)" : "GDI (classique)"} />
+            <Ligne l={infos.android ? "Application" : "Loois"} v={infos.version_loois} />
+            {infos.android && <Ligne l="Batterie" v={inv.batterie ? `${inv.batterie.pct} %${inv.batterie.en_charge ? " · en charge" : ""}` : null} />}
+            <Ligne l="Capture" v={infos.android ? "Partage d'écran Android" : infos.capture === "dxgi" ? "DXGI (carte graphique)" : "GDI (classique)"} />
           </>
         )}
       </section>
 
       {/* Logiciels installés */}
-      {infos && (
+      {infos && !infos.android && (
         <section className="space-y-1 rounded-xl bg-white/5 p-2.5 ring-1 ring-white/10">
           <h5 className="flex items-center gap-1 text-xs font-semibold text-sky-300"><Package className="h-3.5 w-3.5" />Logiciels installés ({(inv.logiciels || []).length})</h5>
           <input value={filtre} onChange={(e) => setFiltre(e.target.value)} placeholder="Rechercher un logiciel…"

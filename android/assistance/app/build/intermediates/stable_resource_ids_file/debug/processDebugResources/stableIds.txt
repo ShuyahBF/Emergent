@@ -1,0 +1,6 @@
+bf.sawali.assistance:xml/acces = 0x7f050000
+bf.sawali.assistance:string/acces_description = 0x7f040000
+bf.sawali.assistance:color/bleu_nuit = 0x7f010000
+bf.sawali.assistance:drawable/picto = 0x7f020001
+bf.sawali.assistance:mipmap/ic_launcher = 0x7f030000
+bf.sawali.assistance:drawable/notif = 0x7f020000

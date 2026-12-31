@@ -31,7 +31,7 @@ import {
   X, Maximize, Minimize, Monitor, Eye, EyeOff, MousePointer2, ClipboardPaste, RefreshCw, Keyboard, Activity, Gauge,
   Timer, Film, ArrowDownToLine, PenLine, Send, Handshake, Plug, TimerOff, ShieldX, CheckCircle2, WifiOff,
   RotateCcw, Lock, UserX, Power, KeyRound, Ban, PanelRightOpen, PanelRightClose, Scaling, Upload, ServerCog,
-  Ticket, Circle, ShieldAlert, Building2, Cpu, Loader2, ZoomIn, PanelTop, PanelLeft, ClipboardCopy,
+  Ticket, Circle, ShieldAlert, Building2, Cpu, Loader2, ZoomIn, PanelTop, PanelLeft, ClipboardCopy, ArrowLeft, Home, Layers, Bell,
 } from "lucide-react";
 import ClavierVirtuel from "@/components/controleDistance/ClavierVirtuel";
 import VoletPoste from "@/components/controleDistance/VoletPoste";
@@ -871,6 +871,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     : "fixed inset-0 z-[90] flex flex-col overflow-hidden";
 
   // Lot 331 : barre d'actions (pictogrammes) — à gauche (verticale, comme avant) ou EN HAUT (horizontale) au choix du technicien
+  const android = fiche?.type_poste === "android";   // lot 698 : les commandes propres à Windows sont masquées
   const barreActions = (
     <>
       {/* ---- Barre d'actions latérale (pictogrammes ronds et colorés, lot 142 : à gauche de l'écran du poste) ---- */}
@@ -906,6 +907,11 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
             </button>
             <button type="button" className={picto("bg-cyan-500")} onClick={() => envoyer({ type: "image_complete" })} title="Rafraîchir l'écran complet"><RefreshCw className="h-4 w-4" /></button>
             <button type="button" className={picto("bg-violet-500")} disabled={!peutAgir} onClick={collerTexte} title="Coller votre presse-papiers sur le poste"><ClipboardPaste className="h-4 w-4" /></button>
+            {android && [["retour", "Retour", ArrowLeft], ["accueil", "Accueil", Home], ["recents", "Applications récentes", Layers], ["notifications", "Notifications", Bell]].map(([action, titre, Icone]) => (
+              <button key={action} type="button" className={picto("bg-blue-600")} disabled={!peutAgir} title={titre} aria-label={titre}
+                      onClick={() => envoyer({ type: "systeme", action })}><Icone className="h-4 w-4" /></button>
+            ))}
+            {!android && (<>
             <button type="button" className={picto("bg-cyan-500")} disabled={!peutAgir} onClick={demanderPressePapiers} title="Copier le presse-papiers du poste dans le vôtre" data-testid="controle-distance-copier-poste"><ClipboardCopy className="h-4 w-4" /></button>
             <button type="button" className={picto(clavierOuvert ? "bg-fuchsia-500 ring-2 ring-white" : "bg-fuchsia-700")} disabled={!peutAgir}
                     onClick={() => setClavierOuvert((v) => !v)} title="Clavier virtuel (touches de fonction, Windows, raccourcis)"><Keyboard className="h-4 w-4" /></button>
@@ -923,11 +929,14 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
             <button type="button" className={picto("bg-red-700")} disabled={!peutAgir} onClick={() => setMenuSysteme((v) => !v)} title="Actions système : Ctrl+Alt+Suppr, verrouiller, déconnecter, redémarrer, éteindre">
               <Power className="h-4 w-4" />
             </button>
+            </>)}
           </>
         )}
-        <button type="button" className={picto("bg-slate-600")} onClick={() => setIdentifiantsOuvert(true)} title="Identifiant Windows mémorisé pour ce poste">
-          <Lock className="h-4 w-4" />
-        </button>
+        {!android && (
+          <button type="button" className={picto("bg-slate-600")} onClick={() => setIdentifiantsOuvert(true)} title="Identifiant Windows mémorisé pour ce poste">
+            <Lock className="h-4 w-4" />
+          </button>
+        )}
         <button type="button" className={picto(voletOuvert ? "bg-sky-600 ring-2 ring-white" : "bg-slate-600")} onClick={() => setVoletOuvert((v) => !v)}
                 title={voletOuvert ? "Replier le volet" : "Caractéristiques, performances, chat et fichiers du poste"}>
           {voletOuvert ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}

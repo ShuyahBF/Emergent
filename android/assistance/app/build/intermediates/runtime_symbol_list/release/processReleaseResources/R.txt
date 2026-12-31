@@ -1,0 +1,6 @@
+int color bleu_nuit 0x7f010000
+int drawable notif 0x7f020000
+int drawable picto 0x7f020001
+int mipmap ic_launcher 0x7f030000
+int string acces_description 0x7f040000
+int xml acces 0x7f050000

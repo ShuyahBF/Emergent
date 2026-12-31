@@ -1,0 +1,82 @@
+"""Lot 698 — abonnés au contrôle à distance : rattachement d'un appareil, limite de postes, prise en main et retrait."""
+from fastapi import APIRouter, FastAPI
+from fastapi.testclient import TestClient
+
+from routes.cad import setup_cad_routes
+from tests.test_controle_distance_lot131 import TECH, _app, _run
+
+import cad as R
+
+ADMIN = {"id": "adm", "role": "admin", "email": "a@x"}
+
+
+def _cad(base):
+    codes = []
+
+    async def envoyer(numero, code):
+        codes.append((numero, code))
+        return True
+
+    async def utilisateur():
+        return ADMIN
+
+    api = APIRouter(prefix="/api")
+    setup_cad_routes(db=base, api=api, get_current_user=utilisateur, envoyer_code=envoyer)
+    app = FastAPI()
+    app.include_router(api)
+    return TestClient(app), codes
+
+
+def _compte(c, postes=1, telephone="70 00 00 00"):
+    r = c.post("/api/admin/cad/comptes", json={"nom": "Clinique Essai", "telephone": telephone, "formule": "pro",
+                                               "postes_max": postes, "echeance": "2099-12-31"})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _rattacher(c, codes, base, empreinte="a" * 32):
+    _run(base.cad_codes.delete_many({}))          # oublie le délai d'une minute entre deux envois
+    assert c.post("/api/cad/streamer/code", json={"telephone": "70000000"}).status_code == 200
+    return c.post("/api/cad/streamer/rattacher", json={"telephone": "70000000", "code": codes[-1][1], "empreinte": empreinte, "nom": "Tablette\nAccueil"})
+
+
+def test_numero_et_compte():
+    assert R.numero("70 00 00 00") == "22670000000" and R.numero("12") == ""
+
+
+def test_rattachement_limite_et_retrait():
+    client, base = _app()
+    c, codes = _cad(base)
+    _compte(c)
+    # numéro inconnu : même réponse, aucun code envoyé
+    assert c.post("/api/cad/streamer/code", json={"telephone": "71000000"}).status_code == 200 and not codes
+    r = _rattacher(c, codes, base)
+    assert r.status_code == 200, r.text
+    jeton, appareil = r.json()["jeton"], r.json()["appareil_id"]
+    assert c.get("/api/cad/streamer/etat", headers={"x-cad-appareil": jeton}).json()["nom"] == "Tablette Accueil"
+    assert _rattacher(c, codes, base, "b" * 32).status_code == 409          # 1 seul appareil permis
+    assert c.post("/api/cad/streamer/rattacher", json={"telephone": "70000000", "code": "000000", "empreinte": "a" * 32}).status_code == 401
+
+    # l'appareil apparaît dans la liste du technicien, reçoit la demande et l'accepte
+    entetes = {"x-cad-appareil": jeton}
+    assert client.get("/api/controle-distance/poste/demande?poste_id=autre", headers=entetes).json()["demande"] is None
+    postes = client.get("/api/controle-distance/postes", headers=TECH).json()["postes"]
+    assert [p["id"] for p in postes if p.get("type_poste") == "android"] == [f"cad-{appareil}"]
+    sid = client.post("/api/controle-distance/sessions", json={"poste_id": f"cad-{appareil}", "mode": "controler"}, headers=TECH).json()["session_id"]
+    assert client.get("/api/controle-distance/poste/demande", headers=entetes).json()["demande"]["session_id"] == sid
+    ok = client.post(f"/api/controle-distance/poste/sessions/{sid}/reponse", json={"accepte": True, "mode": "voir"}, headers=entetes)
+    assert ok.status_code == 200 and ok.json()["mode"] == "voir" and ok.json()["jeton"]
+
+    # retiré : le jeton ne vaut plus rien et le poste disparaît
+    assert c.delete(f"/api/admin/cad/appareils/{appareil}").status_code == 200
+    assert client.get("/api/controle-distance/poste/demande", headers=entetes).status_code == 401
+    assert not _run(base.support_loois_postes.find({"type_poste": "android"}).to_list(None))
+
+
+def test_abonnement_revoque():
+    client, base = _app()
+    c, codes = _cad(base)
+    compte = _compte(c, postes=3)
+    jeton = _rattacher(c, codes, base).json()["jeton"]
+    c.put(f"/api/admin/cad/comptes/{compte['id']}", json={"statut": "revoquee"})
+    assert client.get("/api/controle-distance/poste/demande", headers={"x-cad-appareil": jeton}).status_code == 401

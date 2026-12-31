@@ -1,0 +1,7 @@
+bf.sawali.assistance.app-pngs-0 /home/user/emergent/android/assistance/app/build/generated/res/pngs/release
+bf.sawali.assistance.app-resValues-1 /home/user/emergent/android/assistance/app/build/generated/res/resValues/release
+bf.sawali.assistance.app-packageReleaseResources-2 /home/user/emergent/android/assistance/app/build/intermediates/incremental/release/packageReleaseResources/merged.dir
+bf.sawali.assistance.app-packageReleaseResources-3 /home/user/emergent/android/assistance/app/build/intermediates/incremental/release/packageReleaseResources/stripped.dir
+bf.sawali.assistance.app-release-4 /home/user/emergent/android/assistance/app/build/intermediates/merged_res/release/mergeReleaseResources
+bf.sawali.assistance.app-main-5 /home/user/emergent/android/assistance/app/src/main/res
+bf.sawali.assistance.app-release-6 /home/user/emergent/android/assistance/app/src/release/res

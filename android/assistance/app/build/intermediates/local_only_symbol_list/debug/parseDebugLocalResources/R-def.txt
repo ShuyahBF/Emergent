@@ -1,0 +1,8 @@
+R_DEF: Internal format may change without notice
+local
+color bleu_nuit
+drawable notif
+drawable picto
+mipmap ic_launcher
+string acces_description
+xml acces

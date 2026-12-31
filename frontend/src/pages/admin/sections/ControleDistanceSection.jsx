@@ -382,7 +382,12 @@ export default function ControleDistanceSection({ lienPage = true }) {
                           <ArrowUp className="h-3 w-3" aria-hidden="true" />{p.version}
                         </span>
                       )}
-                      {!p.version && <span className="ml-1 text-[10px] text-slate-400">version inconnue</span>}
+                      {!p.version && p.type_poste !== "android" && <span className="ml-1 text-[10px] text-slate-400">version inconnue</span>}
+                      {p.type_poste === "android" && (
+                        <span className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 text-[10px] font-semibold text-emerald-800" title="Appareil Android d'un abonné (application SAWALI Assistance)">
+                          <Smartphone className="h-3 w-3" aria-hidden="true" />Android
+                        </span>
+                      )}
                       {p.agent_service && (
                         <span className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-sky-100 px-1.5 text-[10px] font-semibold text-sky-700" title="Agent du service Windows : écran verrouillé, écran de connexion, session fermée">
                           <ServerCog className="h-3 w-3" aria-hidden="true" />service Windows
@@ -403,13 +408,13 @@ export default function ControleDistanceSection({ lienPage = true }) {
                                 className="grid h-7 w-7 place-items-center rounded-full bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-30">
                           <MonitorSmartphone className="h-3.5 w-3.5" />
                         </button>
-                        <button type="button" onClick={async () => {
+                        {p.type_poste !== "android" && <button type="button" onClick={async () => {
                           try { const r = await apiClient.get(`/controle-distance/postes/${encodeURIComponent(p.id)}/identifiants`); setIdentifiantsDe({ poste: p, actuel: r.data }); }
                           catch { toast.error("Identifiant indisponible"); }
                         }} title="Identifiant Windows mémorisé pour ce poste"
                                 className="grid h-7 w-7 place-items-center rounded-full bg-emerald-600 text-white hover:bg-emerald-700">
                           <KeyRound className="h-3.5 w-3.5" />
-                        </button>
+                        </button>}
                       </span>
                     </td>
                   </tr>

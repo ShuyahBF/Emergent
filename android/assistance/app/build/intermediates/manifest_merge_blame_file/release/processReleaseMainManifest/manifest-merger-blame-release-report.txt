@@ -1,0 +1,150 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="bf.sawali.assistance"
+4    android:versionCode="1"
+5    android:versionName="1.0.0" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="26"
+9        android:targetSdkVersion="34" />
+10    <!-- Aucune permission SMS, contacts, position ni superposition d'écran -->
+11    <uses-permission android:name="android.permission.INTERNET" />
+11-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:4:5-67
+11-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:4:22-64
+12    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+12-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:5:5-79
+12-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:5:22-76
+13    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+13-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:6:5-77
+13-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:6:22-74
+14    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+14-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:7:5-89
+14-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:7:22-86
+15    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+15-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:8:5-94
+15-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:8:22-91
+16    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+16-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:9:5-77
+16-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:9:22-74
+17    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+17-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:10:5-81
+17-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:10:22-78
+18    <uses-permission android:name="android.permission.WAKE_LOCK" />
+18-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:11:5-68
+18-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:11:22-65
+19
+20    <application
+20-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:12:5-39:19
+21        android:allowBackup="false"
+21-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:12:87-114
+22        android:extractNativeLibs="false"
+23        android:icon="@mipmap/ic_launcher"
+23-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:12:52-86
+24        android:label="SAWALI Assistance"
+24-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:12:18-51
+25        android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" >
+25-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:13:9-77
+26        <activity
+26-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:14:9-19:20
+27            android:name="bf.sawali.assistance.Principal"
+27-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:14:19-44
+28            android:exported="true"
+28-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:14:45-68
+29            android:launchMode="singleTask"
+29-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:14:69-100
+30            android:windowSoftInputMode="adjustResize" >
+30-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:14:101-143
+31            <intent-filter>
+31-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:15:13-18:29
+32                <action android:name="android.intent.action.MAIN" />
+32-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:16:17-69
+32-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:16:25-66
+33
+34                <category android:name="android.intent.category.LAUNCHER" />
+34-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:17:17-77
+34-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:17:27-74
+35            </intent-filter>
+36        </activity>
+37        <!-- Demande d'accord : jamais lancée par une autre application -->
+38        <activity
+38-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:21:9-22:70
+39            android:name="bf.sawali.assistance.Accord"
+39-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:21:19-41
+40            android:excludeFromRecents="true"
+40-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:21:99-132
+41            android:exported="false"
+41-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:21:42-66
+42            android:launchMode="singleTask"
+42-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:21:67-98
+43            android:showWhenLocked="false"
+43-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:22:13-43
+44            android:taskAffinity="" />
+44-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:22:44-67
+45
+46        <service
+46-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:23:9-26:19
+47            android:name="bf.sawali.assistance.ServiceVeille"
+47-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:23:18-47
+48            android:exported="false"
+48-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:23:48-72
+49            android:foregroundServiceType="specialUse" >
+49-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:23:73-115
+50            <property
+50-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:24:13-25:118
+51                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+51-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:24:23-82
+52                android:value="Attente d&apos;une demande d&apos;assistance à distance, acceptée ou refusée par la personne" />
+52-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:25:17-115
+53        </service>
+54        <service
+54-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:27:9-123
+55            android:name="bf.sawali.assistance.ServiceSeance"
+55-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:27:18-47
+56            android:exported="false"
+56-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:27:48-72
+57            android:foregroundServiceType="mediaProjection" />
+57-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:27:73-120
+58        <service
+58-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:28:9-32:19
+59            android:name="bf.sawali.assistance.ServiceAcces"
+59-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:28:18-46
+60            android:exported="false"
+60-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:28:47-71
+61            android:label="SAWALI Assistance — contrôle à distance"
+61-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:28:72-127
+62            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" >
+62-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:29:13-79
+63            <intent-filter>
+63-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:30:13-119
+64                <action android:name="android.accessibilityservice.AccessibilityService" />
+64-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:30:28-103
+64-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:30:36-100
+65            </intent-filter>
+66
+67            <meta-data
+67-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:31:13-100
+68                android:name="android.accessibilityservice"
+68-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:31:24-67
+69                android:resource="@xml/acces" />
+69-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:31:68-97
+70        </service>
+71
+72        <receiver
+72-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:33:9-38:20
+73            android:name="bf.sawali.assistance.Demarrage"
+73-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:33:19-44
+74            android:exported="false" >
+74-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:33:45-69
+75            <intent-filter>
+75-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:34:13-37:29
+76                <action android:name="android.intent.action.BOOT_COMPLETED" />
+76-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:35:17-79
+76-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:35:25-76
+77                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+77-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:36:17-84
+77-->/home/user/emergent/android/assistance/app/src/main/AndroidManifest.xml:36:25-81
+78            </intent-filter>
+79        </receiver>
+80    </application>
+81
+82</manifest>

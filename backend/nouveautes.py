@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "696", "date": "2026-12-31",
+        "titre": "🛠️ ShuMaint : mises à jour relayées par SAWALI",
+        "description": "Un poste qui ne joint pas GitHub reçoit la mise à jour de ShuMaint par SAWALI.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "695", "date": "2026-12-31",
         "titre": "⛔ Contrôle à distance : forcer la déconnexion",
         "description": "Quand un poste a déjà une session ouverte, l'administrateur peut la fermer et prendre la main.",

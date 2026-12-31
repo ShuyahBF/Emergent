@@ -696,3 +696,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 694 (31/12/2026) : contrôle à distance en onglets : les commandes de la prise en main sont posées dans la barre des onglets (`emplacement`, portail React) ; pas de seconde ligne d'en-tête au-dessus de l'écran distant.
 
 - Lot 695 (31/12/2026) : contrôle à distance : « Forcer La Déconnexion » quand une session est déjà ouverte (`forcer` sur `POST /controle-distance/sessions` ; administrateur ou technicien de la session ; motif de fin journalisé).
+
+- Lot 696 (31/12/2026) : relais des mises à jour de ShuMaint (`routes/shumaint_relais_maj.py`, `/api/shumaint-maj/…`) pour les postes qui ne joignent pas GitHub.

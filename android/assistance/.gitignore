@@ -1,0 +1,5 @@
+# Fichiers de compilation, jamais dans le dépôt
+build/
+.gradle/
+*.apk
+local.properties

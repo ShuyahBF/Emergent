@@ -1,4 +1,0 @@
-#Thu Dec 31 12:39:05 UTC 2026
-base.0=/home/user/emergent/android/assistance/app/build/intermediates/dex/release/mergeDexRelease/classes.dex
-path.0=classes.dex
-renamed.0=classes.dex

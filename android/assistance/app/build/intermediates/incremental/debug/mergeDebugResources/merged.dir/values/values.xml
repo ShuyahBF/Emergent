@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <color name="bleu_nuit">#0E1F3D</color>
-    <string name="acces_description">Permet au technicien, seulement pendant une séance que vous avez acceptée en mode « Contrôler », de toucher l\'écran et de saisir du texte à votre place. En dehors d\'une séance, ce service ne fait rien.</string>
-</resources>

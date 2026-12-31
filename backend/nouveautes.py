@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "705", "date": "2026-12-31",
+        "titre": "🖥️ Contrôle à distance : SAWALI Assistance pour Windows",
+        "description": "Les ordinateurs des abonnés deviennent pilotables (service Windows) ; accès sans surveillance au choix sur chaque PC.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "704", "date": "2026-12-31",
         "titre": "🔑 Contrôle à distance : poste mémorisé 10 jours",
         "description": "WhatsApp n'est demandé qu'une fois ; postes révocables ; code d'ajout d'un appareil sans WhatsApp.",

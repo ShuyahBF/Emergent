@@ -41,8 +41,10 @@ async def identifier_appareil(db, jeton: str) -> Optional[Dict[str, Any]]:
     compte = await db.cad_comptes.find_one({"id": a.get("compte_id")}, {"_id": 0})
     if R.etat_compte(compte, _maintenant().date()) != "actif":
         return None
-    return {"type": "client", "type_poste": "android", "code": R.code_compte(compte["id"]), "libelle": compte.get("nom"),
-            "sans_surveillance": False, "appareil": a}
+    # Lot 705 : un appareil peut être un PC Windows ; lui seul peut autoriser l'accès sans surveillance
+    windows = a.get("type") == "windows"
+    return {"type": "client", "type_poste": "windows" if windows else "android", "code": R.code_compte(compte["id"]),
+            "libelle": compte.get("nom"), "sans_surveillance": bool(windows and a.get("sans_surveillance")), "appareil": a}
 
 
 async def appareil_utilisable(db, appareil_id: str) -> bool:
@@ -133,6 +135,12 @@ class Rattachement(BaseModel):
     modele: str = Field(default="", max_length=80)
     android: str = Field(default="", max_length=20)
     version: str = Field(default="", max_length=20)
+    systeme: str = Field(default="android", pattern="^(android|windows)$")     # lot 705
+    sans_surveillance: bool = False                                            # lot 705 : PC Windows seulement
+
+
+class Surveillance(BaseModel):
+    sans_surveillance: bool
 
 
 class NouveauCompte(BaseModel):
@@ -296,7 +304,8 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
         await db.cad_codes.update_one({"telephone": numero}, {"$set": {"code_h": ""}})     # code à usage unique
         jeton = secrets.token_urlsafe(32)
         appareil = {"id": (meme or {}).get("id") or uuid.uuid4().hex[:16], "compte_id": compte["id"], "empreinte": d.empreinte,
-                    "jeton_h": empreinte(jeton), "actif": True, "type": "android", "nom": R.texte(d.nom, 60) or R.texte(d.modele, 60) or "Appareil Android",
+                    "jeton_h": empreinte(jeton), "actif": True, "type": d.systeme, "nom": R.texte(d.nom, 60) or R.texte(d.modele, 60) or "Appareil",
+                    "sans_surveillance": bool(d.systeme == "windows" and d.sans_surveillance),
                     "modele": R.texte(d.modele, 60), "android": R.texte(d.android, 20), "version": R.texte(d.version, 20),
                     "rattache_le": maintenant.isoformat(), "ip": ip_de(request)}
         await db.cad_appareils.update_one({"id": appareil["id"]}, {"$set": appareil}, upsert=True)
@@ -316,6 +325,14 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
     async def retirer(appareil_id: str) -> None:
         await db.cad_appareils.update_one({"id": appareil_id}, {"$set": {"actif": False, "jeton_h": "", "retire_le": horloge().isoformat()}})
         await db.support_loois_postes.delete_one({"id": f"cad-{appareil_id}"})
+
+    @api.post("/cad/streamer/surveillance", tags=["Contrôle à distance — abonnés"])
+    async def surveillance(d: Surveillance, i: Dict[str, Any] = Depends(identite)):
+        # Lot 705 : réglé DEPUIS le PC lui-même (jamais à distance) ; sans effet sur un téléphone
+        if i["type_poste"] != "windows":
+            raise HTTPException(status_code=409, detail="Réservé aux ordinateurs Windows.")
+        await db.cad_appareils.update_one({"id": i["appareil"]["id"]}, {"$set": {"sans_surveillance": d.sans_surveillance}})
+        return {"sans_surveillance": d.sans_surveillance}
 
     @api.post("/cad/streamer/detacher", tags=["Contrôle à distance — abonnés"])
     async def detacher(i: Dict[str, Any] = Depends(identite)):

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "693", "date": "2026-12-31",
+        "titre": "🛡️ Pages de lien : logo et adresse officielle SAWALI",
+        "description": "Les pages ouvertes par un lien portent l'identité de SAWALI, contre l'hameçonnage.",
+        "rubrique": "📄 Historique des documents de caisse à distance",
+    },
+    {
         "lot": "692", "date": "2026-12-31",
         "titre": "🔑 ShuMaint : le code d'activation part par modèle WhatsApp",
         "description": "Le code arrive même hors des 24 h ; sans modèle utilisable, l'écran indique « non remis ».",

@@ -47,10 +47,22 @@ class Principal : Activity() {
         })
         val corps = Ui.colonne(this).apply { setPadding(dp(16), dp(16), dp(16), dp(24)) }
         if (stockage.jeton == null) rattachement(corps) else tableau(corps)
+        pilotage(corps)
         corps.addView(Ui.texte(this, "Version ${BuildConfig.VERSION_NAME} · compilée le ${BuildConfig.DATE_COMPILATION} (UTC)", 12f, Ui.GRIS))
         page.addView(corps)
         setContentView(ScrollView(this).apply { setBackgroundColor(Ui.FOND); isFillViewport = true; fitsSystemWindows = true; addView(page) })
     }
+
+    /** Piloter d'autres appareils : disponible que cet appareil soit rattaché ou non. */
+    private fun pilotage(corps: LinearLayout) {
+        corps.addView(Ui.carte(this, "🎮 Piloter À Distance", Ui.NUIT).apply {
+            addView(Ui.texte(context, "Prenez la main sur un appareil ou un ordinateur. La personne présente devant l'appareil doit accepter."))
+            addView(Ui.bouton(context, "📱 Mes Appareils (Abonné)") { piloter("/piloter") })
+            addView(Ui.bouton(context, "🛠️ Support SAWALI (Technicien)", Ui.NUIT) { piloter("/admin/controle-distance") })
+        })
+    }
+
+    private fun piloter(chemin: String) = startActivity(Intent(this, Pilotage::class.java).putExtra("chemin", chemin))
 
     private fun rattachement(corps: LinearLayout) {
         val carte = Ui.carte(this, "📲 Rattacher cet appareil", etat = false, mot = "Non rattaché")

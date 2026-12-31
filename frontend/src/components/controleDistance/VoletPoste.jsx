@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { toast } from "sonner";
-import {
+import { Upload,
   Cpu, MemoryStick, HardDrive, Network, Monitor, Package, Send, MessageSquare, FolderOpen, Folder, FileText,
   ArrowUp, RefreshCw, Download, Activity, Info, Home, Copy, Pin, X, RotateCcw, Trash2, TimerReset,
 } from "lucide-react";
@@ -204,7 +204,7 @@ function OngletChat({ filId }) {
 // ---------------------------------------------------------------------
 // Onglet « Fichiers » : dossiers du poste ; un clic sur un fichier le récupère
 // ---------------------------------------------------------------------
-function OngletFichiers({ liste, transferts, envoyer, actif, posteId, dossiers, onDossierBase, onDemanderFichier, onReprendre, onReprendreTous, onEffacer, onProlonger, onAnnuler }) {
+function OngletFichiers({ liste, transferts, envoyer, actif, posteId, dossiers, onDossierBase, onDemanderFichier, onReprendre, onReprendreTous, onEffacer, onProlonger, onAnnuler, onEnvoyerFichiers }) {
   const [chemin, setChemin] = useState("");
   const [copieDe, setCopieDe] = useState(null);   // fichier dont on choisit le poste de destination
   // Lot 283 : tri de la liste (nom, date/heure, taille ; croissant ou décroissant), mémorisé pendant la session
@@ -261,6 +261,12 @@ function OngletFichiers({ liste, transferts, envoyer, actif, posteId, dossiers, 
           )}
         </div>
       </div>
+      {/* Lot 700 : envoi par le sélecteur de fichiers (téléphone, tablette, ou simple préférence) */}
+      <label className={`inline-flex cursor-pointer items-center gap-1 rounded-md bg-emerald-700 px-2 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-600 ${actif ? "" : "pointer-events-none opacity-30"}`}>
+        <Upload className="h-3.5 w-3.5" aria-hidden="true" />Envoyer Un Fichier
+        <input type="file" multiple className="hidden" disabled={!actif} data-testid="envoyer-fichier"
+               onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ""; onEnvoyerFichiers?.(f); }} />
+      </label>
       <div className="flex items-center gap-1">
         <button type="button" disabled={!actif} onClick={parent} title="Dossier parent" className="rounded p-1 hover:bg-white/10 disabled:opacity-30"><ArrowUp className="h-4 w-4" /></button>
         <button type="button" disabled={!actif} onClick={() => ouvrir(liste?.chemin ?? chemin)} title="Actualiser" className="rounded p-1 hover:bg-white/10 disabled:opacity-30"><RefreshCw className="h-4 w-4" /></button>
@@ -401,9 +407,10 @@ function OngletFichiers({ liste, transferts, envoyer, actif, posteId, dossiers, 
 // ---------------------------------------------------------------------
 // Le volet lui-même
 // ---------------------------------------------------------------------
-export default function VoletPoste({ onglet, setOnglet, infos, perf, filId, liste, transferts, envoyer, peutAgir, actif,
+export default function VoletPoste({ onglet, setOnglet, infos, perf, filId, sansChat = false, onEnvoyerFichiers, liste, transferts, envoyer, peutAgir, actif,
                                      posteId, dossiers, onDossierBase, onDemanderFichier, onReprendre, onReprendreTous, onEffacer, onProlonger }) {
-  const ONGLETS = [["poste", "Poste", Info], ["chat", "Chat", MessageSquare], ["fichiers", "Fichiers", FolderOpen]];
+  const ONGLETS = [["poste", "Poste", Info], ["chat", "Chat", MessageSquare], ["fichiers", "Fichiers", FolderOpen]]
+    .filter(([cle]) => !(sansChat && cle === "chat"));
   return (
     <aside className="flex w-80 shrink-0 flex-col border-l border-white/10 bg-slate-950/70 backdrop-blur" data-testid="controle-distance-volet">
       <div className="flex gap-1 p-2">
@@ -417,7 +424,7 @@ export default function VoletPoste({ onglet, setOnglet, infos, perf, filId, list
       <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
         {onglet === "poste" && <OngletPoste infos={infos} perf={perf} actif={actif} onActualiser={() => envoyer({ type: "infos_demander" })} />}
         {onglet === "chat" && <OngletChat filId={filId} />}
-        {onglet === "fichiers" && <OngletFichiers liste={liste} transferts={transferts} envoyer={envoyer} actif={peutAgir} posteId={posteId}
+        {onglet === "fichiers" && <OngletFichiers onEnvoyerFichiers={onEnvoyerFichiers} liste={liste} transferts={transferts} envoyer={envoyer} actif={peutAgir} posteId={posteId}
                                                   dossiers={dossiers} onDossierBase={onDossierBase} onDemanderFichier={onDemanderFichier}
                                                   onReprendre={onReprendre} onReprendreTous={onReprendreTous} onEffacer={onEffacer} onProlonger={onProlonger} />}
       </div>

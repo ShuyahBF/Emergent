@@ -87,6 +87,8 @@ export async function envoyerFichier(ws, id, fichier, progression, dossier = "",
 
 /** Fait télécharger un Blob par le navigateur sous le nom donné. */
 export function telecharger(blob, nom) {
+  // Lot 700 : dans l'application Android, le navigateur intégré ne sait pas enregistrer un fichier : l'application le fait
+  if (typeof window !== "undefined" && window.SawaliAndroid) { enregistrerParApplication(window.SawaliAndroid, blob, nom); return; }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -211,4 +213,18 @@ export function messageClavier(action, ev) {
     if (/^[0-9]$/.test(touche)) return { type: "clavier", action, code: `Digit${touche}`, touche };
   }
   return { type: "clavier", action, code, touche };                                                   // touche de commande : code physique
+}
+
+/** Lot 700 — remet un fichier à l'application Android par tranches de 512 Ko (texte base 64). */
+export async function enregistrerParApplication(pont, blob, nom) {
+  const id = pont.debut(nom || "fichier");
+  if (!id) return;
+  const TRANCHE = 512 * 1024;
+  for (let i = 0; i < blob.size; i += TRANCHE) {
+    const octets = new Uint8Array(await blob.slice(i, i + TRANCHE).arrayBuffer());
+    let texte = "";
+    for (let j = 0; j < octets.length; j += 0x8000) texte += String.fromCharCode.apply(null, octets.subarray(j, j + 0x8000));
+    pont.morceau(id, btoa(texte));
+  }
+  pont.fin(id);
 }

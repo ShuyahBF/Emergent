@@ -31,9 +31,11 @@ import {
   X, Maximize, Minimize, Monitor, Eye, EyeOff, MousePointer2, ClipboardPaste, RefreshCw, Keyboard, Activity, Gauge,
   Timer, Film, ArrowDownToLine, PenLine, Send, Handshake, Plug, TimerOff, ShieldX, CheckCircle2, WifiOff,
   RotateCcw, Lock, UserX, Power, KeyRound, Ban, PanelRightOpen, PanelRightClose, Scaling, Upload, ServerCog,
-  Ticket, Circle, ShieldAlert, Building2, Cpu, Loader2, ZoomIn, PanelTop, PanelLeft, ClipboardCopy, ArrowLeft, Home, Layers, Bell,
+  Ticket, Circle, ShieldAlert, Building2, Cpu, Loader2, ZoomIn, PanelTop, PanelLeft, ClipboardCopy, ArrowLeft, Home, Layers, Bell, Type,
 } from "lucide-react";
 import ClavierVirtuel from "@/components/controleDistance/ClavierVirtuel";
+import SaisieTelephone from "@/components/controleDistance/SaisieTelephone";
+import { creerGestes } from "@/components/controleDistance/tactile";
 import VoletPoste from "@/components/controleDistance/VoletPoste";
 import {
   TRAME_TUILE, TRAME_FICHIER_VERS_TECHNICIEN, TAILLE_MAX_FICHIER, envoyerFichier, lireTrameFichier, telecharger, messageClavier,
@@ -85,7 +87,9 @@ function conseilEchec(detail) {
   return "";
 }
 
-export default function ControleDistance({ posteId, posteNom, onClose, embedded = false, visible = true, onEtat, onOuvrirPoste, emplacement = null }) {
+export default function ControleDistance({ posteId, posteNom, onClose, embedded = false, visible = true, onEtat, onOuvrirPoste, emplacement = null, api: apiFournie = null, abonne = false }) {
+  // Lot 700 : l'abonné qui pilote ses appareils passe par ses propres adresses (mêmes chemins, droits limités à son compte)
+  const api = apiFournie || apiClient;
   const [etat, setEtat] = useState("choix");          // choix → demande → connexion → attente_poste → active → terminee
   const [mode, setMode] = useState("controler");      // mode demandé puis mode accordé par le poste
   const [motif, setMotif] = useState("");             // motif de l'intervention (journal)
@@ -103,6 +107,8 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
   const [sansSurveillance, setSansSurveillance] = useState(false);
   // Lot 135 — fiche du poste (service Windows, chat, client, identifiant mémorisé), réglages, numéro et ticket
   const [fiche, setFiche] = useState(null);
+  const [saisieTexte, setSaisieTexte] = useState(false);   // lot 700 : barre de saisie (clavier virtuel du téléphone)
+  const tactile = typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
   const [reglages, setReglages] = useState({ enregistrement_video: true, video_ips: 5 });
   const [clients, setClients] = useState([]);
   const [clientChoisi, setClientChoisi] = useState("");
@@ -156,19 +162,19 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
   const chargerFiche = useCallback(async () => {
     if (!posteId) return;
     try {
-      const r = await apiClient.get(`/controle-distance/postes/${encodeURIComponent(posteId)}`);
+      const r = await api.get(`/controle-distance/postes/${encodeURIComponent(posteId)}`);
       setFiche(r.data);
       setSansSurveillance(Boolean(r.data?.sans_surveillance));
       // Lot 581 : la liste des clients est toujours lue (changement de client possible pendant le contrôle)
-      apiClient.get("/support-loois/clients").then((c) => setClients(c.data || [])).catch(() => {});
+      if (!abonne) api.get("/support-loois/clients").then((c) => setClients(Array.isArray(c.data) ? c.data : [])).catch(() => {});
       if (r.data?.client_id) setClientSession((c) => c || { id: r.data.client_id, nom: r.data.client_nom || "" });
     } catch { /* fiche indisponible : la prise en main reste possible */ }
   }, [posteId]);
   useEffect(() => {
     chargerFiche();
-    apiClient.get("/controle-distance/reglages").then((r) => setReglages(r.data || {})).catch(() => {});
+    api.get("/controle-distance/reglages").then((r) => setReglages(r.data || {})).catch(() => {});
     if (posteId) {
-      apiClient.get(`/controle-distance/postes/${encodeURIComponent(posteId)}/dossiers`)
+      api.get(`/controle-distance/postes/${encodeURIComponent(posteId)}/dossiers`)
         .then((r) => { setDossiers(r.data); dernierCheminRef.current = r.data.dernier_chemin || ""; }).catch(() => {});
     }
   }, [chargerFiche, posteId]);
@@ -226,7 +232,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     const c = mesuresRef.current;
     mesuresRef.current = null;
     if (!sid || !c) return;
-    apiClient.post(`/controle-distance/sessions/${sid}/mesures`, mesuresFinales(c, moteurRef.current, echelleRef.current)).catch(() => {});
+    api.post(`/controle-distance/sessions/${sid}/mesures`, mesuresFinales(c, moteurRef.current, echelleRef.current)).catch(() => {});
   }, []);
 
   // ---- Lot 135 : dernier dossier parcouru, mémorisé pour ce poste (repris à la prochaine ouverture) ----
@@ -234,7 +240,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     const chemin = dernierCheminRef.current;
     if (!posteId || !chemin || chemin === cheminEnregistreRef.current) return;
     cheminEnregistreRef.current = chemin;
-    apiClient.put(`/controle-distance/postes/${encodeURIComponent(posteId)}/dossiers`, { dernier_chemin: chemin }).catch(() => {});
+    api.put(`/controle-distance/postes/${encodeURIComponent(posteId)}/dossiers`, { dernier_chemin: chemin }).catch(() => {});
   }, [posteId]);
 
   // ---- Fermeture propre : prévient le serveur et ferme la connexion ----
@@ -248,7 +254,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     wsRef.current = null;
     sessionRef.current = null;            // arrête aussi l'attente de l'accord
     if (sid) {
-      try { await apiClient.post(`/controle-distance/sessions/${sid}/arreter`); } catch { /* déjà terminée */ }
+      try { await api.post(`/controle-distance/sessions/${sid}/arreter`); } catch { /* déjà terminée */ }
     }
     if (!silencieux) setEtat("terminee");
   }, [envoyer, arreterVideo, envoyerMesures, memoriserDernierChemin]);
@@ -501,7 +507,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     setRappelMasque(false); chargerFiche();   // lot 282 : le rappel laissé à la prise en main précédente est relu et affiché
     const attente = toast.loading("Patientez… demande envoyée au poste");
     try {
-      const r = await apiClient.post("/controle-distance/sessions", {
+      const r = await api.post("/controle-distance/sessions", {
         poste_id: posteId, mode: modeChoisi, motif, client_id: clientChoisi || undefined, forcer: forcer || undefined,
       });
       sessionRef.current = r.data.session_id;
@@ -526,7 +532,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     while (Date.now() < limite && sessionRef.current === sid) {
       await new Promise((ok) => setTimeout(ok, 2000));
       let s;
-      try { s = (await apiClient.get(`/controle-distance/sessions/${sid}`)).data; } catch { continue; }
+      try { s = (await api.get(`/controle-distance/sessions/${sid}`)).data; } catch { continue; }
       if (s.statut === "acceptee" && s.jeton) {
         toast.dismiss(attente);
         setMode(s.mode);
@@ -558,7 +564,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     // Lot 135 : le ticket est créé par le serveur au début de la session
     const sid = sessionRef.current;
     const lireTicket = setTimeout(() => {
-      if (sid) apiClient.get(`/controle-distance/sessions/${sid}`).then((r) => setTicket(r.data.ticket_number || "")).catch(() => {});
+      if (sid) api.get(`/controle-distance/sessions/${sid}`).then((r) => setTicket(r.data.ticket_number || "")).catch(() => {});
     }, 1500);
     return () => { clearInterval(t); clearTimeout(lireTicket); };
   }, [etat, envoyer]);
@@ -578,7 +584,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       rec.ondataavailable = (ev) => {
         if (!ev.data || !ev.data.size) return;
         const index = partieVideoRef.current++;
-        apiClient.post(`/controle-distance/sessions/${sid}/video/${index}`, ev.data, { headers: { "Content-Type": "video/webm" } })
+        api.post(`/controle-distance/sessions/${sid}/video/${index}`, ev.data, { headers: { "Content-Type": "video/webm" } })
           .catch(() => { if (index === 0) toast.warning("Vidéo non enregistrée (stockage indisponible)"); });
       };
       rec.start(30000);
@@ -602,7 +608,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
   const peutAgir = etat === "active" && mode === "controler";
 
   const souris = (action) => (ev) => {
-    if (!peutAgir) return;
+    if (!peutAgir || imiteParLeDoigt()) return;
     if (action === "deplacer") {
       const t = performance.now();
       if (t - dernierMouvementRef.current < 16) return;   // ~60 déplacements par seconde au plus
@@ -613,6 +619,28 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     }
     envoyer({ type: "souris", action, bouton: BOUTONS[ev.button] || "gauche", ecran: ecranActif, ...position(ev) });
   };
+
+  // Lot 700 — doigts : traités par les « pointer events » ; la souris que le navigateur imite ensuite est ignorée
+  const dernierToucherRef = useRef(0);
+  const actionsDoigtRef = useRef({});
+  actionsDoigtRef.current = {
+    clic: (action, bouton, point) => { if (peutAgir) envoyer({ type: "souris", action, bouton, ecran: ecranActif, ...position(point) }); },
+    molette: (delta, point) => { if (peutAgir) envoyer({ type: "souris", action: "molette", delta, ecran: ecranActif, ...position(point) }); },
+  };
+  const gestesRef = useRef(null);
+  if (!gestesRef.current) {
+    gestesRef.current = creerGestes({
+      clic: (...a) => actionsDoigtRef.current.clic(...a), molette: (...a) => actionsDoigtRef.current.molette(...a),
+    });
+  }
+  const doigt = (phase) => (ev) => {
+    if (ev.pointerType !== "touch") return;
+    dernierToucherRef.current = Date.now();
+    if (phase === "poser") ev.currentTarget.setPointerCapture?.(ev.pointerId);
+    if (phase === "abandon") gestesRef.current.lever(ev.pointerId, ev.clientX, ev.clientY, true);
+    else gestesRef.current[phase](ev.pointerId, ev.clientX, ev.clientY);
+  };
+  const imiteParLeDoigt = () => Date.now() - dernierToucherRef.current < 900;
 
   const molette = (ev) => {
     if (!peutAgir) return;
@@ -657,8 +685,12 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
   const deposer = async (ev) => {
     ev.preventDefault();
     setSurvolDepot(false);
+    await envoyerFichiers(Array.from(ev.dataTransfer?.files || []));
+  };
+
+  // Lot 700 : fichiers déposés sur l'écran, ou choisis par le bouton « Envoyer Un Fichier » (téléphone : pas de glisser-déposer)
+  const envoyerFichiers = async (fichiers) => {
     if (!peutAgir) { toast.warning("Envoi de fichiers : prise en main en mode « Contrôler » seulement"); return; }
-    const fichiers = Array.from(ev.dataTransfer?.files || []);
     for (const f of fichiers) {
       if (f.size > TAILLE_MAX_FICHIER) { toast.error(`${f.name} : 2 Go au plus`); continue; }
       setVoletOuvert(true);
@@ -758,7 +790,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     const sid = sessionRef.current;
     if (!sid) return;
     try {
-      const r = await apiClient.get(`/controle-distance/sessions/${sid}`);
+      const r = await api.get(`/controle-distance/sessions/${sid}`);
       setTicketEdition({ motif: r.data.ticket_motif || "", note: r.data.note_intervention || "" });
     } catch { toast.error("Ticket illisible"); }
   };
@@ -767,7 +799,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     if (!sid || !ticketEdition) return;
     if (!ticketEdition.motif.trim()) { toast.warning("Le motif du ticket ne peut pas être vide"); return; }
     try {
-      await apiClient.put(`/controle-distance/sessions/${sid}/ticket`, { motif: ticketEdition.motif, note: ticketEdition.note });
+      await api.put(`/controle-distance/sessions/${sid}/ticket`, { motif: ticketEdition.motif, note: ticketEdition.note });
       setTicketEdition(null);
       toast.success(ticketEdition.note.trim() ? "Ticket modifié — la note sera rappelée à la prochaine prise en main de ce poste" : "Ticket modifié");
     } catch (e) { toast.error(e?.response?.data?.detail || "Ticket non modifié"); }
@@ -779,7 +811,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     if (!sid || !clientEdition?.id) return;
     const attente = toast.loading("Changement de client en cours…");
     try {
-      const r = await apiClient.put(`/controle-distance/sessions/${sid}/client`, { client_id: clientEdition.id });
+      const r = await api.put(`/controle-distance/sessions/${sid}/client`, { client_id: clientEdition.id });
       setClientSession({ id: r.data.client_id, nom: r.data.client_nom });
       setFiche((f) => (f ? { ...f, client_id: r.data.client_id, client_nom: r.data.client_nom } : f));
       setClientEdition(null);
@@ -788,7 +820,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
   };
   const supprimerRappel = async () => {
     try {
-      await apiClient.delete(`/controle-distance/postes/${encodeURIComponent(posteId)}/rappel`);
+      await api.delete(`/controle-distance/postes/${encodeURIComponent(posteId)}/rappel`);
       setFiche((f) => (f ? { ...f, rappel: null } : f));
       toast.success("Rappel supprimé");
     } catch { toast.error("Rappel non supprimé"); }
@@ -797,7 +829,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
   // ---- Lot 135 : dossier de base des transferts pour ce poste ----
   const definirDossierBase = async (chemin) => {
     try {
-      const r = await apiClient.put(`/controle-distance/postes/${encodeURIComponent(posteId)}/dossiers`, { dossier_base: chemin || "" });
+      const r = await api.put(`/controle-distance/postes/${encodeURIComponent(posteId)}/dossiers`, { dossier_base: chemin || "" });
       setDossiers(r.data);
       toast.success(chemin ? `Dossier de base : ${chemin}` : "Dossier de base effacé (« Reçu du support SAWALI » sur le Bureau)");
     } catch { toast.error("Dossier de base non enregistré"); }
@@ -907,6 +939,12 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
             </button>
             <button type="button" className={picto("bg-cyan-500")} onClick={() => envoyer({ type: "image_complete" })} title="Rafraîchir l'écran complet"><RefreshCw className="h-4 w-4" /></button>
             <button type="button" className={picto("bg-violet-500")} disabled={!peutAgir} onClick={collerTexte} title="Coller votre presse-papiers sur le poste"><ClipboardPaste className="h-4 w-4" /></button>
+            {(android || tactile) && (
+              <button type="button" className={picto(saisieTexte ? "bg-fuchsia-500 ring-2 ring-white" : "bg-fuchsia-700")} disabled={!peutAgir}
+                      onClick={() => setSaisieTexte((v) => !v)} title="Saisir du texte avec le clavier de votre appareil" aria-label="Saisir du texte">
+                <Type className="h-4 w-4" />
+              </button>
+            )}
             {android && [["retour", "Retour", ArrowLeft], ["accueil", "Accueil", Home], ["recents", "Applications récentes", Layers], ["notifications", "Notifications", Bell]].map(([action, titre, Icone]) => (
               <button key={action} type="button" className={picto("bg-blue-600")} disabled={!peutAgir} title={titre} aria-label={titre}
                       onClick={() => envoyer({ type: "systeme", action })}><Icone className="h-4 w-4" /></button>
@@ -1218,11 +1256,15 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
               height={720}
               tabIndex={0}
               className={`${zoomVue > 100 ? "h-full w-full" : "max-h-full max-w-full"} rounded-lg bg-black shadow-2xl shadow-black/60 ring-1 ring-white/10 outline-none ${etat === "active" ? "" : "hidden"} ${peutAgir && saisieDistante ? "cursor-crosshair" : "cursor-default"}`}
-              style={{ objectFit: "contain" }}
+              style={{ objectFit: "contain", touchAction: peutAgir ? "none" : "auto" }}
               onMouseMove={souris("deplacer")}
               onMouseDown={(ev) => { terminerCopieEnAttente(); souris("bas")(ev); }}
               onMouseUp={souris("haut")}
               onWheel={molette}
+              onPointerDown={doigt("poser")}
+              onPointerMove={doigt("bouger")}
+              onPointerUp={doigt("lever")}
+              onPointerCancel={doigt("abandon")}
               onContextMenu={(e) => e.preventDefault()}
               onKeyDown={(ev) => { terminerCopieEnAttente(); clavier("bas")(ev); }}
               onKeyUp={clavier("haut")}
@@ -1230,12 +1272,15 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
             />
             </div>
           </div>
+          {saisieTexte && etat === "active" && (
+            <SaisieTelephone envoyer={envoyer} actif={peutAgir} onFermer={() => setSaisieTexte(false)} />
+          )}
           {clavierOuvert && etat === "active" && (
             <ClavierVirtuel envoyer={envoyer} actif={peutAgir} onFermer={() => setClavierOuvert(false)} />
           )}
         </div>
         {voletOuvert && (
-          <VoletPoste onglet={ongletVolet} setOnglet={setOngletVolet} infos={infos} perf={perf} filId={fiche?.fil_id}
+          <VoletPoste onglet={ongletVolet} setOnglet={setOngletVolet} infos={infos} perf={perf} filId={fiche?.fil_id} sansChat={abonne || android} onEnvoyerFichiers={envoyerFichiers}
                       liste={listeFichiers} transferts={transferts} envoyer={envoyer} peutAgir={peutAgir} actif={etat === "active"}
                       posteId={posteId} dossiers={dossiers} onDossierBase={definirDossierBase} onDemanderFichier={demanderFichier}
                       onReprendre={reprendreTransfert} onAnnuler={annulerTransfert} onReprendreTous={reprendreTous} onEffacer={effacerHistorique} onProlonger={prolongerSession} />

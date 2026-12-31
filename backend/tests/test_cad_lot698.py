@@ -80,3 +80,28 @@ def test_abonnement_revoque():
     jeton = _rattacher(c, codes, base).json()["jeton"]
     c.put(f"/api/admin/cad/comptes/{compte['id']}", json={"statut": "revoquee"})
     assert client.get("/api/controle-distance/poste/demande", headers={"x-cad-appareil": jeton}).status_code == 401
+
+
+def test_l_abonne_pilote_seulement_ses_appareils():
+    client, base = _app()
+    c, codes = _cad(base)
+    _compte(c, postes=2)
+    jeton_appareil = _rattacher(c, codes, base).json()["jeton"]
+    entetes = {"x-cad-appareil": jeton_appareil}
+    client.get("/api/controle-distance/poste/demande", headers=entetes)
+    # accès de pilotage : un code distinct, puis un jeton
+    assert c.post("/api/cad/pilote/code", json={"telephone": "70000000"}).status_code == 200
+    jeton = c.post("/api/cad/pilote/entrer", json={"telephone": "70000000", "code": codes[-1][1]}).json()["jeton"]
+    p = {"x-cad-pilote": jeton}
+    assert client.get("/api/cad/pilote/appareils").status_code == 401
+    liste = client.get("/api/cad/pilote/appareils", headers=p).json()["appareils"]
+    assert len(liste) == 1 and liste[0]["en_ligne"]
+    base_url = "/api/cad/pilote/controle-distance"
+    assert client.post(f"{base_url}/sessions", json={"poste_id": "loois-autre", "mode": "voir"}, headers=p).status_code == 404
+    sid = client.post(f"{base_url}/sessions", json={"poste_id": liste[0]["poste_id"], "mode": "controler"}, headers=p).json()["session_id"]
+    demande = client.get("/api/controle-distance/poste/demande", headers=entetes).json()["demande"]
+    assert demande["session_id"] == sid and demande["enregistree"] is False
+    client.post(f"/api/controle-distance/poste/sessions/{sid}/reponse", json={"accepte": True}, headers=entetes)
+    assert client.get(f"{base_url}/sessions/{sid}", headers=p).json()["jeton"]
+    assert client.post(f"{base_url}/sessions/{sid}/arreter", headers=p).status_code == 200
+    assert _run(base.controle_distance_sessions.find_one({"id": sid}))["client_id"] is None

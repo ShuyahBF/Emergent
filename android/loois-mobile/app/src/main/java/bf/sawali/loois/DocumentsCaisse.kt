@@ -464,6 +464,13 @@ fun lirePiecesTranche(j: JSONObject): Triple<List<PieceCaisse>, List<String>, In
 fun lireIllisibles(j: JSONObject): List<String> =
     j.optJSONArray("valeurs_illisibles")?.let { c -> (0 until c.length()).map { c.getString(it) } } ?: emptyList()
 
+/** Lot M22.5 — une réponse du serveur qui mérite un nouvel essai (serveur occupé ou redémarrage) ; les refus (401, 403, 404…) sont définitifs. */
+fun erreurPassagere(code: Int): Boolean = code == 408 || code == 429 || code >= 500
+
+/** Lot M22.5 — une préparation retenue est reprenable si elle vient de la même zone et date de moins de 24 heures. */
+fun preparationReprenable(p: org.json.JSONObject, zone: String, maintenant: Long): Boolean =
+    p.optString("id").isNotBlank() && p.optString("zone") == zone && maintenant - p.optLong("cree") in 0 until 24L * 3600 * 1000
+
 /**
  * Lot M22.3 — mentions affichées en rouge après une lecture : « NON LU » est réservé à ce qui n'a vraiment pas été lu (un jour, une période) ;
  * une valeur trop grande dans la base du client est dite « Valeur illisible » (sa pièce et son jour, eux, sont lus).
@@ -534,6 +541,15 @@ fun EcranDocuments(e: UiEtat, vm: AppViewModel) {
             if (d.progression.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Couleurs.Orange); Spacer(Modifier.width(8.dp)); Text(d.progression, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 IconButton(onClick = { vm.annulerDocument() }) { Icon(Icons.Filled.Cancel, "Annuler la génération", tint = Couleurs.Rouge) }
+            }
+            // Lot M22.5 : préparation lancée mais pas récupérée (application quittée, coupure) : on la reprend là où elle est
+            val attente = if (e.enCours) null else vm.preparationEnAttente()
+            if (attente != null) Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF7ED)), border = BorderStroke(1.5.dp, Couleurs.Orange)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Préparation en attente : du ${jourFr(attente.optString("debut"))} au ${jourFr(attente.optString("fin"))}", fontWeight = FontWeight.Bold, color = Couleurs.Orange)
+                    BoutonAction("Reprendre", Icons.Filled.Refresh, true) { vm.reprendreDocument() }
+                    BoutonAction("Abandonner", Icons.Filled.Cancel, true, plein = false) { vm.abandonnerPreparation() }
+                }
             }
             if (d.avertissement.isNotBlank()) Text("⚠ ${d.avertissement}", color = Couleurs.Rouge, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             // Lot M17.2 : motif de l'arrêt, gardé à l'écran jusqu'à la prochaine génération (plus de message qui disparaît)

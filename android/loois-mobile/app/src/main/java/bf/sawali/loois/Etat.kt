@@ -430,8 +430,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * puis le fichier Excel ou PDF est fabriqué sur le téléphone et enregistré tout seul dans Téléchargements / Loois. À la fin, la procédure de mise à jour des jours sans reçus est rappelée.
      * Ces lectures passent par SAWALI (Internet) : la passerelle locale ne les connaît pas encore.
      */
-    fun genererDocument(sansFacture: Boolean) {
-        val d0 = _etat.value.documents
+    fun genererDocument(sansFacture: Boolean, reprise: JSONObject? = null) {
+        // Lot M22.5 — reprise : période, nature et format sont ceux de la préparation déjà lancée
+        val d0 = if (reprise == null) _etat.value.documents else _etat.value.documents.copy(
+            debut = reprise.optString("debut"), fin = reprise.optString("fin"), nature = reprise.optString("nature"), format = reprise.optString("format"), methode = "fin")
         val refus = refusPeriode(d0.debut, d0.fin, if (sansFacture) d0.maxSansFacture else d0.maxHistorique)
         if (refus != null) { dire(refus); return }
         if (_etat.value.enCours) return                                             // une génération déjà en cours n'est jamais relancée par un second clic
@@ -440,8 +442,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 // Lot SAWALI 684 : l'historique est d'abord demandé au poste de la clinique (même fichier que Loois Windows), quand ce téléphone y est autorisé
                 if (!sansFacture) {
-                    val distant = historiqueDistant(d0)
+                    val distant = if (reprise?.optString("genre") == "travail") null else historiqueDistant(d0, reprise)
                     if (distant != null) {
+                        oublierPreparation()
                         maj { it.copy(documents = it.documents.copy(dernier = distant, avertissement = "", progression = ""), message = "Document téléchargé : ${distant.nom}") }
                         return@launch
                     }
@@ -450,10 +453,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val zone = codeZone(_etat.value.statut)
                 val document: DocumentCaisse
                 if (!sansFacture) {
-                    val (pieces, manques) = lirePiecesPeriode(d0, debut, fin)
+                    val (pieces, manques) = lirePiecesPeriode(d0, debut, fin, reprise = reprise)
                     document = documentHistorique(pieces, d0.debut, d0.fin, d0.nature, zone, manques)
                 } else {
-                    val comptes = lireComptesPeriode(d0, debut, fin)
+                    val comptes = lireComptesPeriode(d0, debut, fin, reprise)
                     val jours = joursSansPiece(comptes, debut, fin, java.time.LocalDate.now(java.time.ZoneOffset.UTC))
                     val demandes = (java.time.temporal.ChronoUnit.DAYS.between(debut, minOf(fin, java.time.LocalDate.now(java.time.ZoneOffset.UTC))) + 1).toInt().coerceAtLeast(0)
                     document = documentJoursSansFacture(jours, d0.debut, d0.fin, zone, comptes.size.coerceAtMost(demandes), demandes)
@@ -466,6 +469,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                  else ExportXlsx.construire(document, if (sansFacture) "Jours sans facture" else "Historique")
                     FichiersTelechargement.enregistrer(getApplication(), nom, if (d0.format == "pdf") MIME_PDF else MIME_XLSX, octets).copy(lignes = document.lignes.size)
                 }
+                oublierPreparation()
                 maj { it.copy(documents = it.documents.copy(dernier = fichier, avertissement = document.avertissement, procedureVue = true, progression = ""),
                     message = "Document téléchargé : ${fichier.nom} (${fichier.lignes} ligne(s))") }
             } catch (e: kotlinx.coroutines.CancellationException) { majDocuments { it.copy(progression = "") }; dire("Génération annulée : aucun fichier n'a été écrit.")
@@ -480,23 +484,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Lot SAWALI 684 — demande l'historique à un poste de la clinique par SAWALI, attend le fichier puis l'enregistre dans Téléchargements / Loois.
      * Rend null quand ce téléphone n'est pas concerné (aucun numéro autorisé rattaché, caissier, ou SAWALI injoignable) : le fichier est alors fabriqué sur le téléphone.
      */
-    private suspend fun historiqueDistant(d0: DocumentsUi): FichierGenere? {
+    private suspend fun historiqueDistant(d0: DocumentsUi, reprise: JSONObject? = null): FichierGenere? {
         val corps = JSONObject().put("client", codeZone(_etat.value.statut).ifBlank { "X" }).put("debut", d0.debut).put("fin", d0.fin)
             .put("type", when (d0.nature) { "recus" -> 1; "factures" -> 2; else -> 0 }).put("format", if (d0.format == "pdf") "pdf" else "excel")
-        val reponse = try { appelSawali { base -> api.appeler(base, "/api/android/historique", corps) } }
-                      catch (e: ErreurReseau) { return null }
-                      catch (e: ErreurApi) { if (e.code == 404) return null else throw e }          // serveur pas encore à jour
-        if (!reponse.optBoolean("actif")) return null
-        val id = reponse.getString("id")
+        val id = if (reprise != null) reprise.optString("id") else {
+            val reponse = try { appelSawali { base -> api.appeler(base, "/api/android/historique", corps) } }
+                          catch (e: ErreurReseau) { return null }
+                          catch (e: ErreurApi) { if (e.code == 404) return null else throw e }          // serveur pas encore à jour
+            if (!reponse.optBoolean("actif")) return null
+            reponse.getString("id")
+        }
+        if (reprise == null) retenirPreparation("historique", id, d0, false)
         majDocuments { it.copy(progression = "Demande envoyée à la clinique… en attente d'un poste") }
         repeat(400) {                                                                                 // 20 minutes au plus
             kotlinx.coroutines.delay(3_000)
-            val suivi = appelSawali { base -> api.appeler(base, "/api/android/historique/$id", methode = "GET") }
+            val suivi = patienter { appelSawali { base -> api.appeler(base, "/api/android/historique/$id", methode = "GET") } }
             when (suivi.optString("etat")) {
                 "prise" -> majDocuments { it.copy(progression = "La clinique prépare le fichier…") }
-                "echec", "expiree" -> throw ErreurReseau(suivi.optString("erreur").ifBlank { "La clinique n'a pas pu produire le fichier." })
+                "echec", "expiree" -> { oublierPreparation(); throw ErreurReseau(suivi.optString("erreur").ifBlank { "La clinique n'a pas pu produire le fichier." }) }
                 "terminee" -> {
-                    val complet = appelSawali { base -> api.appeler(base, "/api/android/historique/$id?fichier=true", methode = "GET", delaiLectureMs = 180_000) }
+                    val complet = patienter { appelSawali { base -> api.appeler(base, "/api/android/historique/$id?fichier=true", methode = "GET", delaiLectureMs = 180_000) } }
                     val octets = android.util.Base64.decode(complet.getString("fichier"), android.util.Base64.DEFAULT)
                     return FichiersTelechargement.enregistrer(getApplication(), complet.getString("nom"), if (d0.format == "pdf") MIME_PDF else MIME_XLSX, octets)
                 }
@@ -652,23 +659,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Lot M18 — travail préparé par SAWALI « quand terminé » : démarre, suit la progression (2,5 s), rend l'état final ; l'annulation est transmise à SAWALI. */
-    private suspend fun travailSawali(d0: DocumentsUi, sansFacture: Boolean, avecCritere: Boolean = false): Pair<String, JSONObject> {
-                val demarrage = appelSawali { base -> api.appeler(base, "/api/android/caisse/document/demarrer",
-                    JSONObject().put("type", if (sansFacture) "sans_facture" else "historique").put("debut", d0.debut).put("fin", d0.fin).put("nature", d0.nature).put("caissier", _etat.value.caissierFiltre.trim()).put("critere", if (avecCritere) d0.critere.trim() else "")) }
-                val travail = demarrage.getString("travail")
+    private suspend fun travailSawali(d0: DocumentsUi, sansFacture: Boolean, avecCritere: Boolean = false, reprise: JSONObject? = null): Pair<String, JSONObject> {
+                val travail = reprise?.optString("id") ?: appelSawali { base -> api.appeler(base, "/api/android/caisse/document/demarrer",
+                    JSONObject().put("type", if (sansFacture) "sans_facture" else "historique").put("debut", d0.debut).put("fin", d0.fin).put("nature", d0.nature).put("caissier", _etat.value.caissierFiltre.trim()).put("critere", if (avecCritere) d0.critere.trim() else "")) }.getString("travail")
+                // Une recherche de reçu (critère) ne se reprend pas : seuls les documents sont retenus
+                if (reprise == null && !avecCritere) retenirPreparation("travail", travail, d0, sansFacture)
                 var etat: JSONObject
-                var echecsReseau = 0
                 try {
                     while (true) {
                         kotlinx.coroutines.delay(2500)
-                        etat = try { appelSawali { base -> api.appeler(base, "/api/android/caisse/document/etat", JSONObject().put("travail", travail)) }.also { echecsReseau = 0 } }
-                               catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                               catch (e: ErreurApi) { if (e.code == 401 || e.code == 403 || e.code == 404) throw e; if (++echecsReseau >= 20) throw e; continue }
-                               catch (e: Exception) { if (++echecsReseau >= 20) throw e; continue }   // coupure passagère du réseau : la préparation continue sur SAWALI, on réessaie (≈ 50 s au plus)
+                        // Lot M22.5 : une coupure (réseau, application en arrière-plan) ne fait plus abandonner : la préparation continue sur SAWALI
+                        etat = patienter { appelSawali { base -> api.appeler(base, "/api/android/caisse/document/etat", JSONObject().put("travail", travail)) } }
                         val fait = etat.optInt("fait"); val total = etat.optInt("total")
                         when (etat.optString("etat")) {
                             "termine" -> break
-                            "echec", "annule" -> throw IllegalStateException(etat.optString("erreur").ifBlank { "La préparation a échoué." })
+                            "echec", "annule" -> { oublierPreparation(); throw IllegalStateException(etat.optString("erreur").ifBlank { "La préparation a échoué." }) }
                             else -> majDocuments { it.copy(progression = "SAWALI lit la période : $fait / $total jour(s)… ${etat.optInt("nombre")} pièce(s)") }
                         }
                     }
@@ -680,7 +685,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Pièces de la période selon la méthode choisie : « fin » = SAWALI prépare tout puis le téléphone récupère ; « page » = le téléphone lit tranche par tranche (7 jours) avec reprises. Rend (pièces, mentions de lecture incomplète). */
-    private suspend fun lirePiecesPeriode(d0: DocumentsUi, debut: java.time.LocalDate, fin: java.time.LocalDate, avecCritere: Boolean = false): Pair<List<PieceCaisse>, List<String>> {
+    private suspend fun lirePiecesPeriode(d0: DocumentsUi, debut: java.time.LocalDate, fin: java.time.LocalDate, avecCritere: Boolean = false, reprise: JSONObject? = null): Pair<List<PieceCaisse>, List<String>> {
         val pieces = mutableListOf<PieceCaisse>()
         if (d0.methode == "page") {
             val tranches = tranchesDePeriode(debut, fin, TRANCHE_PIECES); val coupes = mutableListOf<String>(); val echecs = mutableListOf<String>()
@@ -699,18 +704,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (echecs.size == tranches.size) throw IllegalStateException("Aucune période n'a pu être lue. Dernière erreur : ${echecs.last()}")
             return pieces to (coupes + mentionsDeLecture(echecs, illisibles))
         }
-        val (travail, etat) = travailSawali(d0, false, avecCritere)
+        val (travail, etat) = travailSawali(d0, false, avecCritere, reprise)
         val nonLus = etat.optJSONArray("jours_non_lus")?.let { x -> (0 until x.length()).map { x.getString(it) } } ?: emptyList()
         val heures = etat.optJSONArray("heures_coupees")?.let { x -> (0 until x.length()).map { x.getString(it) } } ?: emptyList()
         for (page in 0 until etat.optInt("pages")) {
             majDocuments { it.copy(progression = "Téléchargement du résultat… page ${page + 1} / ${etat.optInt("pages")}") }
-            pieces += lirePiecesTranche(appelSawali { base -> api.appeler(base, "/api/android/caisse/document/page", JSONObject().put("travail", travail).put("page", page)) }).first
+            pieces += lirePiecesTranche(patienter { appelSawali { base -> api.appeler(base, "/api/android/caisse/document/page", JSONObject().put("travail", travail).put("page", page)) } }).first
         }
         return pieces to (mentionsDeLecture(nonLus, lireIllisibles(etat)) + (if (heures.isEmpty()) emptyList() else listOf("plus de 200 pièces dans une même heure : ${heures.joinToString(", ")}")))
     }
 
     /** Comptes par jour de la période (jours sans facture), selon la méthode choisie ; un jour non lu = arrêt (il fausserait le résultat). */
-    private suspend fun lireComptesPeriode(d0: DocumentsUi, debut: java.time.LocalDate, fin: java.time.LocalDate): Map<java.time.LocalDate, Int> {
+    private suspend fun lireComptesPeriode(d0: DocumentsUi, debut: java.time.LocalDate, fin: java.time.LocalDate, reprise: JSONObject? = null): Map<java.time.LocalDate, Int> {
         if (d0.methode == "page") {
             val tranches = tranchesDePeriode(debut, fin, TRANCHE_COMPTES)
             val comptes = mutableMapOf<java.time.LocalDate, Int>(); val echecs = mutableListOf<String>()
@@ -724,7 +729,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (echecs.isNotEmpty()) throw IllegalStateException("Lecture incomplète, document non généré (une période manquante fausserait les jours sans facture). Périodes en échec : ${echecs.joinToString(" ; ")}")
             return comptes
         }
-        val (_, etat) = travailSawali(d0, true)
+        val (_, etat) = travailSawali(d0, true, reprise = reprise)
         return lireComptesJours(JSONObject().put("jours", etat.optJSONArray("comptes") ?: org.json.JSONArray()))
     }
 
@@ -744,7 +749,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var jobDocument: kotlinx.coroutines.Job? = null
     /** Annule la génération en cours (lecture par tranches) : le fichier n'est écrit qu'à la fin, donc rien de partiel n'est laissé dans Téléchargements. */
-    fun annulerDocument() { jobDocument?.cancel() }
+    fun annulerDocument() { oublierPreparation(); jobDocument?.cancel() }
+
+    /** Lot M22.5 — préparation lancée et pas encore récupérée, pour la zone affichée et de moins de 24 h (SAWALI l'efface ensuite) ; null = aucune. */
+    fun preparationEnAttente(): JSONObject? {
+        val brut = stockage.preparationEnAttente
+        if (brut.isBlank()) return null
+        val p = try { JSONObject(brut) } catch (_: org.json.JSONException) { return null }
+        return if (preparationReprenable(p, codeZone(_etat.value.statut), System.currentTimeMillis())) p else null
+    }
+
+    fun reprendreDocument() {
+        val p = preparationEnAttente() ?: return
+        genererDocument(p.optBoolean("sans_facture"), p)
+    }
+
+    /** « Abandonner » : la préparation est oubliée par le téléphone (elle s'efface seule de SAWALI au bout de 24 h). */
+    fun abandonnerPreparation() { oublierPreparation(); dire("Préparation abandonnée.") }
+
+    private fun oublierPreparation() { stockage.preparationEnAttente = "" }
+
+    private fun retenirPreparation(genre: String, id: String, d0: DocumentsUi, sansFacture: Boolean) {
+        stockage.preparationEnAttente = JSONObject().put("genre", genre).put("id", id).put("debut", d0.debut).put("fin", d0.fin).put("nature", d0.nature)
+            .put("format", d0.format).put("sans_facture", sansFacture).put("zone", codeZone(_etat.value.statut)).put("cree", System.currentTimeMillis()).toString()
+    }
+
+    /** Appel de suivi qui survit aux coupures : environ 30 minutes d'essais (toutes les 3 s) ; un refus du serveur (session, droits, introuvable) remonte tout de suite. */
+    private suspend fun <T> patienter(appelSuivi: suspend () -> T): T {
+        var echecs = 0
+        while (true) {
+            try { return appelSuivi() }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                if (e is ErreurApi && !erreurPassagere(e.code)) { if (e.code == 404) oublierPreparation(); throw e }
+                if (++echecs >= 600) throw e
+                majDocuments { it.copy(progression = "Connexion coupée : la préparation continue, reprise automatique…") }
+                kotlinx.coroutines.delay(3_000)
+            }
+        }
+    }
 
     /** Lot M17.1 — durées maximales réglées dans Paramètres → Documents de caisse (de 7 à 366 jours) ; préférence de l'appareil, sans effet sur le serveur. */
     fun enregistrerLimitesDocuments(historique: Int, sansFacture: Int) {

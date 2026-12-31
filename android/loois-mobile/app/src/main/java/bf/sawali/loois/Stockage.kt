@@ -62,6 +62,11 @@ class Stockage(contexte: Context) {
         set(v) { if (v.isNullOrBlank()) prefs.edit().remove("secret_ticket_local").apply() else ecrireSecret("ticket_local", v) }
 
     /** Lot M10 : zone choisie au lancement (téléphone à plusieurs zones) ; vide = zone principale de l'appareil. Envoyée à SAWALI dans l'en-tête X-Zone. */
+    /** Lot M22.5 — préparation de document lancée sur SAWALI et pas encore récupérée (JSON : genre, id, période, format) ; "" = aucune. Aucune donnée de patient. */
+    var preparationEnAttente: String
+        get() = prefs.getString("preparation_en_attente", "") ?: ""
+        set(v) = prefs.edit().putString("preparation_en_attente", v).apply()
+
     var zoneChoisie: String
         get() = prefs.getString("zone_choisie", "") ?: ""
         set(v) = prefs.edit().putString("zone_choisie", v.trim()).apply()

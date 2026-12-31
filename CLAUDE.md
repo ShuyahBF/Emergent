@@ -687,3 +687,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 690 (31/12/2026) : une page ouverte par un lien (`frontend/src/lib/pagesDeLien.js`) est montée SEULE : ni session, ni connexion, ni redirection (une ancienne session expirée renvoyait à `/login`). Tout nouveau lien public s'ajoute à ce fichier et à `PagesDeLien` (App.js). Lien et code d'historique envoyés par modèle WhatsApp (Transmission universelle), pas en texte libre hors 24 h.
 
 - Lot 691 (31/12/2026) : rubrique « Historique… à distance » : onglets Envois De Liens / Blocages / Journal Des Accès (modèle eKol), `backend/routes/historique_liens_suivi.py`. Un numéro bloqué n'est plus autorisé nulle part (lien, WhatsApp, Loois Mobile) ; IP bloquée = liens publics refusés. Collections `histo_messages`, `histo_blocages`.
+
+- Lot 692 (31/12/2026) : le code d'activation ShuMaint part TOUJOURS par modèle WhatsApp (authentification, sinon Transmission universelle) ; texte libre seulement si la fenêtre de 24 h est ouverte. L'alerte « disque critique » (lot 590) reste en texte libre.

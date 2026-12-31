@@ -324,3 +324,42 @@ def test_route_processus_refusee_hors_entreprise(monde):
     c, db, temps, envois = monde
     identite = _activer(c, envois, "pro")
     assert c.post("/api/shumaint/analyse-processus", json={**identite, "mesures": {"nom": "chrome"}}).status_code == 403
+
+
+def test_code_envoye_par_modele_avant_tout_texte(monkeypatch):
+    """Lot 692 : le code part par modèle ; hors des 24 h et sans modèle, rien n'est annoncé comme envoyé."""
+    import asyncio
+    import httpx
+    from mongomock_motor import AsyncMongoMockClient
+    from routes import shumaint_licences as R
+    envois = []
+
+    class FauxClient:
+        def __init__(self, **_):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            envois.append(json)
+            return httpx.Response(200)
+
+    monkeypatch.setattr(httpx, "AsyncClient", FauxClient)
+
+    async def scenario():
+        db = AsyncMongoMockClient()["t692"]
+        await db.settings.insert_one({"_id": "global", "wa_access_token": "jeton-essai", "wa_phone_number_id": "1"})
+        assert await R._envoyer_code_whatsapp(db, "22600000011", "ABCD-EFGH-JKLM", "pro") is False and not envois
+        await db.settings.update_one({"_id": "global"}, {"$set": {"liluvine_transmission_modele": "modele_essai"}})
+        assert await R._envoyer_code_whatsapp(db, "22600000011", "ABCD-EFGH-JKLM", "pro") is True
+        assert envois[0]["type"] == "template" and "ABCD-EFGH-JKLM" in envois[0]["template"]["components"][0]["parameters"][2]["text"]
+        await db.settings.update_one({"_id": "global"}, {"$set": {"wa_otp_template": "code_essai"}})
+        envois.clear()
+        assert await R._envoyer_code_whatsapp(db, "22600000011", "ABCD-EFGH-JKLM", "pro") is True
+        assert envois[0]["template"]["name"] == "code_essai"
+
+    asyncio.run(scenario())

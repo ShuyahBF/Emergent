@@ -104,10 +104,12 @@ async def _envoyer_alerte_whatsapp(db, numero: str, texte: str) -> bool:
 
 
 async def _envoyer_code_whatsapp(db, numero: str, code: str, formule: str) -> bool:
-    """Code envoyé par la ligne WhatsApp de SAWALI (Liluvine) : modèle « authentification » des Paramètres, sinon texte libre
-    (remis seulement si le client a écrit à Liluvine dans les 24 h). Un numéro en liste noire ne reçoit rien."""
+    """Code envoyé par la ligne WhatsApp de SAWALI (Liluvine), TOUJOURS par modèle (lot 692) : « authentification » des Paramètres,
+    sinon le modèle de la Transmission universelle. Le texte libre ne sert que si la personne a écrit depuis moins de 24 h
+    (hors de cette fenêtre, WhatsApp l'accepte puis ne le remet pas). Un numéro en liste noire ne reçoit rien."""
     import httpx
     import liste_noire_wa
+    from routes.liluvine_send_webhook import date_heure_affichee, fenetre_ouverte, texte_variable
     if await liste_noire_wa.est_bloque(db, numero):
         return False
     s = await db.settings.find_one({"_id": "global"}) or {}
@@ -115,16 +117,27 @@ async def _envoyer_code_whatsapp(db, numero: str, code: str, formule: str) -> bo
     if not jeton or not ligne:
         return False
     url, entetes = f"https://graph.facebook.com/v21.0/{ligne}/messages", {"Authorization": f"Bearer {jeton}"}
-    essais: List[dict] = [{"messaging_product": "whatsapp", "to": numero, "type": "text", "text": {"body":
-        f"ShuMaint — votre code d'activation (formule {formule.capitalize()}) : {code}\n"
-        "Dans ShuMaint : menu « Abonnement », saisissez ce code puis « Activer ». Ne le communiquez à personne."}}]
-    modele, langue = (s.get("wa_otp_template") or "").strip(), (s.get("wa_otp_template_lang") or "fr").strip() or "fr"
-    if modele:
+    texte = (f"ShuMaint — votre code d'activation (formule {formule.capitalize()}) : {code}\n"
+             "Dans ShuMaint : menu « Abonnement », saisissez ce code puis « Activer ». Ne le communiquez à personne.")
+
+    def par_modele(nom: str, langue: str, composants: list) -> dict:
+        return {"messaging_product": "whatsapp", "to": numero, "type": "template",
+                "template": {"name": nom, "language": {"code": langue}, "components": composants}}
+
+    essais: List[dict] = []
+    otp = (s.get("wa_otp_template") or "").strip()
+    if otp:
+        langue = (s.get("wa_otp_template_lang") or "fr").strip() or "fr"
         corps = [{"type": "body", "parameters": [{"type": "text", "text": code}]}]
         bouton = {"type": "button", "sub_type": "url", "index": "0", "parameters": [{"type": "text", "text": code}]}
-        base = {"messaging_product": "whatsapp", "to": numero, "type": "template"}
-        essais.append({**base, "template": {"name": modele, "language": {"code": langue}, "components": corps + [bouton]}})
-        essais.append({**base, "template": {"name": modele, "language": {"code": langue}, "components": corps}})
+        essais += [par_modele(otp, langue, corps + [bouton]), par_modele(otp, langue, corps)]
+    transmission = (s.get("liluvine_transmission_modele") or "").strip()
+    if transmission:
+        valeurs = [date_heure_affichee(datetime.now(timezone.utc)), "Code d'activation ShuMaint", texte_variable(texte)]
+        essais.append(par_modele(transmission, (s.get("liluvine_transmission_langue") or "fr").strip() or "fr",
+                                 [{"type": "body", "parameters": [{"type": "text", "text": v} for v in valeurs]}]))
+    if await fenetre_ouverte(db, numero, datetime.now(timezone.utc)):
+        essais.append({"messaging_product": "whatsapp", "to": numero, "type": "text", "text": {"body": texte}})
     async with httpx.AsyncClient(timeout=10.0) as client:
         for corps_envoi in essais:
             try:

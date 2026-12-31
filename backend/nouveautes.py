@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "692", "date": "2026-12-31",
+        "titre": "🔑 ShuMaint : le code d'activation part par modèle WhatsApp",
+        "description": "Le code arrive même hors des 24 h ; sans modèle utilisable, l'écran indique « non remis ».",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "691", "date": "2026-12-31",
         "titre": "⛔ Liens d'historique : suivi des envois et blocages",
         "description": "État de remise de chaque lien, journal filtrable, blocage d'une adresse IP ou d'un numéro, comme dans eKol.",

@@ -1,6 +1,7 @@
 import React, { Suspense, useEffect, useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "sonner";
+import { estPageDeLien } from "@/lib/pagesDeLien";
 import "@/App.css";
 import { apiClient } from "@/lib/api";
 
@@ -326,10 +327,29 @@ function ChargementPage() {
   );
 }
 
+function PagesDeLien() {
+  return (
+    <BrowserRouter>
+      <Toaster richColors position="top-right" />
+      <Suspense fallback={<ChargementPage />}>
+        <Routes>
+          <Route path="/historique/:jeton" element={<HistoriqueLien />} />
+          <Route path="/remise/:jeton" element={<RemiseTelechargement />} />
+          <Route path="/ressaisie/:jeton" element={<RessaisieRecus />} />
+          <Route path="/pointage-recus/:jeton" element={<PointageRecus />} />
+          <Route path="/pointage/:jeton" element={<PointageTelephone />} />
+        </Routes>
+      </Suspense>
+    </BrowserRouter>
+  );
+}
+
 export default function App() {
   // Iter40-ui-flags — Apply public branding (title, --brand-primary CSS var)
   // app-wide. The hook fetches once and listens for ui-flags-updated.
   useUIFlags();
+  // Lot 690 — page ouverte par un lien : rien du site (session, connexion, bandeaux, assistant) n'est monté autour d'elle
+  if (estPageDeLien()) return <PagesDeLien />;
   return (
     <AuthProvider>
       <I18nProvider>

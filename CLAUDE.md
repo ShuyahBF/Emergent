@@ -683,3 +683,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 689 (31/12/2026) : historique de caisse PAR LIEN (`/historique/<jeton>`) : lien personnel signé (1 à 90 jours, retirable) envoyé à un numéro autorisé, code WhatsApp au numéro de la FICHE, session de 2 h, demande puis téléchargement ; mêmes cliniques et limites (lot 688) ; journal 90 jours (`histo_journal`). Corrige la rubrique des Paramètres qui plantait depuis le lot 687 (fonction `jour` absente). Tests dans `tests/test_historique_distant_lot683.py`.
 
 - Lot 689.1 (31/12/2026) : la création du lien plantait (500) quand la fiche avait une date d’expiration (`hd.valide` attend une date). Test ajouté avec expiration et envoi.
+
+- Lot 690 (31/12/2026) : une page ouverte par un lien (`frontend/src/lib/pagesDeLien.js`) est montée SEULE : ni session, ni connexion, ni redirection (une ancienne session expirée renvoyait à `/login`). Tout nouveau lien public s'ajoute à ce fichier et à `PagesDeLien` (App.js). Lien et code d'historique envoyés par modèle WhatsApp (Transmission universelle), pas en texte libre hors 24 h.

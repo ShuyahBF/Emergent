@@ -196,3 +196,46 @@ def test_lien_code_demande_et_telechargement(monkeypatch):
         assert c.get(f"{base}/moi", headers=h).status_code == 404
         c.post(admin, json={"numero": "00000011", "identite": "BADINI Awa", "clients": "PHL", "expire": "2020-01-01"})
         assert c.post(f"{admin}/00000011/lien", json={}).status_code == 409                 # autorisation expirée : refus clair
+
+
+def test_lien_et_code_partent_par_modele(monkeypatch):
+    """Lot 690 : avec un modèle réglé, jamais de texte libre ; sans modèle et hors 24 h, refus expliqué."""
+    monkeypatch.setenv("JWT_SECRET", "secret-de-test-lot-690")
+    db = AsyncMongoMockClient()["t690"]
+    modeles, textes = [], []
+
+    async def modele(to, nom, langue, composants):
+        modeles.append([p["text"] for p in composants[0]["parameters"]])
+        return {"ok": True}
+
+    async def texte(to, message, **_):
+        textes.append(message)
+        return {"ok": True}
+
+    api = APIRouter(prefix="/api")
+    setup_historique_distant_routes(db=db, api=api, get_current_user=lambda: {"id": "u", "role": "admin"}, identifier_cle=None,
+                                    wa_send_text=texte, wa_send_template=modele)
+    app = FastAPI()
+    app.include_router(api)
+    admin = "/api/admin/historique-distant/autorises"
+
+    def attendre(c, condition):
+        for _ in range(50):
+            if condition():
+                return
+            c.get(admin)
+
+    with TestClient(app) as c:
+        c.post(admin, json={"numero": "00000011", "identite": "BADINI Awa", "clients": "PHL"})
+        c.post(f"{admin}/00000011/lien", json={"envoyer": True})
+        attendre(c, lambda: c.get(admin).json()["autorises"][0].get("lien_envoi"))
+        envoi = c.get(admin).json()["autorises"][0]["lien_envoi"]
+        assert envoi["ok"] is False and "modèle" in envoi["erreur"] and not textes
+        asyncio.run(db.settings.insert_one({"_id": "global", "liluvine_transmission_modele": "modele_essai"}))
+        chemin = c.post(f"{admin}/00000011/lien", json={"envoyer": True}).json()["lien"]
+        attendre(c, lambda: modeles)
+        assert chemin in modeles[0][2] and not textes
+        base = f"/api/public/historique-lien/{chemin.split('/')[-1]}"
+        c.post(f"{base}/code", json={"telephone": "00000011"})
+        attendre(c, lambda: len(modeles) == 2)
+        assert "Votre code est" in modeles[1][2] and not textes

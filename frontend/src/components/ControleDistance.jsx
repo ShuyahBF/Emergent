@@ -23,6 +23,7 @@
 //   - mesures de la session (1re image, latence, images/s, débit) envoyées au journal à la fin ;
 //   - numéro « CD-… », client et ticket automatique ; volet repliable : caractéristiques, performances, chat.
 // =====================================================================
+import { createPortal } from "react-dom";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { toast } from "sonner";
@@ -84,7 +85,7 @@ function conseilEchec(detail) {
   return "";
 }
 
-export default function ControleDistance({ posteId, posteNom, onClose, embedded = false, visible = true, onEtat, onOuvrirPoste }) {
+export default function ControleDistance({ posteId, posteNom, onClose, embedded = false, visible = true, onEtat, onOuvrirPoste, emplacement = null }) {
   const [etat, setEtat] = useState("choix");          // choix → demande → connexion → attente_poste → active → terminee
   const [mode, setMode] = useState("controler");      // mode demandé puis mode accordé par le poste
   const [motif, setMotif] = useState("");             // motif de l'intervention (journal)
@@ -989,12 +990,11 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
         </div>
       )}
 
-      {/* ---- En-tête : poste, mode et mesures (pictogrammes) ---- */}
-      <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
-        <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-sky-400 to-indigo-600 shadow-lg" aria-hidden="true">
-          {fiche?.agent_service ? <ServerCog className="h-5 w-5" /> : <Monitor className="h-5 w-5" />}
-        </span>
-        <span className="text-sm font-semibold">{posteNom || fiche?.poste_nom || "Poste Loois"}</span>
+      {/* ---- En-tête : poste, mode et mesures (pictogrammes). Lot 694 : en onglets, les commandes montent dans la barre des onglets
+           (le nom du poste est déjà sur l'onglet) : une ligne de moins au-dessus de l'écran distant ---- */}
+      {(() => {
+        const commandes = (
+          <>
         {numero && <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[11px] text-slate-200" title="Numéro de la prise en main">{numero}</span>}
         {ticket && (
           <button type="button" onClick={ouvrirTicket} data-testid="ticket-modifier"
@@ -1045,7 +1045,19 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
         <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-slate-400" title="Connexion chiffrée, accord de l'utilisateur du poste, journal">
           <Lock className="h-3.5 w-3.5 text-emerald-400" />
         </span>
-      </div>
+          </>
+        );
+        if (embedded && emplacement) return visible ? createPortal(commandes, emplacement) : null;
+        return (
+          <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
+        <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-sky-400 to-indigo-600 shadow-lg" aria-hidden="true">
+          {fiche?.agent_service ? <ServerCog className="h-5 w-5" /> : <Monitor className="h-5 w-5" />}
+        </span>
+        <span className="text-sm font-semibold">{posteNom || fiche?.poste_nom || "Poste Loois"}</span>
+            {commandes}
+          </div>
+        );
+      })()}
 
       {/* ---- Zone d'affichage + volet repliable ---- */}
       <div className="flex min-h-0 flex-1">

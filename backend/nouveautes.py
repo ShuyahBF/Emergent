@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "687", "date": "2026-12-31",
+        "titre": "📄 Historique à distance : demander et suivre sous Loois SQL distant",
+        "description": "La demande et son suivi sont dans le menu Loois SQL distant, avec « Actualiser » ; Paramètres ne garde que les numéros autorisés.",
+        "rubrique": "📄 Historique des documents de caisse à distance",
+    },
+    {
         "lot": "686", "date": "2026-12-31",
         "titre": "🎨 Libellés en bleu nuit gras, valeurs en noir",
         "description": "Sur tous les écrans : les libellés et en-têtes de colonnes se distinguent des valeurs saisies et des cellules.",

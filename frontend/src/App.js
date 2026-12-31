@@ -128,6 +128,7 @@ const LooisSynchro = paresseux(() => import("@/pages/admin/LooisSynchro"));   //
 const AutomationsVocalesPage = paresseux(() => import("@/pages/portal/AutomationsVocalesPage"));   // lot 375 — Superviseur
 const LiluvineAgenda = paresseux(() => import("@/pages/admin/LiluvineAgenda"));   // Lot 70 — agenda d'appels de Liluvine
 const LiluvineHistoriqueConversations = paresseux(() => import("@/pages/admin/LiluvineHistoriqueConversations"));   // Lot 466 — historique des conversations WhatsApp (menu Liluvine)
+const HistoriqueDistant = paresseux(() => import("@/pages/admin/HistoriqueDistant"));   // Lot 687 — menu Liluvine
 const LiluvineConsignes = paresseux(() => import("@/pages/admin/LiluvineConsignes"));   // Lot 454 — consignes à Liluvine (menu Liluvine)
 const MessagesBloquesWa = paresseux(() => import("@/pages/admin/MessagesBloquesWa"));   // Lot 79.6 — messages retenus par la barrière WA
 const VidalApiLogs = paresseux(() => import("@/pages/admin/VidalApiLogs"));
@@ -623,6 +624,7 @@ export default function App() {
             {/* Lot 79.6 — menu Liluvine → Messages bloqués (barrière anti-rafale WhatsApp) */}
             <Route path="liluvine-messages-bloques" element={<MessagesBloquesWa />} />
             <Route path="liluvine-consignes" element={<LiluvineConsignes />} />   {/* lot 454 */}
+            <Route path="historique-distant" element={<HistoriqueDistant />} />   {/* lot 687 */}
             <Route path="liluvine-historique-conversations" element={<LiluvineHistoriqueConversations />} />   {/* lot 466 */}
             <Route path="voice-notifications" element={<AdminVoiceNotifications />} />
             <Route path="ad-banners" element={<AdminAdBanners />} />

@@ -7,7 +7,7 @@ import logging
 import secrets
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -273,6 +273,35 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
     async def detacher(i: Dict[str, Any] = Depends(identite)):
         await retirer(i["appareil"]["id"])
         return {"ok": True}
+
+    # ============================================================ journal d'activité (lot 702)
+    async def journal(du: str, au: str, compte_id: str) -> dict:
+        """Les prises en main des appareils d'abonnés entre deux dates (30 derniers jours par défaut), 2000 au plus."""
+        try:
+            fin = date.fromisoformat(au) if au else horloge().date()
+            debut = date.fromisoformat(du) if du else fin - timedelta(days=30)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Date non valable (AAAA-MM-JJ).")
+        filtre = {"cle_client_code": R.code_compte(compte_id) if compte_id else {"$regex": "^CAD-"},
+                  "cree_le": {"$gte": debut.isoformat(), "$lt": (fin + timedelta(days=1)).isoformat()}}
+        seances, comptes = await asyncio.gather(
+            db.controle_distance_sessions.find(filtre, {"_id": 0, "jeton_poste_h": 0, "jeton_tech_h": 0}).sort("cree_le", -1).to_list(2000),
+            db.cad_comptes.find({}, {"_id": 0, "id": 1, "nom": 1}).to_list(5000))
+        noms = {c["id"]: c.get("nom") for c in comptes}
+        return {"du": debut.isoformat(), "au": fin.isoformat(), "lignes": [R.ligne_journal(s, noms) for s in seances]}
+
+    @api.get("/admin/cad/journal", tags=["Contrôle à distance — abonnés"])
+    async def journal_admin(du: str = "", au: str = "", compte_id: str = "", user: dict = Depends(get_current_user)):
+        admin(user)
+        return await journal(du, au, compte_id)
+
+    @api.get("/cad/pilote/journal", tags=["Contrôle à distance — abonnés"])
+    async def journal_pilote(request: Request, du: str = "", au: str = ""):
+        # L'abonné ne voit que SES appareils, prises en main du support comprises
+        compte = await identifier_pilote(db, request.headers.get(EN_TETE_PILOTE) or "")
+        if not compte:
+            raise HTTPException(status_code=401, detail="Accès expiré : saisissez un nouveau code WhatsApp.")
+        return await journal(du, au, compte["id"])
 
     # ============================================================ écran des abonnés (administrateur)
     @api.get("/admin/cad/comptes", tags=["Contrôle à distance — abonnés"])

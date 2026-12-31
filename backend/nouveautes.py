@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "702", "date": "2026-12-31",
+        "titre": "📋 Contrôle à distance : journal d'activité",
+        "description": "Qui a pris la main, quand, durée, fichiers échangés ; tri, totaux et export CSV. L'abonné voit le sien.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "701", "date": "2026-12-31",
         "titre": "📱 Contrôle à distance abonné : dossier de base enregistré",
         "description": "Dossier de base mémorisé ; vers un PC, clavier standard en frappe directe et touches de fonction.",

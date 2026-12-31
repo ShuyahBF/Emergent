@@ -110,3 +110,29 @@ def test_l_abonne_pilote_seulement_ses_appareils():
     assert client.get(f"{base_url}/sessions/{sid}", headers=p).json()["jeton"]
     assert client.post(f"{base_url}/sessions/{sid}/arreter", headers=p).status_code == 200
     assert _run(base.controle_distance_sessions.find_one({"id": sid}))["client_id"] is None
+
+
+def test_journal_d_activite():
+    client, base = _app()
+    c, codes = _cad(base)
+    compte = _compte(c)
+    for i, abonne in enumerate((True, False)):
+        _run(base.controle_distance_sessions.insert_one({
+            "id": f"s{i}", "numero": f"CD-{i}", "cle_client_code": f"CAD-{compte['id']}", "poste_nom": "Tablette",
+            "par_abonne": abonne, "technicien_nom": "Awa", "mode": "controler", "statut": "terminee", "duree_s": 90,
+            "motif_fin": "arrêtée par le technicien", "cree_le": f"2027-01-0{i + 1}T10:00:00+00:00",
+            "actions": [{"type": "fichier_envoye", "detail": "secret.pdf (1 o)"}]}))
+    # une prise en main d'un poste Loois n'apparaît pas
+    _run(base.controle_distance_sessions.insert_one({"id": "x", "cle_client_code": "PHL", "cree_le": "2027-01-01T00:00:00+00:00"}))
+    url = "/api/admin/cad/journal?du=2027-01-01&au=2027-01-02"
+    lignes = c.get(url).json()["lignes"]
+    assert [x["numero"] for x in lignes] == ["CD-1", "CD-0"] and lignes[1]["par"] == "Abonné"
+    assert lignes[1]["motif_fin"] == "arrêtée par l'abonné" and lignes[0]["par"] == "Awa"
+    assert lignes[0]["fichiers_envoyes"] == 1 and "secret" not in str(lignes) and lignes[0]["compte"] == "Clinique Essai"
+    assert c.get("/api/admin/cad/journal?du=hier").status_code == 422
+    # abonné : sans jeton, refus ; avec jeton, ses seules séances
+    assert c.get("/api/cad/pilote/journal").status_code == 401
+    assert c.post("/api/cad/pilote/code", json={"telephone": "70000000"}).status_code == 200
+    jeton = c.post("/api/cad/pilote/entrer", json={"telephone": "70000000", "code": codes[-1][1]}).json()["jeton"]
+    mien = c.get("/api/cad/pilote/journal?du=2027-01-01&au=2027-01-02", headers={"x-cad-pilote": jeton}).json()
+    assert len(mien["lignes"]) == 2

@@ -670,3 +670,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   et en GRAS ; les VALEURS des données (listes, champs de saisie, cellules de tableau) sont en NOIR. Les couleurs qui signalent un état (montant,
   alerte, référence, ligne sélectionnée, onglet actif) restent. Mise en œuvre globale (feuille de style ou fonction unique) ; les écrans existants
   suivent lot par lot, tout écran créé ou retouché applique la règle.
+
+- Lot 686 (31/12/2026) : règle des couleurs appliquée par un seul bloc à la fin de `frontend/src/index.css` (libellés, `th`, `dt` en bleu nuit gras ; champs, `td`, `dd` en noir ; états colorés, zones sombres et lignes sélectionnées inchangés). Ne pas écrire de sélecteur sur plusieurs lignes entre deux parties d'un même élément.

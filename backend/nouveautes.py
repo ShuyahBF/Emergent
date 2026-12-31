@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "686", "date": "2026-12-31",
+        "titre": "🎨 Libellés en bleu nuit gras, valeurs en noir",
+        "description": "Sur tous les écrans : les libellés et en-têtes de colonnes se distinguent des valeurs saisies et des cellules.",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "685", "date": "2026-12-30",
         "titre": "💵 Client comptant (% PEC = 0) : montant de la pièce reporté",
         "description": "Documents de caisse et pointage des consultations : pour un client comptant, le montant enregistré est repris et les parts sont ignorées.",

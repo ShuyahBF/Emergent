@@ -831,7 +831,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     try {
       const r = await api.put(`/controle-distance/postes/${encodeURIComponent(posteId)}/dossiers`, { dossier_base: chemin || "" });
       setDossiers(r.data);
-      toast.success(chemin ? `Dossier de base : ${chemin}` : "Dossier de base effacé (« Reçu du support SAWALI » sur le Bureau)");
+      toast.success(chemin ? `Dossier de base : ${chemin}` : android ? "Dossier de base effacé (dossier choisi sur l'appareil)" : "Dossier de base effacé (« Reçu du support SAWALI » sur le Bureau)");
     } catch { toast.error("Dossier de base non enregistré"); }
   };
 
@@ -941,9 +941,14 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
             <button type="button" className={picto("bg-violet-500")} disabled={!peutAgir} onClick={collerTexte} title="Coller votre presse-papiers sur le poste"><ClipboardPaste className="h-4 w-4" /></button>
             {(android || tactile) && (
               <button type="button" className={picto(saisieTexte ? "bg-fuchsia-500 ring-2 ring-white" : "bg-fuchsia-700")} disabled={!peutAgir}
-                      onClick={() => setSaisieTexte((v) => !v)} title="Saisir du texte avec le clavier de votre appareil" aria-label="Saisir du texte">
+                      onClick={() => { setSaisieTexte((v) => !v); setClavierOuvert(false); }} title="Clavier standard de votre appareil" aria-label="Clavier standard">
                 <Type className="h-4 w-4" />
               </button>
+            )}
+            {/* Lot 701 : sur un PC, le clavier des touches de fonction est à côté du clavier standard */}
+            {!android && (
+              <button type="button" className={picto(clavierOuvert ? "bg-fuchsia-500 ring-2 ring-white" : "bg-fuchsia-700")} disabled={!peutAgir}
+                      onClick={() => { setClavierOuvert((v) => !v); setSaisieTexte(false); }} title="Clavier virtuel (touches de fonction, Windows, raccourcis)" aria-label="Touches de fonction"><Keyboard className="h-4 w-4" /></button>
             )}
             {android && [["retour", "Retour", ArrowLeft], ["accueil", "Accueil", Home], ["recents", "Applications récentes", Layers], ["notifications", "Notifications", Bell]].map(([action, titre, Icone]) => (
               <button key={action} type="button" className={picto("bg-blue-600")} disabled={!peutAgir} title={titre} aria-label={titre}
@@ -951,8 +956,6 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
             ))}
             {!android && (<>
             <button type="button" className={picto("bg-cyan-500")} disabled={!peutAgir} onClick={demanderPressePapiers} title="Copier le presse-papiers du poste dans le vôtre" data-testid="controle-distance-copier-poste"><ClipboardCopy className="h-4 w-4" /></button>
-            <button type="button" className={picto(clavierOuvert ? "bg-fuchsia-500 ring-2 ring-white" : "bg-fuchsia-700")} disabled={!peutAgir}
-                    onClick={() => setClavierOuvert((v) => !v)} title="Clavier virtuel (touches de fonction, Windows, raccourcis)"><Keyboard className="h-4 w-4" /></button>
             <button type="button" className={picto("bg-pink-500")} disabled={!peutAgir} onClick={() => combinaison(["ControlLeft", "ShiftLeft", "Escape"])} title="Gestionnaire des tâches (Ctrl+Maj+Échap)"><Activity className="h-4 w-4" /></button>
             <button type="button" className={picto("bg-blue-600")} disabled={!peutAgir} onClick={() => combinaison(["MetaLeft"])} title="Touche Windows"><IconeWindows /></button>
             <button type="button" className={picto(entreesBloquees ? "bg-orange-500 ring-2 ring-white" : "bg-orange-700")} disabled={!peutAgir}
@@ -1061,7 +1064,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
           </button>
         )}
         {/* Lot 581 : client / tenant bien visible, modifiable à tout moment pendant la prise en main */}
-        {(etat === "active" || etat === "attente_poste" || etat === "terminee") && (
+        {!abonne && (etat === "active" || etat === "attente_poste" || etat === "terminee") && (
           <button type="button" onClick={ouvrirChangementClient} data-testid="client-modifier"
                   className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2 py-0.5 text-[11px] font-semibold text-sky-100 ring-1 ring-sky-400/40 hover:bg-sky-500/30"
                   title="Client / tenant de cette prise en main — cliquer pour le changer">
@@ -1273,14 +1276,16 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
             </div>
           </div>
           {saisieTexte && etat === "active" && (
-            <SaisieTelephone envoyer={envoyer} actif={peutAgir} onFermer={() => setSaisieTexte(false)} />
+            <SaisieTelephone envoyer={envoyer} actif={peutAgir} onFermer={() => setSaisieTexte(false)} direct={!android}
+                             onTouchesFonction={android ? undefined : () => { setSaisieTexte(false); setClavierOuvert(true); }} />
           )}
           {clavierOuvert && etat === "active" && (
-            <ClavierVirtuel envoyer={envoyer} actif={peutAgir} onFermer={() => setClavierOuvert(false)} />
+            <ClavierVirtuel envoyer={envoyer} actif={peutAgir} onFermer={() => setClavierOuvert(false)}
+                            onClavierStandard={tactile ? () => { setClavierOuvert(false); setSaisieTexte(true); } : undefined} />
           )}
         </div>
         {voletOuvert && (
-          <VoletPoste onglet={ongletVolet} setOnglet={setOngletVolet} infos={infos} perf={perf} filId={fiche?.fil_id} sansChat={abonne || android} onEnvoyerFichiers={envoyerFichiers}
+          <VoletPoste onglet={ongletVolet} setOnglet={setOngletVolet} infos={infos} perf={perf} filId={fiche?.fil_id} sansChat={abonne || android} android={android} onEnvoyerFichiers={envoyerFichiers}
                       liste={listeFichiers} transferts={transferts} envoyer={envoyer} peutAgir={peutAgir} actif={etat === "active"}
                       posteId={posteId} dossiers={dossiers} onDossierBase={definirDossierBase} onDemanderFichier={demanderFichier}
                       onReprendre={reprendreTransfert} onAnnuler={annulerTransfert} onReprendreTous={reprendreTous} onEffacer={effacerHistorique} onProlonger={prolongerSession} />

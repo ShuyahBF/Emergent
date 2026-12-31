@@ -1026,7 +1026,16 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
 
     @router.get("/cad/pilote/controle-distance/postes/{poste_id}/dossiers")
     async def pilote_dossiers(poste_id: str, pilote: Dict[str, Any] = Depends(_pilote)):
-        return {"dossier_base": "", "dernier_chemin": ""}
+        # Lot 701 : les dossiers mémorisés de SON appareil (avant : toujours vides)
+        await _appareil_du_compte(poste_id, pilote)
+        return await lire_dossiers(poste_id, pilote)
+
+    @router.put("/cad/pilote/controle-distance/postes/{poste_id}/dossiers")
+    async def pilote_enregistrer_dossiers(poste_id: str, payload: Dict[str, Any] = Body(...),
+                                          pilote: Dict[str, Any] = Depends(_pilote)):
+        # Lot 701 : dossier de base et dernier dossier parcouru, seulement pour un appareil du compte
+        await _appareil_du_compte(poste_id, pilote)
+        return await enregistrer_dossiers(poste_id, payload, pilote)
 
     # --- Lot 131.1 : postes Loois munis d'une clé client (les plus récents d'abord) ------------------------------------
     @router.get("/controle-distance/postes")

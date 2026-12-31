@@ -204,7 +204,7 @@ function OngletChat({ filId }) {
 // ---------------------------------------------------------------------
 // Onglet « Fichiers » : dossiers du poste ; un clic sur un fichier le récupère
 // ---------------------------------------------------------------------
-function OngletFichiers({ liste, transferts, envoyer, actif, posteId, dossiers, onDossierBase, onDemanderFichier, onReprendre, onReprendreTous, onEffacer, onProlonger, onAnnuler, onEnvoyerFichiers }) {
+function OngletFichiers({ liste, transferts, envoyer, actif, posteId, dossiers, onDossierBase, onDemanderFichier, onReprendre, onReprendreTous, onEffacer, onProlonger, onAnnuler, onEnvoyerFichiers, android = false }) {
   const [chemin, setChemin] = useState("");
   const [copieDe, setCopieDe] = useState(null);   // fichier dont on choisit le poste de destination
   // Lot 283 : tri de la liste (nom, date/heure, taille ; croissant ou décroissant), mémorisé pendant la session
@@ -235,16 +235,18 @@ function OngletFichiers({ liste, transferts, envoyer, actif, posteId, dossiers, 
   const joindre = (nom) => (liste?.chemin ? `${liste.chemin.replace(/[\\/]+$/, "")}\\${nom}` : nom);
   return (
     <div className="space-y-2">
+      {/* Lot 701 : aide adaptée à un téléphone ou une tablette (pas de glisser-déposer) */}
       <p className="text-[10px] text-slate-400">
-        Envoyer : glissez-déposez des fichiers sur l'écran du poste. Récupérer : parcourez les dossiers et cliquez sur un fichier ;
-        « Copier vers » l'envoie à un autre poste contrôlé (autre onglet).
+        {android
+          ? "Envoyer : bouton « Envoyer Un Fichier ». Récupérer : parcourez les dossiers et touchez un fichier."
+          : "Envoyer : glissez-déposez des fichiers sur l'écran du poste. Récupérer : parcourez les dossiers et cliquez sur un fichier ; « Copier vers » l'envoie à un autre poste contrôlé (autre onglet)."}
       </p>
       {/* Lot 135 : dossier de base mémorisé pour ce poste (arrivée des fichiers envoyés et point de départ) */}
       <div className="rounded-lg bg-white/5 p-2 text-[11px] ring-1 ring-white/10">
         <div className="flex items-center gap-1 text-slate-300">
           <Home className="h-3.5 w-3.5 text-amber-300" />
           <span className="min-w-0 flex-1 truncate" title={dossiers?.dossier_base || ""}>
-            Dossier de base : {dossiers?.dossier_base || "« Reçu du support SAWALI » sur le Bureau"}
+            Dossier de base : {dossiers?.dossier_base || (android ? "dossier choisi sur l'appareil" : "« Reçu du support SAWALI » sur le Bureau")}
           </span>
         </div>
         <div className="mt-1 flex gap-1">
@@ -407,7 +409,7 @@ function OngletFichiers({ liste, transferts, envoyer, actif, posteId, dossiers, 
 // ---------------------------------------------------------------------
 // Le volet lui-même
 // ---------------------------------------------------------------------
-export default function VoletPoste({ onglet, setOnglet, infos, perf, filId, sansChat = false, onEnvoyerFichiers, liste, transferts, envoyer, peutAgir, actif,
+export default function VoletPoste({ onglet, setOnglet, infos, perf, filId, sansChat = false, android = false, onEnvoyerFichiers, liste, transferts, envoyer, peutAgir, actif,
                                      posteId, dossiers, onDossierBase, onDemanderFichier, onReprendre, onReprendreTous, onEffacer, onProlonger }) {
   const ONGLETS = [["poste", "Poste", Info], ["chat", "Chat", MessageSquare], ["fichiers", "Fichiers", FolderOpen]]
     .filter(([cle]) => !(sansChat && cle === "chat"));
@@ -426,7 +428,7 @@ export default function VoletPoste({ onglet, setOnglet, infos, perf, filId, sans
         {onglet === "chat" && <OngletChat filId={filId} />}
         {onglet === "fichiers" && <OngletFichiers onEnvoyerFichiers={onEnvoyerFichiers} liste={liste} transferts={transferts} envoyer={envoyer} actif={peutAgir} posteId={posteId}
                                                   dossiers={dossiers} onDossierBase={onDossierBase} onDemanderFichier={onDemanderFichier}
-                                                  onReprendre={onReprendre} onReprendreTous={onReprendreTous} onEffacer={onEffacer} onProlonger={onProlonger} />}
+                                                  onReprendre={onReprendre} onReprendreTous={onReprendreTous} onEffacer={onEffacer} onProlonger={onProlonger} android={android} />}
       </div>
     </aside>
   );

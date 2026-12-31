@@ -6,7 +6,7 @@
 // Codes envoyés : KeyboardEvent.code du navigateur, convertis en touches Windows par Loois.
 // =====================================================================
 import React, { useState } from "react";
-import { X } from "lucide-react";
+import { Type, X } from "lucide-react";
 
 // Touches « mortes » (restent enfoncées jusqu'à la touche suivante)
 const MODIFICATEURS = [
@@ -37,7 +37,7 @@ const RACCOURCIS = [
   [["MetaLeft", "KeyL"], "Win+L (verrouiller)"], [["ControlLeft", "ShiftLeft", "Escape"], "Gestionnaire des tâches"],
 ];
 
-export default function ClavierVirtuel({ envoyer, actif, onFermer }) {
+export default function ClavierVirtuel({ envoyer, actif, onFermer, onClavierStandard }) {
   const [enfonces, setEnfonces] = useState([]);   // modificateurs actuellement enfoncés
 
   // Appui puis relâchement d'une touche, entourée des modificateurs enfoncés (qui sont ensuite relâchés)
@@ -59,12 +59,13 @@ export default function ClavierVirtuel({ envoyer, actif, onFermer }) {
 
   const basculer = (code) => setEnfonces((e) => (e.includes(code) ? e.filter((x) => x !== code) : [...e, code]));
 
-  const touche = "h-8 rounded-md bg-slate-700 px-1.5 text-[11px] font-medium text-slate-100 shadow hover:bg-slate-600 active:translate-y-px disabled:opacity-40";
+  const touche = "h-9 min-w-[2.25rem] shrink-0 whitespace-nowrap rounded-md bg-slate-700 px-1.5 text-[11px] font-medium text-slate-100 shadow hover:bg-slate-600 active:translate-y-px disabled:opacity-40";
 
   return (
     // Lot 679 : les touches virtuelles ne prennent pas le clavier (la vraie touche « Entrée » reste pour le poste)
-    <div onMouseDown={(e) => e.preventDefault()} className="mx-auto mb-2 w-full max-w-5xl rounded-2xl bg-slate-900/95 p-2 ring-1 ring-white/10 backdrop-blur" data-testid="controle-distance-clavier">
-      <div className="mb-1.5 flex flex-wrap items-center gap-1">
+    <div onMouseDown={(e) => e.preventDefault()} className="mx-auto mb-2 max-h-[45dvh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-slate-900/95 p-2 ring-1 ring-white/10 backdrop-blur" data-testid="controle-distance-clavier">
+      {/* Lot 701 : sur téléphone, raccourcis sur une seule rangée qui défile ; les boutons de fermeture restent visibles */}
+      <div className="mb-1.5 flex items-center gap-1 overflow-x-auto sm:flex-wrap">
         {MODIFICATEURS.map(([code, libelle]) => (
           <button key={code} type="button" disabled={!actif} onClick={() => basculer(code)}
                   className={`${touche} ${enfonces.includes(code) ? "!bg-orange-500 text-white" : ""}`}
@@ -72,22 +73,31 @@ export default function ClavierVirtuel({ envoyer, actif, onFermer }) {
             {libelle}
           </button>
         ))}
-        <span className="mx-1 h-5 w-px bg-white/10" />
+        <span className="mx-1 h-5 w-px shrink-0 bg-white/10" />
         {RACCOURCIS.map(([codes, libelle]) => (
           <button key={libelle} type="button" disabled={!actif} onClick={() => combinaison(codes)} className={`${touche} bg-indigo-700 hover:bg-indigo-600`}>
             {libelle}
           </button>
         ))}
+        <span className="sticky right-0 ml-auto flex shrink-0 gap-1 bg-slate-900 pl-1">
+        {/* Lot 701 : retour au clavier standard du téléphone */}
+        {onClavierStandard && (
+          <button type="button" onClick={onClavierStandard} title="Clavier standard" aria-label="Afficher le clavier standard"
+                  className="grid h-9 w-9 place-items-center rounded-full bg-fuchsia-700 text-white">
+            <Type className="h-4 w-4" />
+          </button>
+        )}
         <button type="button" onClick={onFermer} title="Fermer le clavier virtuel"
-                className="ml-auto grid h-7 w-7 place-items-center rounded-full bg-rose-600 text-white hover:bg-rose-500">
+                className="grid h-9 w-9 place-items-center rounded-full bg-rose-600 text-white hover:bg-rose-500">
           <X className="h-4 w-4" />
         </button>
+        </span>
       </div>
       {RANGEES.map((rangee, i) => (
-        <div key={i} className="mb-1 flex gap-1">
+        <div key={i} className="mb-1 flex gap-1 overflow-x-auto">
           {rangee.map(([code, libelle, largeur]) => (
             <button key={code} type="button" disabled={!actif} onClick={() => taper(code)} className={touche}
-                    style={{ flex: largeur || 1 }} data-code={code}>
+                    style={{ flex: `${largeur || 1} 0 auto` }} data-code={code}>
               {libelle || code}
             </button>
           ))}

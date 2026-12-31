@@ -239,6 +239,14 @@ def taches_effectuees(taches: Optional[list]) -> list:
     return sortie
 
 
+def accord_seul(identite: Dict[str, Any], session: Dict[str, Any]) -> bool:
+    """Le poste peut-il accepter sans personne devant lui ? Pour un appareil d'abonné (lot 705) : seulement si le PC l'a
+    autorisé ET si c'est le titulaire de l'abonnement qui demande."""
+    if not identite.get("sans_surveillance"):
+        return False
+    return bool(session.get("par_abonne")) if identite.get("appareil") else True
+
+
 def action_journal(message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Lot 135 — commande du technicien à garder dans le journal de la session (sans contenu sensible) ; None sinon."""
     type_ = str(message.get("type") or "")
@@ -658,7 +666,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         if not poste.get("cle_client_code"):
             raise HTTPException(status_code=403,
                                 detail="Ce poste n'utilise pas de clé client : prise en main impossible")
-        if poste.get("type_poste") == "android":
+        if str(poste.get("cle_client_code") or "").startswith("CAD-"):   # appareil d'un abonné
             from routes.cad import appareil_utilisable
             if not await appareil_utilisable(db, payload.poste_id[4:]):
                 raise HTTPException(status_code=403, detail="Appareil retiré ou abonnement inactif : prise en main impossible")
@@ -695,6 +703,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
             "technicien_id": user.get("id"), "technicien_nom": user.get("full_name") or user.get("email"),
             "mode_demande": payload.mode, "mode": payload.mode, "motif": (payload.motif or "").strip(),
             "statut": "demandee", "cree_le": iso(maintenant()),
+            "par_abonne": user.get("role") == "abonne",   # posé dès la création : l'appareil peut interroger aussitôt
             "poste_sans_surveillance": bool(poste.get("sans_surveillance")),
             "expire_le": iso(maintenant() + timedelta(seconds=DELAI_REPONSE_S)),
         }
@@ -720,7 +729,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                                  identite: Dict[str, Any] = Depends(_poste_de_la_requete)):
         # Sans poste_id : identifiant déduit des en-têtes X-Loois-Ecole / -Poste / -Utilisateur (même calcul
         # que le support Loois, donc le même fil de discussion et la même fiche de poste)
-        if identite.get("type_poste") == "android":
+        if identite.get("appareil"):
             # Lot 698 : l'identifiant vient du REGISTRE, jamais de ce que l'appareil déclare
             a = identite["appareil"]
             poste_id = f"cad-{a['id']}"
@@ -728,8 +737,9 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                 _derniere_fiche[poste_id] = time.monotonic()
                 await db.support_loois_postes.update_one(
                     {"id": poste_id},
-                    {"$set": {"nom": f"{identite.get('libelle')} — {a.get('nom')} · Android", "type_poste": "android",
-                              "agent_service": False, "ecole": identite.get("libelle"), "poste": a.get("nom"), "utilisateur": "",
+                    {"$set": {"nom": f"{identite.get('libelle')} — {a.get('nom')} · {'Windows' if identite['type_poste'] == 'windows' else 'Android'}",
+                              "type_poste": identite["type_poste"], "cad": True,   # lot 705 : appareil d'un abonné
+                              "agent_service": identite["type_poste"] == "windows", "ecole": identite.get("libelle"), "poste": a.get("nom"), "utilisateur": "",
                               "cle_client_code": identite.get("code"), "cle_client_libelle": identite.get("libelle"),
                               "version_poste": a.get("version"), "sans_surveillance": False,
                               "signal_controle_distance": iso(maintenant())},
@@ -802,13 +812,13 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                             "numero": s.get("numero"),   # lot 135 : affiché dans la fenêtre d'accord
                             "enregistree": bool(not s.get("sans_video") and (await _reglages())["enregistrement_video"]),   # lot 135 : bandeau « REC »
                             # Lot 131.1 : vrai si CE poste utilise la clé sans surveillance → Loois accepte seul
-                            "sans_surveillance": bool(identite.get("sans_surveillance"))}}
+                            "sans_surveillance": accord_seul(identite, s)}}
 
     # --- 3. Le poste accepte ou refuse -----------------------------------------------------------------------------
     @router.post("/controle-distance/poste/sessions/{sid}/reponse")
     async def repondre(sid: str, payload: ReponsePoste, identite: Dict[str, Any] = Depends(_poste_de_la_requete)):
         filtre = {"id": sid, "cle_client_code": identite.get("code")}
-        if identite.get("type_poste") == "android":
+        if identite.get("appareil"):
             filtre["poste_id"] = f"cad-{identite['appareil']['id']}"      # un appareil ne répond que pour lui-même
         s = await db.controle_distance_sessions.find_one(filtre, {"_id": 0})
         if not s:
@@ -818,7 +828,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
             raise HTTPException(status_code=409, detail="Demande expirée ou déjà traitée")
         # Lot 131.1 : un accord automatique n'est admis que d'un poste muni de la clé sans surveillance
         automatique = bool(payload.accepte and payload.automatique)
-        if automatique and not identite.get("sans_surveillance"):
+        if automatique and not accord_seul(identite, s):
             raise HTTPException(status_code=403, detail="Accord automatique réservé aux postes sans surveillance")
         if not payload.accepte:
             await db.controle_distance_sessions.update_one(
@@ -976,7 +986,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
     async def _appareil_du_compte(poste_id: str, pilote: Dict[str, Any]) -> Dict[str, Any]:
         """La fiche d'un appareil, SEULEMENT s'il appartient au compte de la personne."""
         p = await db.support_loois_postes.find_one(
-            {"id": poste_id, "cle_client_code": f"CAD-{pilote['compte']['id']}", "type_poste": "android"}, {"_id": 0})
+            {"id": poste_id, "cle_client_code": f"CAD-{pilote['compte']['id']}"}, {"_id": 0})
         if not p:
             raise HTTPException(status_code=404, detail="Appareil introuvable")
         return p
@@ -989,7 +999,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
             {"cle_client_code": f"CAD-{compte['id']}"}, {"_id": 0, "id": 1, "signal_controle_distance": 1}).to_list(500)
         signaux = {f["id"]: f.get("signal_controle_distance") for f in fiches}
         limite = iso(maintenant() - timedelta(minutes=2))
-        liste = [{"poste_id": f"cad-{a['id']}", "nom": a.get("nom"), "modele": a.get("modele"), "android": a.get("android"),
+        liste = [{"poste_id": f"cad-{a['id']}", "nom": a.get("nom"), "modele": a.get("modele"), "android": a.get("android"), "systeme": a.get("type") or "android",
                   "dernier_contact": signaux.get(f"cad-{a['id']}"),
                   "en_ligne": bool((signaux.get(f"cad-{a['id']}") or "") >= limite)} for a in appareils]
         liste.sort(key=lambda x: (not x["en_ligne"], (x["nom"] or "").lower()))
@@ -1022,8 +1032,8 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
     @router.get("/cad/pilote/controle-distance/postes/{poste_id}")
     async def pilote_fiche(poste_id: str, pilote: Dict[str, Any] = Depends(_pilote)):
         p = await _appareil_du_compte(poste_id, pilote)
-        return {"possible": True, "sans_surveillance": False, "poste_nom": p.get("nom"), "type_poste": "android",
-                "agent_service": False, "dernier_contact": p.get("signal_controle_distance")}
+        return {"possible": True, "sans_surveillance": False, "poste_nom": p.get("nom"), "type_poste": p.get("type_poste") or "android",
+                "agent_service": bool(p.get("agent_service")), "dernier_contact": p.get("signal_controle_distance")}
 
     @router.get("/cad/pilote/controle-distance/reglages")
     async def pilote_reglages(pilote: Dict[str, Any] = Depends(_pilote)):
@@ -1064,7 +1074,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
             {"application": {"$in": ["Loois", "LooisSyncService"]}},
             {"_id": 0, "application": 1, "machine": 1, "version": 1, "verifie_client": 1, "vu_le": 1}).to_list(5000)
         courante = derniere_version_connue()
-        completer_versions([p for p in liste if p.get("type_poste") != "android"], presences, courante)
+        completer_versions([p for p in liste if p.get("type_poste") != "android" and not p.get("cad")], presences, courante)
         return {"postes": liste, "version_courante": courante, "super_admin": est_super_admin(user),
                 "derniere_prise_en_main": derniere[0] if derniere else None}
 

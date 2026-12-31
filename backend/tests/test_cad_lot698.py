@@ -175,3 +175,34 @@ def test_poste_memorise_et_code_d_ajout():
     assert c.put(f"/api/admin/cad/comptes/{compte['id']}", json={"statut": "revoquee"}).status_code == 200
     c.put(f"/api/admin/cad/comptes/{compte['id']}", json={"statut": "active"})
     assert c.get("/api/cad/pilote/postes-memorises", headers=h).status_code == 401
+
+
+def test_pc_windows_et_acces_sans_surveillance():
+    client, base = _app()
+    c, codes = _cad(base)
+    _compte(c)
+    _run(base.cad_codes.delete_many({}))
+    c.post("/api/cad/streamer/code", json={"telephone": "70000000"})
+    jeton = c.post("/api/cad/streamer/rattacher", json={"telephone": "70000000", "code": codes[-1][1], "empreinte": "d" * 32,
+                                                        "nom": "BUREAU-1", "systeme": "windows", "sans_surveillance": True}).json()["jeton"]
+    entetes = {"x-cad-appareil": jeton}
+    client.get("/api/controle-distance/poste/demande", headers=entetes)
+    _run(base.cad_codes.delete_many({}))
+    c.post("/api/cad/pilote/code", json={"telephone": "70000000"})
+    p = {"x-cad-pilote": c.post("/api/cad/pilote/entrer", json={"telephone": "70000000", "code": codes[-1][1]}).json()["jeton"]}
+    appareil = client.get("/api/cad/pilote/appareils", headers=p).json()["appareils"][0]
+    assert appareil["systeme"] == "windows"
+    url = "/api/cad/pilote/controle-distance"
+    sid = client.post(f"{url}/sessions", json={"poste_id": appareil["poste_id"], "mode": "controler"}, headers=p).json()["session_id"]
+    demande = client.get("/api/controle-distance/poste/demande", headers=entetes).json()["demande"]
+    assert demande["sans_surveillance"] is True and demande["session_id"] == sid
+    r = client.post(f"/api/controle-distance/poste/sessions/{sid}/reponse", json={"accepte": True, "automatique": True}, headers=entetes)
+    assert r.status_code == 200, r.text
+    client.post(f"{url}/sessions/{sid}/arreter", headers=p)
+    # le PC retire l'autorisation : plus d'accord automatique
+    assert c.post("/api/cad/streamer/surveillance", json={"sans_surveillance": False}, headers=entetes).status_code == 200
+    sid = client.post(f"{url}/sessions", json={"poste_id": appareil["poste_id"], "mode": "controler"}, headers=p).json()["session_id"]
+    r = client.post(f"/api/controle-distance/poste/sessions/{sid}/reponse", json={"accepte": True, "automatique": True}, headers=entetes)
+    assert r.status_code == 403
+    from routes import controle_distance as cd
+    assert not cd.accord_seul({"sans_surveillance": True, "appareil": {"id": "a"}}, {"par_abonne": False})   # le support n'est jamais accepté seul

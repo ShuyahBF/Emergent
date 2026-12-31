@@ -981,7 +981,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
             </>)}
           </>
         )}
-        {!android && (
+        {!android && !abonne && (
           <button type="button" className={picto("bg-slate-600")} onClick={() => setIdentifiantsOuvert(true)} title="Identifiant Windows mémorisé pour ce poste">
             <Lock className="h-4 w-4" />
           </button>

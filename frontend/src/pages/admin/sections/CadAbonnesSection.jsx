@@ -168,6 +168,7 @@ export default function CadAbonnesSection() {
           </tbody>
         </table>
       </div>
+      <a href="/telechargements/SawaliAssistance.exe" download className="mt-2 inline-block rounded-full bg-blue-600 px-3 py-1.5 text-xs font-bold text-white">⬇️ Télécharger SAWALI Assistance Pour Windows</a>
       {/* Lot 702 : qui a pris la main sur quel appareil, quand et combien de temps */}
       <JournalCad client={apiClient} url="/admin/cad/journal" comptes={comptes || []} />
     </div>

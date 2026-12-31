@@ -2,7 +2,7 @@
 // et prend la main sur l'un d'eux (la personne présente devant l'appareil doit accepter). Même console que le support.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
-import { History, KeyRound, LogOut, MonitorSmartphone, PlusCircle, RefreshCw, Smartphone } from "lucide-react";
+import { Download, History, KeyRound, LogOut, Monitor, MonitorSmartphone, PlusCircle, RefreshCw, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 import ControleDistance from "@/components/ControleDistance";
 import JournalCad from "@/components/controleDistance/JournalCad";
@@ -169,10 +169,12 @@ export default function PiloterAppareils() {
             <ul className="mt-3 space-y-2">
               {(donnees?.appareils || []).map((a) => (
                 <li key={a.poste_id} className="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200">
-                  <Smartphone className="h-8 w-8 shrink-0 text-[#1E90FF]" aria-hidden="true" />
+                  {a.systeme === "windows"
+                    ? <Monitor className="h-8 w-8 shrink-0 text-[#1E90FF]" aria-label="Ordinateur" />
+                    : <Smartphone className="h-8 w-8 shrink-0 text-[#1E90FF]" aria-label="Téléphone ou tablette" />}
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-bold text-[#0A1E3D]">{a.nom}</p>
-                    <p className="truncate text-xs text-slate-600">{a.modele} · Android {a.android}</p>
+                    <p className="truncate text-xs text-slate-600">{a.systeme === "windows" ? `PC Windows ${a.android}` : `${a.modele} · Android ${a.android}`}</p>
                     <p className={`mt-0.5 flex items-center gap-1 text-xs font-bold ${a.en_ligne ? "text-emerald-700" : "text-rose-700"}`}>
                       <span className={`h-2.5 w-2.5 rounded-full ${a.en_ligne ? "bg-emerald-600" : "bg-rose-600"}`} />{a.en_ligne ? "En ligne" : "Hors ligne"}
                     </p>
@@ -183,6 +185,11 @@ export default function PiloterAppareils() {
               ))}
               {donnees && !donnees.appareils.length && <li className="rounded-2xl bg-white p-4 text-center text-sm text-slate-500">Aucun appareil rattaché : installez « SAWALI Assistance » sur l'appareil à aider.</li>}
             </ul>
+            {/* Lot 705 : version Windows (service) à installer sur les ordinateurs de l'abonné */}
+            <a href="/telechargements/SawaliAssistance.exe" download className="mt-3 flex items-center justify-center gap-2 rounded-lg border border-[#1E90FF] bg-white px-4 py-3 text-sm font-bold text-[#0A1E3D]">
+              <Download className="h-4 w-4" aria-hidden="true" />Télécharger Pour Un PC Windows
+            </a>
+            <p className="mt-1 text-xs text-slate-600">Windows 10 ou 11 (64 bits) et « .NET 8 Desktop Runtime » (Windows propose de l'installer). Android : ShuyahStore.</p>
           </>
         )}
       </main>

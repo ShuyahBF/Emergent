@@ -101,7 +101,7 @@ class Principal : Activity() {
             addView(Ui.bouton(context, if (acces) "⚙️ Réglages D'accessibilité" else "➡️ Activer Le Contrôle", if (acces) Ui.GRIS else Ui.ORANGE) { expliquerAcces() })
             // Android 13+ grise l'accessibilité d'une application installée hors Play Store tant qu'elle n'est pas autorisée
             if (!acces && Build.VERSION.SDK_INT >= 33) {
-                addView(Ui.texte(context, "Si Android affiche « Paramètre restreint » : ouvrez la fiche de l'application, menu ⋮, « Autoriser les paramètres restreints », puis recommencez.", 12f, Ui.GRIS).apply { setPadding(0, dp(8), 0, 0) })
+                addView(Ui.texte(context, "Ligne grisée « paramètres restreints » ? 1. Touchez-la une fois. 2. Ici : « Fiche De L'application », menu ⋮, « Autoriser les paramètres restreints ». 3. Recommencez « Activer Le Contrôle ».", 12f, Ui.GRIS).apply { setPadding(0, dp(8), 0, 0) })
                 addView(Ui.bouton(context, "ℹ️ Fiche De L'application", Ui.GRIS) { ouvrir(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) })
             }
         })
@@ -132,7 +132,8 @@ class Principal : Activity() {
         AlertDialog.Builder(this).setTitle("Service d'accessibilité")
             .setMessage("SAWALI Assistance utilise le service d'accessibilité d'Android pour que le technicien puisse toucher l'écran et saisir du texte, " +
                 "UNIQUEMENT pendant une séance que vous avez acceptée en mode « Contrôler ». Rien n'est enregistré sur l'appareil.\n\n" +
-                "Dans l'écran suivant : « Applications installées » › « SAWALI Assistance » › activer.")
+                "Dans l'écran suivant : « Applications téléchargées » (ou « Applications installées ») › faites défiler JUSQU'EN BAS › « SAWALI Assistance » › activer.\n\n" +
+                "Ligne grisée (« paramètres restreints ») ? Touchez-la une fois, revenez ici, « Fiche De L'application » › menu ⋮ › « Autoriser les paramètres restreints », puis recommencez.")
             .setPositiveButton("Continuer") { _, _ -> ouvrir(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             .setNegativeButton("Pas maintenant", null).show()
     }

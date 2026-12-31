@@ -166,7 +166,8 @@ def test_lien_code_demande_et_telechargement(monkeypatch):
     app.include_router(api)
     admin = "/api/admin/historique-distant/autorises"
     with TestClient(app) as c:
-        c.post(admin, json={"numero": "00000011", "identite": "BADINI Awa", "clients": "PHL"})
+        c.post(admin, json={"numero": "00000011", "identite": "BADINI Awa", "clients": "PHL", "expire": "2099-12-31"})
+        assert c.post(f"{admin}/00000011/lien", json={"envoyer": True}).status_code == 200
         chemin = c.post(f"{admin}/00000011/lien", json={}).json()["lien"]
         assert chemin.startswith("/historique/") and "00000011" not in chemin
         assert c.post(f"{admin}/00000011/lien", json={}).json()["lien"] == chemin           # le même tant qu'il est valable
@@ -193,3 +194,5 @@ def test_lien_code_demande_et_telechargement(monkeypatch):
         assert c.get("/api/admin/historique-distant/journal").json()["lignes"]
         assert c.delete(f"{admin}/00000011/lien").status_code == 200
         assert c.get(f"{base}/moi", headers=h).status_code == 404
+        c.post(admin, json={"numero": "00000011", "identite": "BADINI Awa", "clients": "PHL", "expire": "2020-01-01"})
+        assert c.post(f"{admin}/00000011/lien", json={}).status_code == 409                 # autorisation expirée : refus clair

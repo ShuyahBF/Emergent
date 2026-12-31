@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "689.1", "date": "2026-12-31",
+        "titre": "🔗 Lien d'historique de caisse : erreur corrigée",
+        "description": "La création du lien échouait quand la fiche avait une date d'expiration.",
+        "rubrique": "📄 Historique des documents de caisse à distance",
+    },
+    {
         "lot": "689", "date": "2026-12-31",
         "titre": "🔗 Historique de caisse par lien et code WhatsApp",
         "description": "Envoyez un lien à un numéro autorisé : code WhatsApp, demande du document, téléchargement. Journal des accès.",

@@ -362,7 +362,7 @@ def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle
     async def _fiche_du_lien(jeton: str) -> dict:
         lien_id, etat = R.lire_jeton(_secret(), jeton)
         f = await autorises.find_one({"lien_id": lien_id}, {"_id": 0}) if etat == "ok" else None
-        if not f or not hd.valide(f, hd.maintenant().date().isoformat()) or not _lien(f).endswith(jeton):
+        if not f or not hd.valide(f, hd.maintenant().date()) or not _lien(f).endswith(jeton):
             raise HTTPException(status_code=404, detail="Ce lien n'est plus valable. Demandez un nouveau lien à l'administrateur.")
         return f
 
@@ -398,7 +398,7 @@ def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle
         f = await autorises.find_one({"cle": cle}, {"_id": 0})
         if not f:
             raise HTTPException(status_code=404, detail="Numéro inconnu.")
-        if not hd.valide(f, hd.maintenant().date().isoformat()):
+        if not hd.valide(f, hd.maintenant().date()):
             raise HTTPException(status_code=409, detail="Cette autorisation est désactivée ou expirée : corrigez la fiche d'abord.")
         if not _lien(f):
             nouveau = {"lien_id": secrets.token_hex(12),

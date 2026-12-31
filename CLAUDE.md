@@ -681,3 +681,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 688 (31/12/2026) : historique à distance, limites PAR NUMÉRO (WhatsApp et Loois Mobile) : 2 par jour et 6 h d’écart par défaut, réglables sur la fiche, compteur réinitialisable ; échec / expirée ne compte pas ; tout refus est dit au numéro (inconnu = silence). Tests dans `tests/test_historique_distant_lot683.py`.
 
 - Lot 689 (31/12/2026) : historique de caisse PAR LIEN (`/historique/<jeton>`) : lien personnel signé (1 à 90 jours, retirable) envoyé à un numéro autorisé, code WhatsApp au numéro de la FICHE, session de 2 h, demande puis téléchargement ; mêmes cliniques et limites (lot 688) ; journal 90 jours (`histo_journal`). Corrige la rubrique des Paramètres qui plantait depuis le lot 687 (fonction `jour` absente). Tests dans `tests/test_historique_distant_lot683.py`.
+
+- Lot 689.1 (31/12/2026) : la création du lien plantait (500) quand la fiche avait une date d’expiration (`hd.valide` attend une date). Test ajouté avec expiration et envoi.

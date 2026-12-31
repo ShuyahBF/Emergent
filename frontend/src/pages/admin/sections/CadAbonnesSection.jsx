@@ -5,6 +5,7 @@ import { Ban, CircleCheck, Pencil, Plus, RefreshCw, Save, Smartphone, Trash2, X 
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import { EXEMPLE_NOM } from "@/lib/exemplesIdentite";
+import JournalCad from "@/components/controleDistance/JournalCad";
 
 const FORMULES = { basic: "Basic", pro: "Pro", entreprise: "Entreprise" };
 const ETATS = { actif: ["Actif", "bg-emerald-100 text-emerald-800"], revoque: ["Révoqué", "bg-rose-100 text-rose-800"], echu: ["Échu", "bg-amber-100 text-amber-800"] };
@@ -151,6 +152,8 @@ export default function CadAbonnesSection() {
           </tbody>
         </table>
       </div>
+      {/* Lot 702 : qui a pris la main sur quel appareil, quand et combien de temps */}
+      <JournalCad client={apiClient} url="/admin/cad/journal" comptes={comptes || []} />
     </div>
   );
 }

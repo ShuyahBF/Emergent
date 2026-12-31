@@ -2,9 +2,10 @@
 // et prend la main sur l'un d'eux (la personne présente devant l'appareil doit accepter). Même console que le support.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
-import { LogOut, MonitorSmartphone, RefreshCw, Smartphone } from "lucide-react";
+import { History, LogOut, MonitorSmartphone, RefreshCw, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 import ControleDistance from "@/components/ControleDistance";
+import JournalCad from "@/components/controleDistance/JournalCad";
 import { apiClient } from "@/lib/api";
 
 const CLE = "cad_pilote";   // jeton de 12 h, gardé pour la durée de l'onglet seulement
@@ -23,6 +24,7 @@ export default function PiloterAppareils() {
   const [choisi, setChoisi] = useState(null);
   const [occupe, setOccupe] = useState(false);
   const enCoursRef = useRef(false);
+  const [journalOuvert, setJournalOuvert] = useState(false);   // lot 702 : « Mon Activité »
 
   const quitter = useCallback((avertir = false) => {
     sessionStorage.removeItem(CLE); setJeton(""); setDonnees(null); setChoisi(null); setCodeDemande(false); setCode("");
@@ -103,8 +105,10 @@ export default function PiloterAppareils() {
             <p className="mt-1 text-sm text-slate-600">{donnees ? `${donnees.compte.nom} · ${donnees.appareils.length} appareil(s)` : "Patientez…"}</p>
             <div className="boutons-distincts mt-3 flex gap-2">
               <button type="button" onClick={() => charger(true)} className="inline-flex items-center gap-1 rounded-full bg-sky-600 px-4 py-2 text-xs font-bold text-white"><RefreshCw className="h-4 w-4" aria-hidden="true" />Actualiser</button>
+              <button type="button" onClick={() => setJournalOuvert((v) => !v)} aria-expanded={journalOuvert} className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-4 py-2 text-xs font-bold text-white"><History className="h-4 w-4" aria-hidden="true" />Mon Activité</button>
               <button type="button" onClick={sortir} className="inline-flex items-center gap-1 rounded-full bg-slate-600 px-4 py-2 text-xs font-bold text-white"><LogOut className="h-4 w-4" aria-hidden="true" />Sortir</button>
             </div>
+            {journalOuvert && <JournalCad client={api} url="/journal" />}
             <ul className="mt-3 space-y-2">
               {(donnees?.appareils || []).map((a) => (
                 <li key={a.poste_id} className="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200">

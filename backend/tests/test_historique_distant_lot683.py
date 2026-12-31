@@ -144,3 +144,52 @@ def test_mobile_refuse_au_dela_de_la_limite_et_previent_le_numero():
         assert c.post("/api/admin/historique-distant/autorises/00000011/reinitialiser").status_code == 200
         assert c.post("/api/android/historique", json=corps).status_code == 200
     assert textes and textes[0][0] == "+00000011" and "non acceptée" in textes[0][1]
+
+
+def test_lien_code_demande_et_telechargement(monkeypatch):
+    """Lot 689 : lien personnel, code au numéro de la fiche, demande limitée aux cliniques, lien retiré = plus rien."""
+    monkeypatch.setenv("JWT_SECRET", "secret-de-test-lot-689")
+    db = AsyncMongoMockClient()["t689"]
+    codes = []
+
+    async def code(numero, valeur):
+        codes.append((numero, valeur))
+        return True
+
+    async def texte(to, message, **_):
+        return {"ok": True}
+
+    api = APIRouter(prefix="/api")
+    setup_historique_distant_routes(db=db, api=api, get_current_user=lambda: {"id": "u", "role": "admin"}, identifier_cle=None,
+                                    envoyer_code=code, wa_send_text=texte)
+    app = FastAPI()
+    app.include_router(api)
+    admin = "/api/admin/historique-distant/autorises"
+    with TestClient(app) as c:
+        c.post(admin, json={"numero": "00000011", "identite": "BADINI Awa", "clients": "PHL"})
+        chemin = c.post(f"{admin}/00000011/lien", json={}).json()["lien"]
+        assert chemin.startswith("/historique/") and "00000011" not in chemin
+        assert c.post(f"{admin}/00000011/lien", json={}).json()["lien"] == chemin           # le même tant qu'il est valable
+        base = f"/api/public/historique-lien/{chemin.split('/')[-1]}"
+        assert c.get(base).status_code == 200 and c.get(base + "x").status_code == 404
+        assert c.post(f"{base}/code", json={"telephone": "00000099"}).json() == {"ok": True}   # autre numéro : rien n'est envoyé
+        assert c.post(f"{base}/code", json={"telephone": "00000011"}).json() == {"ok": True}
+        for _ in range(50):              # le code part en arrière-plan : on laisse la tâche s'exécuter
+            if codes:
+                break
+            c.get(base)
+        assert len(codes) == 1 and codes[0][0].endswith("00000011")
+        assert c.get(f"{base}/moi").status_code == 401
+        assert c.post(f"{base}/verification", json={"telephone": "00000011", "code": "000000x"}).status_code == 401
+        s = c.post(f"{base}/verification", json={"telephone": "00000011", "code": codes[0][1]}).json()["session"]
+        h = {"X-Historique-Session": s}
+        demande = {"client": "PHL", "debut": "2026-12-01", "fin": "2026-12-30"}
+        assert c.post(f"{base}/demandes", headers=h, json={**demande, "client": "CMC"}).status_code == 403
+        assert c.post(f"{base}/demandes", headers=h, json={**demande, "details": True}).status_code == 403
+        ident = c.post(f"{base}/demandes", headers=h, json=demande).json()["id"]
+        moi = c.get(f"{base}/moi", headers=h).json()
+        assert moi["utilisees"] == 1 and moi["demandes"][0]["id"] == ident and moi["blocage"]
+        assert c.get(f"{base}/demandes/{ident}/fichier", headers=h).status_code == 404         # pas encore produit
+        assert c.get("/api/admin/historique-distant/journal").json()["lignes"]
+        assert c.delete(f"{admin}/00000011/lien").status_code == 200
+        assert c.get(f"{base}/moi", headers=h).status_code == 404

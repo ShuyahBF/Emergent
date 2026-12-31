@@ -689,3 +689,6 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 - Lot 691 (31/12/2026) : rubrique « Historique… à distance » : onglets Envois De Liens / Blocages / Journal Des Accès (modèle eKol), `backend/routes/historique_liens_suivi.py`. Un numéro bloqué n'est plus autorisé nulle part (lien, WhatsApp, Loois Mobile) ; IP bloquée = liens publics refusés. Collections `histo_messages`, `histo_blocages`.
 
 - Lot 692 (31/12/2026) : le code d'activation ShuMaint part TOUJOURS par modèle WhatsApp (authentification, sinon Transmission universelle) ; texte libre seulement si la fenêtre de 24 h est ouverte. L'alerte « disque critique » (lot 590) reste en texte libre.
+
+## Mettre l'utilisateur en confiance (règle du propriétaire, 31/12/2026, lot 693)
+- Toute page ouverte par un lien porte le logo et l'identité de SAWALI (ou du site auquel elle est liée), l'adresse officielle et le rappel qu'aucun mot de passe ni code Mobile Money n'est demandé (`components/CadreLien.jsx`). Tout nouveau lien public la reprend.

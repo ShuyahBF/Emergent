@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "sonner";
 import { estPageDeLien } from "@/lib/pagesDeLien";
+import CadreLien from "@/components/CadreLien";
 import "@/App.css";
 import { apiClient } from "@/lib/api";
 
@@ -331,6 +332,7 @@ function PagesDeLien() {
   return (
     <BrowserRouter>
       <Toaster richColors position="top-right" />
+      <CadreLien>
       <Suspense fallback={<ChargementPage />}>
         <Routes>
           <Route path="/historique/:jeton" element={<HistoriqueLien />} />
@@ -340,6 +342,7 @@ function PagesDeLien() {
           <Route path="/pointage/:jeton" element={<PointageTelephone />} />
         </Routes>
       </Suspense>
+      </CadreLien>
     </BrowserRouter>
   );
 }

@@ -181,6 +181,7 @@ const adminLinks = [
   // Lot 79.6 — messages WhatsApp retenus par la barrière anti-rafale (tous correspondants)
   { to: "/admin/liluvine-messages-bloques", label: "Messages bloqués", icon: ShieldAlert, groupe: "liluvine", partage: "bloques" },
   { to: "/admin/liluvine-consignes", label: "Consignes", icon: MessageSquareText, groupe: "liluvine", partage: "consignes", consignesBadges: true },   // lot 454
+  { to: "/admin/historique-distant", label: "Historique De Caisse À Distance", icon: ScrollText, groupe: "liluvine" },   // lot 687
   { to: "/admin/liluvine-historique-conversations", label: "Historique Conversation", icon: History, groupe: "liluvine", partage: "historique_conversations" },   // lot 466
   // Lot 73 — Liluvine PRO (assistant) accessible aussi depuis le menu Liluvine de l'administration
   { to: "/portal/liluvine", label: "Liluvine PRO (Assistant IA)", icon: Bot, groupe: "liluvine", partage: "pro" },

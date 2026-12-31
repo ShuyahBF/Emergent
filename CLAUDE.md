@@ -672,3 +672,8 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
   suivent lot par lot, tout écran créé ou retouché applique la règle.
 
 - Lot 686 (31/12/2026) : règle des couleurs appliquée par un seul bloc à la fin de `frontend/src/index.css` (libellés, `th`, `dt` en bleu nuit gras ; champs, `td`, `dd` en noir ; états colorés, zones sombres et lignes sélectionnées inchangés). Ne pas écrire de sélecteur sur plusieurs lignes entre deux parties d'un même élément.
+
+## Paramètres = réglages rares (règle du propriétaire, 31/12/2026)
+- La page Paramètres ne contient que ce qu'on n'exécute pas régulièrement (réglages, listes d'autorisations, clés). Ce qui sert à interroger,
+  lancer, suivre ou obtenir des résultats est une page du menu (par exemple sous Liluvine), avec un lien depuis la rubrique de réglage.
+  Les écrans existants suivent à la demande ; tout nouvel écran applique la règle. Lot 687 : historique de caisse à distance.

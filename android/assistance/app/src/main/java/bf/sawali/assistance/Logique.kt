@@ -77,6 +77,13 @@ object Logique {
     fun morceaux(chemin: String): List<String> =
         chemin.replace('\\', '/').split('/').map { it.trim() }.filter { it.isNotEmpty() && it != "." && it != ".." }
 
+    /**
+     * Un fichier reçu va-t-il dans le dossier choisi par la personne ? Oui dès qu'il y en a un, sauf si le technicien vise
+     * expressément « Fichiers reçus » (Téléchargements).
+     */
+    fun versDossierChoisi(base: String, dossierChoisi: Boolean, recus: String): Boolean =
+        dossierChoisi && morceaux(base).firstOrNull() != recus
+
     /** Nom de fichier reçu : sans chemin ni caractère interdit. */
     fun nomSur(nom: String): String {
         val n = nom.replace('\\', '/').substringAfterLast('/').map { if (it < ' ' || it in "<>:\"|?*") '_' else it }

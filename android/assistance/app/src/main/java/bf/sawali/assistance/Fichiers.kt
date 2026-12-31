@@ -85,18 +85,22 @@ class Fichiers(private val c: Context, private val texte: (JSONObject) -> Unit, 
         } catch (e: Exception) { recu(id, false, "", "Enregistrement impossible sur l'appareil.") }
     }
 
-    /** Range le fichier : dans le dossier de base choisi (sous « Dossier partagé »), sinon dans Téléchargements. Jamais d'écrasement. */
+    /** Range le fichier dans le dossier choisi par la personne, sinon dans Téléchargements. Jamais d'écrasement. */
     private fun ranger(r: Reception): String {
         val morceaux = Logique.morceaux(r.dossier)
         val racine = partage()
-        if (racine != null && morceaux.firstOrNull() == PARTAGE) {
-            val dossier = documentDe(racine, morceaux.drop(1))
-            if (dossier != null) {
-                val cree = DocumentsContract.createDocument(c.contentResolver, DocumentsContract.buildDocumentUriUsingTree(racine, dossier),
-                    "application/octet-stream", r.nom) ?: throw IllegalStateException()
-                c.contentResolver.openOutputStream(cree)!!.use { sortie -> r.partiel.inputStream().use { it.copyTo(sortie) } }
-                return (morceaux + r.nom).joinToString("/")
-            }
+        if (racine != null && Logique.versDossierChoisi(r.dossier, true, RECUS)) {
+            // Sous-dossier visé par le technicien (« Dossier partagé/… »), sinon la racine du dossier choisi
+            val sous = if (morceaux.firstOrNull() == PARTAGE) morceaux.drop(1) else emptyList()
+            try {
+                val dossier = documentDe(racine, sous)
+                if (dossier != null) {
+                    val cree = DocumentsContract.createDocument(c.contentResolver, DocumentsContract.buildDocumentUriUsingTree(racine, dossier),
+                        "application/octet-stream", r.nom) ?: throw IllegalStateException()
+                    c.contentResolver.openOutputStream(cree)!!.use { sortie -> r.partiel.inputStream().use { it.copyTo(sortie) } }
+                    return (listOf(PARTAGE) + sous + r.nom).joinToString("/")
+                }
+            } catch (e: Exception) { }      // dossier supprimé ou refusé par Android : le fichier va dans Téléchargements
         }
         if (Build.VERSION.SDK_INT >= 29) {
             val v = ContentValues().apply {

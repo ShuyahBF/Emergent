@@ -144,3 +144,34 @@ def test_commandes_lot703():
     assert "message" in cd.COMMANDES_AFFICHAGE and "application_ouvrir" in cd.COMMANDES_ENTREE
     assert cd.action_journal({"type": "application_ouvrir", "paquet": "a.b"}) == {"type": "application_ouverte", "detail": "a.b"}
     assert cd.action_journal({"type": "message", "texte": "bonjour"}) is None
+
+
+def test_poste_memorise_et_code_d_ajout():
+    client, base = _app()
+    c, codes = _cad(base)
+    compte = _compte(c, postes=2)
+
+    def entrer(memoriser):
+        _run(base.cad_codes.delete_many({}))
+        c.post("/api/cad/pilote/code", json={"telephone": "70000000"})
+        return c.post("/api/cad/pilote/entrer", json={"telephone": "70000000", "code": codes[-1][1], "memoriser": memoriser, "poste": "Chrome"}).json()
+
+    long, court = entrer(True), entrer(False)
+    assert long["expire_le"][:10] > court["expire_le"][:10]
+    h = {"x-cad-pilote": long["jeton"]}
+    postes = c.get("/api/cad/pilote/postes-memorises", headers=h).json()["postes"]
+    assert len(postes) == 2 and sum(p["courant"] for p in postes) == 1
+    # code d'ajout : aucun envoi WhatsApp, et un code WhatsApp demandé ensuite ne le remplace pas
+    envois = len(codes)
+    ajout = c.post("/api/cad/pilote/code-ajout", headers=h).json()
+    c.post("/api/cad/streamer/code", json={"telephone": "70000000"})
+    assert len(codes) == envois
+    r = c.post("/api/cad/streamer/rattacher", json={"telephone": ajout["telephone"], "code": ajout["code"], "empreinte": "c" * 32})
+    assert r.status_code == 200, r.text
+    # oubli d'un poste, puis révocation de l'abonnement
+    autre = next(p for p in postes if not p["courant"])
+    assert c.delete(f"/api/cad/pilote/postes-memorises/{autre['id']}", headers=h).status_code == 200
+    assert c.get("/api/cad/pilote/postes-memorises", headers={"x-cad-pilote": court["jeton"]}).status_code == 401
+    assert c.put(f"/api/admin/cad/comptes/{compte['id']}", json={"statut": "revoquee"}).status_code == 200
+    c.put(f"/api/admin/cad/comptes/{compte['id']}", json={"statut": "active"})
+    assert c.get("/api/cad/pilote/postes-memorises", headers=h).status_code == 401

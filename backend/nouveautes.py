@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "704", "date": "2026-12-31",
+        "titre": "🔑 Contrôle à distance : poste mémorisé 10 jours",
+        "description": "WhatsApp n'est demandé qu'une fois ; postes révocables ; code d'ajout d'un appareil sans WhatsApp.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "703", "date": "2026-12-31",
         "titre": "📱 Contrôle à distance Android : SAWALI Assistance 1.1.1",
         "description": "Appareil joignable écran éteint, discussion pendant la séance, liste des applications et bouton Verrouiller.",

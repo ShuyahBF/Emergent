@@ -181,7 +181,6 @@ const adminLinks = [
   // Lot 79.6 — messages WhatsApp retenus par la barrière anti-rafale (tous correspondants)
   { to: "/admin/liluvine-messages-bloques", label: "Messages bloqués", icon: ShieldAlert, groupe: "liluvine", partage: "bloques" },
   { to: "/admin/liluvine-consignes", label: "Consignes", icon: MessageSquareText, groupe: "liluvine", partage: "consignes", consignesBadges: true },   // lot 454
-  { to: "/admin/historique-distant", label: "Historique De Caisse À Distance", icon: ScrollText, groupe: "liluvine" },   // lot 687
   { to: "/admin/liluvine-historique-conversations", label: "Historique Conversation", icon: History, groupe: "liluvine", partage: "historique_conversations" },   // lot 466
   // Lot 73 — Liluvine PRO (assistant) accessible aussi depuis le menu Liluvine de l'administration
   { to: "/portal/liluvine", label: "Liluvine PRO (Assistant IA)", icon: Bot, groupe: "liluvine", partage: "pro" },
@@ -250,6 +249,7 @@ const adminLinks = [
   // Lot 68 — Plateformes → Loois → Synchro : tables HFSQL remontées par Loois dans MongoDB
   { to: "/admin/loois-synchro", label: "Loois → Synchro", icon: Database, adminOnly: true, groupe: "plateformes" },   // lot 79.10
   { to: "/admin/loois-sql-distant", label: "Requêtes SQL distantes", icon: Database, adminOnly: true, groupe: "loois_sql" },   // lot 446 : requêtes HFSQL distantes depuis le téléphone
+  { to: "/admin/historique-distant", label: "Historique De Caisse À Distance", icon: ScrollText, adminOnly: true, groupe: "loois_sql" },   // lot 687 : demander et suivre
   { to: "/admin/loois-dossiers-hospitalisation", label: "Dossiers d'hospitalisation", icon: Stethoscope, adminOnly: true, groupe: "loois_sql" },   // lot 448 : liste lue chez le client (administrateur)
   // Lot 135.1 — contrôle à distance des postes Loois (même contenu que la rubrique des Paramètres)
   { to: "/admin/controle-distance", label: "Contrôle à distance", icon: MonitorSmartphone, adminOnly: true, groupe: "plateformes" },

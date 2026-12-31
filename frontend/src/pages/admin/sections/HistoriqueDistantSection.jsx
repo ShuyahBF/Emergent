@@ -1,7 +1,7 @@
 // ============================================================================
 // Lot 683 — Paramètres → « 📄 Historique des documents de caisse à distance ».
 // L'administrateur règle QUI peut le demander (numéro WhatsApp, identité, e-mail, actif, expiration, CLINIQUES, avec ou sans détails).
-// Lot 687 : demander et suivre se font dans le menu Liluvine (pages/admin/HistoriqueDistant.jsx). Backend : /api/admin/historique-distant/*.
+// Lot 687 : demander et suivre se font dans le menu Loois SQL distant (pages/admin/HistoriqueDistant.jsx). Backend : /api/admin/historique-distant/*.
 // ============================================================================
 import React, { useCallback, useEffect, useState } from "react";
 import { Pencil, Plus, RefreshCw, Save, Send, Trash2, X } from "lucide-react";

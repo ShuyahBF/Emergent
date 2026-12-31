@@ -19,8 +19,8 @@
 NOUVEAUTES = [
     {
         "lot": "687", "date": "2026-12-31",
-        "titre": "📄 Historique à distance : demander et suivre sous Liluvine",
-        "description": "La demande et son suivi sont dans le menu Liluvine ; Paramètres ne garde que les numéros autorisés.",
+        "titre": "📄 Historique à distance : demander et suivre sous Loois SQL distant",
+        "description": "La demande et son suivi sont dans le menu Loois SQL distant, avec « Actualiser » ; Paramètres ne garde que les numéros autorisés.",
         "rubrique": "📄 Historique des documents de caisse à distance",
     },
     {

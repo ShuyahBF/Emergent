@@ -941,9 +941,14 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
             <button type="button" className={picto("bg-violet-500")} disabled={!peutAgir} onClick={collerTexte} title="Coller votre presse-papiers sur le poste"><ClipboardPaste className="h-4 w-4" /></button>
             {(android || tactile) && (
               <button type="button" className={picto(saisieTexte ? "bg-fuchsia-500 ring-2 ring-white" : "bg-fuchsia-700")} disabled={!peutAgir}
-                      onClick={() => setSaisieTexte((v) => !v)} title="Saisir du texte avec le clavier de votre appareil" aria-label="Saisir du texte">
+                      onClick={() => { setSaisieTexte((v) => !v); setClavierOuvert(false); }} title="Clavier standard de votre appareil" aria-label="Clavier standard">
                 <Type className="h-4 w-4" />
               </button>
+            )}
+            {/* Lot 701 : sur un PC, le clavier des touches de fonction est à côté du clavier standard */}
+            {!android && (
+              <button type="button" className={picto(clavierOuvert ? "bg-fuchsia-500 ring-2 ring-white" : "bg-fuchsia-700")} disabled={!peutAgir}
+                      onClick={() => { setClavierOuvert((v) => !v); setSaisieTexte(false); }} title="Clavier virtuel (touches de fonction, Windows, raccourcis)" aria-label="Touches de fonction"><Keyboard className="h-4 w-4" /></button>
             )}
             {android && [["retour", "Retour", ArrowLeft], ["accueil", "Accueil", Home], ["recents", "Applications récentes", Layers], ["notifications", "Notifications", Bell]].map(([action, titre, Icone]) => (
               <button key={action} type="button" className={picto("bg-blue-600")} disabled={!peutAgir} title={titre} aria-label={titre}
@@ -951,8 +956,6 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
             ))}
             {!android && (<>
             <button type="button" className={picto("bg-cyan-500")} disabled={!peutAgir} onClick={demanderPressePapiers} title="Copier le presse-papiers du poste dans le vôtre" data-testid="controle-distance-copier-poste"><ClipboardCopy className="h-4 w-4" /></button>
-            <button type="button" className={picto(clavierOuvert ? "bg-fuchsia-500 ring-2 ring-white" : "bg-fuchsia-700")} disabled={!peutAgir}
-                    onClick={() => setClavierOuvert((v) => !v)} title="Clavier virtuel (touches de fonction, Windows, raccourcis)"><Keyboard className="h-4 w-4" /></button>
             <button type="button" className={picto("bg-pink-500")} disabled={!peutAgir} onClick={() => combinaison(["ControlLeft", "ShiftLeft", "Escape"])} title="Gestionnaire des tâches (Ctrl+Maj+Échap)"><Activity className="h-4 w-4" /></button>
             <button type="button" className={picto("bg-blue-600")} disabled={!peutAgir} onClick={() => combinaison(["MetaLeft"])} title="Touche Windows"><IconeWindows /></button>
             <button type="button" className={picto(entreesBloquees ? "bg-orange-500 ring-2 ring-white" : "bg-orange-700")} disabled={!peutAgir}
@@ -1273,10 +1276,12 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
             </div>
           </div>
           {saisieTexte && etat === "active" && (
-            <SaisieTelephone envoyer={envoyer} actif={peutAgir} onFermer={() => setSaisieTexte(false)} />
+            <SaisieTelephone envoyer={envoyer} actif={peutAgir} onFermer={() => setSaisieTexte(false)} direct={!android}
+                             onTouchesFonction={android ? undefined : () => { setSaisieTexte(false); setClavierOuvert(true); }} />
           )}
           {clavierOuvert && etat === "active" && (
-            <ClavierVirtuel envoyer={envoyer} actif={peutAgir} onFermer={() => setClavierOuvert(false)} />
+            <ClavierVirtuel envoyer={envoyer} actif={peutAgir} onFermer={() => setClavierOuvert(false)}
+                            onClavierStandard={tactile ? () => { setClavierOuvert(false); setSaisieTexte(true); } : undefined} />
           )}
         </div>
         {voletOuvert && (

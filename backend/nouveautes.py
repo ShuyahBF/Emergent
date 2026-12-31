@@ -20,7 +20,7 @@ NOUVEAUTES = [
     {
         "lot": "701", "date": "2026-12-31",
         "titre": "📱 Contrôle à distance abonné : dossier de base enregistré",
-        "description": "Le dossier de base se mémorise pour chaque appareil ; textes adaptés au téléphone.",
+        "description": "Dossier de base mémorisé ; vers un PC, clavier standard en frappe directe et touches de fonction.",
         "rubrique": "📱 Contrôle à distance — abonnés et appareils",
     },
     {

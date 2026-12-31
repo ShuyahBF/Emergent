@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "690", "date": "2026-12-31",
+        "titre": "🔗 Lien d'historique : page indépendante et modèle WhatsApp",
+        "description": "Le lien n'ouvre plus la connexion SAWALI ; le lien et le code partent par modèle, même hors des 24 h.",
+        "rubrique": "📄 Historique des documents de caisse à distance",
+    },
+    {
         "lot": "689.1", "date": "2026-12-31",
         "titre": "🔗 Lien d'historique de caisse : erreur corrigée",
         "description": "La création du lien échouait quand la fiche avait une date d'expiration.",

@@ -94,7 +94,8 @@ export default function HistoriqueDistantSection() {
                 <td className="p-2">{a.actif ? "✅ Oui" : "⛔ Non"}</td>
                 <td className="p-2 whitespace-nowrap text-xs">
                   {a.lien ? `jusqu'au ${jour(a.lien_expire_le)}` : "—"}
-                  {a.lien_envoi && <span className={`block ${a.lien_envoi.ok ? "text-emerald-700" : "text-red-600"}`}>{a.lien_envoi.ok ? "envoyé" : "envoi refusé"} le {jour(a.lien_envoi.le)}</span>}
+                  {a.lien_envoi && <span className={`block ${a.lien_envoi.ok ? "text-emerald-700" : "text-red-600"}`}>{a.lien_envoi.ok ? "envoyé" : "envoi refusé"} le {jour(a.lien_envoi.le)}{a.lien_envoi.canal ? ` (${a.lien_envoi.canal === "modele" ? "modèle" : "texte libre"})` : ""}</span>}
+                  {a.lien_envoi?.erreur && <span className="block max-w-[14rem] whitespace-normal text-red-600">{a.lien_envoi.erreur}</span>}
                 </td>
                 <td className="p-2 whitespace-nowrap">
                   <button type="button" title="Envoyer le lien par WhatsApp" aria-label="Envoyer le lien par WhatsApp" className="p-2 text-emerald-700" onClick={() => envoyerLien(a)}><Link2 className="h-4 w-4" /></button>

@@ -320,8 +320,25 @@ def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle
     # L'administrateur envoie un lien à un numéro autorisé ; la personne saisit son numéro, reçoit un code, demande et télécharge.
     codes, sessions, journal = db.histo_codes, db.histo_sessions, db.histo_journal
     essais_code: Dict[str, list] = {}          # limites anti-abus (mémoire du serveur)
+    async def _modele_transmission(numero: str, texte: str):
+        """Modèle WhatsApp de la Transmission universelle (Paramètres) : passe même hors des 24 h. None = aucun modèle réglé."""
+        from routes.liluvine_send_webhook import date_heure_affichee, texte_variable
+        reglages = await db.settings.find_one({"_id": "global"}) or {}
+        modele = (reglages.get("liluvine_transmission_modele") or "").strip()
+        if not modele or not wa_send_template:
+            return None
+        return await wa_send_template(f"+{numero}", modele, (reglages.get("liluvine_transmission_langue") or "fr").strip() or "fr", [
+            {"type": "body", "parameters": [{"type": "text", "text": date_heure_affichee(hd.maintenant())},
+                                            {"type": "text", "text": "Historique de caisse"}, {"type": "text", "text": texte_variable(texte)}]}])
+
     if envoyer_code is None:
         async def envoyer_code(numero: str, code: str) -> bool:  # noqa: F811
+            # Lot 690 : modèle « authentification » s'il est réglé, sinon le modèle de la Transmission universelle (jamais hors 24 h)
+            reglages = await db.settings.find_one({"_id": "global"}) or {}
+            if not (reglages.get("wa_otp_template") or "").strip():
+                r = await _modele_transmission(numero, f"Votre code est {code}. Valable 5 minutes. Ne le communiquez à personne.")
+                if r is not None:
+                    return bool(r.get("ok"))
             from routes.ressaisie_recus import _envoyer_code_whatsapp
             return await _envoyer_code_whatsapp(db, numero, code, objet="Historique de caisse")
 
@@ -374,23 +391,24 @@ def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle
         return f
 
     async def _envoyer_lien(cle: str, numero: str, texte: str) -> None:
-        """EN ARRIÈRE-PLAN : texte libre si la personne a écrit depuis moins de 24 h, sinon le modèle de la Transmission universelle."""
-        from routes.liluvine_send_webhook import date_heure_affichee, fenetre_ouverte, texte_variable
+        """EN ARRIÈRE-PLAN : toujours par le modèle WhatsApp ; sans modèle réglé, texte libre seulement si la personne a écrit depuis moins de 24 h."""
+        from routes.liluvine_send_webhook import fenetre_ouverte
+        canal, motif = "modele", ""
         try:
-            reglages = await db.settings.find_one({"_id": "global"}) or {}
-            modele = (reglages.get("liluvine_transmission_modele") or "").strip()
-            if modele and wa_send_template and not await fenetre_ouverte(db, numero, hd.maintenant()):
-                r = await wa_send_template(f"+{numero}", modele, (reglages.get("liluvine_transmission_langue") or "fr").strip() or "fr", [
-                    {"type": "body", "parameters": [{"type": "text", "text": date_heure_affichee(hd.maintenant())},
-                                                    {"type": "text", "text": "Historique de caisse"}, {"type": "text", "text": texte_variable(texte)}]}])
-            else:
-                r = await wa_send_text(f"+{numero}", texte)
+            r = await _modele_transmission(numero, texte)
+            if r is None:
+                canal = "texte"
+                if await fenetre_ouverte(db, numero, hd.maintenant()):
+                    r = await wa_send_text(f"+{numero}", texte)
+                else:
+                    r = {"ok": False, "error": "Aucun modèle WhatsApp réglé (Transmission universelle) et pas de message reçu depuis 24 h."}
             ok = bool((r or {}).get("ok"))
+            motif = "" if ok else str((r or {}).get("error") or "Refusé par WhatsApp")[:200]
         except Exception:  # noqa: BLE001 — jamais d'exception perdue dans une tâche de fond
             logger.warning("[historique] lien non envoyé", exc_info=True)
-            ok = False
-        await autorises.update_one({"cle": cle}, {"$set": {"lien_envoi": {"le": hd.maintenant().isoformat(), "ok": ok}}})
-        await _noter("lien_envoye" if ok else "lien_echec_envoi", ok=ok, numero=numero)
+            ok, motif = False, "Envoi impossible"
+        await autorises.update_one({"cle": cle}, {"$set": {"lien_envoi": {"le": hd.maintenant().isoformat(), "ok": ok, "canal": canal, "erreur": motif}}})
+        await _noter("lien_envoye" if ok else "lien_echec_envoi", ok=ok, numero=numero, detail=motif or ("par modèle" if canal == "modele" else "texte libre"))
 
     @api.post("/admin/historique-distant/autorises/{cle}/lien", tags=["Historique à distance"])
     async def creer_lien(cle: str, corps: CorpsLien, _: dict = Depends(_admin)):

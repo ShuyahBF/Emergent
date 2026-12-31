@@ -1,5 +1,6 @@
 import axios from "axios";
 import { toast } from "sonner";
+import { estPageDeLien } from "@/lib/pagesDeLien";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 export const API = `${BACKEND_URL}/api`;
@@ -222,6 +223,8 @@ apiClient.interceptors.response.use(
       recordTrace(err?.config || {}, status, err?.response?.data, err?.message);
     } catch { /* noop */ }
     // Lot 50 — maintenance, session fermée, abonnement expiré
+    // Lot 690 : sur une page ouverte par un lien, l'erreur revient à la page ; la session SAWALI du navigateur n'est pas touchée
+    if (estPageDeLien()) return Promise.reject(err);
     const codeRefus = err?.response?.data?.code || "";
     if (err?.response?.status === 402 && codeRefus === "abonnement_expire" && typeof window !== "undefined") {
       try { window.dispatchEvent(new CustomEvent(EVENEMENT_ABONNEMENT, { detail: err.response.data })); } catch { /* noop */ }

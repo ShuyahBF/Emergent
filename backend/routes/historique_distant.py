@@ -33,6 +33,8 @@ class Autorise(BaseModel):
     expire: str = Field(default="", max_length=10)
     actif: bool = True
     avec_details: bool = False
+    par_jour: int = hd.PAR_JOUR_DEFAUT
+    ecart_h: int = hd.ECART_H_DEFAUT
 
 
 class Demande(BaseModel):
@@ -45,7 +47,7 @@ class Demande(BaseModel):
 
 
 def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle=None, wa_send_media=None, send_email=None,
-                                    session_android=None) -> None:
+                                    session_android=None, wa_send_text=None) -> None:
     if identifier_cle is None:
         from routes.loois_cles_clients import identifier_cle as _identifier
         identifier_cle = _identifier
@@ -106,7 +108,24 @@ def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle
     @api.get("/admin/historique-distant/autorises", tags=["Historique à distance"])
     async def lister(_: dict = Depends(_admin)):
         await _index()
-        return {"autorises": await autorises.find({}, {"_id": 0}).sort("identite", 1).to_list(hd.MAX_AUTORISES)}
+        fiches = await autorises.find({}, {"_id": 0}).sort("identite", 1).to_list(hd.MAX_AUTORISES)
+        # Lot 688 : demandes du jour déjà comptées, lues en une fois pour tous les numéros
+        instant = hd.maintenant()
+        faites: Dict[str, list] = {}
+        async for d in demandes.find({"quota_cle": {"$in": [f["cle"] for f in fiches]}}, {"_id": 0, "quota_cle": 1, "cree_le": 1, "etat": 1, "prise_le": 1}):
+            faites.setdefault(d["quota_cle"], []).append(d)
+        for f in fiches:
+            f.setdefault("par_jour", hd.PAR_JOUR_DEFAUT)
+            f.setdefault("ecart_h", hd.ECART_H_DEFAUT)
+            f["utilisees"] = sum(1 for t in hd.demandes_comptees(faites.get(f["cle"], []), f, instant) if t.date() == instant.date())
+        return {"autorises": fiches}
+
+    @api.post("/admin/historique-distant/autorises/{cle}/reinitialiser", tags=["Historique à distance"])
+    async def reinitialiser(cle: str, user: dict = Depends(_admin)):
+        r = await autorises.update_one({"cle": cle}, {"$set": {"raz_le": hd.maintenant().isoformat(), "raz_par": user.get("email") or user.get("id")}})
+        if not r.matched_count:
+            raise HTTPException(status_code=404, detail="Numéro inconnu.")
+        return {"ok": True}
 
     @api.post("/admin/historique-distant/autorises", tags=["Historique à distance"])
     async def enregistrer(corps: Autorise, user: dict = Depends(_admin)):
@@ -170,10 +189,10 @@ def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle
             r["fichier"] = base64.b64encode(bytes(d["fichier"])).decode()
         return r
 
-    async def _deposer(corps: Demande, **qui) -> Dict[str, Any]:
+    async def _deposer(corps: Demande, fiche=None, **qui) -> Dict[str, Any]:
         try:
             d = hd.nouvelle_demande(corps.model_dump(), **qui)
-            await hd.deposer(db, d)
+            await hd.deposer(db, d, fiche)
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e)) from None
         return {"actif": True, "id": d["id"]}
@@ -197,6 +216,14 @@ def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle
         _cle_proprietaire(request)
         return await _suivi(ident, "windows", fichier)
 
+    async def _prevenir(numero: str, texte: str) -> None:
+        if not wa_send_text:
+            return
+        try:
+            await wa_send_text(f"+{''.join(c for c in numero if c.isdigit())}", texte)
+        except Exception:  # noqa: BLE001 — l'avertissement ne bloque jamais la réponse
+            logger.warning("[historique] avertissement WhatsApp non envoyé", exc_info=True)
+
     # Loois Mobile : le téléphone agit au nom du numéro autorisé que le super-administrateur lui a rattaché
     if session_android:
         @api.post("/android/historique", tags=["Loois mobile (Android)"])
@@ -207,10 +234,17 @@ def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle
             if not numero or not d.get("caisse") or not d.get("voir_tous_les_recus"):
                 return {"actif": False}
             fiche = await hd.autorise_du_numero(db, numero)
-            if not fiche or a["client_code"].upper() not in fiche["clients"]:
-                raise HTTPException(status_code=403, detail="Le numéro rattaché à ce téléphone n'est pas (ou plus) autorisé pour cette clinique.")
-            corps.client, corps.details = a["client_code"], fiche["avec_details"]      # jamais choisis par le téléphone
-            return await _deposer(corps, origine="loois_mobile", demandeur=f"android:{a['id']}")
+            try:
+                if not fiche or a["client_code"].upper() not in fiche["clients"]:
+                    raise HTTPException(status_code=403, detail="Le numéro rattaché à ce téléphone n'est pas (ou plus) autorisé pour cette clinique.")
+                corps.client, corps.details = a["client_code"], fiche["avec_details"]      # jamais choisis par le téléphone
+                return await _deposer(corps, fiche, origine="loois_mobile", demandeur=f"android:{a['id']}")
+            except HTTPException as e:
+                # Lot 688 : le numéro est aussi prévenu par WhatsApp (en arrière-plan ; texte libre, remis s'il a écrit depuis moins de 24 h)
+                _lancer(_prevenir(numero, hd.REFUS + str(e.detail)))
+                if str(e.detail).startswith(("limite atteinte", "les demandes sont espacées")):
+                    raise HTTPException(status_code=429, detail=hd.REFUS + str(e.detail)) from None
+                raise
 
         @api.get("/android/historique/{ident}", tags=["Loois mobile (Android)"])
         async def mobile_suivre(ident: str, fichier: bool = False, s: Dict[str, Any] = Depends(session_android)):

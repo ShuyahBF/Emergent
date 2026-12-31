@@ -11,6 +11,7 @@ Règles PURES ici (testées sans base) ; les routes sont dans routes/historique_
 """
 from __future__ import annotations
 
+import asyncio
 import re
 import unicodedata
 import uuid
@@ -23,6 +24,11 @@ ATTENTE_MIN = 15              # une demande que personne ne prend expire
 PRODUCTION_MIN = 20           # une demande prise sans réponse expire
 CONSERVATION_H = 24           # le fichier est effacé après 24 h
 DEMANDES_PAR_HEURE = 10       # par demandeur
+PAR_JOUR_DEFAUT = 2           # lot 688 : demandes à distance acceptées par jour et par numéro autorisé (réglable)
+ECART_H_DEFAUT = 6            # lot 688 : heures au moins entre deux demandes d'un même numéro (réglable ; 0 = sans écart)
+PAR_JOUR_MAX = 50
+ECART_H_MAX = 24
+_verrou_quota = asyncio.Lock()      # deux messages arrivés ensemble ne passent pas tous les deux la limite
 TAILLE_MAX = 14 * 1024 * 1024
 TYPES = {0: "Toutes les pièces", 1: "Reçus de caisse", 2: "Factures d'hospitalisation"}
 MOTIF_CLIENT = re.compile(r"[A-Z0-9_-]{1,20}")
@@ -57,7 +63,14 @@ def nettoyer_autorise(e: Dict[str, Any]) -> Dict[str, Any]:
     expire = str(e.get("expire") or "").strip()[:10]
     if expire:
         date.fromisoformat(expire)          # ValueError si la date est fausse
-    return {"cle": cle, "numero": re.sub(r"[^\d+ ]", "", str(e.get("numero") or ""))[:30], "identite": identite, "email": email,
+    try:
+        par_jour = int(e.get("par_jour") if e.get("par_jour") not in (None, "") else PAR_JOUR_DEFAUT)
+        ecart_h = int(e.get("ecart_h") if e.get("ecart_h") not in (None, "") else ECART_H_DEFAUT)
+    except (TypeError, ValueError):
+        raise ValueError("Demandes par jour et écart en heures : des nombres entiers.") from None
+    if not 1 <= par_jour <= PAR_JOUR_MAX or not 0 <= ecart_h <= ECART_H_MAX:
+        raise ValueError(f"Demandes par jour : 1 à {PAR_JOUR_MAX} ; écart : 0 à {ECART_H_MAX} heures.")
+    return {"cle": cle, "par_jour": par_jour, "ecart_h": ecart_h, "numero": re.sub(r"[^\d+ ]", "", str(e.get("numero") or ""))[:30], "identite": identite, "email": email,
             "clients": clients, "actif": bool(e.get("actif", True)), "expire": expire, "avec_details": bool(e.get("avec_details", False))}
 
 
@@ -169,12 +182,45 @@ async def autorise_du_numero(db, numero: Any) -> Optional[Dict[str, Any]]:
     return fiche if valide(fiche, maintenant().date()) else None
 
 
-async def deposer(db, demande: Dict[str, Any]) -> None:
-    """Range la demande ; refuse au-delà du quota horaire du demandeur (ValueError)."""
-    depuis = (maintenant() - timedelta(hours=1)).isoformat()
-    if await db["histo_demandes"].count_documents({"demandeur": demande["demandeur"], "cree_le": {"$gte": depuis}}) >= DEMANDES_PAR_HEURE:
-        raise ValueError(f"Trop de demandes : {DEMANDES_PAR_HEURE} par heure au plus.")
-    await db["histo_demandes"].insert_one(dict(demande))
+def demandes_comptees(demandes: List[Dict[str, Any]], fiche: Dict[str, Any], instant: datetime) -> List[datetime]:
+    """Dates des demandes qui comptent dans la limite : ni en échec ni expirées, et postérieures à la dernière remise à zéro."""
+    raz = str(fiche.get("raz_le") or "")
+    return sorted(datetime.fromisoformat(d["cree_le"]) for d in demandes
+                  if d.get("etat") not in ("echec", "expiree") and not perimee(d, instant) and d["cree_le"] > raz)
+
+
+def refus_quota(demandes: List[Dict[str, Any]], fiche: Dict[str, Any], instant: datetime) -> Optional[str]:
+    """Motif de refus (message montrable) si la limite du numéro est atteinte, sinon None. Les heures sont en temps universel."""
+    faites = demandes_comptees(demandes, fiche, instant)
+    par_jour, ecart_h = int(fiche.get("par_jour") or PAR_JOUR_DEFAUT), int(fiche.get("ecart_h", ECART_H_DEFAUT))
+    if sum(1 for t in faites if t.date() == instant.date()) >= par_jour:
+        return f"limite atteinte ({par_jour} demande(s) par jour). Réessayez demain, ou demandez à l'administrateur de réinitialiser le compteur."
+    if ecart_h and faites and instant - faites[-1] < timedelta(hours=ecart_h):
+        prochaine = faites[-1] + timedelta(hours=ecart_h)
+        quand = prochaine.strftime("%H:%M" if prochaine.date() == instant.date() else "%d/%m à %H:%M")
+        return f"les demandes sont espacées d'au moins {ecart_h} h. La prochaine sera acceptée à {quand}."
+    return None
+
+
+async def demandes_du_numero(db, cle: str) -> List[Dict[str, Any]]:
+    return await db["histo_demandes"].find({"quota_cle": cle}, {"_id": 0, "cree_le": 1, "etat": 1, "prise_le": 1}).to_list(500)
+
+
+async def deposer(db, demande: Dict[str, Any], fiche: Optional[Dict[str, Any]] = None) -> None:
+    """Range la demande ; refuse au-delà du quota horaire du demandeur et, pour un numéro autorisé (fiche), de sa limite (ValueError)."""
+    async with _verrou_quota:
+        depuis = (maintenant() - timedelta(hours=1)).isoformat()
+        if await db["histo_demandes"].count_documents({"demandeur": demande["demandeur"], "cree_le": {"$gte": depuis}}) >= DEMANDES_PAR_HEURE:
+            raise ValueError(f"Trop de demandes : {DEMANDES_PAR_HEURE} par heure au plus.")
+        if fiche:
+            motif = refus_quota(await demandes_du_numero(db, fiche["cle"]), fiche, maintenant())
+            if motif:
+                raise ValueError(motif)
+            demande["quota_cle"] = fiche["cle"]
+        await db["histo_demandes"].insert_one(dict(demande))
+
+
+REFUS = "Demande non acceptée : "
 
 
 async def traiter_whatsapp(db, numero: Any, texte: str) -> Optional[str]:
@@ -183,19 +229,22 @@ async def traiter_whatsapp(db, numero: Any, texte: str) -> Optional[str]:
         return None
     fiche = await autorise_du_numero(db, numero)
     if not fiche:
+        # Numéro INCONNU : silence. Numéro enregistré mais désactivé ou expiré : il est prévenu.
+        if cle_numero(numero) and await db["histo_autorises"].find_one({"cle": cle_numero(numero)}, {"_id": 0, "cle": 1}):
+            return REFUS + "votre autorisation n'est plus active. Contactez l'administrateur."
         return None
     d = analyser(texte)
     if not d:
-        return AIDE
+        return REFUS + "commande mal écrite.\n" + AIDE
     if d["client"] not in fiche["clients"]:
-        return f"Vous n'êtes pas autorisé(e) pour « {d['client']} ». Cliniques permises : {', '.join(fiche['clients'])}."
+        return REFUS + f"Vous n'êtes pas autorisé(e) pour « {d['client']} ». Cliniques permises : {', '.join(fiche['clients'])}."
     if d["details"] and not fiche["avec_details"]:
-        return "Les détails ne sont pas permis pour votre numéro : ajoutez « sans détails » ou retirez « avec détails »."
+        return REFUS + "Les détails ne sont pas permis pour votre numéro : ajoutez « sans détails » ou retirez « avec détails »."
     d["details"] = fiche["avec_details"] if d["details"] is None else d["details"]
     try:
         demande = nouvelle_demande(d, origine="whatsapp", demandeur=fiche["cle"], numero=str(numero), email=fiche.get("email") or "")
-        await deposer(db, demande)
+        await deposer(db, demande, fiche)
     except ValueError as e:
-        return str(e)
+        return REFUS + str(e)
     return (f"Demande enregistrée : {resume(demande)}. Le fichier arrive ici dès qu'un poste de la clinique l'a produit"
             f" (sans réponse sous {ATTENTE_MIN} minutes, aucun poste à jour n'est allumé).")

@@ -428,3 +428,27 @@ table thead td {
 :where(th, td, label, button, a):has(> .sr-only) {
   position: relative;
 }
+
+/* ==========================================================================
+   Lot 686 — Règle du propriétaire (31/12/2026) : les TEXTES (libellés, en-têtes de
+   colonnes, intitulés) en BLEU NUIT et GRAS ; les VALEURS (champs, listes, cellules)
+   en NOIR. Appliqué ici une fois pour toute la plateforme.
+   Jamais touchés : les textes déjà colorés pour signaler un état (rouge, vert, orange,
+   bleu…), les zones à fond sombre (site vitrine, bandeaux, barre latérale) et les
+   lignes de tableau sélectionnées (elles gardent leur police bleu nuit sur orange).
+   :where(...) garde le sélecteur léger ; !important l'emporte sur les gris Tailwind.
+   ========================================================================== */
+/* 1. Libellés et en-têtes : bleu nuit, gras. Un libellé de case à cocher ou de bouton radio est un choix, pas un intitulé : inchangé. */
+:is(th,dt,label:not(:has(input[type="checkbox"],input[type="radio"]))):where(:not([class*="text-white"],[class*="text-red-"],[class*="text-rose-"],[class*="text-orange-"],[class*="text-amber-"],[class*="text-yellow-"],[class*="text-green-"],[class*="text-emerald-"],[class*="text-teal-"],[class*="text-cyan-"],[class*="text-sky-"],[class*="text-blue-"],[class*="text-indigo-"],[class*="text-violet-"],[class*="text-purple-"],[class*="text-pink-"],[class*="text-["],[class*="text-slate-1"],[class*="text-slate-2"],[class*="text-slate-3"])):not(:where([class^="bg-slate-7"],[class*=" bg-slate-7"],[class^="bg-slate-8"],[class*=" bg-slate-8"],[class^="bg-slate-9"],[class*=" bg-slate-9"],[class^="bg-[#0"],[class*=" bg-[#0"],[class*="from-slate-8"],[class*="from-slate-9"],[class*="from-[#0"],.marketing-dark *,.dark *,aside *,:where([class^="bg-slate-7"],[class*=" bg-slate-7"],[class^="bg-slate-8"],[class*=" bg-slate-8"],[class^="bg-slate-9"],[class*=" bg-slate-9"],[class^="bg-[#0"],[class*=" bg-[#0"],[class*="from-slate-8"],[class*="from-slate-9"],[class*="from-[#0"]):not(.fixed) *)) {
+  color: #0a1e3d !important;
+  font-weight: 700 !important;
+}
+/* 2. Valeurs saisies : noir, graisse normale (un champ placé DANS un libellé n'hérite pas du gras). */
+:is(input:not([type="submit"],[type="button"],[type="reset"]),select,textarea):where(:not([class*="text-white"],[class*="text-red-"],[class*="text-rose-"],[class*="text-orange-"],[class*="text-amber-"],[class*="text-yellow-"],[class*="text-green-"],[class*="text-emerald-"],[class*="text-teal-"],[class*="text-cyan-"],[class*="text-sky-"],[class*="text-blue-"],[class*="text-indigo-"],[class*="text-violet-"],[class*="text-purple-"],[class*="text-pink-"],[class*="text-["],[class*="text-slate-1"],[class*="text-slate-2"],[class*="text-slate-3"],.marketing-dark *,.dark *,aside *,:where([class^="bg-slate-7"],[class*=" bg-slate-7"],[class^="bg-slate-8"],[class*=" bg-slate-8"],[class^="bg-slate-9"],[class*=" bg-slate-9"],[class^="bg-[#0"],[class*=" bg-[#0"],[class*="from-slate-8"],[class*="from-slate-9"],[class*="from-[#0"]):not(.fixed) *)) {
+  color: #000000;
+}
+label :is(input, select, textarea) { font-weight: 400; }
+/* 3. Cellules de données et valeurs de fiche : noir (les couleurs d'état posées sur la cellule ou à l'intérieur restent). */
+:is(td,dd):where(:not([class*="text-"]),[class*="text-slate-4"],[class*="text-slate-5"],[class*="text-slate-6"],[class*="text-slate-7"],[class*="text-slate-8"],[class*="text-slate-9"]):where(:not([class*="text-white"],[class*="text-red-"],[class*="text-rose-"],[class*="text-orange-"],[class*="text-amber-"],[class*="text-yellow-"],[class*="text-green-"],[class*="text-emerald-"],[class*="text-teal-"],[class*="text-cyan-"],[class*="text-sky-"],[class*="text-blue-"],[class*="text-indigo-"],[class*="text-violet-"],[class*="text-purple-"],[class*="text-pink-"],[class*="text-["],[class*="text-slate-1"],[class*="text-slate-2"],[class*="text-slate-3"])):not(:where(tr.ligne-selectionnee>*,tr[aria-selected="true"]>*,tr[data-selected="true"]>*,tr:has(>td:first-child input[type="checkbox"]:checked)>*,[class^="bg-slate-7"],[class*=" bg-slate-7"],[class^="bg-slate-8"],[class*=" bg-slate-8"],[class^="bg-slate-9"],[class*=" bg-slate-9"],[class^="bg-[#0"],[class*=" bg-[#0"],[class*="from-slate-8"],[class*="from-slate-9"],[class*="from-[#0"],.marketing-dark *,.dark *,aside *,:where([class^="bg-slate-7"],[class*=" bg-slate-7"],[class^="bg-slate-8"],[class*=" bg-slate-8"],[class^="bg-slate-9"],[class*=" bg-slate-9"],[class^="bg-[#0"],[class*=" bg-[#0"],[class*="from-slate-8"],[class*="from-slate-9"],[class*="from-[#0"]):not(.fixed) *)) {
+  color: #000000 !important;
+}

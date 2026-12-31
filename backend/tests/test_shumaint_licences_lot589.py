@@ -51,7 +51,12 @@ def monde(monkeypatch):
         envois.append(("ia", texte))
         return "VERDICT : connexion moyenne.\nPOINT D'ÉTRANGLEMENT : le Wi-Fi."
 
+    async def faux_rapport(numero, texte):
+        envois.append(("rapport", numero, texte))
+        return True
+
     R.setup_shumaint_licences_routes(db=db, api=api, get_current_user=utilisateur, envoyer_code=faux_envoi, envoyer_alerte=fausse_alerte, interpreter_reseau=fausse_ia,
+                                     envoyer_rapport=faux_rapport,
                                      horloge=lambda: temps["t"])
     app = FastAPI()
     app.include_router(api)
@@ -363,3 +368,27 @@ def test_code_envoye_par_modele_avant_tout_texte(monkeypatch):
         assert envois[0]["template"]["name"] == "code_essai"
 
     asyncio.run(scenario())
+
+
+def test_rapport_journalier_compose_par_le_serveur_et_plafonne(monde):
+    """Lot 697 : réservé aux formules Pro et Entreprise ; échecs en premier ; plafond par poste et par numéro."""
+    c, db, temps, envois = monde
+    identite = _activer(c, envois, "pro")
+    taches = [{"quand": "2026-12-20T09:00", "genre": "entretien", "nom": "Fichiers temporaires", "reussie": True, "detail": "fait"},
+              {"quand": "2026-12-20T22:00", "genre": "sauvegarde", "nom": "Poste", "reussie": False, "detail": "disque absent"}]
+    corps = {**identite, "telephone": "22670000000", "taches": taches}
+    assert c.post("/api/shumaint/rapport-journalier", json=corps).status_code == 200
+    _, numero, texte = envois[-1]
+    assert numero == "22670000000" and "2 tâche(s), 1 en échec" in texte and texte.index("disque absent") < texte.index("Fichiers temporaires")
+    assert c.post("/api/shumaint/rapport-journalier", json={**corps, "telephone": "123"}).status_code == 422
+    assert c.post("/api/shumaint/rapport-journalier", json={**corps, "signature": "x"}).status_code == 401
+    for _i in range(3):
+        assert c.post("/api/shumaint/rapport-journalier", json=corps).status_code == 200
+    assert c.post("/api/shumaint/rapport-journalier", json=corps).status_code == 429
+
+
+def test_rapport_journalier_refuse_en_basic(monde):
+    c, db, temps, envois = monde
+    identite = _activer(c, envois, "basic")
+    r = c.post("/api/shumaint/rapport-journalier", json={**identite, "telephone": "22670000000", "taches": []})
+    assert r.status_code == 403

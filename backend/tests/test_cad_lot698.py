@@ -136,3 +136,11 @@ def test_journal_d_activite():
     jeton = c.post("/api/cad/pilote/entrer", json={"telephone": "70000000", "code": codes[-1][1]}).json()["jeton"]
     mien = c.get("/api/cad/pilote/journal?du=2027-01-01&au=2027-01-02", headers={"x-cad-pilote": jeton}).json()
     assert len(mien["lignes"]) == 2
+
+
+def test_commandes_lot703():
+    from routes import controle_distance as cd
+    assert cd.message_poste_autorise({"type": "message"}, "voir") and cd.message_poste_autorise({"type": "applications_liste"})
+    assert "message" in cd.COMMANDES_AFFICHAGE and "application_ouvrir" in cd.COMMANDES_ENTREE
+    assert cd.action_journal({"type": "application_ouvrir", "paquet": "a.b"}) == {"type": "application_ouverte", "detail": "a.b"}
+    assert cd.action_journal({"type": "message", "texte": "bonjour"}) is None

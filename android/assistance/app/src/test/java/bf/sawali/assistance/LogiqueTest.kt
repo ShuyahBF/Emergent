@@ -39,4 +39,10 @@ class LogiqueTest {
         assertEquals(Pair(720, 1600), Logique.tailleCapture(1080, 2400, 100))
         assertEquals(Pair(360, 800), Logique.tailleCapture(1080, 2400, 50))
     }
+
+    @Test
+    fun bandeauSelonQuiPilote() {
+        assertEquals("Votre compte contrôle cet écran", Logique.bandeau("Clinique (abonné)", true))
+        assertEquals("Le support voit votre écran", Logique.bandeau("Awa", false))
+    }
 }

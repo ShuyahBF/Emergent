@@ -49,6 +49,11 @@ class Stockage(context: Context) {
     var echeance: String
         get() = p.getString("echeance", "") ?: ""
         set(v) = p.edit().putString("echeance", v).apply()
+    /** Rester joignable quand l'écran est éteint (processeur et Wi-Fi gardés éveillés) ; activé par défaut. */
+    var eveil: Boolean
+        get() = p.getBoolean("eveil", true)
+        set(v) = p.edit().putBoolean("eveil", v).apply()
+
     var dossierPartage: String?
         get() = p.getString("dossier_partage", null)
         set(v) = p.edit().putString("dossier_partage", v).apply()

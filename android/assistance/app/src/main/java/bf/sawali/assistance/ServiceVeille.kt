@@ -9,6 +9,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
+import android.os.PowerManager
 import android.os.Build
 import android.os.IBinder
 import org.json.JSONObject
@@ -21,6 +23,8 @@ class ServiceVeille : Service() {
     private var minuterie: ScheduledExecutorService? = null
     private var dernierSid = ""
     private var tours = 0
+    private var processeur: PowerManager.WakeLock? = null
+    private var wifi: WifiManager.WifiLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -29,6 +33,7 @@ class ServiceVeille : Service() {
         val n = Notification.Builder(this, CANAL_VEILLE).setSmallIcon(R.drawable.notif).setContentTitle("SAWALI Assistance")
             .setContentText("Prêt à recevoir une demande d'assistance").setOngoing(true).setContentIntent(ouvrirApplication(this)).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(1, n)
+        garderEveille(Stockage(this).eveil)
         if (minuterie == null) {
             minuterie = Executors.newSingleThreadScheduledExecutor().also {
                 it.scheduleWithFixedDelay({ try { interroger() } catch (e: Exception) { } }, 1, 5, TimeUnit.SECONDS)
@@ -64,7 +69,23 @@ class ServiceVeille : Service() {
         try { startActivity(accord) } catch (e: Exception) { }
     }
 
+    /** Sans cela, écran éteint, l'appareil s'endort et SAWALI l'affiche « Hors ligne ». */
+    private fun garderEveille(oui: Boolean) {
+        if (!oui) { relacher(); return }
+        if (processeur == null) processeur = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sawali:veille").apply { setReferenceCounted(false); acquire() }
+        @Suppress("DEPRECATION")
+        if (wifi == null) wifi = applicationContext.getSystemService(WifiManager::class.java)
+            ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "sawali:veille")?.apply { setReferenceCounted(false); acquire() }
+    }
+
+    private fun relacher() {
+        processeur?.let { if (it.isHeld) it.release() }; processeur = null
+        wifi?.let { if (it.isHeld) it.release() }; wifi = null
+    }
+
     override fun onDestroy() {
+        relacher()
         minuterie?.shutdownNow()
         minuterie = null
         super.onDestroy()

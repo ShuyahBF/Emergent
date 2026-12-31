@@ -56,9 +56,11 @@ class ServiceSeance : Service() {
         if (active) return START_NOT_STICKY
         val sid = intent.getStringExtra("sid") ?: return START_NOT_STICKY
         mode = intent.getStringExtra("mode") ?: "voir"
+        technicien = intent.getStringExtra("technicien")?.takeIf { it.isNotBlank() } ?: "Le support"
         @Suppress("DEPRECATION") val donnees = intent.getParcelableExtra<Intent>("donnees") ?: return START_NOT_STICKY
         active = true
         terminee = false
+        courante = this
         ServiceVeille.canaux(this)
         val n = notification("Préparation de la séance…")
         try {
@@ -116,6 +118,14 @@ class ServiceSeance : Service() {
             "echelle" -> capture?.let { it.echelle = m.optInt("valeur", 100).coerceIn(25, 100); it.imageComplete() }
             "image_complete", "choix_ecran" -> capture?.imageComplete()
             "infos_demander" -> envoyer(Infos(this).complet())
+            // Discussion de la séance : notification avec réponse directe (rien n'est gardé)
+            "message" -> m.optString("texte").take(500).takeIf { it.isNotBlank() }?.let { Reponse.afficher(this, technicien, it) }
+            "applications_lister" -> if (controle) thread { envoyer(Applications.liste(this)) }
+            "application_ouvrir" -> if (controle) {
+                val ok = Applications.ouvrir(this, m.optString("paquet"))
+                envoyer(JSONObject().put("type", "systeme_resultat").put("action", "application").put("ok", ok)
+                    .put("detail", if (ok) "Application ouverte" else "Application impossible à ouvrir"))
+            }
             "souris" -> if (controle) souris(m)
             "clavier" -> if (controle) clavier(m)
             "texte" -> if (controle) ServiceAcces.instance?.saisir(m.optString("texte").take(5000))
@@ -150,7 +160,7 @@ class ServiceSeance : Service() {
         val verbe = if (mode == "controler") "contrôle" else "voit"
         val depart = SystemClock.elapsedRealtime()
         getSystemService(android.app.NotificationManager::class.java).notify(3, notification("$technicien $verbe votre écran"))
-        ServiceAcces.instance?.montrerBandeau("Le support $verbe votre écran") { terminer("arrêtée par l'utilisateur du poste", true) }
+        ServiceAcces.instance?.montrerBandeau(Logique.bandeau(technicien, mode == "controler")) { terminer("arrêtée par l'utilisateur du poste", true) }
         ServiceAcces.instance?.surFocus = { champ ->
             if (champ != dernierCurseur) { dernierCurseur = champ; envoyer(JSONObject().put("type", "curseur").put("forme", if (champ) "texte" else "fleche")) }
         }
@@ -228,6 +238,8 @@ class ServiceSeance : Service() {
         projection?.stop(); projection = null
         veille?.let { if (it.isHeld) it.release() }; veille = null
         trace.clear()
+        courante = null
+        Reponse.effacer(this)
         active = false
         annoncer("Séance d'assistance terminée ($motif)")
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -239,8 +251,13 @@ class ServiceSeance : Service() {
         super.onDestroy()
     }
 
+    /** Réponse de la personne, tapée dans la notification. */
+    fun repondre(texte: String) = envoyer(JSONObject().put("type", "message").put("texte", texte.take(500)))
+
     companion object {
         const val ARRETER = "bf.sawali.assistance.ARRETER"
+        @Volatile var courante: ServiceSeance? = null
+            private set
         @Volatile var active = false
             private set
     }

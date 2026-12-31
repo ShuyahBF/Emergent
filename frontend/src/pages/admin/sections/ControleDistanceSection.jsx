@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { toast } from "sonner";
-import { RefreshCw, MonitorSmartphone, Search, ChevronDown, ChevronUp, ArrowUp, ArrowDown, UserX, ServerCog, KeyRound, PlayCircle, Ticket, X, Trash2, VideoOff, Radio } from "lucide-react";
+import { RefreshCw, MonitorSmartphone, Smartphone, Search, ChevronDown, ChevronUp, ArrowUp, ArrowDown, UserX, ServerCog, KeyRound, PlayCircle, Ticket, X, Trash2, VideoOff, Radio } from "lucide-react";
 // Lot 135 — prise en main dans les onglets (plusieurs postes à la fois)
 import { ouvrirPriseEnMain } from "@/components/ControleDistanceOnglets";
 import { FenetreIdentifiants } from "@/components/ControleDistance";

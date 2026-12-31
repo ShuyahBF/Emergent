@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "695", "date": "2026-12-31",
+        "titre": "⛔ Contrôle à distance : forcer la déconnexion",
+        "description": "Quand un poste a déjà une session ouverte, l'administrateur peut la fermer et prendre la main.",
+        "rubrique": "🖥️ Contrôle à distance Loois",
+    },
+    {
         "lot": "694", "date": "2026-12-31",
         "titre": "🖥️ Contrôle à distance : plus d'écran, une ligne de moins",
         "description": "Ticket, client et mesures montent dans la barre des onglets ; le nom n'est plus répété.",

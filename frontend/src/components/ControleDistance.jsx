@@ -493,7 +493,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
   }, [dessinerTuile, recevoirMorceau, traiterMessage]);
 
   // ---- 1. Demande de prise en main ----
-  const demander = async (modeChoisi) => {
+  const demander = async (modeChoisi, forcer = false) => {
     setMode(modeChoisi);
     setEchec(null);
     setEtat("demande");
@@ -502,7 +502,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     const attente = toast.loading("Patientez… demande envoyée au poste");
     try {
       const r = await apiClient.post("/controle-distance/sessions", {
-        poste_id: posteId, mode: modeChoisi, motif, client_id: clientChoisi || undefined,
+        poste_id: posteId, mode: modeChoisi, motif, client_id: clientChoisi || undefined, forcer: forcer || undefined,
       });
       sessionRef.current = r.data.session_id;
       setNumero(r.data.numero || "");
@@ -511,7 +511,12 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       setClientSession(choisi ? { id: choisi.id, nom: choisi.nom } : (fiche?.client_id ? { id: fiche.client_id, nom: fiche.client_nom || "" } : null));
     } catch (e) {
       toast.dismiss(attente);
-      signalerEchec(e?.response?.data?.detail || "Demande impossible");
+      const d = e?.response?.data?.detail;
+      // Lot 695 : session déjà ouverte → la fenêtre d'échec propose de la fermer de force (si le serveur le permet)
+      if (d?.code === "session_ouverte") {
+        setEchec({ detail: d.message, conseil: d.peut_forcer ? "La déconnexion forcée ferme la prise en main en cours puis redemande la vôtre." : "Seul un administrateur peut la fermer.",
+                   forcerMode: d.peut_forcer ? modeChoisi : null });
+      } else signalerEchec(d || "Demande impossible");
       setEtat("choix");
       return;
     }
@@ -967,7 +972,12 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
             <h3 id="cd-echec-titre" className="text-base font-semibold text-rose-300">Connexion impossible{posteNom ? ` — ${posteNom}` : ""}</h3>
             <p className="mt-3 text-sm font-medium">{echec.detail}</p>
             {echec.conseil && <p className="mt-2 text-xs leading-relaxed text-slate-300">{echec.conseil}</p>}
-            <div className="mt-4 flex justify-end">
+            <div className="mt-4 flex justify-end gap-2">
+              {echec.forcerMode && (
+                <button type="button" onClick={() => { toast.info("Déconnexion forcée en cours…"); demander(echec.forcerMode, true); }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-rose-500" data-testid="controle-distance-forcer">
+                  <Ban className="h-4 w-4 shrink-0" aria-hidden="true" />Forcer La Déconnexion</button>
+              )}
               <button type="button" autoFocus onClick={() => setEchec(null)}
                       className="rounded-lg bg-sky-500 px-4 py-1.5 text-sm font-semibold text-white hover:bg-sky-400" data-testid="controle-distance-echec-ok">
                 <Ico15Check className="inline-block h-4 w-4 shrink-0 mr-1" aria-hidden="true" />Compris</button>

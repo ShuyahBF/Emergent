@@ -334,6 +334,8 @@ class DemandeSession(BaseModel):
     motif: Optional[str] = Field(None, max_length=200)
     # Lot 135 : client SAWALI du poste (ticket automatique) — facultatif si le poste est déjà rattaché à un client
     client_id: Optional[str] = Field(None, max_length=100)
+    # Lot 695 : fermer de force la prise en main restée ouverte sur ce poste (administrateur, ou le technicien qui l'a ouverte)
+    forcer: bool = False
 
 
 class IdentifiantsWindows(BaseModel):
@@ -645,12 +647,20 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         if poste.get("sans_surveillance") and not est_super_admin(user):
             raise HTTPException(status_code=403, detail="Poste sans surveillance : prise en main réservée au super-admin")
         # Une seule demande ou session ouverte à la fois par poste
-        ouverte = await db.controle_distance_sessions.find_one(
-            {"poste_id": payload.poste_id, "statut": {"$in": ["demandee", "acceptee", "en_cours"]}}, {"_id": 0})
-        if ouverte:
-            ouverte = await _expirer(ouverte)
-            if ouverte.get("statut") != "expiree":
-                raise HTTPException(status_code=409, detail="Une session est déjà ouverte pour ce poste")
+        # Lot 695 : un administrateur (ou le technicien de la session) peut la fermer de force puis reprendre la main
+        ouvertes = await db.controle_distance_sessions.find(
+            {"poste_id": payload.poste_id, "statut": {"$in": ["demandee", "acceptee", "en_cours"]}}, {"_id": 0}).to_list(20)
+        ouvertes = [s for s in [await _expirer(o) for o in ouvertes] if s.get("statut") != "expiree"]
+        if ouvertes:
+            admin = est_super_admin(user) or str(user.get("role") or "").lower() in ("admin", "super_admin")
+            peut_forcer = admin or all(s.get("technicien_id") == user.get("id") for s in ouvertes)
+            if not (payload.forcer and peut_forcer):
+                par = ouvertes[0].get("technicien_nom") or "un autre technicien"
+                raise HTTPException(status_code=409, detail={
+                    "code": "session_ouverte", "peut_forcer": peut_forcer,
+                    "message": f"Une session est déjà ouverte pour ce poste (par {par})"})
+            for s in ouvertes:
+                await _terminer(s["id"], f"déconnexion forcée par {user.get('full_name') or user.get('email')}")
         # Lot 135 : client SAWALI de la prise en main (ticket automatique) ; le choix du technicien est retenu pour le poste
         client = await _client_du_poste(poste, payload.client_id)
         if client and payload.client_id and client["id"] == payload.client_id and poste.get("client_id") != client["id"]:

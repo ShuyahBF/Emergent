@@ -53,7 +53,7 @@ class Principal : Activity() {
     }
 
     private fun rattachement(corps: LinearLayout) {
-        val carte = Ui.carte(this, "📲 Rattacher cet appareil")
+        val carte = Ui.carte(this, "📲 Rattacher cet appareil", etat = false, mot = "Non rattaché")
         carte.addView(Ui.texte(this, "Saisissez le numéro WhatsApp de votre abonnement SAWALI : un code à 6 chiffres vous y sera envoyé."))
         val numero = Ui.champ(this, "+226 70 00 00 00", InputType.TYPE_CLASS_PHONE).apply { setText(telephone) }
         carte.addView(numero)
@@ -89,13 +89,13 @@ class Principal : Activity() {
     }
 
     private fun tableau(corps: LinearLayout) {
-        corps.addView(Ui.carte(this, "✅ Appareil rattaché", Ui.VERT).apply {
+        corps.addView(Ui.carte(this, "📱 Appareil rattaché", Ui.VERT, true, "Actif").apply {
             addView(Ui.texte(context, stockage.abonne, 18f, Ui.NUIT, true))
             addView(Ui.texte(context, "Formule ${stockage.formule.replaceFirstChar { it.uppercase() }} · jusqu'au ${dateFr(stockage.echeance)}", 13f, Ui.GRIS))
             addView(Ui.texte(context, "Cet appareil attend les demandes d'assistance.", 14f))
         })
         val acces = ServiceAcces.active()
-        corps.addView(Ui.carte(this, "👆 Contrôle tactile à distance", if (acces) Ui.VERT else Ui.ORANGE).apply {
+        corps.addView(Ui.carte(this, "👆 Contrôle tactile à distance", if (acces) Ui.VERT else Ui.ORANGE, acces, if (acces) "Activé" else "Désactivé").apply {
             addView(Ui.texte(context, if (acces) "Activé : le technicien peut toucher l'écran pendant une séance que vous acceptez."
                 else "Désactivé : le technicien pourra seulement VOIR votre écran."))
             addView(Ui.bouton(context, if (acces) "⚙️ Réglages D'accessibilité" else "➡️ Activer Le Contrôle", if (acces) Ui.GRIS else Ui.ORANGE) { expliquerAcces() })
@@ -107,14 +107,14 @@ class Principal : Activity() {
         })
         val reveil = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         val notifs = Build.VERSION.SDK_INT < 33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == android.content.pm.PackageManager.PERMISSION_GRANTED
-        corps.addView(Ui.carte(this, "🔔 Recevoir les demandes", if (reveil && notifs) Ui.VERT else Ui.ORANGE).apply {
+        corps.addView(Ui.carte(this, "🔔 Recevoir les demandes", if (reveil && notifs) Ui.VERT else Ui.ORANGE, reveil && notifs, if (reveil && notifs) "Activé" else "À régler").apply {
             addView(Ui.texte(context, if (notifs) "Notifications autorisées." else "Notifications refusées : vous ne verrez pas les demandes."))
             if (!notifs) addView(Ui.bouton(context, "🔔 Autoriser Les Notifications", Ui.ORANGE) { requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1) })
             addView(Ui.texte(context, if (reveil) "Économie de batterie désactivée pour l'application." else "L'économie de batterie peut retarder les demandes (choisissez « Sans restriction »)."))
             if (!reveil) addView(Ui.bouton(context, "🔋 Réglage De La Batterie", Ui.ORANGE) { ouvrir(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) })
         })
-        corps.addView(Ui.carte(this, "📁 Fichiers").apply {
-            val choisi = nomDossierChoisi()
+        val choisi = nomDossierChoisi()
+        corps.addView(Ui.carte(this, "📁 Fichiers", etat = choisi != null, mot = if (choisi != null) "Dossier choisi" else "Aucun dossier").apply {
             addView(Ui.texte(context, if (choisi == null)
                 "Les fichiers envoyés par le support arrivent dans Téléchargements › « Reçu du support SAWALI ». Le technicien ne voit aucun autre dossier."
                 else "Les fichiers envoyés par le support arrivent dans votre dossier :"))

@@ -17,6 +17,8 @@ import cad as R
 
 logger = logging.getLogger(__name__)
 EN_TETE = "x-cad-appareil"
+EN_TETE_PILOTE = "x-cad-pilote"      # lot 700 : abonné qui PILOTE ses appareils (jeton de 12 heures, obtenu par code WhatsApp)
+PILOTE_HEURES = 12
 
 
 def empreinte(valeur: str) -> str:
@@ -50,7 +52,18 @@ async def appareil_utilisable(db, appareil_id: str) -> bool:
     return R.etat_compte(compte, _maintenant().date()) == "actif"
 
 
-async def _envoyer_code_whatsapp(db, numero: str, code: str) -> bool:
+async def identifier_pilote(db, jeton: str) -> Optional[Dict[str, Any]]:
+    """Le compte abonné qui pilote, ou None (jeton inconnu ou périmé, abonnement inactif)."""
+    if not jeton:
+        return None
+    s = await db.cad_pilotes.find_one({"jeton_h": empreinte(jeton)}, {"_id": 0})
+    if not s or _maintenant().isoformat() > s.get("expire_le", ""):
+        return None
+    compte = await db.cad_comptes.find_one({"id": s.get("compte_id")}, {"_id": 0})
+    return compte if R.etat_compte(compte, _maintenant().date()) == "actif" else None
+
+
+async def _envoyer_code_whatsapp(db, numero: str, code: str, usage: str = "rattacher") -> bool:
     """Code envoyé par la ligne de SAWALI : modèle d'authentification, sinon modèle de la Transmission universelle, sinon texte
     libre si la fenêtre de 24 h est ouverte. Un numéro en liste noire ne reçoit rien."""
     import httpx
@@ -62,7 +75,8 @@ async def _envoyer_code_whatsapp(db, numero: str, code: str) -> bool:
     jeton, ligne = s.get("wa_access_token") or "", s.get("wa_phone_number_id") or ""
     if not jeton or not ligne:
         return False
-    texte = (f"SAWALI Assistance — votre code : {code}\nIl sert à rattacher CET appareil à votre abonnement. "
+    but = "rattacher CET appareil à votre abonnement" if usage == "rattacher" else "CONTRÔLER À DISTANCE les appareils de votre abonnement"
+    texte = (f"SAWALI Assistance — votre code : {code}\nIl sert à {but}. "
              "Ne le communiquez à personne : quelqu'un qui le demande cherche à voir votre écran.")
 
     def modele(nom: str, langue: str, composants: list) -> dict:
@@ -97,6 +111,11 @@ async def _envoyer_code_whatsapp(db, numero: str, code: str) -> bool:
 
 class Numero(BaseModel):
     telephone: str = Field(max_length=25)
+
+
+class Entree(BaseModel):
+    telephone: str = Field(max_length=25)
+    code: str = Field(max_length=10)
 
 
 class Rattachement(BaseModel):
@@ -140,19 +159,20 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
         transmis = (request.headers.get("x-forwarded-for") or "").split(",")[-1].strip()
         return (transmis or (request.client.host if request.client else "") or "")[:60]
 
-    async def envoi_en_fond(numero: str, code: str) -> None:
+    async def envoi_en_fond(numero: str, code: str, usage: str, cle: str) -> None:
         try:
-            ok = bool(await envoyer(numero, code))
+            if usage == "rattacher" or envoyer_code:
+                ok = bool(await envoyer(numero, code))
+            else:
+                ok = bool(await _envoyer_code_whatsapp(db, numero, code, usage))
         except Exception as exc:  # noqa: BLE001
             logger.warning("[cad] code : %s", type(exc).__name__)
             ok = False
-        await db.cad_codes.update_one({"telephone": numero}, {"$set": {"envoi": "envoye" if ok else "echec"}})
+        await db.cad_codes.update_one({"telephone": cle}, {"$set": {"envoi": "envoye" if ok else "echec"}})
 
-    # ============================================================ routes du streamer (publiques)
-    @api.post("/cad/streamer/code", tags=["Contrôle à distance — abonnés"])
-    async def demander_code(d: Numero, request: Request):
+    async def demande_de_code(brut: str, request: Request, usage: str) -> dict:
         """Demande un code. La réponse est la même que le numéro soit abonné ou non ; l'envoi part en arrière-plan."""
-        numero = R.numero(d.telephone)
+        numero = R.numero(brut)
         if not numero:
             raise HTTPException(status_code=422, detail="Numéro WhatsApp non valable.")
         ip, t = ip_de(request), time.time()
@@ -161,30 +181,63 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
             raise HTTPException(status_code=429, detail="Trop de demandes depuis cette connexion : réessayez dans une heure.")
         appels_ip[ip] = recents + [t]
         maintenant = horloge()
+        cle = numero if usage == "rattacher" else f"p:{numero}"      # deux usages, deux codes distincts
         compte = await db.cad_comptes.find_one({"telephone": numero}, {"_id": 0})
-        ancien = await db.cad_codes.find_one({"telephone": numero}, {"_id": 0}) or {}
+        ancien = await db.cad_codes.find_one({"telephone": cle}, {"_id": 0}) or {}
         jour = maintenant.date().isoformat()
         nombre = ancien.get("nombre", 0) if ancien.get("jour") == jour else 0
         trop_tot = ancien.get("demande_le") and (maintenant - datetime.fromisoformat(ancien["demande_le"])).total_seconds() < R.CODE_DELAI_S
         if R.etat_compte(compte, maintenant.date()) == "actif" and not trop_tot and nombre < R.CODES_PAR_JOUR:
             code = f"{secrets.randbelow(1_000_000):06d}"
-            await db.cad_codes.update_one({"telephone": numero}, {"$set": {
-                "telephone": numero, "code_h": empreinte(numero + code), "essais": 0, "jour": jour, "nombre": nombre + 1,
+            await db.cad_codes.update_one({"telephone": cle}, {"$set": {
+                "telephone": cle, "code_h": empreinte(numero + code), "essais": 0, "jour": jour, "nombre": nombre + 1,
                 "demande_le": maintenant.isoformat(), "expire_le": (maintenant + timedelta(seconds=R.CODE_VALIDITE_S)).isoformat()}}, upsert=True)
-            asyncio.create_task(envoi_en_fond(numero, code))
+            asyncio.create_task(envoi_en_fond(numero, code, usage, cle))
         return {"ok": True, "message": "Si ce numéro a un abonnement actif, un code lui est envoyé par WhatsApp."}
+
+    async def verifier_code(numero: str, saisi: str, cle: str) -> None:
+        """Refuse (401) un code inconnu, périmé ou faux ; un code accepté ne resservira pas."""
+        maintenant = horloge()
+        refus = HTTPException(status_code=401, detail="Code inconnu ou périmé. Demandez un nouveau code.")
+        fiche = await db.cad_codes.find_one({"telephone": cle}, {"_id": 0}) if numero else None
+        if not fiche or not fiche.get("code_h") or fiche.get("essais", 0) >= R.CODE_ESSAIS or maintenant.isoformat() > fiche.get("expire_le", ""):
+            raise refus
+        if not secrets.compare_digest(fiche["code_h"], empreinte(numero + saisi.strip())):
+            await db.cad_codes.update_one({"telephone": cle}, {"$inc": {"essais": 1}})
+            raise refus
+
+    @api.post("/cad/streamer/code", tags=["Contrôle à distance — abonnés"])
+    async def demander_code(d: Numero, request: Request):
+        return await demande_de_code(d.telephone, request, "rattacher")
+
+    @api.post("/cad/pilote/code", tags=["Contrôle à distance — abonnés"])
+    async def code_pilote(d: Numero, request: Request):
+        return await demande_de_code(d.telephone, request, "piloter")
+
+    @api.post("/cad/pilote/entrer", tags=["Contrôle à distance — abonnés"])
+    async def entrer(d: Entree, request: Request):
+        numero = R.numero(d.telephone)
+        await verifier_code(numero, d.code, f"p:{numero}")
+        compte = await db.cad_comptes.find_one({"telephone": numero}, {"_id": 0})
+        if R.etat_compte(compte, horloge().date()) != "actif":
+            raise HTTPException(status_code=409, detail="Cet abonnement n'est pas actif.")
+        await db.cad_codes.update_one({"telephone": f"p:{numero}"}, {"$set": {"code_h": ""}})
+        jeton = secrets.token_urlsafe(32)
+        await db.cad_pilotes.insert_one({"jeton_h": empreinte(jeton), "compte_id": compte["id"], "ip": ip_de(request),
+                                         "cree_le": horloge().isoformat(),
+                                         "expire_le": (horloge() + timedelta(hours=PILOTE_HEURES)).isoformat()})
+        return {"jeton": jeton, "compte": R.compte_public(compte)}
+
+    @api.post("/cad/pilote/sortir", tags=["Contrôle à distance — abonnés"])
+    async def sortir(request: Request):
+        await db.cad_pilotes.delete_one({"jeton_h": empreinte(request.headers.get(EN_TETE_PILOTE) or "-")})
+        return {"ok": True}
 
     @api.post("/cad/streamer/rattacher", tags=["Contrôle à distance — abonnés"])
     async def rattacher(d: Rattachement, request: Request):
         numero = R.numero(d.telephone)
         maintenant = horloge()
-        refus = HTTPException(status_code=401, detail="Code inconnu ou périmé. Demandez un nouveau code.")
-        fiche = await db.cad_codes.find_one({"telephone": numero}, {"_id": 0}) if numero else None
-        if not fiche or not fiche.get("code_h") or fiche.get("essais", 0) >= R.CODE_ESSAIS or maintenant.isoformat() > fiche.get("expire_le", ""):
-            raise refus
-        if not secrets.compare_digest(fiche["code_h"], empreinte(numero + d.code.strip())):
-            await db.cad_codes.update_one({"telephone": numero}, {"$inc": {"essais": 1}})
-            raise refus
+        await verifier_code(numero, d.code, numero)
         compte = await db.cad_comptes.find_one({"telephone": numero}, {"_id": 0})
         if R.etat_compte(compte, maintenant.date()) != "actif":
             raise HTTPException(status_code=409, detail="Cet abonnement n'est pas actif.")

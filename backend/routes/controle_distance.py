@@ -795,7 +795,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         return {"demande": {"session_id": s["id"], "technicien": s.get("technicien_nom"), "mode": s.get("mode"),
                             "motif": s.get("motif"), "expire_le": s.get("expire_le"),
                             "numero": s.get("numero"),   # lot 135 : affiché dans la fenêtre d'accord
-                            "enregistree": bool((await _reglages())["enregistrement_video"]),   # lot 135 : bandeau « REC »
+                            "enregistree": bool(not s.get("sans_video") and (await _reglages())["enregistrement_video"]),   # lot 135 : bandeau « REC »
                             # Lot 131.1 : vrai si CE poste utilise la clé sans surveillance → Loois accepte seul
                             "sans_surveillance": bool(identite.get("sans_surveillance"))}}
 
@@ -959,6 +959,74 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
             return {"statut": "terminee"}
         await _terminer(sid, "arrêtée par le technicien")
         return {"statut": "terminee"}
+
+    # --- Lot 700 : l'ABONNÉ pilote ses propres appareils (mêmes adresses que la console, sous /cad/pilote) ------------------
+    async def _pilote(request: Request) -> Dict[str, Any]:
+        from routes.cad import EN_TETE_PILOTE, identifier_pilote
+        compte = await identifier_pilote(db, request.headers.get(EN_TETE_PILOTE) or "")
+        if not compte:
+            raise HTTPException(status_code=401, detail="Accès expiré : saisissez un nouveau code WhatsApp.")
+        return {"id": f"cad:{compte['id']}", "full_name": f"{compte.get('nom')} (abonné)", "email": "", "role": "abonne", "compte": compte}
+
+    async def _appareil_du_compte(poste_id: str, pilote: Dict[str, Any]) -> Dict[str, Any]:
+        """La fiche d'un appareil, SEULEMENT s'il appartient au compte de la personne."""
+        p = await db.support_loois_postes.find_one(
+            {"id": poste_id, "cle_client_code": f"CAD-{pilote['compte']['id']}", "type_poste": "android"}, {"_id": 0})
+        if not p:
+            raise HTTPException(status_code=404, detail="Appareil introuvable")
+        return p
+
+    @router.get("/cad/pilote/appareils")
+    async def mes_appareils(pilote: Dict[str, Any] = Depends(_pilote)):
+        compte = pilote["compte"]
+        appareils = await db.cad_appareils.find({"compte_id": compte["id"], "actif": True}, {"_id": 0}).to_list(500)
+        fiches = await db.support_loois_postes.find(
+            {"cle_client_code": f"CAD-{compte['id']}"}, {"_id": 0, "id": 1, "signal_controle_distance": 1}).to_list(500)
+        signaux = {f["id"]: f.get("signal_controle_distance") for f in fiches}
+        limite = iso(maintenant() - timedelta(minutes=2))
+        liste = [{"poste_id": f"cad-{a['id']}", "nom": a.get("nom"), "modele": a.get("modele"), "android": a.get("android"),
+                  "dernier_contact": signaux.get(f"cad-{a['id']}"),
+                  "en_ligne": bool((signaux.get(f"cad-{a['id']}") or "") >= limite)} for a in appareils]
+        liste.sort(key=lambda x: (not x["en_ligne"], (x["nom"] or "").lower()))
+        return {"compte": {"nom": compte.get("nom"), "formule": compte.get("formule"), "echeance": compte.get("echeance")},
+                "appareils": liste}
+
+    @router.post("/cad/pilote/controle-distance/sessions")
+    async def pilote_demander(payload: DemandeSession, pilote: Dict[str, Any] = Depends(_pilote)):
+        await _appareil_du_compte(payload.poste_id, pilote)
+        payload.client_id = None
+        r = await demander(payload, pilote)
+        # Pilotage par l'abonné : ni ticket client, ni vidéo
+        await db.controle_distance_sessions.update_one(
+            {"id": r["session_id"]}, {"$set": {"client_id": None, "client_nom": None, "sans_video": True, "par_abonne": True}})
+        r["client_nom"] = None
+        return r
+
+    @router.get("/cad/pilote/controle-distance/sessions/{sid}")
+    async def pilote_etat(sid: str, pilote: Dict[str, Any] = Depends(_pilote)):
+        return await etat(sid, pilote)
+
+    @router.post("/cad/pilote/controle-distance/sessions/{sid}/arreter")
+    async def pilote_arreter(sid: str, pilote: Dict[str, Any] = Depends(_pilote)):
+        return await arreter(sid, pilote)
+
+    @router.post("/cad/pilote/controle-distance/sessions/{sid}/mesures")
+    async def pilote_mesures(sid: str, payload: Dict[str, Any] = Body(...), pilote: Dict[str, Any] = Depends(_pilote)):
+        return await enregistrer_mesures(sid, payload, pilote)
+
+    @router.get("/cad/pilote/controle-distance/postes/{poste_id}")
+    async def pilote_fiche(poste_id: str, pilote: Dict[str, Any] = Depends(_pilote)):
+        p = await _appareil_du_compte(poste_id, pilote)
+        return {"possible": True, "sans_surveillance": False, "poste_nom": p.get("nom"), "type_poste": "android",
+                "agent_service": False, "dernier_contact": p.get("signal_controle_distance")}
+
+    @router.get("/cad/pilote/controle-distance/reglages")
+    async def pilote_reglages(pilote: Dict[str, Any] = Depends(_pilote)):
+        return {"enregistrement_video": False, "video_ips": 5}
+
+    @router.get("/cad/pilote/controle-distance/postes/{poste_id}/dossiers")
+    async def pilote_dossiers(poste_id: str, pilote: Dict[str, Any] = Depends(_pilote)):
+        return {"dossier_base": "", "dernier_chemin": ""}
 
     # --- Lot 131.1 : postes Loois munis d'une clé client (les plus récents d'abord) ------------------------------------
     @router.get("/controle-distance/postes")

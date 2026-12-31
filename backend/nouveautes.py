@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "700", "date": "2026-12-31",
+        "titre": "📱 Contrôle à distance : pilotage depuis un téléphone",
+        "description": "L'abonné pilote ses appareils (page « /piloter » ou application) ; gestes du doigt, saisie et envoi de fichiers.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "699", "date": "2026-12-31",
         "titre": "📱 Contrôle à distance : la liste des postes s'affiche avec les appareils Android",
         "description": "L'écran plantait dès qu'un appareil Android était dans la liste.",

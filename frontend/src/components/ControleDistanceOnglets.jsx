@@ -115,6 +115,7 @@ function ChoixPoste({ onChoisir, onFermer }) {
 export default function ControleDistanceOnglets() {
   const { onglets, actif, reduit } = useSyncExternalStore(sAbonner, lire);
   const [choixOuvert, setChoixOuvert] = useState(false);
+  const [emplacement, setEmplacement] = useState(null);      // lot 694 : où l'onglet actif pose ses commandes
   const suivreEtat = useCallback((cle) => (etat) => {
     const o = etatOnglets.onglets.find((x) => x.cle === cle);
     if (o && o.etat !== etat) publier({ onglets: etatOnglets.onglets.map((x) => (x.cle === cle ? { ...x, etat } : x)) });
@@ -136,11 +137,11 @@ export default function ControleDistanceOnglets() {
       )}
       <div className={`fixed inset-0 z-[90] flex flex-col bg-slate-950 ${reduit ? "invisible pointer-events-none" : ""}`} data-testid="controle-distance-onglets">
         {/* Barre des onglets */}
-        <div className="relative flex items-center gap-1 border-b border-white/10 bg-slate-900 px-2 pt-1.5">
-          <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+        <div className="relative flex flex-wrap items-center gap-1 border-b border-white/10 bg-slate-900 px-2 pt-1.5">
+          <div className="flex min-w-0 max-w-full gap-1 overflow-x-auto">
             {onglets.map((o) => (
               <div key={o.cle}
-                   className={`group flex max-w-[16rem] shrink-0 items-center gap-1.5 rounded-t-lg px-3 py-1.5 text-xs ${o.cle === actif ? "bg-slate-800 text-white" : "bg-slate-900 text-slate-400 hover:bg-slate-800/60"}`}>
+                   className={`group flex max-w-[30rem] shrink-0 items-center gap-1.5 rounded-t-lg px-3 py-1.5 text-xs ${o.cle === actif ? "bg-slate-800 text-white" : "bg-slate-900 text-slate-400 hover:bg-slate-800/60"}`}>
                 <button type="button" onClick={() => publier({ actif: o.cle })} className="flex min-w-0 items-center gap-1.5">
                   <span className={`h-2 w-2 shrink-0 rounded-full ${COULEUR_ETAT[o.etat] || "bg-slate-500"}`} title={o.etat} />
                   {o.service ? <ServerCog className="h-3.5 w-3.5 shrink-0" /> : <Monitor className="h-3.5 w-3.5 shrink-0" />}
@@ -153,6 +154,7 @@ export default function ControleDistanceOnglets() {
               </div>
             ))}
           </div>
+          <div ref={setEmplacement} className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5 pb-1 text-slate-100" data-testid="commandes-onglet" />
           <button type="button" onClick={() => setChoixOuvert((v) => !v)} title="Prendre la main sur un autre poste"
                   className="grid h-7 w-7 place-items-center rounded-full bg-sky-600 text-white hover:bg-sky-500"><Plus className="h-4 w-4" /></button>
           <button type="button" onClick={() => publier({ reduit: true })} title="Réduire (les prises en main continuent)"
@@ -165,7 +167,7 @@ export default function ControleDistanceOnglets() {
         {/* Contenu : toutes les visionneuses restent montées (sessions conservées), seule l'active est visible */}
         <div className="relative min-h-0 flex-1">
           {onglets.map((o) => (
-            <ControleDistance key={o.cle} embedded visible={o.cle === actif && !reduit} posteId={o.posteId} posteNom={o.nom}
+            <ControleDistance key={o.cle} embedded emplacement={emplacement} visible={o.cle === actif && !reduit} posteId={o.posteId} posteNom={o.nom}
                               onEtat={suivreEtat(o.cle)} onClose={() => fermerOnglet(o.cle)} onOuvrirPoste={ouvrirPriseEnMain} />
           ))}
         </div>

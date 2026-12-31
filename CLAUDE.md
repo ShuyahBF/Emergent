@@ -692,3 +692,5 @@ Cette méthode s'applique à TOUTES les plateformes et à tout projet à venir, 
 
 ## Mettre l'utilisateur en confiance (règle du propriétaire, 31/12/2026, lot 693)
 - Toute page ouverte par un lien porte le logo et l'identité de SAWALI (ou du site auquel elle est liée), l'adresse officielle et le rappel qu'aucun mot de passe ni code Mobile Money n'est demandé (`components/CadreLien.jsx`). Tout nouveau lien public la reprend.
+
+- Lot 694 (31/12/2026) : contrôle à distance en onglets : les commandes de la prise en main sont posées dans la barre des onglets (`emplacement`, portail React) ; pas de seconde ligne d'en-tête au-dessus de l'écran distant.

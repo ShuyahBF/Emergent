@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "694", "date": "2026-12-31",
+        "titre": "🖥️ Contrôle à distance : plus d'écran, une ligne de moins",
+        "description": "Ticket, client et mesures montent dans la barre des onglets ; le nom n'est plus répété.",
+        "rubrique": "🖥️ Contrôle à distance Loois",
+    },
+    {
         "lot": "693", "date": "2026-12-31",
         "titre": "🛡️ Pages de lien : logo et adresse officielle SAWALI",
         "description": "Les pages ouvertes par un lien portent l'identité de SAWALI, contre l'hameçonnage.",

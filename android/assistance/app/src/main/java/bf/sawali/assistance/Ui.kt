@@ -38,12 +38,25 @@ object Ui {
         setLineSpacing(0f, 1.15f)
     }
 
-    /** Carte blanche à liseré de couleur, avec titre. */
-    fun carte(c: Context, titre: String, couleur: Int = BLEU): LinearLayout = colonne(c).apply {
+    /**
+     * Carte blanche à liseré de couleur, avec titre. `etat` non nul = puce au bout du titre : verte (option active) ou rouge,
+     * toujours accompagnée d'un mot (la couleur n'est jamais seule à informer).
+     */
+    fun carte(c: Context, titre: String, couleur: Int = BLEU, etat: Boolean? = null, mot: String = ""): LinearLayout = colonne(c).apply {
         background = fond(Color.WHITE, c.dp(14).toFloat(), Color.parseColor("#E2E8F0"), c.dp(1))
         setPadding(c.dp(16), c.dp(14), c.dp(16), c.dp(16))
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, c.dp(14)) }
-        addView(texte(c, titre, 16f, couleur, true).apply { setPadding(0, 0, 0, c.dp(8)) })
+        addView(LinearLayout(c).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, c.dp(8))
+            addView(texte(c, titre, 16f, couleur, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (etat != null) {
+                val teinte = if (etat) VERT else ROUGE
+                addView(View(c).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(teinte) } },
+                    LinearLayout.LayoutParams(c.dp(12), c.dp(12)).apply { setMargins(c.dp(8), 0, c.dp(6), 0) })
+                addView(texte(c, mot, 12f, teinte, true))
+            }
+        })
     }
 
     fun bouton(c: Context, s: String, couleur: Int = BLEU, action: (View) -> Unit) = Button(c).apply {

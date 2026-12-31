@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "688", "date": "2026-12-31",
+        "titre": "⏱️ Historique à distance : limites par numéro",
+        "description": "2 demandes par jour espacées de 6 h par défaut, réglables par numéro, compteur réinitialisable ; le numéro est prévenu d'un refus.",
+        "rubrique": "📄 Historique des documents de caisse à distance",
+    },
+    {
         "lot": "687", "date": "2026-12-31",
         "titre": "📄 Historique à distance : demander et suivre sous Loois SQL distant",
         "description": "La demande et son suivi sont dans le menu Loois SQL distant, avec « Actualiser » ; Paramètres ne garde que les numéros autorisés.",

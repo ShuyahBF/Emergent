@@ -4,14 +4,14 @@
 // Lot 687 : demander et suivre se font dans le menu Loois SQL distant (pages/admin/HistoriqueDistant.jsx). Backend : /api/admin/historique-distant/*.
 // ============================================================================
 import React, { useCallback, useEffect, useState } from "react";
-import { Pencil, Plus, RefreshCw, Save, Send, Trash2, X } from "lucide-react";
+import { Pencil, Plus, RefreshCw, RotateCcw, Save, Send, Trash2, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import { useTri } from "@/lib/tri";
 import ThTri from "@/components/ThTri";
 
-const VIDE = { numero: "", identite: "", email: "", clients: "", expire: "", actif: true, avec_details: false };
+const VIDE = { numero: "", identite: "", email: "", clients: "", expire: "", actif: true, avec_details: false, par_jour: 2, ecart_h: 6 };
 const CHAMP = "mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm";
 const BOUTON = "inline-flex items-center gap-1 rounded-full px-3 py-2 text-sm font-semibold";
 
@@ -31,7 +31,7 @@ export default function HistoriqueDistantSection() {
   useEffect(() => { charger(); }, [charger]);
 
   const triA = useTri(autorises || [], { identite: (l) => l.identite, numero: (l) => l.numero, email: (l) => l.email, clients: (l) => l.clients.join(", "),
-    details: (l) => (l.avec_details ? "Avec" : "Sans"), expire: (l) => l.expire, actif: (l) => (l.actif ? "Oui" : "Non") });
+    details: (l) => (l.avec_details ? "Avec" : "Sans"), par_jour: (l) => l.par_jour, ecart: (l) => l.ecart_h, utilisees: (l) => l.utilisees, expire: (l) => l.expire, actif: (l) => (l.actif ? "Oui" : "Non") });
   const agir = async (action, encours, ok) => {
     toast(encours, { id: "histo-a" });
     try { await action(); toast.success(ok, { id: "histo-a" }); await charger(); return true; }
@@ -42,6 +42,9 @@ export default function HistoriqueDistantSection() {
   };
   const supprimer = (a) => window.confirm(`Retirer ${a.identite} (${a.numero}) ?`)
     && agir(() => apiClient.delete(`/admin/historique-distant/autorises/${a.cle}`), "Retrait en cours…", "Numéro retiré.");
+  const reinitialiser = (a) => window.confirm(`Remettre à zéro le compteur de ${a.identite} (${a.numero}) ?`)
+    && agir(() => apiClient.post(`/admin/historique-distant/autorises/${a.cle}/reinitialiser`), "Remise à zéro en cours…", "Compteur remis à zéro.");
+
   if (autorises === null) return null;
   const thA = (cle, titre) => <ThTri cle={cle} tri={triA.tri} onTri={triA.basculer}>{titre}</ThTri>;
 
@@ -51,6 +54,7 @@ export default function HistoriqueDistantSection() {
         Par WhatsApp : « <b>historique PHL 01/12/2026 30/12/2026 2 pdf</b> » (0 = toutes les pièces, 1 = reçus, 2 = factures ; « sans détails » possible).
         Le fichier est produit par le service Windows Loois (à jour) d'un poste de la clinique.
       </p>
+      <p className="text-xs text-slate-600">Limites par numéro (WhatsApp et Loois Mobile) : une demande refusée, en échec ou expirée ne compte pas. Heures en temps universel (Ouagadougou).</p>
       <div className="flex flex-wrap gap-2 boutons-distincts">
         <button type="button" className={`${BOUTON} bg-sky-600 text-white`} onClick={() => setFiche({ ...VIDE })}><Plus className="h-4 w-4" />Nouveau Numéro</button>
         <button type="button" className={`${BOUTON} bg-slate-100`} onClick={charger}><RefreshCw className="h-4 w-4" />Actualiser</button>
@@ -58,21 +62,24 @@ export default function HistoriqueDistantSection() {
       </div>
       <div className="overflow-x-auto">
         <table className="min-w-full text-sm">
-          <thead><tr className="text-left">{thA("identite", "Identité")}{thA("numero", "Numéro WA")}{thA("email", "E-mail")}{thA("clients", "Cliniques")}{thA("details", "Détails")}{thA("expire", "Expire Le")}{thA("actif", "Actif")}<th /></tr></thead>
+          <thead><tr className="text-left">{thA("identite", "Identité")}{thA("numero", "Numéro WA")}{thA("email", "E-mail")}{thA("clients", "Cliniques")}{thA("details", "Détails")}{thA("par_jour", "Par Jour")}{thA("ecart", "Écart (h)")}{thA("utilisees", "Faites Aujourd'hui")}{thA("expire", "Expire Le")}{thA("actif", "Actif")}<th /></tr></thead>
           <tbody>
             {triA.lignes.map((a) => (
               <tr key={a.cle} className="border-t">
                 <td className="p-2 font-semibold text-sky-800">{a.identite}</td><td className="p-2">{a.numero}</td><td className="p-2">{a.email}</td>
                 <td className="p-2">{a.clients.join(", ")}</td><td className="p-2">{a.avec_details ? "Avec" : "Sans"}</td>
+                <td className="p-2 text-right tabular-nums">{a.par_jour}</td><td className="p-2 text-right tabular-nums">{a.ecart_h}</td>
+                <td className={`p-2 text-right tabular-nums ${a.utilisees >= a.par_jour ? "text-red-600 font-semibold" : ""}`}>{a.utilisees}</td>
                 <td className={`p-2 ${a.expire && a.expire < aujourdHui ? "text-red-600" : ""}`}>{jour(a.expire) || "Jamais"}</td>
                 <td className="p-2">{a.actif ? "✅ Oui" : "⛔ Non"}</td>
                 <td className="p-2 whitespace-nowrap">
                   <button type="button" title="Modifier" aria-label="Modifier" className="p-2 text-sky-700" onClick={() => setFiche({ ...a, clients: a.clients.join(", ") })}><Pencil className="h-4 w-4" /></button>
+                  <button type="button" title="Réinitialiser le compteur" aria-label="Réinitialiser le compteur" className="p-2 text-emerald-700" onClick={() => reinitialiser(a)}><RotateCcw className="h-4 w-4" /></button>
                   <button type="button" title="Retirer" aria-label="Retirer" className="p-2 text-red-600" onClick={() => supprimer(a)}><Trash2 className="h-4 w-4" /></button>
                 </td>
               </tr>
             ))}
-            {!autorises.length && <tr><td colSpan={8} className="p-3 text-slate-500">Aucun numéro autorisé.</td></tr>}
+            {!autorises.length && <tr><td colSpan={11} className="p-3 text-slate-500">Aucun numéro autorisé.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -81,9 +88,9 @@ export default function HistoriqueDistantSection() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" role="dialog" aria-label="Numéro autorisé">
           <div className="max-h-[85dvh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-4 text-slate-900">
             <h4 className="mb-2 font-semibold">📄 Numéro autorisé</h4>
-            {[["numero", "Numéro WhatsApp *", "tel"], ["identite", "Identité *", "text"], ["email", "Adresse e-mail (retour par e-mail)", "email"], ["clients", "Cliniques permises * (ex. PHL, CMC)", "text"], ["expire", "Date d'expiration", "date"]].map(([cle, titre, type]) => (
+            {[["numero", "Numéro WhatsApp *", "tel"], ["identite", "Identité *", "text"], ["email", "Adresse e-mail (retour par e-mail)", "email"], ["clients", "Cliniques permises * (ex. PHL, CMC)", "text"], ["expire", "Date d'expiration", "date"], ["par_jour", "Demandes acceptées par jour", "number"], ["ecart_h", "Heures au moins entre deux demandes (0 = sans écart)", "number"]].map(([cle, titre, type]) => (
               <label key={cle} className="mb-2 block text-sm">{titre}
-                <input type={type} className={CHAMP} value={fiche[cle] || ""} placeholder={cle === "identite" ? "BADINI Awa" : cle === "email" ? "awa.badini@gmail.com" : ""}
+                <input type={type} className={CHAMP} value={fiche[cle] ?? ""} placeholder={cle === "identite" ? "BADINI Awa" : cle === "email" ? "awa.badini@gmail.com" : ""}
                        onChange={(e) => setFiche({ ...fiche, [cle]: e.target.value })} />
               </label>
             ))}

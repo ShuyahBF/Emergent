@@ -28,6 +28,13 @@ class LogiqueTest {
         assertEquals("fichier", Logique.nomSur(".."))
     }
 
+    @Test fun destination_des_fichiers_recus() {
+        assertEquals(true, Logique.versDossierChoisi("", true, "Fichiers reçus"))
+        assertEquals(true, Logique.versDossierChoisi("Dossier partagé\\a", true, "Fichiers reçus"))
+        assertEquals(false, Logique.versDossierChoisi("Fichiers reçus", true, "Fichiers reçus"))
+        assertEquals(false, Logique.versDossierChoisi("", false, "Fichiers reçus"))
+    }
+
     @Test fun taille_de_capture() {
         assertEquals(Pair(720, 1600), Logique.tailleCapture(1080, 2400, 100))
         assertEquals(Pair(360, 800), Logique.tailleCapture(1080, 2400, 50))

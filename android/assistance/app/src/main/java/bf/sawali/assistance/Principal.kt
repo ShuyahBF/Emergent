@@ -114,9 +114,15 @@ class Principal : Activity() {
             if (!reveil) addView(Ui.bouton(context, "🔋 Réglage De La Batterie", Ui.ORANGE) { ouvrir(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) })
         })
         corps.addView(Ui.carte(this, "📁 Fichiers").apply {
-            addView(Ui.texte(context, "Les fichiers envoyés par le support arrivent dans Téléchargements › « Reçu du support SAWALI ». " +
-                if (stockage.dossierPartage == null) "Le technicien ne voit aucun autre dossier." else "Un dossier est partagé avec le support."))
-            addView(Ui.bouton(context, if (stockage.dossierPartage == null) "📂 Partager Un Dossier" else "📂 Changer Le Dossier Partagé") {
+            val choisi = nomDossierChoisi()
+            addView(Ui.texte(context, if (choisi == null)
+                "Les fichiers envoyés par le support arrivent dans Téléchargements › « Reçu du support SAWALI ». Le technicien ne voit aucun autre dossier."
+                else "Les fichiers envoyés par le support arrivent dans votre dossier :"))
+            if (choisi != null) {
+                addView(Ui.texte(context, "📂 $choisi", 16f, Ui.NUIT, true).apply { setPadding(0, dp(6), 0, dp(6)) })
+                addView(Ui.texte(context, "Le technicien peut voir et récupérer le contenu de ce dossier pendant une séance « Contrôler ».", 13f, Ui.GRIS))
+            }
+            addView(Ui.bouton(context, if (stockage.dossierPartage == null) "📂 Choisir Un Dossier" else "📂 Changer De Dossier") {
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 2)
             })
             if (stockage.dossierPartage != null) addView(Ui.bouton(context, "✖️ Ne Plus Partager", Ui.GRIS) { libererDossier(); dessiner() })
@@ -139,6 +145,15 @@ class Principal : Activity() {
     }
 
     private fun ouvrir(i: Intent) = try { startActivity(i) } catch (e: Exception) { message("Réglage introuvable sur cet appareil.") }
+
+    /** Chemin lisible du dossier choisi (ex. « Documents/Support »), ou null s'il n'y en a pas. */
+    private fun nomDossierChoisi(): String? {
+        val uri = stockage.dossierPartage?.let { Uri.parse(it) } ?: return null
+        return try {
+            val id = android.provider.DocumentsContract.getTreeDocumentId(uri)
+            id.substringAfter(':').ifBlank { id.substringBefore(':') }
+        } catch (e: Exception) { "Dossier choisi" }
+    }
 
     private fun libererDossier() {
         stockage.dossierPartage?.let {

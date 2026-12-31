@@ -140,3 +140,11 @@ class ReimpressionRecuTest {
         assertEquals(listOf("NON LU : 12/03/2026"), mentionsDeLecture(listOf("12/03/2026"), emptyList()))
     }
 }
+
+/** Lot M22.5 — reprise d'une préparation interrompue. */
+class ReprisePreparationTest {
+    @org.junit.Test fun seules_les_erreurs_passageres_sont_reessayees() {
+        for (code in listOf(408, 429, 500, 502, 503)) org.junit.Assert.assertTrue(erreurPassagere(code))
+        for (code in listOf(400, 401, 403, 404, 409, 422)) org.junit.Assert.assertFalse(erreurPassagere(code))
+    }
+}

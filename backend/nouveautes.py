@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "691", "date": "2026-12-31",
+        "titre": "⛔ Liens d'historique : suivi des envois et blocages",
+        "description": "État de remise de chaque lien, journal filtrable, blocage d'une adresse IP ou d'un numéro, comme dans eKol.",
+        "rubrique": "📄 Historique des documents de caisse à distance",
+    },
+    {
         "lot": "690", "date": "2026-12-31",
         "titre": "🔗 Lien d'historique : page indépendante et modèle WhatsApp",
         "description": "Le lien n'ouvre plus la connexion SAWALI ; le lien et le code partent par modèle, même hors des 24 h.",

@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 import historique_distant as hd
 import remise_donnees as R
+from routes.historique_liens_suivi import setup_suivi
 from routes.liluvine_partage import est_admin
 
 logger = logging.getLogger(__name__)
@@ -376,15 +377,22 @@ def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle
         await journal.insert_one({"le": instant.isoformat(), "efface_le": instant + timedelta(days=90), "evenement": evenement, "ok": ok,
                                   "ip": _ip(request) if request else "", **champs})
 
-    async def _fiche_du_lien(jeton: str) -> dict:
+    async def _refuser_bloque(request: Request, numero: str) -> None:
+        """Lot 691 : adresse IP ou numéro bloqué par l'administrateur = rien n'est servi, et le refus est journalisé."""
+        if await hd.motif_blocage(db, _ip(request), numero):
+            await _noter("refus_bloque", request, False, numero=numero)
+            raise HTTPException(status_code=403, detail="Accès bloqué. Contactez l'administrateur.")
+
+    async def _fiche_du_lien(jeton: str, request: Request) -> dict:
         lien_id, etat = R.lire_jeton(_secret(), jeton)
         f = await autorises.find_one({"lien_id": lien_id}, {"_id": 0}) if etat == "ok" else None
         if not f or not hd.valide(f, hd.maintenant().date()) or not _lien(f).endswith(jeton):
             raise HTTPException(status_code=404, detail="Ce lien n'est plus valable. Demandez un nouveau lien à l'administrateur.")
+        await _refuser_bloque(request, f["numero"])
         return f
 
     async def _session(jeton: str, request: Request) -> dict:
-        f = await _fiche_du_lien(jeton)
+        f = await _fiche_du_lien(jeton, request)
         s = await sessions.find_one({"empreinte": _empreinte(request.headers.get("x-historique-session", "")), "lien_id": f["lien_id"]})
         if not s or s["expire_le"] <= hd.maintenant().isoformat():
             raise HTTPException(status_code=401, detail="Session expirée : redemandez un code.")
@@ -393,7 +401,7 @@ def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle
     async def _envoyer_lien(cle: str, numero: str, texte: str) -> None:
         """EN ARRIÈRE-PLAN : toujours par le modèle WhatsApp ; sans modèle réglé, texte libre seulement si la personne a écrit depuis moins de 24 h."""
         from routes.liluvine_send_webhook import fenetre_ouverte
-        canal, motif = "modele", ""
+        canal, motif, r = "modele", "", None
         try:
             r = await _modele_transmission(numero, texte)
             if r is None:
@@ -408,6 +416,9 @@ def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle
             logger.warning("[historique] lien non envoyé", exc_info=True)
             ok, motif = False, "Envoi impossible"
         await autorises.update_one({"cle": cle}, {"$set": {"lien_envoi": {"le": hd.maintenant().isoformat(), "ok": ok, "canal": canal, "erreur": motif}}})
+        await db.histo_messages.insert_one({"id": secrets.token_hex(12), "numero": numero, "canal": canal, "statut": "accepte" if ok else "refuse",
+                                            "message_id": (r or {}).get("message_id"), "erreur": motif, "cree_le": hd.maintenant().isoformat(),
+                                            "efface_le": hd.maintenant() + timedelta(days=90)})
         await _noter("lien_envoye" if ok else "lien_echec_envoi", ok=ok, numero=numero, detail=motif or ("par modèle" if canal == "modele" else "texte libre"))
 
     @api.post("/admin/historique-distant/autorises/{cle}/lien", tags=["Historique à distance"])
@@ -425,6 +436,8 @@ def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle
             f.update(nouveau)
             await _noter("lien_cree", numero=f["numero"])
         if corps.envoyer:
+            if await hd.motif_blocage(db, "", f["numero"]):
+                raise HTTPException(status_code=409, detail="Ce numéro est bloqué : débloquez-le d'abord.")
             if not wa_send_text:
                 raise HTTPException(status_code=503, detail="Envoi WhatsApp indisponible.")
             site = (os.environ.get("FRONTEND_PUBLIC_URL") or "https://sawalismartsystems.com").rstrip("/")
@@ -444,18 +457,16 @@ def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle
         await _noter("lien_retire", numero=f["numero"])
         return {"ok": True}
 
-    @api.get("/admin/historique-distant/journal", tags=["Historique à distance"])
-    async def lire_journal(_: dict = Depends(_admin)):
-        return {"lignes": await journal.find({}, {"_id": 0, "efface_le": 0}).sort("le", -1).to_list(200)}
+    setup_suivi(db=db, api=api, admin=_admin, noter=_noter)          # lot 691 : envois, journal, blocages
 
     @api.get("/public/historique-lien/{jeton}", tags=["Historique à distance (public)"])
-    async def lien_infos(jeton: str):
-        return {"expire_le": (await _fiche_du_lien(jeton))["lien_expire_le"]}       # rien sur la personne avant le code
+    async def lien_infos(jeton: str, request: Request):
+        return {"expire_le": (await _fiche_du_lien(jeton, request))["lien_expire_le"]}       # rien sur la personne avant le code
 
     @api.post("/public/historique-lien/{jeton}/code", tags=["Historique à distance (public)"])
     async def lien_code(jeton: str, corps: CorpsNumero, request: Request):
         """Réponse IDENTIQUE que le numéro saisi soit celui du lien ou non ; le code part au numéro de la FICHE."""
-        f = await _fiche_du_lien(jeton)
+        f = await _fiche_du_lien(jeton, request)
         if _trop(f"delai:{f['cle']}:{hd.cle_numero(corps.telephone)}", 1, 60):
             raise HTTPException(status_code=429, detail="Patientez 60 secondes avant de redemander un code.")
         if _trop(f"ip:{_ip(request)}", 15, 900) or _trop(f"lien:{f['cle']}", 10, 3600):
@@ -480,7 +491,7 @@ def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle
 
     @api.post("/public/historique-lien/{jeton}/verification", tags=["Historique à distance (public)"])
     async def lien_verifier(jeton: str, corps: CorpsCode, request: Request):
-        f = await _fiche_du_lien(jeton)
+        f = await _fiche_du_lien(jeton, request)
         c = await codes.find_one_and_update({"lien_id": f["lien_id"]}, {"$inc": {"essais": 1}})
         if (not c or hd.cle_numero(corps.telephone) != f["cle"] or c["essais"] >= 5 or c["expire_le"] <= hd.maintenant().isoformat()
                 or not hmac.compare_digest(c["empreinte"], _empreinte(f"{f['lien_id']}:{corps.code.strip()}"))):
@@ -523,8 +534,10 @@ def setup_historique_distant_routes(*, db, api, get_current_user, identifier_cle
     @api.get("/public/historique-lien/{jeton}/demandes/{ident}/fichier", tags=["Historique à distance (public)"])
     async def lien_fichier(jeton: str, ident: str, request: Request):
         f = await _session(jeton, request)
-        d = await demandes.find_one({"id": ident, "quota_cle": f["cle"]}, {"_id": 0, "client": 1})
+        d = await demandes.find_one({"id": ident, "quota_cle": f["cle"]}, {"_id": 0, "client": 1, "format": 1, "nom_fichier": 1, "fichier": 1})
         if not d or d["client"] not in f["clients"]:        # clinique retirée de la fiche depuis la demande
             raise HTTPException(status_code=404, detail="Fichier absent ou effacé (gardé 24 h).")
-        await _noter("telechargement", request, numero=f["numero"])
+        octets = bytes(d.get("fichier") or b"")
+        await _noter("telechargement", request, numero=f["numero"], client=d["client"], nom_fichier=d.get("nom_fichier", ""),
+                     format=d.get("format", ""), taille=len(octets), sha256=hashlib.sha256(octets).hexdigest() if octets else "")
         return await _fichier(ident)

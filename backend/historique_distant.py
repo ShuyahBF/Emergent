@@ -178,8 +178,19 @@ async def autorise_du_numero(db, numero: Any) -> Optional[Dict[str, Any]]:
     cle = cle_numero(numero)
     if not cle:
         return None
-    fiche = await db["histo_autorises"].find_one({"cle": cle}, {"_id": 0})
-    return fiche if valide(fiche, maintenant().date()) else None
+    fiche, bloque = await asyncio.gather(db["histo_autorises"].find_one({"cle": cle}, {"_id": 0}), motif_blocage(db, "", cle))
+    # Lot 691 : un numéro bloqué n'est plus autorisé nulle part (lien, commande WhatsApp, Loois Mobile)
+    return fiche if not bloque and valide(fiche, maintenant().date()) else None
+
+
+async def motif_blocage(db, ip: str, numero: str) -> Optional[str]:
+    """Lot 691 — motif si l'adresse IP ou le numéro (8 derniers chiffres) est bloqué, sinon None."""
+    for b in await db["histo_blocages"].find({}, {"_id": 0}).to_list(2000):
+        if b.get("nature") == "ip" and ip and b.get("valeur") == ip:
+            return b.get("motif") or "adresse IP bloquée"
+        if b.get("nature") == "numero" and numero and cle_numero(b.get("valeur")) == cle_numero(numero):
+            return b.get("motif") or "numéro bloqué"
+    return None
 
 
 def demandes_comptees(demandes: List[Dict[str, Any]], fiche: Dict[str, Any], instant: datetime) -> List[datetime]:

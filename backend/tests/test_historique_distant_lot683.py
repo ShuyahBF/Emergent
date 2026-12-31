@@ -239,3 +239,48 @@ def test_lien_et_code_partent_par_modele(monkeypatch):
         c.post(f"{base}/code", json={"telephone": "00000011"})
         attendre(c, lambda: len(modeles) == 2)
         assert "Votre code est" in modeles[1][2] and not textes
+
+
+def test_suivi_et_blocages_des_liens(monkeypatch):
+    """Lot 691 : envoi suivi avec son état de remise ; numéro ou adresse bloqués = lien refusé, puis rétabli au déblocage."""
+    monkeypatch.setenv("JWT_SECRET", "secret-de-test-lot-691")
+    db = AsyncMongoMockClient()["t691"]
+
+    async def modele(to, nom, langue, composants):
+        return {"ok": True, "message_id": "wamid.essai"}
+
+    async def texte(to, message, **_):
+        return {"ok": True}
+
+    api = APIRouter(prefix="/api")
+    setup_historique_distant_routes(db=db, api=api, get_current_user=lambda: {"id": "u", "role": "admin"}, identifier_cle=None,
+                                    wa_send_text=texte, wa_send_template=modele)
+    app = FastAPI()
+    app.include_router(api)
+    admin = "/api/admin/historique-distant"
+
+    with TestClient(app) as c:
+        asyncio.run(db.settings.insert_one({"_id": "global", "liluvine_transmission_modele": "modele_essai"}))
+        c.post(f"{admin}/autorises", json={"numero": "00000011", "identite": "BADINI Awa", "clients": "PHL"})
+        chemin = c.post(f"{admin}/autorises/00000011/lien", json={"envoyer": True}).json()["lien"]
+        for _ in range(50):
+            envois = c.get(f"{admin}/messages").json()["messages"]
+            if envois:
+                break
+        assert envois[0]["etat"] == "accepte" and envois[0]["nom_declare"] == "BADINI Awa"
+        asyncio.run(db.wa_pending_statuses.insert_one({"message_id": "wamid.essai", "wa_status": "read"}))
+        assert c.get(f"{admin}/messages").json()["messages"][0]["etat"] == "lu"
+
+        public = f"/api/public/historique-lien/{chemin.split('/')[-1]}"
+        for nature, valeur in (("numero", "00000011"), ("ip", "testclient")):
+            assert c.post(f"{admin}/blocages", json={"nature": nature, "valeur": valeur}).status_code == 200
+            assert c.get(public).status_code == 403
+            if nature == "numero":
+                assert c.post(f"{admin}/autorises/00000011/lien", json={"envoyer": True}).status_code == 409
+                assert asyncio.run(hd.autorise_du_numero(db, "00000011")) is None
+            bid = c.get(f"{admin}/blocages").json()["blocages"][0]["id"]
+            assert c.delete(f"{admin}/blocages/{bid}").status_code == 200
+            assert c.get(public).status_code == 200
+        refus = c.get(f"{admin}/journal", params={"evenement": "refus_bloque"}).json()["lignes"]
+        assert len(refus) == 2 and refus[0]["nom_declare"] == "BADINI Awa"
+        assert c.get(f"{admin}/journal", params={"du": "2000-01-01", "au": "2000-01-02"}).json()["lignes"] == []

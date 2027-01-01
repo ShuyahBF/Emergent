@@ -185,12 +185,48 @@ class ServiceAcces : AccessibilityService() {
         }
     }
 
+    private var carteMessage: View? = null
+
+    /**
+     * Message de la personne qui aide, affiché EN GRAND par-dessus tout (écran verrouillé compris) : une notification seule
+     * passe inaperçue. Trois réponses d'un seul geste ; rien n'est gardé.
+     */
+    fun montrerMessage(de: String, texte: String, repondre: (String) -> Unit): Boolean = h.post {
+        masquerMessage()
+        val c: Context = this
+        val carte = Ui.colonne(c).apply {
+            background = Ui.fond(Color.WHITE, dp(18).toFloat(), Ui.BLEU, dp(3))
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            addView(Ui.texte(c, "Message de $de", 16f, Ui.NUIT, true))
+            addView(Ui.texte(c, texte, 24f, Ui.TEXTE).apply { maxLines = 8; setPadding(0, dp(10), 0, dp(14)) })
+            addView(LinearLayout(c).apply {
+                listOf("Oui" to Ui.VERT, "Non" to Ui.ROUGE, "J'ai lu" to Ui.BLEU).forEach { (mot, couleur) ->
+                    addView(Ui.texte(c, mot, 20f, Color.WHITE, true).apply {
+                        gravity = Gravity.CENTER
+                        background = Ui.fond(couleur, dp(14).toFloat())
+                        minHeight = dp(56)
+                        setOnClickListener { masquerMessage(); repondre(mot); Reponse.effacer(c) }
+                    }, LinearLayout.LayoutParams(0, dp(56), 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+                }
+            })
+        }
+        val largeur = minOf(tailleEcran().x - dp(32), dp(460))
+        val p = WindowManager.LayoutParams(largeur, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER }
+        try { getSystemService(WindowManager::class.java).addView(carte, p); carteMessage = carte } catch (e: Exception) { }
+    }
+
+    private fun masquerMessage() {
+        carteMessage?.let { try { getSystemService(WindowManager::class.java).removeView(it) } catch (e: Exception) { } }
+        carteMessage = null
+    }
+
     private fun masquerMaintenant() {
         bandeau?.let { try { getSystemService(WindowManager::class.java).removeView(it) } catch (e: Exception) { } }
         bandeau = null
     }
 
-    fun masquerBandeau() = h.post { masquerMaintenant(); secret = StringBuilder(); champSecret = null; reduit = false; decalageX = 0; decalageY = -1 }
+    fun masquerBandeau() = h.post { masquerMessage(); masquerMaintenant(); secret = StringBuilder(); champSecret = null; reduit = false; decalageX = 0; decalageY = -1 }
 
     companion object {
         @Volatile var instance: ServiceAcces? = null

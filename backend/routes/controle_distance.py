@@ -34,6 +34,12 @@ Format des trames binaires (images) — décrit ici pour Loois et la visionneuse
 Le transport est isolé dans la classe Relais : un lot suivant pourra passer en pair-à-pair (WebRTC) sans changer
 les droits, le consentement ni le journal.
 
+Lot 707 — FICHIERS EN LIAISON DIRECTE (WebRTC) : en mode « contrôler », le technicien propose {"type":"direct_offre","sdp"} ; un poste
+qui sait faire répond {"type":"direct_reponse","sdp"}. Les messages et trames de FICHIERS passent alors d'un appareil à l'autre sans
+traverser SAWALI (le poste continue de vérifier le mode). Le poste déclare au serveur {"type":"fichier_direct","sens":"recu|envoye|en_cours"}
+pour le journal et pour ne pas couper la session pendant un transfert. Sans réponse, les fichiers passent par le relais comme avant.
+Les serveurs STUN (ou TURN) sont donnés dans le message « debut » (variable CAD_ICE_SERVEURS pour les changer).
+
 Lot 135 (propriétaire, 12/10/2026) — EXTENSIONS :
   - commandes système (mode « contrôler ») : {"type":"systeme","action":"deconnecter|redemarrer|eteindre|verrouiller|
     ctrl_alt_suppr"} ; blocage du clavier et de la souris du poste {"type":"bloquer_entrees","valeur":1|0} ;
@@ -93,6 +99,7 @@ TAILLE_MAX_TRAME = 2 * 1024 * 1024   # 2 Mo par trame binaire (une tuile JPEG es
 COMMANDES_ENTREE = {"souris", "clavier", "presse_papiers", "texte", "maintenance",   # lot 140 : maintenance du disque
                     "presse_papiers_demander",   # lot 332 : le technicien réclame le presse-papiers du poste (mode « contrôler » seulement)
                     # Lot 135 : système, blocage des entrées, fichiers
+                    "direct_offre",   # lot 707 : proposition de liaison directe pour les fichiers
                     "systeme", "bloquer_entrees", "fichier_debut", "fichier_fin", "fichier_annuler",
                     "fichiers_lister", "fichier_demander", "fichier_arreter",   # lot 284 : arrêter l'envoi d'un fichier par le poste
                    "applications_lister", "application_ouvrir"}   # lot 703 : applications d'un appareil Android
@@ -120,7 +127,7 @@ ACTIONS_MAINTENANCE = {
 }
 RE_VOLUME = re.compile(r"^[A-Za-z]:?$")
 # Informations que le poste peut envoyer au technicien
-MESSAGES_POSTE = {"ecrans", "curseur", "stats", "presse_papiers", "pong", "arreter", "erreur",
+MESSAGES_POSTE = {"direct_reponse", "ecrans", "curseur", "stats", "presse_papiers", "pong", "arreter", "erreur",
                   # Lot 135
                   "infos_poste", "perf", "bureau", "capture", "fichier_debut", "fichier_fin", "fichier_recu", "fichier_pret",   # lot 281 : fichier_pret = reprise d'un envoi
                   "fichiers_liste", "systeme_resultat", "entrees_bloquees", "maintenance_etat",
@@ -266,6 +273,30 @@ def action_journal(message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if type_ == "fichier_demander":
         return {"type": "fichier_recupere", "detail": str(message.get("chemin") or "")[:260]}
     return None
+
+
+def serveurs_ice() -> List[Dict[str, Any]]:
+    """Lot 707 — serveurs qui aident deux appareils à se joindre directement (STUN ; TURN possible plus tard par la variable)."""
+    try:
+        liste = json.loads(os.environ.get("CAD_ICE_SERVEURS") or "")
+        if isinstance(liste, list) and liste:
+            return liste
+    except ValueError:
+        pass
+    return [{"urls": "stun:stun.l.google.com:19302"}, {"urls": "stun:stun.cloudflare.com:3478"}]
+
+
+def action_fichier_direct(message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Lot 707 — fichier passé en direct, déclaré par l'appareil : mêmes types que par le relais (les compteurs restent justes)."""
+    sens = str(message.get("sens") or "")
+    if sens not in ("recu", "envoye"):
+        return None
+    try:
+        taille = max(0, int(message.get("taille") or 0))
+    except (TypeError, ValueError):
+        taille = 0
+    return {"type": "fichier_envoye" if sens == "recu" else "fichier_recupere",
+            "detail": f"{str(message.get('nom') or '')[:120]} ({taille} o, liaison directe)"}
 
 
 def message_poste_autorise(message: Dict[str, Any], mode: str = "controler") -> bool:
@@ -1317,8 +1348,9 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         if relais.autre(sid, role) is not None:
             await db.controle_distance_sessions.update_one(
                 {"id": sid}, {"$set": {"statut": "en_cours", "debut_le": iso(maintenant())}})
-            await relais.envoyer_json(sid, "poste", {"type": "debut", "mode": mode})
-            await relais.envoyer_json(sid, "technicien", {"type": "debut", "mode": mode})
+            debut = {"type": "debut", "mode": mode, "ice": serveurs_ice()}
+            await relais.envoyer_json(sid, "poste", debut)
+            await relais.envoyer_json(sid, "technicien", debut)
             # Lot 135 : ticket du client ouvert au début de la prise en main (jamais bloquant)
             try:
                 await _ouvrir_ticket(await db.controle_distance_sessions.find_one({"id": sid}, {"_id": 0}) or session)
@@ -1385,6 +1417,13 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                     else:
                         await websocket.send_json({"type": "refuse", "detail": "Mode « voir seulement » : "
                                                                               "commande non transmise"})
+                elif message.get("type") == "fichier_direct":
+                    # Lot 707 : transfert direct déclaré par l'appareil (journal, session non coupée), jamais relayé
+                    if mode == "controler":
+                        duree["fichier"] = maintenant()
+                        action = action_fichier_direct(message)
+                        if action:
+                            await _noter_action(sid, action)
                 elif message_poste_autorise(message, mode):
                     await relais.envoyer_json(sid, "technicien", message)
                     # Lot 140 : maintenance du disque terminée → gardée dans la session, puis inscrite dans l'intervention

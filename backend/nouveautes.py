@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "707", "date": "2027-01-01",
+        "titre": "⚡ Contrôle à distance : fichiers en liaison directe",
+        "description": "Avec SAWALI Assistance 1.2.0, les fichiers vont d'un appareil à l'autre sans traverser SAWALI ; sinon ils passent par SAWALI comme avant.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "706", "date": "2027-01-01",
         "titre": "📲 Contrôle à distance : onglets et gros pictogrammes",
         "description": "« Mes appareils » et SAWALI Assistance rangés en onglets, actions en pictogrammes, liste des appareils affichée plus vite.",

@@ -37,6 +37,10 @@ class ServiceSeance : Service() {
     private var capture: Capture? = null
     private var ws: WebSocket? = null
     private var fichiers: Fichiers? = null
+    private var direct: Direct? = null                       // liaison directe avec la console (fichiers)
+    @Volatile private var fichiersEnDirect = false           // la dernière demande de fichiers est arrivée en direct
+    @Volatile private var dernierSigne = 0L
+    @Volatile private var iceRecus: org.json.JSONArray? = null   // serveurs donnés par SAWALI au début de la séance
     private var mesures: ScheduledExecutorService? = null
     private var veille: PowerManager.WakeLock? = null
     private var mode = "voir"
@@ -98,7 +102,7 @@ class ServiceSeance : Service() {
             }
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
                 val t = bytes.toByteArray()
-                if (mode == "controler" && t.isNotEmpty() && t[0].toInt() == 2) try { fichiers?.morceau(t) } catch (e: Exception) { }
+                morceauRecu(t)
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { principal.post { terminer("séance terminée", false) } }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { principal.post { terminer("connexion perdue", false) } }
@@ -107,10 +111,53 @@ class ServiceSeance : Service() {
 
     private fun envoyer(m: JSONObject) { ws?.send(m.toString()) }
 
+    private fun morceauRecu(t: ByteArray) {
+        if (mode == "controler" && t.isNotEmpty() && t[0].toInt() == 2) try { fichiers?.morceau(t) } catch (e: Exception) { }
+    }
+
+    /** Tant qu'un transfert direct avance, SAWALI en est informé toutes les 30 s : la séance n'est pas coupée au milieu. */
+    private fun signeDeTransfert() {
+        val maintenant = System.currentTimeMillis()
+        if (maintenant - dernierSigne < 30_000) return
+        dernierSigne = maintenant
+        envoyer(JSONObject().put("type", "fichier_direct").put("sens", "en_cours"))
+    }
+
+    private fun voieFichiers(): Fichiers.Voie {
+        val d = direct
+        return if (fichiersEnDirect && d != null && d.ouverte) Fichiers.Voie(true, { d.texte(it.toString()) }, { signeDeTransfert(); d.binaire(it) },
+            { d.enAttente() }, { d.ouverte }) { sens, nom, taille -> envoyer(JSONObject().put("type", "fichier_direct").put("sens", sens).put("nom", nom).put("taille", taille)) }
+        else Fichiers.Voie(false, { envoyer(it) }, { ws?.send(it.toByteString()) }, { ws?.queueSize() ?: 0L }, { true }) { _, _, _ -> }
+    }
+
+    /** Offre de liaison directe : acceptée seulement pendant une séance « Contrôler » (le même droit que les fichiers). */
+    private fun proposerDirect(offre: String, ice: org.json.JSONArray?) {
+        direct?.fermer()
+        fichiersEnDirect = false
+        direct = Direct(this, ice, repondre = { envoyer(JSONObject().put("type", "direct_reponse").put("sdp", it)) },
+            surTexte = { s ->
+                val m = JSONObject(s)
+                if (m.optString("type").startsWith("fichier")) { fichiersEnDirect = true; commandeFichier(m) }   // rien d'autre par cette voie
+            },
+            surBinaire = { signeDeTransfert(); morceauRecu(it) }).also { it.accepter(offre) }
+    }
+
+    private fun commandeFichier(m: JSONObject) {
+        if (mode != "controler") return
+        when (m.optString("type")) {
+            "fichiers_lister" -> fichiers?.lister(m.optString("chemin"))
+            "fichier_demander" -> fichiers?.envoyer(m.optString("chemin"), m.optLong("depuis"), m.optLong("modifie"))
+            "fichier_arreter" -> fichiers?.arreterEnvoi(m.optLong("id"))
+            "fichier_debut" -> fichiers?.debut(m)
+            "fichier_fin" -> fichiers?.fin(m.optLong("id"))
+            "fichier_annuler" -> fichiers?.annuler(m.optLong("id"))
+        }
+    }
+
     private fun traiter(m: JSONObject) {
         val controle = mode == "controler"
         when (m.optString("type")) {
-            "debut" -> principal.post { commencer() }
+            "debut" -> { iceRecus = m.optJSONArray("ice"); principal.post { commencer() } }
             "fin", "erreur" -> principal.post { terminer(m.optString("motif", "séance terminée"), false) }
             "arreter" -> principal.post { terminer("arrêtée par le technicien", false) }
             "ping" -> envoyer(JSONObject().put("type", "pong").put("t", m.opt("t")))
@@ -140,19 +187,18 @@ class ServiceSeance : Service() {
             }
             "bloquer_entrees" -> envoyer(JSONObject().put("type", "entrees_bloquees").put("valeur", false)
                 .put("detail", "Android ne permet pas de bloquer l'écran de la personne."))
-            "fichiers_lister" -> if (controle) fichiers?.lister(m.optString("chemin"))
-            "fichier_demander" -> if (controle) fichiers?.envoyer(m.optString("chemin"), m.optLong("depuis"), m.optLong("modifie"))
-            "fichier_arreter" -> if (controle) fichiers?.arreterEnvoi(m.optLong("id"))
-            "fichier_debut" -> if (controle) fichiers?.debut(m)
-            "fichier_fin" -> if (controle) fichiers?.fin(m.optLong("id"))
-            "fichier_annuler" -> if (controle) fichiers?.annuler(m.optLong("id"))
+            "fichiers_lister", "fichier_demander", "fichier_arreter", "fichier_debut", "fichier_fin", "fichier_annuler" -> {
+                fichiersEnDirect = false
+                commandeFichier(m)
+            }
+            "direct_offre" -> if (controle) { val ice = iceRecus; val offre = m.optString("sdp"); principal.post { proposerDirect(offre, ice) } }
         }
     }
 
     private fun commencer() {
         if (terminee || capture != null) return
         val p = projection ?: return
-        fichiers = Fichiers(this, { envoyer(it) }, { ws?.send(it.toByteString()) }, { ws?.queueSize() ?: 0 })
+        fichiers = Fichiers(this) { voieFichiers() }
         capture = Capture(this, p, { ws?.send(it.toByteString()) }, { ws?.queueSize() ?: 0 }) { l, h ->
             envoyer(JSONObject().put("type", "ecrans").put("actif", 0)
                 .put("liste", JSONArray().put(JSONObject().put("index", 0).put("largeur", l).put("hauteur", h).put("principal", true))))
@@ -232,6 +278,7 @@ class ServiceSeance : Service() {
         if (prevenir) ws?.send(JSONObject().put("type", "arreter").toString())
         ws?.close(1000, null); ws = null
         mesures?.shutdownNow(); mesures = null
+        direct?.fermer(); direct = null
         fichiers?.fermer(); fichiers = null
         capture?.arreter(); capture = null
         ServiceAcces.instance?.let { it.surFocus = null; it.masquerBandeau() }

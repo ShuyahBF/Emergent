@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import ClavierVirtuel from "@/components/controleDistance/ClavierVirtuel";
 import SaisieTelephone from "@/components/controleDistance/SaisieTelephone";
+import { ouvrirDirect } from "@/components/controleDistance/direct";
 import { creerGestes } from "@/components/controleDistance/tactile";
 import VoletPoste from "@/components/controleDistance/VoletPoste";
 import {
@@ -216,10 +217,18 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     setEchec({ detail: String(detail || "Erreur du poste"), conseil: conseilEchec(detail) });
   }, []);
 
+  // Lot 707 : les messages de fichiers prennent la liaison directe quand elle est ouverte, sinon le relais SAWALI
+  const directRef = useRef(null);
+  const surDirectRef = useRef(() => {});
+  const [voieFichiers, setVoieFichiers] = useState("sawali");
+  const liaisonFichiers = useCallback(() => directRef.current?.voie() || wsRef.current, []);
+  const fermerDirect = useCallback(() => { directRef.current?.fermer(); directRef.current = null; setVoieFichiers("sawali"); }, []);
+  useEffect(() => fermerDirect, [fermerDirect]);
+
   const envoyer = useCallback((message) => {
-    const ws = wsRef.current;
+    const ws = String(message?.type || "").startsWith("fichier") ? liaisonFichiers() : wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
-  }, []);
+  }, [liaisonFichiers]);
 
   // ---- Lot 135 : fin de l'enregistrement vidéo (la dernière partie part au serveur) ----
   const arreterVideo = useCallback(() => {
@@ -414,6 +423,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       setMessages((l) => [...l.slice(-199), { moi: false, texte: m.texte }]);
       toast.info(`Message de l'appareil : ${m.texte.slice(0, 120)}`);
     }
+    else if (m.type === "direct_reponse") directRef.current?.recevoirReponse(m.sdp);
     else if (m.type === "systeme_resultat") (m.ok ? toast.success : toast.error)(m.detail || "Action système");
     else if (m.type === "fichiers_liste") {
       setListeFichiers(m);
@@ -492,9 +502,11 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       }
       let m;
       try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.type === "debut" && m.mode === "controler") surDirectRef.current(ws, m.ice);
       traiterMessage(m);
     };
     ws.onclose = () => {
+      fermerDirect();
       setEtat((e) => (e === "active" || e === "attente_poste" || e === "connexion" ? "terminee" : e));
       // Lot 281 : la liaison est tombée → les transferts en cours deviennent « interrompus » (reprenables à la prochaine prise en main)
       setTransferts((liste) => interrompre(liste));
@@ -504,6 +516,33 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       return e === "connexion" ? "erreur" : e;
     });
   }, [dessinerTuile, recevoirMorceau, traiterMessage]);
+
+  // Lot 707 : proposition de liaison directe, dès que la séance « Contrôler » commence
+  surDirectRef.current = (ws, ice) => {
+    fermerDirect();
+    const dire = (message) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message)); };
+    directRef.current = ouvrirDirect({
+      ice,
+      signaler: dire,
+      surMessage: (donnees) => {
+        if (typeof donnees !== "string") {
+          if (donnees.byteLength && new DataView(donnees).getUint8(0) === TRAME_FICHIER_VERS_TECHNICIEN) recevoirMorceau(donnees);
+          return;
+        }
+        let m;
+        try { m = JSON.parse(donnees); } catch { return; }
+        if (String(m.type || "").startsWith("fichier")) traiterMessage(m);   // la voie directe ne sert qu'aux fichiers
+      },
+      surEtat: (ouverte) => {
+        setVoieFichiers(ouverte ? "directe" : "sawali");
+        if (!ouverte) {
+          // Liaison directe perdue : les transferts en cours sont « interrompus » ; « Reprendre » passera par SAWALI
+          receptionsRef.current.clear(); demandesRef.current = [];
+          setTransferts((liste) => interrompre(liste));
+        }
+      },
+    });
+  };
 
   // ---- 1. Demande de prise en main ----
   const demander = async (modeChoisi, forcer = false) => {
@@ -720,7 +759,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       const ligne = { uid, sens: "envoi", id, cx: connexionRef.current, nom: f.name, taille: f.size, fait: 0, fichier: f,
                       fini: false, erreur: "", interrompu: false, reprenable: false };
       setTransferts((liste) => (liste.some((x) => x.uid === uid) ? liste.map((x) => (x.uid === uid ? { ...x, ...ligne } : x)) : [...liste, ligne]));
-      const ws = wsRef.current;
+      const ws = liaisonFichiers();   // la même voie du début à la fin de ce fichier
       if (!ws || ws.readyState !== WebSocket.OPEN) return false;
       const attendrePret = (idFichier, delai) => new Promise((ok) => {
         const minuterie = setTimeout(() => { pretsRef.current.delete(idFichier); ok(null); }, delai);
@@ -1297,7 +1336,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
                       onMessage={(texte) => { envoyer({ type: "message", texte }); setMessages((l) => [...l.slice(-199), { moi: true, texte }]); }} onEnvoyerFichiers={envoyerFichiers}
                       liste={listeFichiers} transferts={transferts} envoyer={envoyer} peutAgir={peutAgir} actif={etat === "active"}
                       posteId={posteId} dossiers={dossiers} onDossierBase={definirDossierBase} onDemanderFichier={demanderFichier}
-                      onReprendre={reprendreTransfert} onAnnuler={annulerTransfert} onReprendreTous={reprendreTous} onEffacer={effacerHistorique} onProlonger={prolongerSession} />
+                      onReprendre={reprendreTransfert} onAnnuler={annulerTransfert} onReprendreTous={reprendreTous} onEffacer={effacerHistorique} onProlonger={prolongerSession} voieFichiers={voieFichiers} />
         )}
       </div>
 

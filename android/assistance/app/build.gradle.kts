@@ -9,8 +9,8 @@ plugins {
 }
 
 // Version affichée dans l'application : à augmenter à CHAQUE publication
-val versionApp = "1.1.2"
-val codeVersion = 7
+val versionApp = "1.2.0"
+val codeVersion = 8
 val dateCompilation: String = SimpleDateFormat("dd/MM/yyyy HH:mm").apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
 
 android {
@@ -22,6 +22,8 @@ android {
         targetSdk = 34
         versionCode = codeVersion
         versionName = versionApp
+        // Liaison directe : bibliothèque native gardée pour les téléphones et tablettes (ARM) seulement
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         buildConfigField("String", "DATE_COMPILATION", "\"$dateCompilation\"")
     }
     val fichierCle = System.getenv("ANDROID_KEYSTORE_FILE")
@@ -45,10 +47,13 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { buildConfig = true }
+    // La bibliothèque native est compressée dans l'APK : téléchargement plus léger
+    packaging { jniLibs { useLegacyPackaging = true } }
 }
 
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("io.getstream:stream-webrtc-android:1.3.10")   // liaison directe (WebRTC) pour les fichiers
     testImplementation("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
 }

@@ -140,7 +140,9 @@ class ServiceAcces : AccessibilityService() {
             ligne.background = Ui.fond(Ui.ROUGE, dp(28).toFloat())
             ligne.setPadding(dp(12), dp(4), dp(4), dp(4))
             ligne.addView(ImageView(c).apply { setImageResource(R.drawable.ic_deplacer) }, LinearLayout.LayoutParams(dp(20), dp(20)))
-            ligne.addView(Ui.texte(c, texte, 12f, Color.WHITE, true).apply { maxWidth = dp(180); setPadding(dp(8), 0, 0, 0) })
+            ligne.addView(Ui.texte(c, texte, 12f, Color.WHITE, true).apply { maxWidth = dp(140); setPadding(dp(8), 0, 0, 0) })
+            ligne.addView(picto(R.drawable.ic_discussion, "Ouvrir la discussion", Ui.VERT) { ouvrirDiscussion() },
+                LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(8) })
             ligne.addView(picto(R.drawable.ic_reduire, "Réduire le bandeau", Ui.BLEU) { reduit = true; redessiner() },
                 LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(8) })
             ligne.addView(picto(R.drawable.ic_arret, "Arrêter la séance", Ui.NUIT) { arreter() },
@@ -198,8 +200,10 @@ class ServiceAcces : AccessibilityService() {
         val carte = Ui.colonne(c).apply {
             background = Ui.fond(Color.WHITE, dp(18).toFloat(), Ui.BLEU, dp(3))
             setPadding(dp(18), dp(14), dp(18), dp(14))
-            addView(Ui.texte(c, "Message de $de", 16f, Ui.NUIT, true))
-            addView(Ui.texte(c, texte, 24f, Ui.TEXTE).apply { maxLines = 8; setPadding(0, dp(10), 0, dp(14)) })
+            addView(Ui.texte(c, "Discussion avec $de", 16f, Ui.NUIT, true))
+            // Toute la discussion de la séance, le dernier message en bas ; hauteur limitée, le reste défile
+            addView(Discussion.zone(c, 20f), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(12) })
+            limiter(getChildAt(childCount - 1), tailleEcran().y * 2 / 5)
             addView(LinearLayout(c).apply {
                 listOf("Oui" to Ui.VERT, "Non" to Ui.ROUGE, "J'ai lu" to Ui.BLEU, "Écrire" to Ui.ORANGE).forEach { (mot, couleur) ->
                     addView(Ui.texte(c, mot, 20f, Color.WHITE, true).apply {
@@ -210,7 +214,7 @@ class ServiceAcces : AccessibilityService() {
                             masquerMessage()
                             if (mot != "Écrire") { repondre(mot); Reponse.effacer(c) }
                             // Réponse libre : fenêtre de saisie (la carte, elle, ne peut pas recevoir le clavier)
-                            else startActivity(Intent(c, Ecrire::class.java).putExtra("message", texte).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            else ouvrirDiscussion()
                         }
                     }, LinearLayout.LayoutParams(0, dp(56), 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
                 }
@@ -220,6 +224,16 @@ class ServiceAcces : AccessibilityService() {
         val p = WindowManager.LayoutParams(largeur, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER }
         try { getSystemService(WindowManager::class.java).addView(carte, p); carteMessage = carte } catch (e: Exception) { }
+    }
+
+    /** Ramène la hauteur d'une zone au maximum voulu, une fois sa taille connue. */
+    private fun limiter(v: View, maximum: Int) = v.viewTreeObserver.addOnGlobalLayoutListener {
+        if (v.height > maximum) { v.layoutParams.height = maximum; v.requestLayout() }
+    }
+
+    fun ouvrirDiscussion() {
+        masquerMessage()
+        startActivity(Intent(this, Ecrire::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun masquerMessage() {

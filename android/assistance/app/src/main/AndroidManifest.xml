@@ -37,7 +37,7 @@
         <!-- Guide en grands caractères pour rallumer le contrôle à distance -->
         <activity android:name=".AideActivation" android:exported="false" />
         <!-- Réponse écrite à un message de la personne qui aide -->
-        <activity android:name=".Ecrire" android:exported="false" android:excludeFromRecents="true" android:taskAffinity=""
+        <activity android:name=".Ecrire" android:exported="false" android:launchMode="singleTask" android:excludeFromRecents="true" android:taskAffinity=""
             android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
         <!-- Demande d'accord : jamais lancée par une autre application -->
         <activity android:name=".Accord" android:exported="false" android:launchMode="singleTask" android:excludeFromRecents="true"

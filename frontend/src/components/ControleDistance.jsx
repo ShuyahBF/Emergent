@@ -486,7 +486,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
   }, [signalerEchec, majTransfert, posteId, copierPressePapiersDuPoste]);
 
   // ---- Connexion au relais avec le jeton à usage unique ----
-  const connecter = useCallback((sid, jeton) => {
+  const connecter = useCallback((sid, jeton, role = "technicien") => {
     setEtat("connexion");
     // Lot 281 : nouvelle connexion → les identifiants de fichier du poste repartent de 1 : on oublie ceux de la précédente
     connexionRef.current += 1;
@@ -494,7 +494,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     const ws = new WebSocket(adresseRelais());
     ws.binaryType = "arraybuffer";
     wsRef.current = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ type: "auth", role: "technicien", session_id: sid, jeton }));
+    ws.onopen = () => ws.send(JSON.stringify({ type: "auth", role, session_id: sid, jeton }));
     ws.onmessage = (ev) => {
       if (typeof ev.data !== "string") {
         // Lot 135 : octet 0 = type de trame (1 = tuile de l'écran, 3 = morceau de fichier)
@@ -563,6 +563,14 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       });
       sessionRef.current = r.data.session_id;
       setNumero(r.data.numero || "");
+      // Lot 718 : quelqu'un a déjà la main → on regarde seulement (aucun accord à attendre, la personne est prévenue)
+      if (r.data.observateur) {
+        toast.dismiss(attente);
+        toast.info("Un autre technicien a la main : vous regardez seulement.");
+        setMode("voir");
+        connecter(r.data.session_id, r.data.jeton, "observateur");
+        return;
+      }
       // Lot 581 : client de la session = celui choisi ici, sinon celui du poste
       const choisi = clients.find((c) => c.id === clientChoisi);
       setClientSession(choisi ? { id: choisi.id, nom: choisi.nom } : (fiche?.client_id ? { id: fiche.client_id, nom: fiche.client_nom || "" } : null));

@@ -77,6 +77,28 @@ async def assurer_index(db) -> None:
         logger.warning("[cad] index : %s", type(exc).__name__)
 
 
+TECHNICIENS_MAX = 5      # lot 718 : techniciens autorisés par abonnement (titulaire compris), 1 par défaut
+
+
+def techniciens_autorises(compte: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Les numéros autorisés EN PLUS du titulaire, dans la limite réglée (un plafond abaissé écarte les derniers ajoutés)."""
+    limite = max(1, min(TECHNICIENS_MAX, int(compte.get("techniciens_max") or 1)))
+    return list(compte.get("techniciens") or [])[:limite - 1]
+
+
+async def compte_du_numero(db, numero: str) -> Optional[Dict[str, Any]]:
+    """L'abonnement que ce numéro peut piloter : le sien, sinon celui qui l'a autorisé comme technicien."""
+    if not numero:
+        return None
+    compte = await db.cad_comptes.find_one({"telephone": numero}, {"_id": 0})
+    if compte:
+        return compte
+    for c in await db.cad_comptes.find({"techniciens.numero": numero}, {"_id": 0}).to_list(20):
+        if any(t.get("numero") == numero for t in techniciens_autorises(c)):
+            return c
+    return None
+
+
 async def identifier_pilote(db, jeton: str) -> Optional[Dict[str, Any]]:
     """Le compte abonné qui pilote, ou None (jeton inconnu ou périmé, abonnement inactif)."""
     if not jeton:
@@ -85,7 +107,14 @@ async def identifier_pilote(db, jeton: str) -> Optional[Dict[str, Any]]:
     if not s or _maintenant().isoformat() > s.get("expire_le", ""):
         return None
     compte = await db.cad_comptes.find_one({"id": s.get("compte_id")}, {"_id": 0})
-    return compte if R.etat_compte(compte, _maintenant().date()) == "actif" else None
+    if R.etat_compte(compte, _maintenant().date()) != "actif":
+        return None
+    # Lot 718 : un technicien retiré perd son accès tout de suite ; seul le titulaire gère l'abonnement
+    numero = s.get("numero") or compte.get("telephone")
+    technicien = next((t for t in techniciens_autorises(compte) if t.get("numero") == numero), None)
+    if numero != compte.get("telephone") and not technicien:
+        return None
+    return {**compte, "_titulaire": not technicien, "_technicien": (technicien or {}).get("nom") or ""}
 
 
 async def _envoyer_code_whatsapp(db, numero: str, code: str, usage: str = "rattacher") -> bool:
@@ -164,11 +193,17 @@ class Surveillance(BaseModel):
     sans_surveillance: bool
 
 
+class Technicien(BaseModel):
+    numero: str = Field(max_length=25)
+    nom: str = Field(min_length=1, max_length=60)
+
+
 class NouveauCompte(BaseModel):
     nom: str = Field(min_length=1, max_length=80)
     telephone: str = Field(max_length=25)
     formule: str = Field(pattern="^(basic|pro|entreprise)$")
     postes_max: int = Field(ge=1, le=R.POSTES_MAX)
+    techniciens_max: int = Field(default=1, ge=1, le=TECHNICIENS_MAX)     # lot 718
     echeance: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     note: str = Field(default="", max_length=300)
 
@@ -177,6 +212,7 @@ class ModificationCompte(BaseModel):
     nom: Optional[str] = Field(default=None, min_length=1, max_length=80)
     formule: Optional[str] = Field(default=None, pattern="^(basic|pro|entreprise)$")
     postes_max: Optional[int] = Field(default=None, ge=1, le=R.POSTES_MAX)
+    techniciens_max: Optional[int] = Field(default=None, ge=1, le=TECHNICIENS_MAX)
     echeance: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     statut: Optional[str] = Field(default=None, pattern="^(active|revoquee)$")
     note: Optional[str] = Field(default=None, max_length=300)
@@ -218,7 +254,9 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
         appels_ip[ip] = recents + [t]
         maintenant = horloge()
         cle = numero if usage == "rattacher" else f"p:{numero}"      # deux usages, deux codes distincts
-        compte = await db.cad_comptes.find_one({"telephone": numero}, {"_id": 0})
+        # Lot 718 : pour PILOTER, un technicien autorisé reçoit son propre code ; pour rattacher, le titulaire seul
+        compte = (await db.cad_comptes.find_one({"telephone": numero}, {"_id": 0}) if usage == "rattacher"
+                  else await compte_du_numero(db, numero))
         ancien = await db.cad_codes.find_one({"telephone": cle}, {"_id": 0}) or {}
         jour = maintenant.date().isoformat()
         nombre = ancien.get("nombre", 0) if ancien.get("jour") == jour else 0
@@ -256,7 +294,7 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
     async def entrer(d: EntreePilote, request: Request):
         numero = R.numero(d.telephone)
         await verifier_code(numero, d.code, f"p:{numero}")
-        compte = await db.cad_comptes.find_one({"telephone": numero}, {"_id": 0})
+        compte = await compte_du_numero(db, numero)
         if R.etat_compte(compte, horloge().date()) != "actif":
             raise HTTPException(status_code=409, detail="Cet abonnement n'est pas actif.")
         await db.cad_codes.update_one({"telephone": f"p:{numero}"}, {"$set": {"code_h": ""}})
@@ -264,7 +302,7 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
         # Lot 704 : 10 jours sur un poste mémorisé, 12 heures sinon (la durée ne se prolonge pas à l'usage)
         duree = timedelta(days=PILOTE_JOURS_MEMORISE) if d.memoriser else timedelta(hours=PILOTE_HEURES)
         expire = (horloge() + duree).isoformat()
-        await db.cad_pilotes.insert_one({"id": uuid.uuid4().hex[:12], "jeton_h": empreinte(jeton), "compte_id": compte["id"],
+        await db.cad_pilotes.insert_one({"id": uuid.uuid4().hex[:12], "jeton_h": empreinte(jeton), "compte_id": compte["id"], "numero": numero,
                                          "ip": ip_de(request), "libelle": R.texte(d.poste, 80), "memorise": d.memoriser,
                                          "cree_le": horloge().isoformat(), "expire_le": expire})
         return {"jeton": jeton, "compte": R.compte_public(compte), "expire_le": expire}
@@ -293,9 +331,48 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
                             "expire_le": x.get("expire_le"), "courant": x.get("jeton_h") == courant}
                            for x in await pilotes_valides(compte["id"])]}
 
+    def titulaire(compte: Dict[str, Any]) -> None:
+        if not compte.get("_titulaire", True):
+            raise HTTPException(status_code=403, detail="Réservé au titulaire de l'abonnement.")
+
+    def liste_techniciens(compte: Dict[str, Any]) -> dict:
+        return {"max": max(1, int(compte.get("techniciens_max") or 1)), "titulaire": compte.get("_titulaire", True),
+                "techniciens": [{"numero": f"+{t.get('numero')}", "nom": t.get("nom")} for t in techniciens_autorises(compte)]}
+
+    @api.get("/cad/pilote/techniciens", tags=["Contrôle à distance — abonnés"])
+    async def mes_techniciens(request: Request):
+        return liste_techniciens(await pilote(request))
+
+    @api.post("/cad/pilote/techniciens", tags=["Contrôle à distance — abonnés"])
+    async def ajouter_technicien(d: Technicien, request: Request):
+        compte = await pilote(request)
+        titulaire(compte)
+        numero, nom = R.numero(d.numero), R.texte(d.nom, 60)
+        if not numero or numero == compte.get("telephone") or not nom:
+            raise HTTPException(status_code=422, detail="Saisissez le nom et un numéro WhatsApp différent du vôtre.")
+        actuels = techniciens_autorises(compte)
+        if any(t.get("numero") == numero for t in actuels):
+            raise HTTPException(status_code=409, detail="Ce numéro est déjà autorisé.")
+        if len(actuels) + 1 >= int(compte.get("techniciens_max") or 1):
+            raise HTTPException(status_code=409, detail="Nombre de techniciens atteint pour cet abonnement.")
+        compte["techniciens"] = actuels + [{"numero": numero, "nom": nom, "ajoute_le": horloge().isoformat()}]
+        await db.cad_comptes.update_one({"id": compte["id"]}, {"$set": {"techniciens": compte["techniciens"]}})
+        return liste_techniciens(compte)
+
+    @api.delete("/cad/pilote/techniciens/{numero}", tags=["Contrôle à distance — abonnés"])
+    async def retirer_technicien(numero: str, request: Request):
+        compte = await pilote(request)
+        titulaire(compte)
+        n = R.numero(numero)
+        compte["techniciens"] = [t for t in (compte.get("techniciens") or []) if t.get("numero") != n]
+        await db.cad_comptes.update_one({"id": compte["id"]}, {"$set": {"techniciens": compte["techniciens"]}})
+        await db.cad_pilotes.delete_many({"compte_id": compte["id"], "numero": n})     # ses postes mémorisés tombent avec
+        return liste_techniciens(compte)
+
     @api.delete("/cad/pilote/postes-memorises/{pilote_id}", tags=["Contrôle à distance — abonnés"])
     async def oublier_poste(pilote_id: str, request: Request):
         compte = await pilote(request)
+        titulaire(compte)
         await db.cad_pilotes.delete_one({"id": pilote_id, "compte_id": compte["id"]})
         return {"ok": True}
 
@@ -303,6 +380,7 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
     async def retirer_mon_appareil(appareil_id: str, request: Request):
         """Lot 716 — l'abonné retire lui-même un appareil de SON abonnement (perdu, vendu, hors service)."""
         compte = await pilote(request)
+        titulaire(compte)
         a = await db.cad_appareils.find_one({"id": appareil_id, "compte_id": compte["id"], "actif": True}, {"_id": 0, "id": 1})
         if not a:
             raise HTTPException(status_code=404, detail="Appareil introuvable.")
@@ -314,6 +392,7 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
     async def code_ajout(request: Request):
         """Lot 704 — code à saisir sur un nouvel appareil, sans aucun message WhatsApp (10 minutes, usage unique)."""
         compte = await pilote(request)
+        titulaire(compte)
         numero, maintenant = compte["telephone"], horloge()
         code = f"{secrets.randbelow(1_000_000):06d}"
         await db.cad_codes.update_one({"telephone": numero}, {"$set": {
@@ -424,7 +503,7 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
         if await db.cad_comptes.find_one({"telephone": numero}, {"_id": 0, "id": 1}):
             raise HTTPException(status_code=409, detail="Ce numéro WhatsApp a déjà un compte.")
         compte = {"id": uuid.uuid4().hex[:12], "nom": R.texte(d.nom, 80), "telephone": numero, "formule": d.formule,
-                  "postes_max": d.postes_max, "echeance": d.echeance, "statut": "active", "note": R.texte(d.note, 300),
+                  "postes_max": d.postes_max, "techniciens_max": d.techniciens_max, "echeance": d.echeance, "statut": "active", "note": R.texte(d.note, 300),
                   "cree_le": horloge().isoformat(), "cree_par": user.get("email")}
         await db.cad_comptes.insert_one(dict(compte))
         return compte

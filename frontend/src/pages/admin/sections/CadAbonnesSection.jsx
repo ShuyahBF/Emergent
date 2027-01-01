@@ -12,7 +12,7 @@ const ETATS = { actif: ["Actif", "bg-emerald-100 text-emerald-800"], revoque: ["
 const detail = (e, defaut) => (typeof e?.response?.data?.detail === "string" ? e.response.data.detail : defaut);
 const champ = "mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none";
 const dansUnAn = () => new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
-const VIDE = { nom: "", telephone: "", formule: "pro", postes_max: 3, echeance: dansUnAn(), note: "" };
+const VIDE = { nom: "", telephone: "", formule: "pro", postes_max: 3, techniciens_max: 1, echeance: dansUnAn(), note: "" };
 
 export default function CadAbonnesSection() {
   const [comptes, setComptes] = useState(null);
@@ -35,7 +35,7 @@ export default function CadAbonnesSection() {
     setEnCours(true);
     const t = toast.loading("Enregistrement en cours…");
     const { id, telephone, ...reste } = saisie;
-    const corps = { ...reste, postes_max: Number(reste.postes_max) };
+    const corps = { ...reste, postes_max: Number(reste.postes_max), techniciens_max: Number(reste.techniciens_max) };
     try {
       if (id) await apiClient.put(`/admin/cad/comptes/${id}`, corps);
       else await apiClient.post("/admin/cad/comptes", { ...corps, telephone });
@@ -98,6 +98,11 @@ export default function CadAbonnesSection() {
           <label className="text-xs font-semibold text-slate-700">Appareils autorisés *
             <input required type="number" min={1} max={500} className={`${champ} text-right`} value={saisie.postes_max} onChange={maj("postes_max")} />
           </label>
+          <label className="text-xs font-semibold text-slate-700">Techniciens autorisés
+            <select className={champ} value={saisie.techniciens_max || 1} onChange={maj("techniciens_max")}>
+              {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </label>
           <label className="text-xs font-semibold text-slate-700">Échéance *
             <input required type="date" className={champ} value={saisie.echeance} onChange={maj("echeance")} />
           </label>
@@ -133,6 +138,7 @@ export default function CadAbonnesSection() {
                 <td className="px-2 py-1"><span className={`rounded-full px-2 py-0.5 font-semibold ${ETATS[c.etat]?.[1] || ""}`}>{ETATS[c.etat]?.[0] || c.etat}</span></td>
                 <td className="px-2 py-1">
                   <div className="font-semibold">{c.appareils.length} / {c.postes_max}</div>
+                  <div className="text-[11px] text-slate-500">{(c.techniciens || []).length + 1} / {c.techniciens_max || 1} technicien(s)</div>
                   {c.appareils.map((a) => (
                     <div key={a.id} className="mt-0.5 flex items-center gap-1">
                       <Smartphone className="h-3 w-3 text-sky-600" aria-hidden="true" />{a.nom}
@@ -156,7 +162,7 @@ export default function CadAbonnesSection() {
                 </td>
                 <td className="px-2 py-1">
                   <span className="flex gap-1">
-                    <button type="button" title="Modifier" aria-label={`Modifier ${c.nom}`} onClick={() => setSaisie({ id: c.id, nom: c.nom, telephone: `+${c.telephone}`, formule: c.formule, postes_max: c.postes_max, echeance: c.echeance, note: c.note || "" })}
+                    <button type="button" title="Modifier" aria-label={`Modifier ${c.nom}`} onClick={() => setSaisie({ id: c.id, nom: c.nom, telephone: `+${c.telephone}`, formule: c.formule, postes_max: c.postes_max, techniciens_max: c.techniciens_max || 1, echeance: c.echeance, note: c.note || "" })}
                             className="grid h-7 w-7 place-items-center rounded-full bg-blue-600 text-white"><Pencil className="h-3.5 w-3.5" /></button>
                     <button type="button" title={c.statut === "active" ? "Révoquer" : "Rétablir"} aria-label={`${c.statut === "active" ? "Révoquer" : "Rétablir"} ${c.nom}`} onClick={() => basculer(c)}
                             className={`grid h-7 w-7 place-items-center rounded-full text-white ${c.statut === "active" ? "bg-rose-600" : "bg-emerald-600"}`}>

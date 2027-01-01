@@ -40,6 +40,7 @@ class Principal : Activity() {
         super.onResume()
         dessiner()
         if (stockage.jeton != null) { ServiceVeille.demarrer(this); relireAbonnement() }
+        MiseAJour.verifier(this, ouverture = true)   // ouvrir l'application suffit à chercher la nouvelle version
     }
 
     private fun message(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()

@@ -32,12 +32,12 @@ object MiseAJour {
     @Volatile private var aLaMain = false     // la personne a touché « Mettre À Jour » : ouvrir la confirmation tout de suite
 
     /** Regarde au plus toutes les heures ; ne fait jamais rien pendant une séance. */
-    fun verifier(c: Context, aLaDemande: Boolean = false) {
+    fun verifier(c: Context, aLaDemande: Boolean = false, ouverture: Boolean = false) {
         val contexte = c.applicationContext
         val p = contexte.getSharedPreferences("assistance", Context.MODE_PRIVATE)
         val maintenant = System.currentTimeMillis()
         if (enCours || ServiceSeance.active) return
-        if (!aLaDemande && maintenant - p.getLong("maj_vue", 0L) < 3600_000L) return
+        if (!aLaDemande && maintenant - p.getLong("maj_vue", 0L) < (if (ouverture) 60_000L else 3600_000L)) return   // à l'ouverture : tout de suite
         enCours = true
         aLaMain = aLaDemande
         p.edit().putLong("maj_vue", maintenant).apply()

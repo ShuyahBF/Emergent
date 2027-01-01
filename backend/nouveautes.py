@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "720", "date": "2027-01-01",
+        "titre": "📺 Mur d'écrans : images sans déformation",
+        "description": "Sur la télé, chaque appareil garde ses proportions.",
+        "rubrique": "🖥️ Contrôle à distance Loois",
+    },
+    {
         "lot": "719", "date": "2027-01-01",
         "titre": "📺 Contrôle à distance : mur de 4 écrans sur la télé",
         "description": "Une télé LG reliée par un code affiche jusqu'à 4 appareils à la fois, en lecture seule.",

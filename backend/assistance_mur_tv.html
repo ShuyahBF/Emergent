@@ -23,7 +23,8 @@
   #code p{font-size:3.4vh;color:#B8C7E0;max-width:80vw;line-height:1.4}
   #mur{position:absolute;left:0;right:0;top:0;bottom:0;display:none}
   .case{position:absolute;border:.3vh solid #13294F;background:#000;overflow:hidden}
-  .case canvas{position:absolute;left:0;top:0;width:100%;height:100%;-o-object-fit:contain;object-fit:contain}
+  /* Taille et place calculées par ajuster() : les navigateurs de télé n'appliquent pas object-fit à un canvas (image étirée) */
+  .case canvas{position:absolute;left:0;top:0}
   .case .zone{position:absolute;left:0;right:0;top:0;bottom:0;width:100%;background:transparent;border:0;color:#B8C7E0;font-size:3.4vh;text-align:center;padding:2vh;z-index:2}
   .case .titre{position:absolute;left:0;top:0;max-width:100%;background:rgba(10,23,48,.85);padding:.6vh 1vw;font-size:2.4vh;font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom-right-radius:1vh}
   #bulle{position:absolute;right:1.6vw;bottom:2.4vh;width:11vh;height:11vh;border-radius:50%;border:0;background:#1E90FF;color:#fff;z-index:5;box-shadow:0 .6vh 2vh rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}
@@ -115,6 +116,16 @@
     div.appendChild(c.canvas); div.appendChild(c.titre); div.appendChild(c.zone);
     c.div = div; $("cases").appendChild(div);
   }
+  // L'image garde les PROPORTIONS de l'appareil : la plus grande taille qui tient dans la case, centrée (bandes noires autour)
+  function ajuster(c) {
+    if (!c.div || !c.canvas.width || !c.canvas.height) return;
+    var L = c.div.clientWidth, H = c.div.clientHeight;
+    var e = Math.min(L / c.canvas.width, H / c.canvas.height);
+    var l = Math.floor(c.canvas.width * e), h = Math.floor(c.canvas.height * e);
+    c.canvas.style.width = l + "px"; c.canvas.style.height = h + "px";
+    c.canvas.style.left = Math.floor((L - l) / 2) + "px"; c.canvas.style.top = Math.floor((H - h) / 2) + "px";
+  }
+  window.addEventListener("resize", function () { cases.forEach(ajuster); });
   function dire(c, texte) { c.message = texte; if (c.zone) c.zone.textContent = texte; }
   function dessiner() {
     for (var i = 0; i < cases.length; i++) {
@@ -126,6 +137,7 @@
       c.titre.textContent = c.nom || ""; c.titre.style.display = c.nom ? "block" : "none";
       c.canvas.style.display = c.poste ? "block" : "none";
       c.zone.textContent = c.poste ? (c.message || "") : "＋ Choisir un appareil";
+      ajuster(c);
     }
     $("bulle").style.display = cases.length < 4 && grande < 0 ? "flex" : "none";
   }
@@ -210,8 +222,8 @@
       else if (m.type === "debut") dire(c, "");
       else if (m.type === "ecrans" && m.liste) {
         var ec = m.liste.filter(function (x) { return x.index === (m.actif || 0); })[0] || m.liste[0];
-        if (ec && (c.canvas.width !== ec.largeur || c.canvas.height !== ec.hauteur)) { c.canvas.width = ec.largeur; c.canvas.height = ec.hauteur; }
-      } else if (m.type === "fin") dire(c, "Terminé : " + (m.motif || "prise en main fermée") + ". OK pour relancer.");
+        if (ec && (c.canvas.width !== ec.largeur || c.canvas.height !== ec.hauteur)) { c.canvas.width = ec.largeur; c.canvas.height = ec.hauteur; ajuster(c); }
+      } else if (m.type === "fin") effacer(c), dire(c, "Terminé : " + (m.motif || "prise en main fermée") + ". OK pour relancer.");
       else if (m.type === "erreur") dire(c, m.detail || "Erreur");
     };
     ws.onclose = function () { if (tour === c.numero && !c.message) dire(c, "Liaison coupée. OK pour relancer."); };
@@ -232,12 +244,13 @@
     var ctx = c.canvas.getContext("2d");
     while (c.file.length && c.file[0].prete) { var t = c.file.shift(); if (t.img) ctx.drawImage(t.img, t.x, t.y); }
   }
+  function effacer(c) { c.file = []; if (c.canvas) c.canvas.getContext("2d").clearRect(0, 0, c.canvas.width, c.canvas.height); }
   function arreter(c) {
     c.numero = (c.numero || 0) + 1;
     if (c.ws) { try { c.ws.send(JSON.stringify({ type: "arreter" })); c.ws.close(); } catch (e) {} c.ws = null; }
     else if (c.sid) appel("POST", "/assistance-mur/sessions/" + c.sid + "/arreter", null, function () {});
     c.sid = ""; c.message = "";
-    if (c.canvas) c.canvas.getContext("2d").clearRect(0, 0, c.canvas.width, c.canvas.height);
+    effacer(c);
   }
   function fermerTout() { cases.forEach(function (c) { arreter(c); c.poste = ""; c.nom = ""; }); }
 

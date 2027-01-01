@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "717", "date": "2027-01-01",
+        "titre": "🧩 SAWALI Assistance : installation sur les postes isolés de Microsoft",
+        "description": "Un poste qui ne joint pas Microsoft reçoit le composant .NET par SAWALI, signature toujours vérifiée.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "716", "date": "2027-01-01",
         "titre": "🗑️ Contrôle à distance : retirer un appareil",
         "description": "L'abonné retire lui-même, depuis « Mes appareils », un appareil perdu ou qui n'existe plus.",

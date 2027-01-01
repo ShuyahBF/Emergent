@@ -24,6 +24,8 @@ URL_PUBLICATIONS = "https://api.github.com/repos/ShuyahBF/Loois-MAJ/releases?per
 PREFIXE_FICHIERS = "https://github.com/ShuyahBF/Loois-MAJ/releases/download/"
 FICHIERS_PERMIS = ("Loois.zip", "LooisSyncService.zip")
 ADRESSE_PUBLIQUE = "https://api.sawalismartsystems.com/api/loois-maj"
+# Lot 717 : composant .NET 8 (bureau) demandé par SAWALI Assistance — adresse FIXE chez Microsoft, jamais reçue de l'appelant
+URL_DOTNET = "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe"
 DUREE_CACHE = 300                       # la liste des publications est relue au plus toutes les 5 minutes
 OCTETS_PAR_HEURE = 700 * 1024 * 1024    # par adresse IP : de quoi faire plusieurs mises à jour complètes, pas plus
 
@@ -159,6 +161,40 @@ def setup_loois_relais_maj_routes(*, api: APIRouter, get_current_user) -> None:
         retour = {k: amont.headers[k] for k in ("content-length", "content-range") if k in amont.headers}
         retour["Accept-Ranges"] = "bytes"
         return StreamingResponse(_flux(), status_code=amont.status_code, headers=retour, media_type="application/zip")
+
+    @api.get("/loois-maj/dotnet-bureau")
+    async def dotnet_bureau(request: Request):
+        """Lot 717 — relais quand un poste ne joint pas aka.ms. Le service Loois vérifie la signature Microsoft avant tout lancement."""
+        client = httpx.AsyncClient(timeout=httpx.Timeout(60, read=120), follow_redirects=True)
+        entetes = {"User-Agent": "SAWALI-relais-Loois", "Accept-Encoding": "identity"}
+        plage = request.headers.get("range", "")
+        if plage.startswith("bytes=") and "," not in plage:
+            entetes["Range"] = plage
+        try:
+            amont = await client.send(client.build_request("GET", URL_DOTNET, headers=entetes), stream=True)
+        except Exception:
+            await client.aclose()
+            raise HTTPException(status_code=502, detail="Microsoft ne répond pas au serveur : réessayez plus tard.")
+        try:
+            if amont.status_code not in (200, 206):
+                raise HTTPException(status_code=502, detail="Composant .NET indisponible chez Microsoft")
+            taille = int(amont.headers.get("content-length") or 0)
+            _reserver(request.client.host if request.client else "inconnue", taille)
+        except BaseException:
+            await amont.aclose()
+            await client.aclose()
+            raise
+
+        async def _flux():
+            try:
+                async for morceau in amont.aiter_raw(65536):
+                    yield morceau
+            finally:
+                await amont.aclose()
+                await client.aclose()
+
+        retour = {k: amont.headers[k] for k in ("content-length", "content-range") if k in amont.headers}
+        return StreamingResponse(_flux(), status_code=amont.status_code, headers=retour, media_type="application/octet-stream")
 
     @api.get("/admin/loois-maj/etat")
     async def etat(user: Dict[str, Any] = Depends(get_current_user)):

@@ -1482,6 +1482,12 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         return {"sessions": [s async for s in curseur]}
 
     # --- 5 à 7. Relais WebSocket -------------------------------------------------------------------------------------
+    # Lot 719 — mur d'écrans de la télé (routes dans routes/assistance_mur.py, mêmes contrôles que la console)
+    from routes.assistance_mur import setup_assistance_mur
+    setup_assistance_mur(db=db, router=router, demander=demander, etat=etat, arreter=arreter, technicien=_technicien,
+                         pilote=_pilote, appareil_du_compte=_appareil_du_compte, est_super_admin=est_super_admin,
+                         modele_demande=DemandeSession)
+
     async def _authentifier(msg: Any) -> Optional[Dict[str, Any]]:
         """Premier message obligatoire : {"type":"auth","role","session_id","jeton"} ; jeton à usage unique."""
         if not isinstance(msg, dict) or msg.get("type") != "auth":

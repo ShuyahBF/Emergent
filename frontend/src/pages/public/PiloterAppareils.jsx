@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import ControleDistance from "@/components/ControleDistance";
 import JournalCad from "@/components/controleDistance/JournalCad";
 import Picto from "@/components/controleDistance/Picto";
+import TelesMur from "@/components/controleDistance/TelesMur";
 import { apiClient } from "@/lib/api";
 
 const CLE_LISTE = "cad_liste";
@@ -242,6 +243,7 @@ export default function PiloterAppareils() {
 
             {onglet === "acces" && (
               <div role="tabpanel">
+                {techs?.titulaire && <div className="mt-3"><TelesMur client={api} base="/teles" adressePage={`${apiClient.defaults.baseURL}/assistance-mur/tv`} /></div>}
                 {techs?.titulaire && (
                   <div className="mt-3" data-testid="mes-techniciens">
                     <h2 className="text-sm font-bold text-[#0A1E3D]">Mes Techniciens · {techs.techniciens.length + 1} / {techs.max} (vous compris)</h2>

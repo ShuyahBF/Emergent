@@ -299,6 +299,17 @@ def setup_cad_routes(*, db, api: APIRouter, get_current_user: Callable, envoyer_
         await db.cad_pilotes.delete_one({"id": pilote_id, "compte_id": compte["id"]})
         return {"ok": True}
 
+    @api.delete("/cad/pilote/appareils/{appareil_id}", tags=["Contrôle à distance — abonnés"])
+    async def retirer_mon_appareil(appareil_id: str, request: Request):
+        """Lot 716 — l'abonné retire lui-même un appareil de SON abonnement (perdu, vendu, hors service)."""
+        compte = await pilote(request)
+        a = await db.cad_appareils.find_one({"id": appareil_id, "compte_id": compte["id"], "actif": True}, {"_id": 0, "id": 1})
+        if not a:
+            raise HTTPException(status_code=404, detail="Appareil introuvable.")
+        await retirer(appareil_id)
+        await db.cad_appareils.update_one({"id": appareil_id}, {"$set": {"retire_par": "abonne"}})
+        return {"ok": True}
+
     @api.post("/cad/pilote/code-ajout", tags=["Contrôle à distance — abonnés"])
     async def code_ajout(request: Request):
         """Lot 704 — code à saisir sur un nouvel appareil, sans aucun message WhatsApp (10 minutes, usage unique)."""

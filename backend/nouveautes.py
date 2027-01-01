@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "716", "date": "2027-01-01",
+        "titre": "🗑️ Contrôle à distance : retirer un appareil",
+        "description": "L'abonné retire lui-même, depuis « Mes appareils », un appareil perdu ou qui n'existe plus.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "715", "date": "2027-01-01",
         "titre": "🔢 Contrôle à distance : version de chaque appareil",
         "description": "La version de SAWALI Assistance s'affiche à côté de chaque appareil et suit ses mises à jour.",

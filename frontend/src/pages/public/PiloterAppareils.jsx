@@ -106,6 +106,15 @@ export default function PiloterAppareils() {
     try { const r = await api.get("/postes-memorises"); setPostes(r.data.postes); }
     catch (err) { toast.error(detail(err, "Lecture impossible")); }
   };
+  // Lot 716 : retirer un appareil de son abonnement (perdu, vendu, hors service)
+  const retirer = async (a) => {
+    if (!window.confirm(`Retirer « ${a.nom} » de votre abonnement ?${a.en_ligne ? " Il est EN LIGNE." : ""} Il faudra le rattacher de nouveau pour le revoir.`)) return;
+    try {
+      await api.delete(`/appareils/${a.poste_id.replace(/^cad-/, "")}`);
+      toast.success("Appareil retiré");
+      setDonnees((d) => { const n = { ...d, appareils: d.appareils.filter((x) => x.poste_id !== a.poste_id) }; garderListe(n); return n; });
+    } catch (err) { toast.error(detail(err, "Retrait impossible")); }
+  };
   const oublier = async (p) => {
     if (!window.confirm(`Oublier le poste « ${p.libelle || "sans nom"} » ? Il redemandera un code WhatsApp.`)) return;
     try {
@@ -184,6 +193,8 @@ export default function PiloterAppareils() {
                           <span className={`h-2.5 w-2.5 rounded-full ${a.en_ligne ? "bg-emerald-600" : "bg-rose-600"}`} />{a.en_ligne ? "En ligne" : "Hors ligne"}
                         </p>
                       </div>
+                      <button type="button" onClick={() => retirer(a)} title="Retirer cet appareil" aria-label={`Retirer l'appareil ${a.nom}`}
+                              className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-rose-600 text-white"><Trash2 className="h-5 w-5" aria-hidden="true" /></button>
                       <button type="button" onClick={() => setChoisi(a)} title="Prendre la main" aria-label={`Prendre la main sur ${a.nom}`}
                               className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-[#1E90FF] text-white shadow"><MonitorSmartphone className="h-8 w-8" /></button>
                     </li>

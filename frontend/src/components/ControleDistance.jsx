@@ -38,7 +38,7 @@ import SaisieTelephone from "@/components/controleDistance/SaisieTelephone";
 import { ouvrirDirect } from "@/components/controleDistance/direct";
 import { creerGestes } from "@/components/controleDistance/tactile";
 import VoletPoste from "@/components/controleDistance/VoletPoste";
-import {
+import { noterAvance,
   TRAME_TUILE, TRAME_FICHIER_VERS_TECHNICIEN, TAILLE_MAX_FICHIER, envoyerFichier, lireTrameFichier, telecharger, messageClavier,
   mesuresFinales, ACTIONS_SYSTEME, ACTIONS_MAINTENANCE, registrePostes, tailleLisible,
 } from "@/components/controleDistance/outils";
@@ -110,7 +110,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
   const [fiche, setFiche] = useState(null);
   const [saisieTexte, setSaisieTexte] = useState(false);   // lot 700 : barre de saisie (clavier virtuel du téléphone)
   const tactile = typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
-  const [reglages, setReglages] = useState({ enregistrement_video: true, video_ips: 5 });
+  const [reglages, setReglages] = useState({ enregistrement_video: false, video_ips: 5 });   // lot 714 : rien tant que le réglage n'est pas lu
   const [clients, setClients] = useState([]);
   const [clientChoisi, setClientChoisi] = useState("");
   const [numero, setNumero] = useState("");
@@ -173,9 +173,11 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       if (r.data?.client_id) setClientSession((c) => c || { id: r.data.client_id, nom: r.data.client_nom || "" });
     } catch { /* fiche indisponible : la prise en main reste possible */ }
   }, [posteId]);
+  // Lot 714 : relu aussi à chaque prise en main (la fenêtre peut rester ouverte pendant qu'on change le réglage)
+  const chargerReglages = () => api.get("/controle-distance/reglages").then((r) => setReglages(r.data || {})).catch(() => {});
   useEffect(() => {
     chargerFiche();
-    api.get("/controle-distance/reglages").then((r) => setReglages(r.data || {})).catch(() => {});
+    chargerReglages();
     if (posteId) {
       api.get(`/controle-distance/postes/${encodeURIComponent(posteId)}/dossiers`)
         .then((r) => { setDossiers(r.data); dernierCheminRef.current = r.data.dernier_chemin || ""; }).catch(() => {});
@@ -440,6 +442,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
       if (m.ok) toast.success(`Fichier déposé sur le poste : ${m.chemin}`); else toast.error(m.detail || "Fichier refusé par le poste");
     }
     else if (m.type === "fichier_pret") pretsRef.current.get(m.id)?.(Number(m.octets) || 0);   // lot 281 : reprise d'un envoi
+    else if (m.type === "fichier_avance") noterAvance(wsRef.current, m.total);   // lot 714 : octets arrivés sur l'appareil
     else if (m.type === "fichier_debut") {
       // Lots 135 et 281 : fichier demandé au poste ; destination choisie (autre poste contrôlé) ou téléchargement (null) ;
       // le partiel déjà reçu est CONTINUÉ si le poste reprend exactement à sa position
@@ -551,6 +554,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
     setEtat("demande");
     setInfos(null); setPerf(null); setBureau(null); setMaintenances([]); setListeFichiers(null); setEntreesBloquees(false); setTicket("");
     setApplications(null); setMessages([]);
+    chargerReglages();
     setRappelMasque(false); chargerFiche();   // lot 282 : le rappel laissé à la prise en main précédente est relu et affiché
     const attente = toast.loading("Patientez… demande envoyée au poste");
     try {
@@ -765,7 +769,7 @@ export default function ControleDistance({ posteId, posteNom, onClose, embedded 
         const minuterie = setTimeout(() => { pretsRef.current.delete(idFichier); ok(null); }, delai);
         pretsRef.current.set(idFichier, (octets) => { clearTimeout(minuterie); pretsRef.current.delete(idFichier); ok(octets); });
       });
-      return envoyerFichier(ws, id, f, (fait) => majTransfert(uid, { fait }), dossierBaseRef.current, { reprise: avecReprise, attendrePret, annule: () => annulesRef.current.has(uid) });
+      return envoyerFichier(ws, id, f, (fait) => majTransfert(uid, { fait }), dossierBaseRef.current, { reprise: avecReprise, attendrePret, annule: () => annulesRef.current.has(uid), rythme: ws === wsRef.current });
     };
     let ok = await lancer(reprise);
     if (ok === "repli") ok = await lancer(false);   // ancien Loois sans reprise : on recommence depuis le début

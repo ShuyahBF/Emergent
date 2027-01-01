@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "714", "date": "2027-01-01",
+        "titre": "📁 Contrôle à distance : envoi des gros fichiers",
+        "description": "L'envoi avance au rythme de l'appareil et n'est plus coupé quand celui-ci reçoit lentement.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "713", "date": "2027-01-01",
         "titre": "🔄 Contrôle à distance : installation et mises à jour automatiques",
         "description": "SAWALI Assistance s'installe sur les postes Loois et se met à jour seul sur PC et Android.",

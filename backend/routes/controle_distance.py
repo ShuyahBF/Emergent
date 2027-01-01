@@ -503,6 +503,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
     _identifiants_saisis: set = set()      # sessions où l'identifiant Windows a déjà été saisi automatiquement
     # Lot 281 — durée de chaque session, PARTAGÉE par les deux connexions : {debut, limite, fichier} (fichier = dernier passage d'une trame de fichier)
     _durees: Dict[str, Dict[str, Any]] = {}
+    _jalons: Dict[str, Any] = {}   # lot 714 : avancement des envois de fichiers, par session
 
     async def _reglages() -> Dict[str, Any]:
         doc = await db.controle_distance_reglages.find_one({"id": "reglages"}, {"_id": 0}) or {}
@@ -663,6 +664,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         """Clôt la session et complète le journal (durée)."""
         s = await db.controle_distance_sessions.find_one({"id": sid}, {"_id": 0})
         _durees.pop(sid, None)
+        _jalons.pop(sid, None)
         if not s or s.get("statut") in ("terminee", "refusee", "expiree"):
             await relais.fermer(sid, motif)
             return
@@ -1437,6 +1439,8 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         role, session = auth["role"], auth["session"]
         sid, mode = session["id"], session.get("mode", "voir")
         relais.brancher(sid, role, websocket)
+        if role == "technicien":
+            _jalons[sid] = outils.Jalons()   # lot 714 : le compte repart avec la console
         await websocket.send_json({"type": "pret", "mode": mode, "role": role})
         # Les deux bouts sont là : la session commence (début du chronomètre et du journal)
         if relais.autre(sid, role) is not None:
@@ -1470,7 +1474,11 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                     if trame_binaire_autorisee(role, mode, donnees_bin):
                         if donnees_bin[0] in (TRAME_FICHIER_VERS_POSTE, TRAME_FICHIER_VERS_TECHNICIEN):
                             duree["fichier"] = maintenant()   # lot 281 : un transfert est en cours, la session n'est pas coupée
-                        await relais.envoyer_binaire(sid, "technicien" if role == "poste" else "poste", donnees_bin)
+                        if await relais.envoyer_binaire(sid, "technicien" if role == "poste" else "poste", donnees_bin) \
+                                and donnees_bin[0] == TRAME_FICHIER_VERS_POSTE and sid in _jalons:
+                            # Lot 714 : un jalon suit le morceau ; sa réponse dira à la console qu'il est arrivé
+                            _jalons[sid].morceau(len(donnees_bin))
+                            await relais.envoyer_json(sid, "poste", {"type": "ping"})
                     continue
                 if texte is None:
                     continue
@@ -1504,6 +1512,8 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                     if commande_autorisee(mode, message):
                         if message.get("type") == "maintenance":
                             message = commande_maintenance_propre(message) or message   # lot 140 : reconstruite par le serveur
+                        if message.get("type") == "ping" and sid in _jalons:
+                            _jalons[sid].ping_console()
                         await relais.envoyer_json(sid, "poste", message)
                         action = action_journal(message)   # lot 135 : actions sensibles gardées dans le journal
                         if action:
@@ -1518,6 +1528,9 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                         action = action_fichier_direct(message)
                         if action:
                             await _noter_action(sid, action)
+                elif message.get("type") == "pong" and sid in _jalons and (arrive := _jalons[sid].pong()) is not None:
+                    # Lot 714 : réponse à un jalon de fichier → la console peut envoyer la suite
+                    await relais.envoyer_json(sid, "technicien", {"type": "fichier_avance", "total": arrive})
                 elif message_poste_autorise(message, mode):
                     await relais.envoyer_json(sid, "technicien", message)
                     # Lot 140 : maintenance du disque terminée → gardée dans la session, puis inscrite dans l'intervention

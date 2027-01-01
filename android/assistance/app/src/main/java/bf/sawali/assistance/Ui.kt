@@ -1,14 +1,17 @@
 package bf.sawali.assistance
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -59,12 +62,67 @@ object Ui {
         })
     }
 
-    fun bouton(c: Context, s: String, couleur: Int = BLEU, action: (View) -> Unit) = Button(c).apply {
-        text = s; isAllCaps = false; textSize = 15f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
-        background = fond(couleur, c.dp(10).toFloat()); stateListAnimator = null
-        minHeight = c.dp(48); setPadding(c.dp(14), c.dp(10), c.dp(14), c.dp(10))
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, c.dp(10), 0, 0) }
+    /**
+     * Gros pictogramme rond d'une action, avec une courte légende dessous. Toute la zone est touchable (bien plus de 44 dp)
+     * et la légende est lue par les lecteurs d'écran.
+     */
+    fun picto(c: Context, dessin: Int, legende: String, couleur: Int = BLEU, action: (View) -> Unit) = colonne(c).apply {
+        gravity = Gravity.CENTER_HORIZONTAL
+        isClickable = true; isFocusable = true; contentDescription = legende
+        setPadding(c.dp(4), c.dp(6), c.dp(4), c.dp(6))
+        addView(ImageView(c).apply {
+            setImageResource(dessin)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(c.dp(18), c.dp(18), c.dp(18), c.dp(18))
+            background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#55FFFFFF")),
+                GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(couleur) }, null)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            isDuplicateParentStateEnabled = true
+        }, LinearLayout.LayoutParams(c.dp(72), c.dp(72)))
+        addView(texte(c, legende, 12f, NUIT, true).apply { gravity = Gravity.CENTER; setPadding(0, c.dp(6), 0, 0) })
         setOnClickListener(action)
+    }
+
+    /** Rangée de pictogrammes, à parts égales. */
+    fun rangee(c: Context, vararg pictos: View) = LinearLayout(c).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, c.dp(12), 0, 0) }
+        for (p in pictos) addView(p, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    }
+
+    /** Un onglet : son code, son pictogramme, son libellé et, au besoin, un point rouge « à régler ». */
+    class Onglet(val code: String, val dessin: Int, val libelle: String, val aRegler: Boolean = false)
+
+    /**
+     * Barre d'onglets : l'onglet actif, et lui seul, est en blanc gras sur fond bleu marine avec un petit trait
+     * de couleur sous son texte.
+     */
+    fun onglets(c: Context, liste: List<Onglet>, actif: String, choisir: (String) -> Unit) = LinearLayout(c).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setBackgroundColor(Color.WHITE)
+        setPadding(c.dp(6), c.dp(6), c.dp(6), c.dp(6))
+        for (o in liste) {
+            val choisi = o.code == actif
+            val teinte = if (choisi) Color.WHITE else NUIT
+            addView(colonne(c).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                isClickable = true; isFocusable = true; isSelected = choisi
+                contentDescription = o.libelle + (if (o.aRegler) ", à régler" else "") + (if (choisi) ", onglet actif" else "")
+                if (choisi) background = fond(Color.parseColor("#0A1E3D"), c.dp(10).toFloat())
+                setPadding(c.dp(2), c.dp(8), c.dp(2), c.dp(6))
+                addView(FrameLayout(c).apply {
+                    addView(ImageView(c).apply { setImageResource(o.dessin); setColorFilter(teinte) },
+                        FrameLayout.LayoutParams(c.dp(24), c.dp(24), Gravity.CENTER))
+                    if (o.aRegler) addView(View(c).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(ROUGE) } },
+                        FrameLayout.LayoutParams(c.dp(10), c.dp(10), Gravity.TOP or Gravity.END))
+                }, LinearLayout.LayoutParams(c.dp(34), c.dp(26)))
+                addView(texte(c, o.libelle, 11f, teinte, choisi).apply { gravity = Gravity.CENTER; maxLines = 1 })
+                addView(View(c).apply { setBackgroundColor(if (choisi) Color.parseColor("#F6A35B") else Color.TRANSPARENT) },
+                    LinearLayout.LayoutParams(c.dp(28), c.dp(3)).apply { topMargin = c.dp(3) })
+                setOnClickListener { choisir(o.code) }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
     }
 
     fun champ(c: Context, indication: String, type: Int) = EditText(c).apply {

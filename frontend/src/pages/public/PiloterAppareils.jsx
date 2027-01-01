@@ -2,15 +2,21 @@
 // et prend la main sur l'un d'eux (la personne présente devant l'appareil doit accepter). Même console que le support.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
-import { Download, History, KeyRound, LogOut, Monitor, MonitorSmartphone, PlusCircle, RefreshCw, Smartphone } from "lucide-react";
+import { Check, Download, History, KeyRound, LogOut, Monitor, MonitorSmartphone, PlusCircle, RefreshCw, Send, Smartphone, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import ControleDistance from "@/components/ControleDistance";
 import JournalCad from "@/components/controleDistance/JournalCad";
+import Picto from "@/components/controleDistance/Picto";
 import { apiClient } from "@/lib/api";
 
+const CLE_LISTE = "cad_liste";
 const CLE = "cad_pilote";   // jeton : 10 jours sur un poste mémorisé, sinon 12 h et jusqu'à la fermeture de l'onglet
 const lireJeton = () => sessionStorage.getItem(CLE) || localStorage.getItem(CLE) || "";
-const effacerJeton = () => { sessionStorage.removeItem(CLE); localStorage.removeItem(CLE); };
+const effacerJeton = () => { [sessionStorage, localStorage].forEach((m) => { m.removeItem(CLE); m.removeItem(CLE_LISTE); }); };
+// Lot 706 : la dernière liste connue est gardée à côté du jeton (même mémoire) pour s'afficher tout de suite
+const memoireDuJeton = () => (localStorage.getItem(CLE) ? localStorage : sessionStorage);
+const listeGardee = () => { try { return JSON.parse(memoireDuJeton().getItem(CLE_LISTE) || "null"); } catch { return null; } };
+const garderListe = (d) => { try { memoireDuJeton().setItem(CLE_LISTE, JSON.stringify(d)); } catch { /* mémoire pleine : sans importance */ } };
 const nomDuPoste = () => {
   const a = navigator.userAgent;
   const systeme = /Android/.test(a) ? "Android" : /iPhone|iPad/.test(a) ? "iPhone" : /Windows/.test(a) ? "Windows" : /Mac/.test(a) ? "Mac" : "Autre";
@@ -21,7 +27,14 @@ const api = axios.create({ baseURL: `${apiClient.defaults.baseURL}/cad/pilote` }
 api.interceptors.request.use((c) => { c.headers["X-CaD-Pilote"] = lireJeton(); return c; });
 const detail = (e, defaut) => (typeof e?.response?.data?.detail === "string" ? e.response.data.detail : defaut);
 const champ = "mt-1 w-full rounded-lg border border-slate-300 px-3 py-3 text-base focus:border-blue-500 focus:outline-none";
-const principal = "flex w-full items-center justify-center gap-2 rounded-lg bg-[#1E90FF] px-4 py-3 text-sm font-bold text-white disabled:bg-slate-300";
+
+// Onglets de la page : un par domaine
+const ONGLETS = [
+  ["appareils", "Appareils", MonitorSmartphone],
+  ["activite", "Mon Activité", History],
+  ["ajouter", "Ajouter", PlusCircle],
+  ["acces", "Accès", KeyRound],
+];
 
 export default function PiloterAppareils() {
   const [jeton, setJeton] = useState(lireJeton);
@@ -31,14 +44,14 @@ export default function PiloterAppareils() {
   const [telephone, setTelephone] = useState("");
   const [code, setCode] = useState("");
   const [codeDemande, setCodeDemande] = useState(false);
-  const [donnees, setDonnees] = useState(null);
+  const [donnees, setDonnees] = useState(() => (lireJeton() ? listeGardee() : null));
+  const [onglet, setOnglet] = useState("appareils");
   const [choisi, setChoisi] = useState(null);
   const [occupe, setOccupe] = useState(false);
   const enCoursRef = useRef(false);
-  const [journalOuvert, setJournalOuvert] = useState(false);   // lot 702 : « Mon Activité »
 
   const quitter = useCallback((avertir = false) => {
-    effacerJeton(); setJeton(""); setAjout(null); setPostes(null); setDonnees(null); setChoisi(null); setCodeDemande(false); setCode("");
+    effacerJeton(); setJeton(""); setAjout(null); setPostes(null); setDonnees(null); setChoisi(null); setCodeDemande(false); setCode(""); setOnglet("appareils");
     if (avertir) toast.info("Accès expiré : saisissez un nouveau code.");
   }, []);
 
@@ -47,8 +60,12 @@ export default function PiloterAppareils() {
     enCoursRef.current = true;
     const t = annonce ? toast.loading("Actualisation en cours…") : null;
     try {
-      const r = await api.get("/appareils");
-      setDonnees(r.data);
+      // Lot 706 : la première lecture a pu partir dès l'ouverture de la page (index.html), pendant le chargement du site
+      const avance = window.__cadListe;
+      window.__cadListe = null;
+      const prete = avance ? await avance : null;
+      const r = prete ? { data: prete } : await api.get("/appareils");
+      setDonnees(r.data); garderListe(r.data);
       if (annonce) toast.success(`${r.data.appareils.length} appareil(s) relu(s)`, { id: t });
     } catch (e) {
       if (t) toast.dismiss(t);
@@ -83,8 +100,9 @@ export default function PiloterAppareils() {
     try { const r = await api.post("/code-ajout"); setAjout(r.data); }
     catch (err) { toast.error(detail(err, "Code impossible")); }
   };
-  const voirPostes = async () => {
-    if (postes) { setPostes(null); return; }
+  const ouvrirOnglet = async (code) => {
+    setOnglet(code);
+    if (code !== "acces") return;
     try { const r = await api.get("/postes-memorises"); setPostes(r.data.postes); }
     catch (err) { toast.error(detail(err, "Lecture impossible")); }
   };
@@ -116,9 +134,10 @@ export default function PiloterAppareils() {
               <label className="text-sm font-bold text-[#0A1E3D]">Numéro WhatsApp de l'abonnement *
                 <input required inputMode="tel" className={champ} value={telephone} onChange={(e) => setTelephone(e.target.value)} placeholder="+226 70 00 00 00" />
               </label>
-              <button type="submit" disabled={occupe || telephone.trim().length < 8} className={`${principal} mt-3`}>
-                {codeDemande ? "🔁 Renvoyer Un Code" : "✉️ Recevoir Le Code"}
-              </button>
+              <div className="mt-3 flex justify-center">
+                <Picto type="submit" disabled={occupe || telephone.trim().length < 8} Icone={codeDemande ? RefreshCw : Send}
+                       legende={codeDemande ? "Renvoyer Un Code" : "Recevoir Le Code"} />
+              </div>
             </form>
             {codeDemande && (
               <form onSubmit={entrer} className="mt-4">
@@ -129,7 +148,9 @@ export default function PiloterAppareils() {
                   <input type="checkbox" className="mt-1 h-4 w-4" checked={memoriser} onChange={(e) => setMemoriser(e.target.checked)} />
                   <span><b>Mémoriser ce poste pendant 10 jours</b> (plus de code WhatsApp). Décochez sur un appareil qui n'est pas à vous.</span>
                 </label>
-                <button type="submit" disabled={occupe || code.length < 6} className={`${principal} mt-3 !bg-emerald-700 disabled:!bg-slate-300`}>✔️ Entrer</button>
+                <div className="mt-3 flex justify-center">
+                  <Picto type="submit" disabled={occupe || code.length < 6} Icone={Check} legende="Entrer" couleur="bg-emerald-700" />
+                </div>
               </form>
             )}
             <p className="mt-3 text-xs text-slate-600">Ne donnez jamais ce code à quelqu'un qui vous appelle : il permet de prendre la main sur vos appareils.</p>
@@ -139,57 +160,78 @@ export default function PiloterAppareils() {
         {jeton && (
           <>
             <p className="mt-1 text-sm text-slate-600">{donnees ? `${donnees.compte.nom} · ${donnees.appareils.length} appareil(s)` : "Patientez…"}</p>
-            <div className="boutons-distincts mt-3 flex flex-wrap gap-2">
-              <button type="button" onClick={() => charger(true)} className="inline-flex items-center gap-1 rounded-full bg-sky-600 px-4 py-2 text-xs font-bold text-white"><RefreshCw className="h-4 w-4" aria-hidden="true" />Actualiser</button>
-              <button type="button" onClick={() => setJournalOuvert((v) => !v)} aria-expanded={journalOuvert} className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-4 py-2 text-xs font-bold text-white"><History className="h-4 w-4" aria-hidden="true" />Mon Activité</button>
-              <button type="button" onClick={ajouterAppareil} className="inline-flex items-center gap-1 rounded-full bg-[#1E90FF] px-4 py-2 text-xs font-bold text-white"><PlusCircle className="h-4 w-4" aria-hidden="true" />Ajouter Un Appareil</button>
-              <button type="button" onClick={voirPostes} aria-expanded={Boolean(postes)} className="inline-flex items-center gap-1 rounded-full bg-indigo-700 px-4 py-2 text-xs font-bold text-white"><KeyRound className="h-4 w-4" aria-hidden="true" />Postes Mémorisés</button>
-              <button type="button" onClick={sortir} className="inline-flex items-center gap-1 rounded-full bg-slate-600 px-4 py-2 text-xs font-bold text-white"><LogOut className="h-4 w-4" aria-hidden="true" />Sortir</button>
+            <div role="tablist" aria-label="Rubriques" className="mt-3 grid grid-cols-4 gap-1 rounded-xl bg-white p-1 ring-1 ring-slate-200">
+              {ONGLETS.map(([code, libelle, Icone]) => (
+                <button key={code} type="button" role="tab" aria-selected={onglet === code} onClick={() => ouvrirOnglet(code)}
+                        className="flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-semibold text-[#0A1E3D]">
+                  <Icone className="h-6 w-6" aria-hidden="true" /><span>{libelle}</span>
+                </button>
+              ))}
             </div>
-            {ajout && (
-              <div className="mt-3 rounded-2xl border-l-4 border-[#1E90FF] bg-white p-4 text-sm text-[#0A1E3D] shadow-sm" data-testid="code-ajout">
-                <p>Sur le nouvel appareil, ouvrez SAWALI Assistance et saisissez le numéro <b>{ajout.telephone}</b> et ce code :</p>
-                <p className="my-2 text-center font-mono text-3xl font-bold tracking-widest text-blue-800">{ajout.code}</p>
-                <p className="text-xs text-slate-600">Valable 10 minutes, une seule fois. Aucun message WhatsApp n'est envoyé.</p>
-                <button type="button" onClick={() => { setAjout(null); charger(true); }} className="mt-2 rounded-full bg-slate-600 px-4 py-1.5 text-xs font-bold text-white">✖️ Fermer</button>
+
+            {onglet === "appareils" && (
+              <div role="tabpanel">
+                <ul className="mt-3 space-y-2">
+                  {(donnees?.appareils || []).map((a) => (
+                    <li key={a.poste_id} className="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200">
+                      {a.systeme === "windows"
+                        ? <Monitor className="h-10 w-10 shrink-0 text-[#1E90FF]" aria-label="Ordinateur" />
+                        : <Smartphone className="h-10 w-10 shrink-0 text-[#1E90FF]" aria-label="Téléphone ou tablette" />}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-bold text-[#0A1E3D]">{a.nom}</p>
+                        <p className="truncate text-xs text-slate-600">{a.systeme === "windows" ? `PC Windows ${a.android}` : `${a.modele} · Android ${a.android}`}</p>
+                        <p className={`mt-0.5 flex items-center gap-1 text-xs font-bold ${a.en_ligne ? "text-emerald-700" : "text-rose-700"}`}>
+                          <span className={`h-2.5 w-2.5 rounded-full ${a.en_ligne ? "bg-emerald-600" : "bg-rose-600"}`} />{a.en_ligne ? "En ligne" : "Hors ligne"}
+                        </p>
+                      </div>
+                      <button type="button" onClick={() => setChoisi(a)} title="Prendre la main" aria-label={`Prendre la main sur ${a.nom}`}
+                              className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-[#1E90FF] text-white shadow"><MonitorSmartphone className="h-8 w-8" /></button>
+                    </li>
+                  ))}
+                  {donnees && !donnees.appareils.length && <li className="rounded-2xl bg-white p-4 text-center text-sm text-slate-500">Aucun appareil rattaché : voyez l'onglet « Ajouter ».</li>}
+                </ul>
+                <div className="mt-4 flex justify-center"><Picto Icone={RefreshCw} legende="Actualiser" couleur="bg-sky-600" onClick={() => charger(true)} /></div>
               </div>
             )}
-            {postes && (
-              <ul className="mt-3 space-y-1" data-testid="postes-memorises">
-                {postes.map((p) => (
-                  <li key={p.id || p.cree_le} className="flex items-center gap-2 rounded-xl bg-white p-2 text-xs ring-1 ring-slate-200">
-                    <span className="min-w-0 flex-1 text-[#0A1E3D]"><b>{p.libelle || "Poste"}{p.courant ? " (celui-ci)" : ""}</b>
-                      <span className="block text-slate-600">valable jusqu'au {new Date(p.expire_le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</span></span>
-                    <button type="button" onClick={() => oublier(p)} className="rounded-full bg-rose-600 px-3 py-1.5 font-bold text-white">🗑️ Oublier</button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {journalOuvert && <JournalCad client={api} url="/journal" />}
-            <ul className="mt-3 space-y-2">
-              {(donnees?.appareils || []).map((a) => (
-                <li key={a.poste_id} className="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200">
-                  {a.systeme === "windows"
-                    ? <Monitor className="h-8 w-8 shrink-0 text-[#1E90FF]" aria-label="Ordinateur" />
-                    : <Smartphone className="h-8 w-8 shrink-0 text-[#1E90FF]" aria-label="Téléphone ou tablette" />}
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-bold text-[#0A1E3D]">{a.nom}</p>
-                    <p className="truncate text-xs text-slate-600">{a.systeme === "windows" ? `PC Windows ${a.android}` : `${a.modele} · Android ${a.android}`}</p>
-                    <p className={`mt-0.5 flex items-center gap-1 text-xs font-bold ${a.en_ligne ? "text-emerald-700" : "text-rose-700"}`}>
-                      <span className={`h-2.5 w-2.5 rounded-full ${a.en_ligne ? "bg-emerald-600" : "bg-rose-600"}`} />{a.en_ligne ? "En ligne" : "Hors ligne"}
-                    </p>
+
+            {onglet === "activite" && <div role="tabpanel"><JournalCad client={api} url="/journal" /></div>}
+
+            {onglet === "ajouter" && (
+              <div role="tabpanel">
+                <div className="mt-4 flex justify-center gap-6">
+                  <Picto Icone={Smartphone} legende="Téléphone Ou Tablette" onClick={ajouterAppareil} />
+                  {/* Lot 705 : version Windows (service) à installer sur les ordinateurs de l'abonné */}
+                  <Picto Icone={Download} legende="Télécharger Pour Un PC Windows" couleur="bg-indigo-700" href="/telechargements/SawaliAssistance.exe" />
+                </div>
+                {ajout && (
+                  <div className="mt-3 rounded-2xl border-l-4 border-[#1E90FF] bg-white p-4 text-sm text-[#0A1E3D] shadow-sm" data-testid="code-ajout">
+                    <p>Sur le nouvel appareil, ouvrez SAWALI Assistance et saisissez le numéro <b>{ajout.telephone}</b> et ce code :</p>
+                    <p className="my-2 text-center font-mono text-3xl font-bold tracking-widest text-blue-800">{ajout.code}</p>
+                    <p className="text-xs text-slate-600">Valable 10 minutes, une seule fois. Aucun message WhatsApp n'est envoyé.</p>
+                    <div className="mt-2 flex justify-center"><Picto Icone={X} legende="Fermer" couleur="bg-slate-600" onClick={() => { setAjout(null); charger(true); }} /></div>
                   </div>
-                  <button type="button" onClick={() => setChoisi(a)} title="Prendre la main" aria-label={`Prendre la main sur ${a.nom}`}
-                          className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#1E90FF] text-white"><MonitorSmartphone className="h-5 w-5" /></button>
-                </li>
-              ))}
-              {donnees && !donnees.appareils.length && <li className="rounded-2xl bg-white p-4 text-center text-sm text-slate-500">Aucun appareil rattaché : installez « SAWALI Assistance » sur l'appareil à aider.</li>}
-            </ul>
-            {/* Lot 705 : version Windows (service) à installer sur les ordinateurs de l'abonné */}
-            <a href="/telechargements/SawaliAssistance.exe" download className="mt-3 flex items-center justify-center gap-2 rounded-lg border border-[#1E90FF] bg-white px-4 py-3 text-sm font-bold text-[#0A1E3D]">
-              <Download className="h-4 w-4" aria-hidden="true" />Télécharger Pour Un PC Windows
-            </a>
-            <p className="mt-1 text-xs text-slate-600">Windows 10 ou 11 (64 bits) et « .NET 8 Desktop Runtime » (Windows propose de l'installer). Android : ShuyahStore.</p>
+                )}
+                <p className="mt-3 text-xs text-slate-600">Windows 10 ou 11 (64 bits) et « .NET 8 Desktop Runtime » (Windows propose de l'installer). Android : installez « SAWALI Assistance » depuis ShuyahStore.</p>
+              </div>
+            )}
+
+            {onglet === "acces" && (
+              <div role="tabpanel">
+                <h2 className="mt-3 text-sm font-bold text-[#0A1E3D]">Postes Mémorisés</h2>
+                <ul className="mt-2 space-y-1" data-testid="postes-memorises">
+                  {(postes || []).map((p) => (
+                    <li key={p.id || p.cree_le} className="flex items-center gap-2 rounded-xl bg-white p-2 text-xs ring-1 ring-slate-200">
+                      <span className="min-w-0 flex-1 text-[#0A1E3D]"><b>{p.libelle || "Poste"}{p.courant ? " (celui-ci)" : ""}</b>
+                        <span className="block text-slate-600">valable jusqu'au {new Date(p.expire_le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</span></span>
+                      <button type="button" onClick={() => oublier(p)} title="Oublier ce poste" aria-label={`Oublier le poste ${p.libelle || "sans nom"}`}
+                              className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-rose-600 text-white"><Trash2 className="h-6 w-6" aria-hidden="true" /></button>
+                    </li>
+                  ))}
+                </ul>
+                {postes && !postes.length && <p className="mt-2 text-xs text-slate-600">Aucun poste mémorisé.</p>}
+                <div className="mt-6 flex justify-center"><Picto Icone={LogOut} legende="Sortir" couleur="bg-slate-600" onClick={sortir} /></div>
+              </div>
+            )}
           </>
         )}
       </main>

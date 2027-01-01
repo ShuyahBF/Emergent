@@ -7,6 +7,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.widget.ProgressBar
+import android.view.View
+import android.view.Gravity
+import android.graphics.Color
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
@@ -49,7 +53,16 @@ class Pilotage : Activity() {
                 return request.isForMainFrame
             }
         }
+        // Jauge circulaire et « Patientez… » tant que la page n'est pas là : jamais d'écran vide sans explication
+        val attente = Ui.colonne(this).apply {
+            gravity = Gravity.CENTER
+            addView(ProgressBar(context))
+            addView(Ui.texte(context, "Patientez…", 14f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
+        }
+        web.setBackgroundColor(Color.TRANSPARENT)
         web.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView, progres: Int) { if (progres >= 80) attente.visibility = View.GONE }
+
             override fun onShowFileChooser(view: WebView, retour: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 choix?.onReceiveValue(null)
                 choix = retour
@@ -57,7 +70,7 @@ class Pilotage : Activity() {
                 catch (e: Exception) { choix = null; false }
             }
         }
-        setContentView(FrameLayout(this).apply { fitsSystemWindows = true; setBackgroundColor(Ui.NUIT); addView(web) })
+        setContentView(FrameLayout(this).apply { fitsSystemWindows = true; setBackgroundColor(Ui.NUIT); addView(attente); addView(web) })
         if (etat == null || web.restoreState(etat) == null) web.loadUrl(SITE + (intent.getStringExtra("chemin") ?: "/piloter"))
     }
 

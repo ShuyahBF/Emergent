@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "706", "date": "2027-01-01",
+        "titre": "📲 Contrôle à distance : onglets et gros pictogrammes",
+        "description": "« Mes appareils » et SAWALI Assistance rangés en onglets, actions en pictogrammes, liste des appareils affichée plus vite.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "705", "date": "2026-12-31",
         "titre": "🖥️ Contrôle à distance : SAWALI Assistance pour Windows",
         "description": "Les ordinateurs des abonnés deviennent pilotables (service Windows) ; accès sans surveillance au choix sur chaque PC.",

@@ -27,7 +27,7 @@ object Api {
 
     fun appel(chemin: String, corps: JSONObject? = null, jeton: String? = null): Reponse = try {
         val r = Request.Builder().url(BASE + chemin)
-        if (jeton != null) r.header("X-CaD-Appareil", jeton)
+        if (jeton != null) r.header("X-CaD-Appareil", jeton).header("X-CaD-Version", BuildConfig.VERSION_NAME)   // version affichée dans SAWALI
         if (corps != null) r.post(corps.toString().toRequestBody(JSON))
         http.newCall(r.build()).execute().use { rep ->
             val texte = rep.body?.string().orEmpty()

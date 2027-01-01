@@ -179,7 +179,7 @@ export default function PiloterAppareils() {
                         : <Smartphone className="h-10 w-10 shrink-0 text-[#1E90FF]" aria-label="Téléphone ou tablette" />}
                       <div className="min-w-0 flex-1">
                         <p className="truncate font-bold text-[#0A1E3D]">{a.nom}</p>
-                        <p className="truncate text-xs text-slate-600">{a.systeme === "windows" ? `PC Windows ${a.android}` : `${a.modele} · Android ${a.android}`}</p>
+                        <p className="truncate text-xs text-slate-600">{a.systeme === "windows" ? `PC Windows ${a.android}` : `${a.modele} · Android ${a.android}`}{a.version ? ` · version ${a.version}` : ""}</p>
                         <p className={`mt-0.5 flex items-center gap-1 text-xs font-bold ${a.en_ligne ? "text-emerald-700" : "text-rose-700"}`}>
                           <span className={`h-2.5 w-2.5 rounded-full ${a.en_ligne ? "bg-emerald-600" : "bg-rose-600"}`} />{a.en_ligne ? "En ligne" : "Hors ligne"}
                         </p>

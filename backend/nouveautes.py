@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "715", "date": "2027-01-01",
+        "titre": "🔢 Contrôle à distance : version de chaque appareil",
+        "description": "La version de SAWALI Assistance s'affiche à côté de chaque appareil et suit ses mises à jour.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "714", "date": "2027-01-01",
         "titre": "📁 Contrôle à distance : envoi des gros fichiers",
         "description": "L'envoi avance au rythme de l'appareil et n'est plus coupé quand celui-ci reçoit lentement.",

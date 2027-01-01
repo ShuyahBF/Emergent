@@ -852,6 +852,12 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
             # Lot 698 : l'identifiant vient du REGISTRE, jamais de ce que l'appareil déclare
             a = identite["appareil"]
             poste_id = f"cad-{a['id']}"
+            # Lot 715 : la version suit les mises à jour de l'application (avant : figée au rattachement)
+            version = (request.headers.get("x-cad-version") or "").strip()[:20]
+            if version and version != a.get("version"):
+                a["version"] = version
+                await db.cad_appareils.update_one({"id": a["id"]}, {"$set": {"version": version}})
+                _derniere_fiche.pop(poste_id, None)
             if time.monotonic() - _derniere_fiche.get(poste_id, 0.0) > 60:
                 _derniere_fiche[poste_id] = time.monotonic()
                 await db.support_loois_postes.update_one(

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "719", "date": "2027-01-01",
+        "titre": "📺 Contrôle à distance : mur de 4 écrans sur la télé",
+        "description": "Une télé LG reliée par un code affiche jusqu'à 4 appareils à la fois, en lecture seule.",
+        "rubrique": "🖥️ Contrôle à distance Loois",
+    },
+    {
         "lot": "718", "date": "2027-01-01",
         "titre": "👥 Contrôle à distance : jusqu'à 5 techniciens",
         "description": "Chaque abonnement autorise 1 à 5 techniciens ; un seul a la main, les autres regardent.",

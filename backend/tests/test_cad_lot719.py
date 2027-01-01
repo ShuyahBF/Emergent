@@ -1,0 +1,35 @@
+"""Lot 719 — mur d'écrans : la télé est reliée par un code, ne voit que les appareils du compte, en mode « voir »."""
+from tests.test_cad_lot698 import _app, _cad, _compte, _rattacher, _run
+from tests.test_cad_lot718 import _entrer
+
+
+def test_tele_reliee_par_code_puis_regarde():
+    client, base = _app()
+    c, codes = _cad(base)
+    _compte(c, postes=2)
+    titulaire = _entrer(c, codes, base, "70000000")
+    jeton = _rattacher(c, codes, base).json()["jeton"]
+    entetes = {"x-cad-appareil": jeton}
+    client.get("/api/controle-distance/poste/demande", headers=entetes)
+    assert "Mur d'écrans" in client.get("/api/assistance-mur/tv").text
+    tele = client.post("/api/assistance-mur/nouveau").json()
+    t = {"x-tele": tele["secret"]}
+    assert client.get("/api/assistance-mur/etat", headers=t).json() == {"relie": False, "code": tele["code"]}
+    assert client.get("/api/assistance-mur/etat").status_code == 401
+    # pas reliée : elle ne regarde rien
+    assert client.post("/api/assistance-mur/sessions", json={"poste_id": "cad-x"}, headers=t).status_code == 401
+    assert client.post("/api/cad/pilote/teles", json={"code": "000000" if tele["code"] != "000000" else "111111"}, headers=titulaire).status_code == 404
+    assert client.post("/api/cad/pilote/teles", json={"code": tele["code"], "nom": "Salon"}, headers=titulaire).status_code == 200
+    etat = client.get("/api/assistance-mur/etat", headers=t).json()
+    assert etat["relie"] and len(etat["appareils"]) == 1
+    assert client.post("/api/assistance-mur/sessions", json={"poste_id": "loois-autre"}, headers=t).status_code == 404
+    sid = client.post("/api/assistance-mur/sessions", json={"poste_id": etat["appareils"][0]["poste_id"]}, headers=t).json()["session_id"]
+    s = _run(base.controle_distance_sessions.find_one({"id": sid}))
+    assert s["mode"] == "voir" and s["sans_video"] and s["client_id"] is None
+    client.post(f"/api/controle-distance/poste/sessions/{sid}/reponse", json={"accepte": True}, headers=entetes)
+    assert client.get(f"/api/assistance-mur/sessions/{sid}", headers=t).json()["jeton"]
+    assert client.post(f"/api/assistance-mur/sessions/{sid}/arreter", headers=t).status_code == 200
+    # détachée : la télé n'a plus accès
+    ident = client.get("/api/cad/pilote/teles", headers=titulaire).json()["teles"][0]["id"]
+    assert client.delete(f"/api/cad/pilote/teles/{ident}", headers=titulaire).status_code == 200
+    assert client.get("/api/assistance-mur/etat", headers=t).status_code == 401

@@ -4,6 +4,7 @@
 // Lot 135 — réglages (vidéo, ticket automatique), postes « service Windows », identifiants Windows mémorisés,
 // journal enrichi : numéro, ticket, délais mesurés, capture, actions sensibles, vidéo de la session.
 // =====================================================================
+import TelesMur from "@/components/controleDistance/TelesMur";
 import React, { useCallback, useEffect, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { toast } from "sonner";
@@ -232,6 +233,9 @@ export default function ControleDistanceSection({ lienPage = true }) {
         <li>Volet repliable : <b>caractéristiques</b> matérielles et logicielles, <b>performances</b> en direct, <b>chat</b> avec l'utilisateur (même hors prise en main), fichiers.</li>
       </ul>
       )}
+
+      {/* ---- Lot 719 : mur d'écrans sur télé ---- */}
+      {superAdmin && <TelesMur client={apiClient} base="/controle-distance/teles" adressePage={`${apiClient.defaults.baseURL}/assistance-mur/tv`} />}
 
       {/* ---- Lot 135 : réglages ---- */}
       {reglages && (

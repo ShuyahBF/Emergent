@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Mur d'écrans — SAWALI Assistance</title>
+<!--
+  Lot 719 — MUR D'ÉCRANS (télé LG webOS) : /api/assistance-mur/tv
+  1. La télé affiche un CODE ; le titulaire (Mes appareils → Accès) ou le super-administrateur (Paramètres) le saisit.
+  2. Un écran au départ ; la bulle « + » en ajoute jusqu'à 3 autres (4 au total), comme un mur de caméras.
+  3. La télé REGARDE seulement. La personne devant chaque appareil accepte comme d'habitude.
+  JavaScript simple (ES5) pour les navigateurs anciens des télés. Télécommande : flèches, OK, Retour.
+-->
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#0E1F3D;color:#fff;font-family:Arial,Helvetica,sans-serif;overflow:hidden}
+  button{font-family:inherit;cursor:pointer}
+  button:focus{outline:.6vh solid #F6A35B;outline-offset:-.6vh}
+  #code{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:4vh}
+  #code h1{font-size:6vh;margin:0 0 2vh}
+  #code .c{font-size:22vh;font-weight:bold;letter-spacing:1.5vw;color:#F6A35B;line-height:1.1}
+  #code p{font-size:3.4vh;color:#B8C7E0;max-width:80vw;line-height:1.4}
+  #mur{position:absolute;left:0;right:0;top:0;bottom:0;display:none}
+  .case{position:absolute;border:.3vh solid #13294F;background:#000;overflow:hidden}
+  .case canvas{position:absolute;left:0;top:0;width:100%;height:100%;-o-object-fit:contain;object-fit:contain}
+  .case .zone{position:absolute;left:0;right:0;top:0;bottom:0;width:100%;background:transparent;border:0;color:#B8C7E0;font-size:3.4vh;text-align:center;padding:2vh;z-index:2}
+  .case .titre{position:absolute;left:0;top:0;max-width:100%;background:rgba(10,23,48,.85);padding:.6vh 1vw;font-size:2.4vh;font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom-right-radius:1vh}
+  #bulle{position:absolute;right:1.6vw;bottom:2.4vh;width:11vh;height:11vh;border-radius:50%;border:0;background:#1E90FF;color:#fff;z-index:5;box-shadow:0 .6vh 2vh rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}
+  #bulle svg{width:6vh;height:6vh}
+  #menu{position:absolute;left:0;right:0;top:0;bottom:0;background:rgba(5,12,28,.88);z-index:8;display:none;align-items:center;justify-content:center}
+  #menu .boite{width:60vw;max-height:86vh;overflow:auto;background:#13294F;border-radius:2vh;padding:2.5vh 2vw;border-top:1vh solid #1E90FF}
+  #menu h2{margin:0 0 2vh;font-size:4vh}
+  #menu button{display:flex;align-items:center;width:100%;background:#fff;color:#0E1F3D;border:0;border-radius:1.4vh;font-size:3.4vh;font-weight:bold;padding:1.6vh 1.4vw;margin-bottom:1.4vh;text-align:left}
+  .point{display:inline-block;width:2vh;height:2vh;border-radius:50%;margin-right:1vw;background:#b91c1c}
+  .point.vert{background:#047857}
+</style>
+</head>
+<body>
+<div id="code">
+  <h1>Mur d'écrans SAWALI</h1>
+  <p>Saisissez ce code pour relier la télé :</p>
+  <div class="c" id="chiffres">······</div>
+  <p><b>Abonné</b> : SAWALI Assistance → « Piloter » → « Mes Appareils » → onglet « Accès » → « Relier Une Télé ».<br>
+     <b>Support SAWALI</b> : Paramètres → « Contrôle à distance » → « Relier Une Télé ».</p>
+  <p id="info"></p>
+</div>
+<div id="mur">
+  <div id="cases"></div>
+  <button id="bulle" title="Ajouter un écran" aria-label="Ajouter un écran">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+</div>
+<div id="menu"><div class="boite"><h2 id="menuTitre"></h2><div id="menuListe"></div></div></div>
+
+<script>
+(function () {
+  var API = location.pathname.replace(/\/assistance-mur\/tv.*$/, "");
+  var secret = "", appareils = [], cases = [{}], grande = -1, menuOuvert = false, minuterie = null;
+  try { secret = localStorage.getItem("mur_secret") || ""; } catch (e) {}
+
+  function $(id) { return document.getElementById(id); }
+
+  // Appel au serveur (XMLHttpRequest : présent sur toutes les télés)
+  function appel(methode, chemin, corps, suite) {
+    var x = new XMLHttpRequest();
+    x.open(methode, API + chemin);
+    if (secret) x.setRequestHeader("X-Tele", secret);
+    if (corps) x.setRequestHeader("Content-Type", "application/json");
+    x.onload = function () {
+      var d = {};
+      try { d = JSON.parse(x.responseText); } catch (e) {}
+      suite(x.status, d);
+    };
+    x.onerror = function () { suite(0, {}); };
+    x.send(corps ? JSON.stringify(corps) : null);
+  }
+
+  // ---- 1. Liaison de la télé ------------------------------------------------------------------------------------
+  function montrerCode(c) {
+    $("mur").style.display = "none"; $("code").style.display = "flex"; $("chiffres").textContent = c || "······";
+  }
+  function nouvelleTele() {
+    secret = "";
+    appel("POST", "/assistance-mur/nouveau", null, function (s, d) {
+      if (s !== 200) { $("info").textContent = "Serveur injoignable, nouvel essai…"; return; }
+      secret = d.secret; try { localStorage.setItem("mur_secret", secret); } catch (e) {}
+      $("info").textContent = ""; montrerCode(d.code);
+    });
+  }
+  function relire() {
+    if (!secret) { nouvelleTele(); return; }
+    appel("GET", "/assistance-mur/etat", null, function (s, d) {
+      if (s === 401) { fermerTout(); try { localStorage.removeItem("mur_secret"); } catch (e) {} nouvelleTele(); return; }
+      if (s !== 200) return;
+      if (!d.relie) { montrerCode(d.code); return; }
+      appareils = d.appareils || [];
+      if ($("code").style.display !== "none") { $("code").style.display = "none"; $("mur").style.display = "block"; dessiner(); }
+    });
+  }
+
+  // ---- 2. Les cases du mur --------------------------------------------------------------------------------------
+  function geometrie(n, i) {
+    if (grande >= 0) return i === grande ? [0, 0, 100, 100] : null;
+    if (n === 1) return [0, 0, 100, 100];
+    if (n === 2) return [i * 50, 0, 50, 100];
+    return [(i % 2) * 50, Math.floor(i / 2) * 50, 50, 50];
+  }
+  function creerCase(c) {
+    var div = document.createElement("div"); div.className = "case";
+    c.canvas = document.createElement("canvas"); c.canvas.width = 1280; c.canvas.height = 720;
+    c.titre = document.createElement("div"); c.titre.className = "titre";
+    c.zone = document.createElement("button"); c.zone.className = "zone";
+    c.zone.onclick = function () { var i = cases.indexOf(c); if (c.poste) menuCase(i); else menuAppareils(i); };
+    div.appendChild(c.canvas); div.appendChild(c.titre); div.appendChild(c.zone);
+    c.div = div; $("cases").appendChild(div);
+  }
+  function dire(c, texte) { c.message = texte; if (c.zone) c.zone.textContent = texte; }
+  function dessiner() {
+    for (var i = 0; i < cases.length; i++) {
+      var c = cases[i];
+      if (!c.div) creerCase(c);
+      var g = geometrie(cases.length, i);
+      c.div.style.display = g ? "block" : "none";
+      if (g) { c.div.style.left = g[0] + "%"; c.div.style.top = g[1] + "%"; c.div.style.width = g[2] + "%"; c.div.style.height = g[3] + "%"; }
+      c.titre.textContent = c.nom || ""; c.titre.style.display = c.nom ? "block" : "none";
+      c.canvas.style.display = c.poste ? "block" : "none";
+      c.zone.textContent = c.poste ? (c.message || "") : "＋ Choisir un appareil";
+    }
+    $("bulle").style.display = cases.length < 4 && grande < 0 ? "flex" : "none";
+  }
+
+  // ---- 3. Menus (liste des appareils, actions d'une case) -------------------------------------------------------
+  function ouvrirMenu(titre, choix) {
+    menuOuvert = true; $("menuTitre").textContent = titre; $("menuListe").innerHTML = "";
+    choix.push({ texte: "Fermer", faire: function () {} });
+    choix.forEach(function (ch) {
+      var b = document.createElement("button");
+      if (ch.point !== undefined) { var p = document.createElement("span"); p.className = "point" + (ch.point ? " vert" : ""); b.appendChild(p); }
+      b.appendChild(document.createTextNode(ch.texte));
+      b.onclick = function () { fermerMenu(); ch.faire(); };
+      $("menuListe").appendChild(b);
+    });
+    $("menu").style.display = "flex";
+    $("menuListe").firstChild.focus();
+  }
+  function fermerMenu() { menuOuvert = false; $("menu").style.display = "none"; }
+  function menuAppareils(i) {
+    var choix = appareils.filter(function (a) { return !cases.some(function (c) { return c.poste === a.poste_id; }); })
+      .map(function (a) {
+        return { texte: a.nom + (a.en_ligne ? " — en ligne" : " — hors ligne"), point: a.en_ligne, faire: function () { regarder(cases[i], a); } };
+      });
+    ouvrirMenu(choix.length ? "Quel appareil regarder ?" : "Aucun appareil disponible", choix);
+  }
+  function menuCase(i) {
+    var c = cases[i];
+    ouvrirMenu(c.nom || "Écran", [
+      { texte: grande === i ? "Revenir au mur" : "Agrandir", faire: function () { grande = grande === i ? -1 : i; dessiner(); } },
+      { texte: "Relancer", faire: function () { var a = { poste_id: c.poste, nom: c.nom }; arreter(c); regarder(c, a); } },
+      { texte: "Retirer cet écran", faire: function () {
+          arreter(c); grande = -1;
+          if (cases.length > 1) { $("cases").removeChild(c.div); cases.splice(i, 1); } else { c.poste = ""; c.nom = ""; }
+          dessiner();
+        } }
+    ]);
+  }
+  $("bulle").onclick = function () {
+    if (cases.length >= 4) return;
+    cases.push({}); dessiner(); menuAppareils(cases.length - 1);
+  };
+
+  // ---- 4. Regarder un appareil ----------------------------------------------------------------------------------
+  function regarder(c, a) {
+    c.poste = a.poste_id; c.nom = a.nom; c.numero = (c.numero || 0) + 1;
+    var tour = c.numero;
+    dire(c, "Demande envoyée. La personne doit accepter sur l'appareil…"); dessiner();
+    appel("POST", "/assistance-mur/sessions", { poste_id: a.poste_id }, function (s, d) {
+      if (tour !== c.numero) return;
+      if (s !== 200) {
+        var det = d.detail; dire(c, "Impossible : " + ((det && det.message) || det || "serveur injoignable")); return;
+      }
+      c.sid = d.session_id;
+      if (d.observateur) { relier(c, d.jeton, "observateur", tour); return; }
+      attendre(c, tour, Date.now() + 130000);
+    });
+  }
+  function attendre(c, tour, limite) {
+    if (tour !== c.numero) return;
+    if (Date.now() > limite) { dire(c, "Pas de réponse de l'appareil. OK pour relancer."); return; }
+    appel("GET", "/assistance-mur/sessions/" + c.sid, null, function (s, d) {
+      if (tour !== c.numero) return;
+      if (s === 200 && d.statut === "acceptee" && d.jeton) { relier(c, d.jeton, "technicien", tour); return; }
+      if (s === 200 && (d.statut === "refusee" || d.statut === "expiree" || d.statut === "terminee")) {
+        dire(c, d.statut === "refusee" ? "Refusé sur l'appareil." : "Demande expirée. OK pour relancer."); return;
+      }
+      setTimeout(function () { attendre(c, tour, limite); }, 2000);
+    });
+  }
+  function relier(c, jeton, role, tour) {
+    var adresse = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + API + "/ws/controle-distance";
+    var ws = new WebSocket(adresse);
+    ws.binaryType = "arraybuffer";
+    c.ws = ws; c.file = [];
+    ws.onopen = function () { ws.send(JSON.stringify({ type: "auth", role: role, session_id: c.sid, jeton: jeton })); };
+    ws.onmessage = function (e) {
+      if (tour !== c.numero) return;
+      if (typeof e.data !== "string") { tuile(c, e.data); return; }
+      var m; try { m = JSON.parse(e.data); } catch (x) { return; }
+      if (m.type === "pret") dire(c, "Connexion à l'appareil…");
+      else if (m.type === "debut") dire(c, "");
+      else if (m.type === "ecrans" && m.liste) {
+        var ec = m.liste.filter(function (x) { return x.index === (m.actif || 0); })[0] || m.liste[0];
+        if (ec && (c.canvas.width !== ec.largeur || c.canvas.height !== ec.hauteur)) { c.canvas.width = ec.largeur; c.canvas.height = ec.hauteur; }
+      } else if (m.type === "fin") dire(c, "Terminé : " + (m.motif || "prise en main fermée") + ". OK pour relancer.");
+      else if (m.type === "erreur") dire(c, m.detail || "Erreur");
+    };
+    ws.onclose = function () { if (tour === c.numero && !c.message) dire(c, "Liaison coupée. OK pour relancer."); };
+  }
+  // Les tuiles sont dessinées dans l'ORDRE d'arrivée (un décodage lent ne doit pas recouvrir une image plus récente)
+  function tuile(c, tampon) {
+    if (tampon.byteLength < 11) return;
+    var v = new DataView(tampon);
+    if (v.getUint8(0) !== 1) return;
+    var t = { x: v.getUint16(3, true), y: v.getUint16(5, true), prete: false, img: new Image() };
+    var url = URL.createObjectURL(new Blob([new Uint8Array(tampon, 11)], { type: "image/jpeg" }));
+    c.file.push(t);
+    t.img.onload = function () { t.prete = true; URL.revokeObjectURL(url); peindre(c); };
+    t.img.onerror = function () { t.prete = true; t.img = null; URL.revokeObjectURL(url); peindre(c); };
+    t.img.src = url;
+  }
+  function peindre(c) {
+    var ctx = c.canvas.getContext("2d");
+    while (c.file.length && c.file[0].prete) { var t = c.file.shift(); if (t.img) ctx.drawImage(t.img, t.x, t.y); }
+  }
+  function arreter(c) {
+    c.numero = (c.numero || 0) + 1;
+    if (c.ws) { try { c.ws.send(JSON.stringify({ type: "arreter" })); c.ws.close(); } catch (e) {} c.ws = null; }
+    else if (c.sid) appel("POST", "/assistance-mur/sessions/" + c.sid + "/arreter", null, function () {});
+    c.sid = ""; c.message = "";
+    if (c.canvas) c.canvas.getContext("2d").clearRect(0, 0, c.canvas.width, c.canvas.height);
+  }
+  function fermerTout() { cases.forEach(function (c) { arreter(c); c.poste = ""; c.nom = ""; }); }
+
+  // ---- 5. Télécommande : flèches = changer de bouton, Retour = fermer le menu ou revenir au mur ------------------
+  document.addEventListener("keydown", function (e) {
+    var k = e.keyCode;
+    if (k === 461 || k === 27 || k === 8) {
+      e.preventDefault();
+      if (menuOuvert) fermerMenu(); else if (grande >= 0) { grande = -1; dessiner(); }
+      return;
+    }
+    if (k < 37 || k > 40) return;
+    e.preventDefault();
+    var racine = menuOuvert ? $("menuListe") : $("mur");
+    var boutons = [].slice.call(racine.querySelectorAll("button")).filter(function (b) { return b.offsetWidth > 0; });
+    if (!boutons.length) return;
+    var i = boutons.indexOf(document.activeElement);
+    var pas = (k === 38 || k === 37) ? -1 : 1;
+    boutons[i < 0 ? 0 : (i + pas + boutons.length) % boutons.length].focus();
+  });
+
+  relire();
+  minuterie = setInterval(relire, 5000);
+})();
+</script>
+</body>
+</html>

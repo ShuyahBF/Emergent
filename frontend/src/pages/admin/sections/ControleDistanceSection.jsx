@@ -398,7 +398,11 @@ export default function ControleDistanceSection({ lienPage = true }) {
                           <ArrowUp className="h-3 w-3" aria-hidden="true" />{p.version}
                         </span>
                       )}
-                      {!p.version && p.type_poste !== "android" && <span className="ml-1 text-[10px] text-slate-400">version inconnue</span>}
+                      {/* Lot 715 : appareil d'un abonné → version de SAWALI Assistance */}
+                      {(p.type_poste === "android" || p.type_poste === "windows") && p.version_poste && (
+                        <span className="ml-1 rounded-full bg-violet-100 px-1.5 text-[10px] font-semibold text-violet-700">Assistance {p.version_poste}</span>
+                      )}
+                      {!p.version && p.type_poste !== "android" && p.type_poste !== "windows" && <span className="ml-1 text-[10px] text-slate-400">version inconnue</span>}
                       {p.type_poste === "android" && (
                         <span className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 text-[10px] font-semibold text-emerald-800" title="Appareil Android d'un abonné (application SAWALI Assistance)">
                           <Smartphone className="h-3 w-3" aria-hidden="true" />Android

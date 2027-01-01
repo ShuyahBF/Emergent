@@ -137,6 +137,8 @@ export default function CadAbonnesSection() {
                     <div key={a.id} className="mt-0.5 flex items-center gap-1">
                       <Smartphone className="h-3 w-3 text-sky-600" aria-hidden="true" />{a.nom}
                       <span className="text-slate-400">{a.modele} · Android {a.android}</span>
+                      {/* Lot 715 : version de SAWALI Assistance */}
+                      {a.version && <span className="rounded-full bg-violet-100 px-1.5 text-[10px] font-semibold text-violet-700">v{a.version}</span>}
                       <button type="button" onClick={() => retirer(a)} title="Retirer cet appareil" aria-label={`Retirer l'appareil ${a.nom}`} className="text-rose-600">
                         <Trash2 className="h-3 w-3" />
                       </button>

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "711", "date": "2027-01-01",
+        "titre": "📥 Contrôle à distance : installer SAWALI Assistance depuis la console",
+        "description": "Le service Loois installe le programme en silence s'il est absent ; Loois transfère les fichiers en direct.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "710", "date": "2027-01-01",
         "titre": "✋ Contrôle à distance : bandeau déplaçable et réductible",
         "description": "Sur l'appareil aidé, le bandeau rouge se déplace au doigt ou se réduit en un rond, sans masquer la saisie.",

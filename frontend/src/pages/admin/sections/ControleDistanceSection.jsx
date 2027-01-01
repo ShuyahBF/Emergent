@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { toast } from "sonner";
-import { RefreshCw, MonitorSmartphone, Smartphone, Search, ChevronDown, ChevronUp, ArrowUp, ArrowDown, UserX, ServerCog, KeyRound, PlayCircle, Ticket, X, Trash2, VideoOff, Radio } from "lucide-react";
+import { RefreshCw, MonitorSmartphone, Smartphone, Search, Download, ChevronDown, ChevronUp, ArrowUp, ArrowDown, UserX, ServerCog, KeyRound, PlayCircle, Ticket, X, Trash2, VideoOff, Radio } from "lucide-react";
 // Lot 135 — prise en main dans les onglets (plusieurs postes à la fois)
 import { ouvrirPriseEnMain } from "@/components/ControleDistanceOnglets";
 import { FenetreIdentifiants } from "@/components/ControleDistance";
@@ -115,6 +115,16 @@ export default function ControleDistanceSection({ lienPage = true }) {
     } finally {
       setRelecturePostes(false);
     }
+  };
+
+  // ---- Lot 711 : installation silencieuse de SAWALI Assistance par le service Loois du poste ----
+  const installerAssistance = async (p) => {
+    if (!window.confirm(`Installer SAWALI Assistance sur « ${p.nom} » ?\nL'installation est silencieuse ; un message s'affiche ensuite sur le PC.`)) return;
+    try {
+      const r = await apiClient.post(`/controle-distance/postes/${encodeURIComponent(p.id)}/installer-assistance`);
+      setPostes((avant) => avant.map((q) => (q.id === p.id ? { ...q, assistance_ordre: r.data.assistance_ordre } : q)));
+      toast.success("Installation demandée : le poste la fera dans la minute (Actualiser pour suivre)");
+    } catch (e) { toast.error(e?.response?.data?.detail || "Demande impossible"); }
   };
 
   // ---- Lot 135 : enregistrement d'un réglage ----
@@ -393,6 +403,18 @@ export default function ControleDistanceSection({ lienPage = true }) {
                           <ServerCog className="h-3 w-3" aria-hidden="true" />service Windows
                         </span>
                       )}
+                      {/* Lot 711 : SAWALI Assistance sur ce poste */}
+                      {p.assistance && p.assistance !== "non" && (
+                        <span className="ml-1 rounded-full bg-violet-100 px-1.5 text-[10px] font-semibold text-violet-700">Assistance {p.assistance}</span>
+                      )}
+                      {p.assistance === "non" && p.assistance_ordre?.etat === "demandee" && (
+                        <span className="ml-1 rounded-full bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800">installation demandée</span>
+                      )}
+                      {p.assistance === "non" && p.assistance_ordre?.etat === "echec" && (
+                        <span className="ml-1 rounded-full bg-rose-100 px-1.5 text-[10px] font-semibold text-rose-700" title={p.assistance_ordre.detail}>
+                          installation en échec : {p.assistance_ordre.detail}
+                        </span>
+                      )}
                       {p.sans_surveillance && (
                         <span className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-indigo-100 px-1.5 text-[10px] font-semibold text-indigo-700" title="Clé sans surveillance : prise en main sans accord">
                           <UserX className="h-3 w-3" aria-hidden="true" />sans surveillance
@@ -415,6 +437,14 @@ export default function ControleDistanceSection({ lienPage = true }) {
                                 className="grid h-7 w-7 place-items-center rounded-full bg-emerald-600 text-white hover:bg-emerald-700">
                           <KeyRound className="h-3.5 w-3.5" />
                         </button>}
+                        {/* Lot 711 : seulement si le service Loois du poste dit que le programme est absent */}
+                        {superAdmin && p.agent_service && p.assistance === "non" && p.assistance_ordre?.etat !== "demandee" && (
+                          <button type="button" onClick={() => installerAssistance(p)} title="Installer SAWALI Assistance (silencieux)"
+                                  aria-label="Installer SAWALI Assistance" data-testid={`installer-assistance-${p.id}`}
+                                  className="grid h-7 w-7 place-items-center rounded-full bg-violet-600 text-white hover:bg-violet-700">
+                            <Download className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </span>
                     </td>
                   </tr>

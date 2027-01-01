@@ -8,5 +8,5 @@
 # Render à redéployer le serveur, ce qui incrémente aussi le numéro de version
 # (1.N, compteur de déploiements) — même quand le changement ne touche que l'interface.
 # Règle (06/10/2026) : chaque nouveau lot ajoute AUSSI sa carte dans backend/nouveautes.py (test tests/test_regle_nouveautes.py).
-LOT = "710"
-LOT_LIBELLE = "Contrôle à distance : bandeau rouge de l'appareil déplaçable et réductible"
+LOT = "711"
+LOT_LIBELLE = "Contrôle à distance : installation de SAWALI Assistance par Loois, liaison directe dans Loois"

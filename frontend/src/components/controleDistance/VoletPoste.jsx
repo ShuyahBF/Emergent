@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { toast } from "sonner";
-import { Upload,
+import { Server, Zap, Upload,
   Cpu, MemoryStick, HardDrive, Network, Monitor, Package, Send, MessageSquare, LayoutGrid, FolderOpen, Folder, FileText,
   ArrowUp, RefreshCw, Download, Activity, Info, Home, Copy, Pin, X, RotateCcw, Trash2, TimerReset,
 } from "lucide-react";
@@ -204,7 +204,7 @@ function OngletChat({ filId }) {
 // ---------------------------------------------------------------------
 // Onglet « Fichiers » : dossiers du poste ; un clic sur un fichier le récupère
 // ---------------------------------------------------------------------
-function OngletFichiers({ liste, transferts, envoyer, actif, posteId, dossiers, onDossierBase, onDemanderFichier, onReprendre, onReprendreTous, onEffacer, onProlonger, onAnnuler, onEnvoyerFichiers, android = false }) {
+function OngletFichiers({ liste, transferts, envoyer, actif, posteId, dossiers, onDossierBase, onDemanderFichier, onReprendre, onReprendreTous, onEffacer, onProlonger, onAnnuler, onEnvoyerFichiers, android = false, voie = "sawali" }) {
   const [chemin, setChemin] = useState("");
   const [copieDe, setCopieDe] = useState(null);   // fichier dont on choisit le poste de destination
   // Lot 283 : tri de la liste (nom, date/heure, taille ; croissant ou décroissant), mémorisé pendant la session
@@ -235,6 +235,14 @@ function OngletFichiers({ liste, transferts, envoyer, actif, posteId, dossiers, 
   const joindre = (nom) => (liste?.chemin ? `${liste.chemin.replace(/[\\/]+$/, "")}\\${nom}` : nom);
   return (
     <div className="space-y-2">
+      {/* Lot 707 : par où passent les fichiers (pictogramme et texte, jamais la couleur seule) */}
+      {actif && (
+        <p className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${voie === "directe" ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-200"}`} data-testid="voie-fichiers">
+          {voie === "directe"
+            ? <><Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Liaison directe : les fichiers ne passent pas par SAWALI</>
+            : <><Server className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Les fichiers passent par SAWALI</>}
+        </p>
+      )}
       {/* Lot 701 : aide adaptée à un téléphone ou une tablette (pas de glisser-déposer) */}
       <p className="text-[10px] text-slate-400">
         {android
@@ -466,7 +474,7 @@ function OngletApplications({ applications, envoyer, actif }) {
 // Le volet lui-même
 // ---------------------------------------------------------------------
 export default function VoletPoste({ onglet, setOnglet, infos, perf, filId, sansChat = false, android = false, applications = null, messages = [], onMessage, onEnvoyerFichiers, liste, transferts, envoyer, peutAgir, actif,
-                                     posteId, dossiers, onDossierBase, onDemanderFichier, onReprendre, onReprendreTous, onEffacer, onProlonger }) {
+                                     posteId, dossiers, onDossierBase, onDemanderFichier, onReprendre, onReprendreTous, onEffacer, onProlonger, onAnnuler, voieFichiers }) {
   // Lot 703 : sur un appareil Android, la discussion passe par la séance et un onglet liste les applications
   const ONGLETS = [["poste", "Poste", Info], ["chat", android ? "Discussion" : "Chat", MessageSquare],
     ...(android ? [["applis", "Applis", LayoutGrid]] : []), ["fichiers", "Fichiers", FolderOpen]]
@@ -487,7 +495,7 @@ export default function VoletPoste({ onglet, setOnglet, infos, perf, filId, sans
         {onglet === "applis" && <OngletApplications applications={applications} envoyer={envoyer} actif={peutAgir} />}
         {onglet === "fichiers" && <OngletFichiers onEnvoyerFichiers={onEnvoyerFichiers} liste={liste} transferts={transferts} envoyer={envoyer} actif={peutAgir} posteId={posteId}
                                                   dossiers={dossiers} onDossierBase={onDossierBase} onDemanderFichier={onDemanderFichier}
-                                                  onReprendre={onReprendre} onReprendreTous={onReprendreTous} onEffacer={onEffacer} onProlonger={onProlonger} android={android} />}
+                                                  onReprendre={onReprendre} onReprendreTous={onReprendreTous} onEffacer={onEffacer} onProlonger={onProlonger} android={android} onAnnuler={onAnnuler} voie={voieFichiers} />}
       </div>
     </aside>
   );

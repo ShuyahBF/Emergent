@@ -5,6 +5,15 @@ object Logique {
     const val TUILE = 64
     const val TAILLE_MAX_FICHIER = 2L * 1024 * 1024 * 1024
     const val MORCEAU = 256 * 1024
+    /** Taille qu'un canal direct (WebRTC) accepte partout. */
+    const val TRAME_DIRECTE = 60 * 1024
+
+    /** Une trame de fichier (type + identifiant, 5 octets) trop grosse devient plusieurs trames avec le même en-tête. */
+    fun decouperTrame(trame: ByteArray, max: Int = TRAME_DIRECTE): List<ByteArray> {
+        if (trame.size <= max) return listOf(trame)
+        val entete = trame.copyOfRange(0, 5)
+        return (5 until trame.size step max - 5).map { debut -> entete + trame.copyOfRange(debut, minOf(trame.size, debut + max - 5)) }
+    }
 
     /** Texte du bandeau rouge : l'abonné qui pilote lui-même n'est pas « le support ». */
     fun bandeau(technicien: String, controle: Boolean): String {

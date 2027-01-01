@@ -45,4 +45,14 @@ class LogiqueTest {
         assertEquals("Votre compte contrôle cet écran", Logique.bandeau("Clinique (abonné)", true))
         assertEquals("Le support voit votre écran", Logique.bandeau("Awa", false))
     }
+
+    // Liaison directe : une grosse trame est découpée, chaque morceau garde le type et l'identifiant du fichier
+    @Test fun trame_decoupee_pour_la_liaison_directe() {
+        val trame = ByteArray(5 + 25) { it.toByte() }
+        val morceaux = Logique.decouperTrame(trame, 15)
+        org.junit.Assert.assertEquals(3, morceaux.size)
+        morceaux.forEach { org.junit.Assert.assertArrayEquals(trame.copyOfRange(0, 5), it.copyOfRange(0, 5)) }
+        org.junit.Assert.assertArrayEquals(trame.copyOfRange(5, 30), morceaux.fold(ByteArray(0)) { a, m -> a + m.copyOfRange(5, m.size) })
+        org.junit.Assert.assertEquals(1, Logique.decouperTrame(trame, 100).size)
+    }
 }

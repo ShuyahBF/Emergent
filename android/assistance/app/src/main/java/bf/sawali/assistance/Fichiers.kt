@@ -23,7 +23,13 @@ import java.util.concurrent.ConcurrentHashMap
  * Fichiers d'une séance « Contrôler ». Le technicien ne voit que deux dossiers : « Fichiers reçus » (ce qu'il a lui-même envoyé)
  * et « Dossier partagé » (choisi par la personne). Rien d'autre de l'appareil n'est accessible.
  */
-class Fichiers(private val c: Context, private val texte: (JSONObject) -> Unit, private val binaire: (ByteArray) -> Unit, private val file: () -> Long) {
+class Fichiers(private val c: Context, private val voie: () -> Voie) {
+    /** Par où repartent les réponses : le relais SAWALI, ou la liaison directe (`directe`). */
+    class Voie(val directe: Boolean, val texte: (JSONObject) -> Unit, val binaire: (ByteArray) -> Unit, val file: () -> Long,
+               val ouverte: () -> Boolean, val declarer: (String, String, Long) -> Unit)
+
+    private fun texte(m: JSONObject) = voie().texte(m)
+
     private class Reception(val flux: RandomAccessFile, val partiel: File, val nom: String, val attendu: Long, val dossier: String, var recu: Long)
     private class Source(val nom: String, val taille: Long, val modifie: Long, val ouvrir: () -> InputStream?)
 
@@ -56,6 +62,7 @@ class Fichiers(private val c: Context, private val texte: (JSONObject) -> Unit, 
             val flux = RandomAccessFile(partiel, "rw")
             flux.setLength(deja); flux.seek(deja)
             receptions.put(id, Reception(flux, partiel, nom, taille, m.optString("chemin"), deja))?.flux?.close()
+            voie().let { if (it.directe) it.declarer("recu", nom, taille) }   // SAWALI ne voit pas passer ce fichier : on le lui dit
             if (reprise) texte(JSONObject().put("type", "fichier_pret").put("id", id).put("octets", deja))
         } catch (e: Exception) { recu(id, false, "", "Écriture impossible.") }
     }
@@ -201,6 +208,8 @@ class Fichiers(private val c: Context, private val texte: (JSONObject) -> Unit, 
 
     fun envoyer(chemin: String, depuis: Long, modifie: Long) {
         val id = prochain++
+        val v = voie()   // la même voie du début à la fin de ce fichier
+        fun texte(m: JSONObject) = v.texte(m)
         fun fin(ok: Boolean, detail: String) = texte(JSONObject().put("type", "fichier_fin").put("id", id).put("ok", ok).put("detail", detail))
         Thread {
             try {
@@ -208,6 +217,7 @@ class Fichiers(private val c: Context, private val texte: (JSONObject) -> Unit, 
                 if (s.taille > Logique.TAILLE_MAX_FICHIER) return@Thread fin(false, "Fichier trop volumineux (2 Go au plus).")
                 val depart = if (depuis > 0 && modifie == s.modifie && depuis <= s.taille) depuis else 0L
                 texte(JSONObject().put("type", "fichier_debut").put("id", id).put("nom", s.nom).put("taille", s.taille).put("depuis", depart).put("modifie", s.modifie))
+                if (v.directe) v.declarer("envoye", s.nom, s.taille)
                 s.ouvrir()!!.use { flux ->
                     var reste = depart
                     while (reste > 0) { val n = flux.skip(reste); if (n <= 0) break; reste -= n }
@@ -216,8 +226,9 @@ class Fichiers(private val c: Context, private val texte: (JSONObject) -> Unit, 
                         if (arretes.remove(id)) return@Thread fin(false, "annulé par le technicien")
                         val n = flux.read(bloc)
                         if (n < 0) break
-                        while (!ferme && file() > 1_000_000) Thread.sleep(50)
-                        binaire(Logique.trameFichier(id, bloc, n))
+                        while (!ferme && v.ouverte() && v.file() > 1_000_000) Thread.sleep(50)
+                        if (!v.ouverte()) return@Thread   // liaison directe perdue : la console propose « Reprendre »
+                        v.binaire(Logique.trameFichier(id, bloc, n))
                     }
                 }
                 if (!ferme) fin(true, "")

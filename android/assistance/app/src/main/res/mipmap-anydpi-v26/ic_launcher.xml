@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/bleu_nuit" />
-    <foreground android:drawable="@drawable/picto" />
+    <!-- Icône de la boutique : le dessin est sur le calque de fond, dégradé compris -->
+    <background android:drawable="@drawable/icone_fond" />
+    <foreground android:drawable="@android:color/transparent" />
 </adaptive-icon>

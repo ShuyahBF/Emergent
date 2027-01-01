@@ -41,6 +41,26 @@ export async function attendreTampon(ws, limite = TAMPON_MAX) {
   }
 }
 
+// Lot 714 — envoi au rythme de l'appareil : environ 512 Ko « en route » au plus (2 morceaux)
+export const FENETRE_ENVOI = 256 * 1024;
+
+/** Le serveur annonce les octets arrivés sur l'appareil (« fichier_avance »). */
+export function noterAvance(ws, total) {
+  if (ws) ws.arrive = Math.max(ws.arrive || 0, Number(total) || 0);
+}
+
+/** Attend que l'appareil ait presque tout reçu. Faux si plus rien n'arrive. Sans aucune annonce au bout de `essai` : on n'attend plus. */
+export async function attendreAppareil(ws, { essai = 20000, silence = 90000, pas = 50 } = {}) {
+  let vu = ws.arrive || 0, depuis = Date.now();
+  while (ws.readyState === WebSocket.OPEN && !ws.sansAvance && (ws.parti || 0) - (ws.arrive || 0) > FENETRE_ENVOI) {
+    await new Promise((ok) => setTimeout(ok, pas));
+    if ((ws.arrive || 0) !== vu) { vu = ws.arrive; depuis = Date.now(); }
+    else if (!vu && Date.now() - depuis > essai) ws.sansAvance = true;   // appareil ou serveur sans annonces
+    else if (Date.now() - depuis > silence) return false;
+  }
+  return true;
+}
+
 /**
  * Envoie un fichier au poste par morceaux : « fichier_debut », trames binaires de type 2, « fichier_fin ».
  * `progression(octets)` est appelée après chaque morceau.
@@ -50,7 +70,8 @@ export async function attendreTampon(ws, limite = TAMPON_MAX) {
  */
 export async function envoyerFichier(ws, id, fichier, progression, dossier = "", options = {}) {
   // `dossier` : dossier de base mémorisé pour ce poste (vide = « Reçu du support SAWALI » sur son Bureau)
-  const { reprise = false, attendrePret = null, annule = null } = options;   // lot 284 : annule() = true → l'envoi s'arrête
+  // lot 284 : annule() = true → l'envoi s'arrête ; lot 714 : `rythme` = envoi par SAWALI, au rythme de l'appareil
+  const { reprise = false, attendrePret = null, annule = null, rythme = false } = options;
   ws.send(JSON.stringify({ type: "fichier_debut", id, nom: fichier.name, taille: fichier.size, chemin: dossier || "",
                            reprise, modifie: fichier.lastModified || 0 }));
   let depart = 0;
@@ -73,9 +94,13 @@ export async function envoyerFichier(ws, id, fichier, progression, dossier = "",
     }
     const morceau = await fichier.slice(debut, Math.min(fichier.size, debut + TAILLE_MORCEAU)).arrayBuffer();
     await attendreTampon(ws);
-    ws.send(trameFichier(TRAME_FICHIER_VERS_POSTE, id, morceau));
-    // Lot 331 : la jauge compte les octets PARTIS du navigateur (les morceaux encore en file d'attente ne comptent pas)
-    progression?.(Math.max(0, Math.min(fichier.size, debut + TAILLE_MORCEAU - ws.bufferedAmount)));
+    if (rythme && !(await attendreAppareil(ws))) return false;
+    const trame = trameFichier(TRAME_FICHIER_VERS_POSTE, id, morceau);
+    ws.send(trame);
+    if (rythme) ws.parti = (ws.parti || 0) + trame.byteLength;
+    // Lot 331 : la jauge compte les octets PARTIS du navigateur ; lot 714 : ceux arrivés sur l'appareil quand on les connaît
+    const enRoute = rythme && ws.arrive ? ws.parti - ws.arrive : ws.bufferedAmount;
+    progression?.(Math.max(0, Math.min(fichier.size, debut + TAILLE_MORCEAU - enRoute)));
   }
   // Lot 331 : on attend que la file soit vide avant d'annoncer la fin : « 100 % » veut dire « tout est parti », pas « tout est en file »
   await attendreTampon(ws, 0);

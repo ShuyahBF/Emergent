@@ -18,6 +18,7 @@ import hashlib
 import hmac
 import os
 import time
+from collections import deque
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 
@@ -246,6 +247,31 @@ def reglages_valides(brut: Dict[str, Any]) -> Dict[str, Any]:
     if isinstance(brut.get("conservation_jours"), int) and not isinstance(brut.get("conservation_jours"), bool):
         r["conservation_jours"] = min(3650, max(1, brut["conservation_jours"]))
     return r
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Lot 714 — envoi d'un fichier au rythme de l'appareil
+# ---------------------------------------------------------------------------------------------------------------------
+class Jalons:
+    """Après chaque morceau de fichier, le serveur glisse un « ping » derrière lui : l'appareil (Loois, SAWALI Assistance) répond
+    « pong » quand il a lu jusque-là. Les réponses arrivent dans l'ordre des demandes (Loois ne recopie aucun repère) : on sait ainsi
+    combien d'octets sont vraiment arrivés, et la console n'envoie la suite qu'ensuite. Sans cela, un appareil lent accumulait des
+    mégaoctets en retard, les contrôles de connexion restaient coincés derrière et la liaison était coupée en plein envoi."""
+
+    def __init__(self) -> None:
+        self.total = 0                  # octets de fichier envoyés à l'appareil depuis la connexion du technicien
+        self.attente: deque = deque()   # None = ping de la console (latence) ; entier = total à annoncer à la réponse
+
+    def morceau(self, taille: int) -> None:
+        self.total += taille
+        self.attente.append(self.total)
+
+    def ping_console(self) -> None:
+        self.attente.append(None)
+
+    def pong(self) -> Optional[int]:
+        """Total arrivé sur l'appareil, ou None si cette réponse est pour la console (à relayer)."""
+        return self.attente.popleft() if self.attente else None
 
 
 # ---------------------------------------------------------------------------------------------------------------------

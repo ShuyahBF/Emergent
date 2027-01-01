@@ -139,6 +139,10 @@ def test_relais_fichiers_identifiants_ticket_et_journal():
             assert poste.receive_json()["type"] == "fichier_debut"
             tech.send_bytes(b"\x02\x07\x00\x00\x00abc")
             assert poste.receive_bytes() == b"\x02\x07\x00\x00\x00abc"
+            # Lot 714 : un jalon suit le morceau ; la réponse du poste devient « fichier_avance » pour la console
+            assert poste.receive_json() == {"type": "ping"}
+            poste.send_json({"type": "pong"})
+            assert tech.receive_json() == {"type": "fichier_avance", "total": 8}
             # Commande système relayée et notée au journal
             tech.send_json({"type": "systeme", "action": "redemarrer"})
             assert poste.receive_json() == {"type": "systeme", "action": "redemarrer"}

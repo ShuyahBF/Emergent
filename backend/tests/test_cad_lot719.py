@@ -33,3 +33,25 @@ def test_tele_reliee_par_code_puis_regarde():
     ident = client.get("/api/cad/pilote/teles", headers=titulaire).json()["teles"][0]["id"]
     assert client.delete(f"/api/cad/pilote/teles/{ident}", headers=titulaire).status_code == 200
     assert client.get("/api/assistance-mur/etat", headers=t).status_code == 401
+
+
+def test_tele_du_support_voit_aussi_les_machines_windows():
+    """Liaison par le super-administrateur : tous les postes du support, Windows compris (l'abonné ne voit que les siens)."""
+    import hashlib
+    client, base = _app()
+    c, codes = _cad(base)
+    _run(base.support_loois_postes.insert_one({"id": "win-1", "nom": "XERVEUR", "cle_client_code": "PHL"}))
+    tele = client.post("/api/assistance-mur/nouveau").json()
+    secret_h = hashlib.sha256(tele["secret"].encode()).hexdigest()
+    _compte(c, postes=2)
+    titulaire = _entrer(c, codes, base, "70000000")
+    r = client.post("/api/cad/pilote/teles", json={"code": tele["code"]}, headers=titulaire)
+    assert r.status_code == 200, r.text
+    t = {"x-tele": tele["secret"]}
+    assert client.get("/api/assistance-mur/etat", headers=t).json()["appareils"] == []
+    from tests.test_cad_lot698 import TECH
+    _run(base.users.insert_one({**TECH, "email": "admin@sawalismartsystems.com"}))
+    _run(base.assistance_teles.update_one({"secret_h": secret_h}, {"$set": {"proprietaire": {"type": "support", "user_id": TECH["id"]}}}))
+    r = client.get("/api/assistance-mur/etat", headers=t)
+    assert r.status_code == 200, r.text
+    assert "XERVEUR" in [a["nom"] for a in r.json()["appareils"]]

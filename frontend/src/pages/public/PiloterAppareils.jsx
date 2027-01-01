@@ -41,6 +41,8 @@ export default function PiloterAppareils() {
   const [memoriser, setMemoriser] = useState(true);    // lot 704 : poste mémorisé 10 jours
   const [ajout, setAjout] = useState(null);            // code d'ajout d'un appareil
   const [postes, setPostes] = useState(null);          // postes mémorisés
+  const [techs, setTechs] = useState(null);            // lot 718 : techniciens autorisés
+  const [nouveau, setNouveau] = useState({ nom: "", numero: "" });
   const [telephone, setTelephone] = useState("");
   const [code, setCode] = useState("");
   const [codeDemande, setCodeDemande] = useState(false);
@@ -103,6 +105,7 @@ export default function PiloterAppareils() {
   const ouvrirOnglet = async (code) => {
     setOnglet(code);
     if (code !== "acces") return;
+    api.get("/techniciens").then((r) => setTechs(r.data)).catch(() => {});
     try { const r = await api.get("/postes-memorises"); setPostes(r.data.postes); }
     catch (err) { toast.error(detail(err, "Lecture impossible")); }
   };
@@ -114,6 +117,17 @@ export default function PiloterAppareils() {
       toast.success("Appareil retiré");
       setDonnees((d) => { const n = { ...d, appareils: d.appareils.filter((x) => x.poste_id !== a.poste_id) }; garderListe(n); return n; });
     } catch (err) { toast.error(detail(err, "Retrait impossible")); }
+  };
+  // Lot 718 : numéros WhatsApp autorisés à piloter en plus du titulaire
+  const ajouterTech = async (e) => {
+    e.preventDefault();
+    try { const r = await api.post("/techniciens", nouveau); setTechs(r.data); setNouveau({ nom: "", numero: "" }); toast.success("Technicien autorisé"); }
+    catch (err) { toast.error(detail(err, "Ajout impossible")); }
+  };
+  const retirerTech = async (t) => {
+    if (!window.confirm(`Retirer ${t.nom} ? Il perd tout de suite l'accès à vos appareils.`)) return;
+    try { const r = await api.delete(`/techniciens/${encodeURIComponent(t.numero.replace("+", ""))}`); setTechs(r.data); toast.success("Technicien retiré"); }
+    catch (err) { toast.error(detail(err, "Retrait impossible")); }
   };
   const oublier = async (p) => {
     if (!window.confirm(`Oublier le poste « ${p.libelle || "sans nom"} » ? Il redemandera un code WhatsApp.`)) return;
@@ -228,6 +242,33 @@ export default function PiloterAppareils() {
 
             {onglet === "acces" && (
               <div role="tabpanel">
+                {techs?.titulaire && (
+                  <div className="mt-3" data-testid="mes-techniciens">
+                    <h2 className="text-sm font-bold text-[#0A1E3D]">Mes Techniciens · {techs.techniciens.length + 1} / {techs.max} (vous compris)</h2>
+                    <ul className="mt-2 space-y-1">
+                      {techs.techniciens.map((t) => (
+                        <li key={t.numero} className="flex items-center gap-2 rounded-xl bg-white p-2 text-xs ring-1 ring-slate-200">
+                          <span className="min-w-0 flex-1 text-[#0A1E3D]"><b>{t.nom}</b><span className="block text-slate-600">{t.numero}</span></span>
+                          <button type="button" onClick={() => retirerTech(t)} title="Retirer ce technicien" aria-label={`Retirer ${t.nom}`}
+                                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-rose-600 text-white"><Trash2 className="h-5 w-5" aria-hidden="true" /></button>
+                        </li>
+                      ))}
+                    </ul>
+                    {techs.techniciens.length + 1 < techs.max ? (
+                      <form onSubmit={ajouterTech} className="mt-2 rounded-xl bg-white p-3 ring-1 ring-slate-200">
+                        <label className="text-sm font-bold text-[#0A1E3D]">Nom *
+                          <input required maxLength={60} className={champ} value={nouveau.nom} onChange={(e) => setNouveau({ ...nouveau, nom: e.target.value })} placeholder="BADINI Awa" />
+                        </label>
+                        <label className="mt-2 block text-sm font-bold text-[#0A1E3D]">Numéro WhatsApp *
+                          <input required inputMode="tel" className={champ} value={nouveau.numero} onChange={(e) => setNouveau({ ...nouveau, numero: e.target.value })} placeholder="+226 70 00 00 00" />
+                        </label>
+                        <div className="mt-2 flex justify-center"><Picto type="submit" Icone={PlusCircle} legende="Autoriser" couleur="bg-emerald-700" /></div>
+                      </form>
+                    ) : (
+                      <p className="mt-2 text-xs text-slate-600">Nombre atteint. Votre abonnement permet {techs.max} technicien(s), 5 au plus : demandez à SAWALI pour l'augmenter.</p>
+                    )}
+                  </div>
+                )}
                 <h2 className="mt-3 text-sm font-bold text-[#0A1E3D]">Postes Mémorisés</h2>
                 <ul className="mt-2 space-y-1" data-testid="postes-memorises">
                   {(postes || []).map((p) => (

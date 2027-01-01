@@ -310,6 +310,39 @@ def message_poste_autorise(message: Dict[str, Any], mode: str = "controler") -> 
 
 
 # ---------------------------------------------------------------------------------------------------------------------
+# Lot 718 — un spectateur : sa file d'attente évite qu'une connexion lente ne ralentisse l'appareil et les autres
+# ---------------------------------------------------------------------------------------------------------------------
+class Spectateur:
+    def __init__(self, ws: Any, nom: str) -> None:
+        self.ws, self.nom = ws, nom
+        self.file: asyncio.Queue = asyncio.Queue(maxsize=240)
+        self.tache = asyncio.create_task(self._envoyer())
+
+    def deposer(self, donnees: Any) -> bool:
+        try:
+            self.file.put_nowait(donnees)
+            return True
+        except asyncio.QueueFull:
+            return False
+
+    async def _envoyer(self) -> None:
+        try:
+            while True:
+                d = await self.file.get()
+                await (self.ws.send_bytes(d) if isinstance(d, bytes) else self.ws.send_json(d))
+        except Exception:  # noqa: BLE001 — connexion fermée
+            pass
+
+    async def fermer(self, motif: str) -> None:
+        self.tache.cancel()
+        try:
+            await self.ws.send_json({"type": "fin", "motif": motif})
+            await self.ws.close(code=1000)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+# ---------------------------------------------------------------------------------------------------------------------
 # Relais en mémoire (le serveur SAWALI tourne en un seul processus)
 # ---------------------------------------------------------------------------------------------------------------------
 class Relais:
@@ -317,6 +350,11 @@ class Relais:
 
     def __init__(self) -> None:
         self.bouts: Dict[str, Dict[str, Any]] = {}     # session_id → {"poste": ws, "technicien": ws}
+        self.spectateurs: Dict[str, Dict[Any, "Spectateur"]] = {}     # lot 718 : techniciens qui regardent en plus
+
+    def diffuser(self, sid: str, donnees: Any) -> bool:
+        """Copie une tuile (octets) ou un message (dict) vers les spectateurs, sans jamais les attendre. Vrai si l'un a du retard."""
+        return any([not s.deposer(donnees) for s in list((self.spectateurs.get(sid) or {}).values())])
 
     def brancher(self, sid: str, role: str, ws: Any) -> None:
         self.bouts.setdefault(sid, {})[role] = ws
@@ -359,6 +397,8 @@ class Relais:
             except Exception:  # noqa: BLE001
                 pass
         self.bouts.pop(sid, None)
+        for s in list((self.spectateurs.pop(sid, None) or {}).values()):
+            await s.fermer(motif)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -504,6 +544,26 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
     # Lot 281 — durée de chaque session, PARTAGÉE par les deux connexions : {debut, limite, fichier} (fichier = dernier passage d'une trame de fichier)
     _durees: Dict[str, Dict[str, Any]] = {}
     _jalons: Dict[str, Any] = {}   # lot 714 : avancement des envois de fichiers, par session
+    _billets: Dict[str, Any] = {}      # lot 718 : jeton de spectateur (usage unique) → (session, nom, limite)
+    _ecrans: Dict[str, dict] = {}      # lot 718 : dernière liste d'écrans de chaque session, remise à l'arrivant
+    _image_demandee: Dict[str, float] = {}
+
+    async def _billet_spectateur(poste: dict, session: dict, user: dict) -> Optional[dict]:
+        """Lot 718 — appareil d'un abonné déjà observé : un technicien de plus le REGARDE, dans la limite de l'abonnement."""
+        code = str(poste.get("cle_client_code") or "")
+        if not code.startswith("CAD-") or session.get("statut") not in ("acceptee", "en_cours"):
+            return None
+        compte = await db.cad_comptes.find_one({"id": code[4:]}, {"_id": 0, "techniciens_max": 1}) or {}
+        t = time.monotonic()
+        for j in [j for j, (_, _, fin) in _billets.items() if fin < t]:
+            _billets.pop(j, None)
+        presents = 1 + len(relais.spectateurs.get(session["id"]) or {}) + sum(1 for s, _, _ in _billets.values() if s == session["id"])
+        if presents >= int(compte.get("techniciens_max") or 1):
+            return None
+        jeton = secrets.token_urlsafe(32)
+        _billets[jeton] = (session["id"], user.get("full_name") or user.get("email") or "Un technicien", t + 60)
+        return {"session_id": session["id"], "numero": session.get("numero"), "statut": "acceptee", "observateur": True,
+                "jeton": jeton, "client_nom": session.get("client_nom")}
 
     async def _reglages() -> Dict[str, Any]:
         doc = await db.controle_distance_reglages.find_one({"id": "reglages"}, {"_id": 0}) or {}
@@ -665,6 +725,8 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         s = await db.controle_distance_sessions.find_one({"id": sid}, {"_id": 0})
         _durees.pop(sid, None)
         _jalons.pop(sid, None)
+        _ecrans.pop(sid, None)
+        _image_demandee.pop(sid, None)
         if not s or s.get("statut") in ("terminee", "refusee", "expiree"):
             await relais.fermer(sid, motif)
             return
@@ -715,6 +777,10 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         if ouvertes:
             admin = est_super_admin(user) or str(user.get("role") or "").lower() in ("admin", "super_admin")
             peut_forcer = admin or all(s.get("technicien_id") == user.get("id") for s in ouvertes)
+            if not payload.forcer:
+                billet = await _billet_spectateur(poste, ouvertes[0], user)
+                if billet:
+                    return billet
             if not (payload.forcer and peut_forcer):
                 par = ouvertes[0].get("technicien_nom") or "un autre technicien"
                 raise HTTPException(status_code=409, detail={
@@ -1112,7 +1178,8 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         compte = await identifier_pilote(db, request.headers.get(EN_TETE_PILOTE) or "")
         if not compte:
             raise HTTPException(status_code=401, detail="Accès expiré : saisissez un nouveau code WhatsApp.")
-        return {"id": f"cad:{compte['id']}", "full_name": f"{compte.get('nom')} (abonné)", "email": "", "role": "abonne", "compte": compte}
+        qui = f"{compte.get('_technicien')} ({compte.get('nom')})" if compte.get("_technicien") else f"{compte.get('nom')} (abonné)"
+        return {"id": f"cad:{compte['id']}", "full_name": qui, "email": "", "role": "abonne", "compte": compte}
 
     async def _appareil_du_compte(poste_id: str, pilote: Dict[str, Any]) -> Dict[str, Any]:
         """La fiche d'un appareil, SEULEMENT s'il appartient au compte de la personne."""
@@ -1146,6 +1213,8 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         await _appareil_du_compte(payload.poste_id, pilote)
         payload.client_id = None
         r = await demander(payload, pilote)
+        if r.get("observateur"):      # lot 718 : la session en cours n'est pas modifiée
+            return r
         # Pilotage par l'abonné : ni ticket client, ni vidéo
         await db.controle_distance_sessions.update_one(
             {"id": r["session_id"]}, {"$set": {"client_id": None, "client_nom": None, "sans_video": True, "par_abonne": True}})
@@ -1413,12 +1482,8 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         return {"sessions": [s async for s in curseur]}
 
     # --- 5 à 7. Relais WebSocket -------------------------------------------------------------------------------------
-    async def _authentifier(websocket: WebSocket) -> Optional[Dict[str, Any]]:
+    async def _authentifier(msg: Any) -> Optional[Dict[str, Any]]:
         """Premier message obligatoire : {"type":"auth","role","session_id","jeton"} ; jeton à usage unique."""
-        try:
-            msg = await asyncio.wait_for(websocket.receive_json(), timeout=10.0)
-        except Exception:  # noqa: BLE001
-            return None
         if not isinstance(msg, dict) or msg.get("type") != "auth":
             return None
         role, sid, jeton = msg.get("role"), str(msg.get("session_id") or ""), str(msg.get("jeton") or "")
@@ -1434,10 +1499,49 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
             return None
         return {"role": role, "session": s}
 
+    async def _regarder(websocket: WebSocket, billet: tuple) -> None:
+        """Lot 718 — un spectateur reçoit l'écran ; il ne peut rien commander. La personne devant l'appareil est prévenue."""
+        sid, nom, _ = billet
+        s = Spectateur(websocket, nom)
+        relais.spectateurs.setdefault(sid, {})[websocket] = s
+        try:
+            for m in ({"type": "pret", "mode": "voir", "role": "technicien"}, {"type": "debut", "mode": "voir"}, _ecrans.get(sid)):
+                if m:
+                    s.deposer(m)
+            await relais.envoyer_json(sid, "poste", {"type": "message", "texte": f"👁 {nom} regarde aussi cet écran."})
+            await relais.envoyer_json(sid, "poste", {"type": "image_complete"})
+            await _noter_action(sid, {"type": "spectateur", "detail": f"{nom} regarde aussi"})
+            while True:
+                trame = await websocket.receive()
+                if trame.get("type") == "websocket.disconnect":
+                    break
+                try:
+                    message = json.loads(trame.get("text") or "{}")
+                except ValueError:
+                    continue
+                if message.get("type") == "arreter":
+                    break
+                if message.get("type") == "ping":
+                    s.deposer({"type": "pong", "t": message.get("t")})
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            (relais.spectateurs.get(sid) or {}).pop(websocket, None)
+            s.tache.cancel()
+
     @router.websocket("/ws/controle-distance")
     async def ws_controle(websocket: WebSocket):
         await websocket.accept()
-        auth = await _authentifier(websocket)
+        try:
+            premier = await asyncio.wait_for(websocket.receive_json(), timeout=10.0)
+        except Exception:  # noqa: BLE001
+            premier = {}
+        premier = premier if isinstance(premier, dict) else {}
+        billet = _billets.pop(str(premier.get("jeton") or ""), None) if premier.get("role") == "observateur" else None
+        if billet and billet[2] >= time.monotonic():
+            await _regarder(websocket, billet)
+            return
+        auth = await _authentifier(premier)
         if not auth:
             await websocket.send_json({"type": "erreur", "detail": "Jeton invalide, expiré ou déjà utilisé"})
             await websocket.close(code=4401)
@@ -1480,6 +1584,10 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                     if trame_binaire_autorisee(role, mode, donnees_bin):
                         if donnees_bin[0] in (TRAME_FICHIER_VERS_POSTE, TRAME_FICHIER_VERS_TECHNICIEN):
                             duree["fichier"] = maintenant()   # lot 281 : un transfert est en cours, la session n'est pas coupée
+                        if role == "poste" and donnees_bin[0] == 1 and relais.diffuser(sid, donnees_bin) \
+                                and time.monotonic() - _image_demandee.get(sid, 0.0) > 10:
+                            _image_demandee[sid] = time.monotonic()      # un spectateur a perdu des tuiles : image entière
+                            await relais.envoyer_json(sid, "poste", {"type": "image_complete"})
                         if await relais.envoyer_binaire(sid, "technicien" if role == "poste" else "poste", donnees_bin) \
                                 and donnees_bin[0] == TRAME_FICHIER_VERS_POSTE and sid in _jalons:
                             # Lot 714 : un jalon suit le morceau ; sa réponse dira à la console qu'il est arrivé
@@ -1539,6 +1647,10 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                     await relais.envoyer_json(sid, "technicien", {"type": "fichier_avance", "total": arrive})
                 elif message_poste_autorise(message, mode):
                     await relais.envoyer_json(sid, "technicien", message)
+                    if message.get("type") in ("ecrans", "bureau"):      # lot 718 : le strict nécessaire aux spectateurs
+                        if message.get("type") == "ecrans":
+                            _ecrans[sid] = message
+                        relais.diffuser(sid, message)
                     # Lot 140 : maintenance du disque terminée → gardée dans la session, puis inscrite dans l'intervention
                     tache = tache_depuis_etat(message, iso(maintenant())) if message.get("type") == "maintenance_etat" else None
                     if tache:

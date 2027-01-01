@@ -167,8 +167,12 @@ class ServiceSeance : Service() {
             "infos_demander" -> envoyer(Infos(this).complet())
             // Discussion de la séance : notification avec réponse directe (rien n'est gardé)
             "message" -> m.optString("texte").take(500).takeIf { it.isNotBlank() }?.let { texte ->
-                Reponse.afficher(this, technicien, texte)   // notification avec réponse écrite
-                ServiceAcces.instance?.montrerMessage(technicien, texte) { repondre(it) }   // et en grand à l'écran
+                val ouverte = Discussion.ecouteur != null   // la fenêtre de discussion est déjà à l'écran
+                Discussion.ajouter(false, texte)
+                if (!ouverte) {
+                    Reponse.afficher(this, technicien, texte)   // notification avec réponse écrite
+                    ServiceAcces.instance?.montrerMessage(technicien, texte) { repondre(it) }   // et en grand à l'écran
+                }
             }
             "applications_lister" -> if (controle) thread { envoyer(Applications.liste(this)) }
             "application_ouvrir" -> if (controle) {
@@ -291,6 +295,7 @@ class ServiceSeance : Service() {
         trace.clear()
         courante = null
         Reponse.effacer(this)
+        Discussion.vider()   // rien n'est gardé d'une séance à l'autre
         active = false
         annoncer("Séance d'assistance terminée ($motif)")
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -303,7 +308,10 @@ class ServiceSeance : Service() {
     }
 
     /** Réponse de la personne, tapée dans la notification. */
-    fun repondre(texte: String) = envoyer(JSONObject().put("type", "message").put("texte", texte.take(500)))
+    fun repondre(texte: String) {
+        Discussion.ajouter(true, texte.take(500))
+        envoyer(JSONObject().put("type", "message").put("texte", texte.take(500)))
+    }
 
     companion object {
         const val ARRETER = "bf.sawali.assistance.ARRETER"

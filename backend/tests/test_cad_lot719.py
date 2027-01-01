@@ -49,9 +49,8 @@ def test_tele_du_support_voit_aussi_les_machines_windows():
     assert r.status_code == 200, r.text
     t = {"x-tele": tele["secret"]}
     assert client.get("/api/assistance-mur/etat", headers=t).json()["appareils"] == []
-    from tests.test_cad_lot698 import TECH
-    _run(base.users.insert_one({**TECH, "email": "admin@sawalismartsystems.com"}))
-    _run(base.assistance_teles.update_one({"secret_h": secret_h}, {"$set": {"proprietaire": {"type": "support", "user_id": TECH["id"]}}}))
+    _run(base.users.insert_one({"id": "super-1", "email": "admin@sawalismartsystems.com", "role": "admin"}))
+    _run(base.assistance_teles.update_one({"secret_h": secret_h}, {"$set": {"proprietaire": {"type": "support", "user_id": "super-1"}}}))
     r = client.get("/api/assistance-mur/etat", headers=t)
     assert r.status_code == 200, r.text
     assert "XERVEUR" in [a["nom"] for a in r.json()["appareils"]]

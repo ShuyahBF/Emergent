@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "712", "date": "2027-01-01",
+        "titre": "💬 Contrôle à distance : message affiché en grand",
+        "description": "Le message envoyé à un appareil Android s'affiche à l'écran, avec les réponses Oui, Non et J'ai lu.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "711", "date": "2027-01-01",
         "titre": "📥 Contrôle à distance : installer SAWALI Assistance depuis la console",
         "description": "Le service Loois installe le programme en silence s'il est absent ; Loois transfère les fichiers en direct.",

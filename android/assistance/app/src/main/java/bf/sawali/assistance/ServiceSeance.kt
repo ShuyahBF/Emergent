@@ -166,7 +166,10 @@ class ServiceSeance : Service() {
             "image_complete", "choix_ecran" -> capture?.imageComplete()
             "infos_demander" -> envoyer(Infos(this).complet())
             // Discussion de la séance : notification avec réponse directe (rien n'est gardé)
-            "message" -> m.optString("texte").take(500).takeIf { it.isNotBlank() }?.let { Reponse.afficher(this, technicien, it) }
+            "message" -> m.optString("texte").take(500).takeIf { it.isNotBlank() }?.let { texte ->
+                Reponse.afficher(this, technicien, texte)   // notification avec réponse écrite
+                ServiceAcces.instance?.montrerMessage(technicien, texte) { repondre(it) }   // et en grand à l'écran
+            }
             "applications_lister" -> if (controle) thread { envoyer(Applications.liste(this)) }
             "application_ouvrir" -> if (controle) {
                 val ok = Applications.ouvrir(this, m.optString("paquet"))

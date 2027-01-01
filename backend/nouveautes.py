@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "708", "date": "2027-01-01",
+        "titre": "🖥️ Contrôle à distance : liaison directe pour les PC Windows",
+        "description": "SAWALI Assistance pour Windows 1.1.0 transfère les fichiers sans passer par SAWALI quand le réseau le permet.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "707", "date": "2027-01-01",
         "titre": "⚡ Contrôle à distance : fichiers en liaison directe",
         "description": "Avec SAWALI Assistance 1.2.0, les fichiers vont d'un appareil à l'autre sans traverser SAWALI ; sinon ils passent par SAWALI comme avant.",

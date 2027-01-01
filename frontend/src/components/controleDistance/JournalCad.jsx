@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import ThTri from "@/components/ThTri";
+import Picto from "@/components/controleDistance/Picto";
 import { useTri } from "@/lib/tri";
 import { csvJournal, dureeLisible, totaux } from "@/components/controleDistance/journal";
 import { enregistrerParApplication } from "@/components/controleDistance/outils";
@@ -62,8 +63,8 @@ export default function JournalCad({ client, url, comptes = null }) {
             </select>
           </label>
         )}
-        <button type="button" onClick={() => charger(true)} className="inline-flex items-center gap-1 rounded-full bg-sky-600 px-3 py-2 text-white"><RefreshCw className="h-4 w-4" aria-hidden="true" />Actualiser</button>
-        <button type="button" onClick={exporter} disabled={!triees.length} className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-3 py-2 text-white disabled:opacity-40"><Download className="h-4 w-4" aria-hidden="true" />Exporter CSV</button>
+        <Picto Icone={RefreshCw} legende="Actualiser" couleur="bg-sky-600" onClick={() => charger(true)} />
+        <Picto Icone={Download} legende="Exporter CSV" couleur="bg-emerald-700" onClick={exporter} disabled={!triees.length} />
       </div>
       <div className="mt-2 overflow-x-auto rounded-xl bg-white ring-1 ring-slate-200">
         <table className="w-full min-w-[46rem] text-xs">

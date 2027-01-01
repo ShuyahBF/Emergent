@@ -994,9 +994,13 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
     @router.get("/cad/pilote/appareils")
     async def mes_appareils(pilote: Dict[str, Any] = Depends(_pilote)):
         compte = pilote["compte"]
-        appareils = await db.cad_appareils.find({"compte_id": compte["id"], "actif": True}, {"_id": 0}).to_list(500)
-        fiches = await db.support_loois_postes.find(
-            {"cle_client_code": f"CAD-{compte['id']}"}, {"_id": 0, "id": 1, "signal_controle_distance": 1}).to_list(500)
+        from routes.cad import assurer_index
+        asyncio.create_task(assurer_index(db))   # la page n'attend pas la création des index
+        # Lot 706 : les deux lectures ne dépendent pas l'une de l'autre, elles partent ensemble
+        appareils, fiches = await asyncio.gather(
+            db.cad_appareils.find({"compte_id": compte["id"], "actif": True}, {"_id": 0}).to_list(500),
+            db.support_loois_postes.find(
+                {"cle_client_code": f"CAD-{compte['id']}"}, {"_id": 0, "id": 1, "signal_controle_distance": 1}).to_list(500))
         signaux = {f["id"]: f.get("signal_controle_distance") for f in fiches}
         limite = iso(maintenant() - timedelta(minutes=2))
         liste = [{"poste_id": f"cad-{a['id']}", "nom": a.get("nom"), "modele": a.get("modele"), "android": a.get("android"), "systeme": a.get("type") or "android",

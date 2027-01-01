@@ -19,6 +19,8 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
+import android.graphics.drawable.GradientDrawable
+import android.widget.ImageView
 import bf.sawali.assistance.Ui.dp
 
 /** Gestes et saisie à la place de la personne. N'agit que sur appel d'une séance acceptée en mode « Contrôler ». */
@@ -112,10 +114,14 @@ class ServiceAcces : AccessibilityService() {
             background = Ui.fond(Ui.ROUGE, dp(24).toFloat())
             setPadding(dp(14), dp(4), dp(4), dp(4))
             addView(Ui.texte(c, "● $texte", 12f, Color.WHITE, true))
-            addView(Ui.bouton(c, "Arrêter", Ui.NUIT) { arreter() }.apply {
-                layoutParams = LinearLayout.LayoutParams(-2, dp(40)).apply { setMargins(dp(10), 0, 0, 0) }
-                minHeight = 0; setPadding(dp(12), 0, dp(12), 0); textSize = 13f
-            })
+            // Gros pictogramme « arrêt » : un seul geste pour couper la séance
+            addView(ImageView(c).apply {
+                setImageResource(R.drawable.ic_arret)
+                contentDescription = "Arrêter la séance"
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Ui.NUIT) }
+                setOnClickListener { arreter() }
+            }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { setMargins(dp(10), 0, 0, 0) })
         }
         val p = WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = dp(64) }

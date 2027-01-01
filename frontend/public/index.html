@@ -6,6 +6,8 @@
         <script>(function(){var p=location.pathname.replace(/\/+$/,"");if(p==="/tv"){location.replace("/tv-ecran.html");}})();</script>
         <!-- Lot 649 : « api. » oublié à la télécommande : la page télé de Pollen-i renvoie vers le serveur -->
         <script>(function(){var p=location.pathname.replace(/\/+$/,"").toLowerCase();if(p==="/pollen-i/tv"){location.replace("https://api.sawalismartsystems.com/pollen-i/tv");}})();</script>
+        <!-- Lot 706 : « Mes appareils » demande la liste DÈS l'ouverture, pendant que le site se charge encore (appels en parallèle) -->
+        <script>(function(){try{if(location.pathname.replace(/\/+$/,"")!=="/piloter"||!window.fetch)return;var j=sessionStorage.getItem("cad_pilote")||localStorage.getItem("cad_pilote");if(!j)return;window.__cadListe=fetch("%REACT_APP_BACKEND_URL%/api/cad/pilote/appareils",{headers:{"X-CaD-Pilote":j}}).then(function(r){return r.ok?r.json():null}).catch(function(){return null})}catch(e){}})();</script>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#0b233b" />

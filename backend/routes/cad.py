@@ -56,6 +56,27 @@ async def appareil_utilisable(db, appareil_id: str) -> bool:
     return R.etat_compte(compte, _maintenant().date()) == "actif"
 
 
+_index_faits = False
+
+
+async def assurer_index(db) -> None:
+    """Lot 706 : index des lectures de « Mes appareils » (jamais de parcours complet d'une collection). Une seule fois."""
+    global _index_faits
+    if _index_faits:
+        return
+    _index_faits = True
+    try:
+        await asyncio.gather(
+            db.cad_pilotes.create_index("jeton_h"),
+            db.cad_comptes.create_index("id"),
+            db.cad_appareils.create_index([("compte_id", 1), ("actif", 1)]),
+            db.support_loois_postes.create_index("cle_client_code"),
+        )
+    except Exception as exc:  # noqa: BLE001 — une base sans index reste utilisable
+        _index_faits = False
+        logger.warning("[cad] index : %s", type(exc).__name__)
+
+
 async def identifier_pilote(db, jeton: str) -> Optional[Dict[str, Any]]:
     """Le compte abonné qui pilote, ou None (jeton inconnu ou périmé, abonnement inactif)."""
     if not jeton:

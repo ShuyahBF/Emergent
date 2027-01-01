@@ -211,7 +211,7 @@ export default function PiloterAppareils() {
                     <div className="mt-2 flex justify-center"><Picto Icone={X} legende="Fermer" couleur="bg-slate-600" onClick={() => { setAjout(null); charger(true); }} /></div>
                   </div>
                 )}
-                <p className="mt-3 text-xs text-slate-600">Windows 10 ou 11 (64 bits) et « .NET 8 Desktop Runtime » (Windows propose de l'installer). Android : installez « SAWALI Assistance » depuis ShuyahStore.</p>
+                <p className="mt-3 text-xs text-slate-600">Windows 10 ou 11 (64 bits) et « .NET 8 Desktop Runtime » (Windows propose de l'installer). Fichiers en liaison directe : il faut aussi <a className="font-bold text-blue-800 underline" href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Visual C++ de Microsoft</a>, presque toujours déjà présent. PC déjà rattaché : lancez le nouveau programme puis « Réinstaller Ou Redémarrer Le Service ». Android : installez « SAWALI Assistance » depuis ShuyahStore.</p>
               </div>
             )}
 

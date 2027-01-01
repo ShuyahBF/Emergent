@@ -759,13 +759,43 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
     # --- Lot 711 : installation silencieuse de SAWALI Assistance par le service Loois -----------------------------
     ORDRE_VALIDE = timedelta(hours=24)
 
+    def _avant(version: str, reference: str) -> bool:
+        """Vrai si « version » (1.2.0) est plus ancienne que « reference » ; faux si elle est illisible."""
+        try:
+            return tuple(int(x) for x in version.split(".")[:3]) < tuple(int(x) for x in reference.split(".")[:3])
+        except ValueError:
+            return False
+
     async def _ordre_assistance(poste_id: str) -> Dict[str, Any]:
-        """Ordre à joindre à la réponse du sondage : remis tant qu'il attend, au plus 24 h, jamais si déjà installé."""
-        p = await db.support_loois_postes.find_one({"id": poste_id}, {"_id": 0, "assistance": 1, "assistance_ordre": 1}) or {}
-        o = p.get("assistance_ordre") or {}
-        if o.get("etat") != "demandee" or p.get("assistance") != "non" or str(o.get("le")) < iso(maintenant() - ORDRE_VALIDE):
+        """Ordre joint à la réponse du sondage du service Loois : installation demandée à la console, ou, si le réglage
+        automatique est actif, installation d'un poste qui n'a jamais eu le programme et mise à jour des anciennes versions."""
+        p = await db.support_loois_postes.find_one(
+            {"id": poste_id}, {"_id": 0, "assistance": 1, "assistance_ordre": 1, "assistance_eu": 1}) or {}
+        installe = p.get("assistance")
+        if installe is None:
             return {}
-        return {"installer_assistance": {"sha256": assistance_windows.SHA256}}
+        absent, ancien = installe == "non", _avant(installe, assistance_windows.VERSION_AUTONOME)
+        if not absent and not ancien:
+            return {}
+        o = p.get("assistance_ordre") or {}
+        valide = iso(maintenant() - ORDRE_VALIDE)
+        if not (o.get("etat") == "demandee" and str(o.get("le")) >= valide):
+            if not (await _reglages())["assistance_auto"]:
+                return {}
+            # Un programme retiré par le client n'est pas réinstallé d'office ; un échec n'est retenté qu'après 24 h
+            if absent and p.get("assistance_eu"):
+                return {}
+            if o.get("etat") == "echec" and o.get("version") == assistance_windows.VERSION and str(o.get("fini_le")) >= valide:
+                return {}
+            o = {"etat": "demandee", "le": iso(maintenant()), "par": "automatique", "version": assistance_windows.VERSION}
+            await db.support_loois_postes.update_one(
+                {"id": poste_id}, {"$set": {"assistance_ordre": o}, "$push": {"assistance_journal": {"$each": [o], "$slice": -20}}})
+        return {"installer_assistance": {"sha256": assistance_windows.SHA256, "version": assistance_windows.VERSION}}
+
+    @router.get("/controle-distance/assistance-windows")
+    async def version_assistance_windows():
+        # Public : lu par le service SAWALI Assistance des PC pour se mettre à jour (le programme est déjà public)
+        return {"version": assistance_windows.VERSION, "sha256": assistance_windows.SHA256}
 
     @router.post("/controle-distance/postes/{poste_id}/installer-assistance")
     async def installer_assistance(poste_id: str, user: Dict[str, Any] = Depends(_technicien)):
@@ -779,7 +809,8 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
             raise HTTPException(status_code=409, detail="Le service Loois de ce poste doit d'abord être mis à jour")
         if p.get("assistance") != "non":
             raise HTTPException(status_code=409, detail="SAWALI Assistance est déjà installé sur ce poste")
-        ordre = {"etat": "demandee", "le": iso(maintenant()), "par": user.get("full_name") or user.get("email")}
+        ordre = {"etat": "demandee", "le": iso(maintenant()), "par": user.get("full_name") or user.get("email"),
+                 "version": assistance_windows.VERSION}
         await db.support_loois_postes.update_one(
             {"id": poste_id}, {"$set": {"assistance_ordre": ordre}, "$push": {"assistance_journal": {"$each": [ordre], "$slice": -20}}})
         _derniere_fiche.pop(poste_id, None)   # remis dès le prochain sondage du poste
@@ -804,6 +835,7 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
         maj: Dict[str, Any] = {"assistance_ordre": ordre}
         if etat != "echec":
             maj["assistance"] = str(payload.get("version") or "")[:30] or "oui"
+            maj["assistance_eu"] = True
         await db.support_loois_postes.update_one(
             {"id": poste_id}, {"$set": maj, "$push": {"assistance_journal": {"$each": [ordre], "$slice": -20}}})
         return {"ok": True}
@@ -875,6 +907,8 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                               "sans_surveillance": bool(identite.get("sans_surveillance")),
                               # Lot 711 : SAWALI Assistance sur ce poste (« non » ou sa version) ; absent = service trop ancien
                               **({"assistance": h.get("x-loois-assistance").strip()[:30]} if agent_service and h.get("x-loois-assistance") else {}),
+                              # Lot 713 : le poste a déjà eu le programme (un retrait par le client sera respecté)
+                              **({"assistance_eu": True} if agent_service and (h.get("x-loois-assistance") or "non").strip() != "non" else {}),
                               "signal_controle_distance": iso(maintenant())},
                      "$setOnInsert": nouveaux},
                     upsert=True)

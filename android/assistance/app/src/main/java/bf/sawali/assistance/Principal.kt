@@ -74,6 +74,13 @@ class Principal : Activity() {
 
         val corps = Ui.colonne(this).apply { setPadding(dp(16), dp(16), dp(16), dp(16)) }
         if (rattache && onglet != "piloter") rappelControle(corps)
+        if (onglet != "piloter" && MiseAJour.enAttente > 0) corps.addView(Ui.carte(this, "⬇️ Une nouvelle version est prête", Ui.BLEU).apply {
+            addView(Ui.texte(context, "Touchez « Mettre À Jour », puis acceptez l'installation. Si Android le demande, autorisez cette application à installer.", 18f))
+            addView(Ui.rangee(context, Ui.picto(context, R.drawable.ic_ok, "Mettre À Jour", Ui.BLEU) {
+                Toast.makeText(context, "Patientez…", Toast.LENGTH_SHORT).show()
+                MiseAJour.verifier(context, aLaDemande = true)
+            }))
+        })
         when (onglet) {
             "reglages" -> reglages(corps)
             "fichiers" -> fichiers(corps)

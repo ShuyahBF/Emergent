@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "710", "date": "2027-01-01",
+        "titre": "✋ Contrôle à distance : bandeau déplaçable et réductible",
+        "description": "Sur l'appareil aidé, le bandeau rouge se déplace au doigt ou se réduit en un rond, sans masquer la saisie.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "709", "date": "2027-01-01",
         "titre": "🧭 Contrôle à distance : guide pas à pas pour l'appareil aidé",
         "description": "SAWALI Assistance prévient quand le contrôle est désactivé, guide en grands caractères, et se réduit pendant la séance.",

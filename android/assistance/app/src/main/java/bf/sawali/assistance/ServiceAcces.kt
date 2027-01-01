@@ -16,6 +16,9 @@ import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import kotlin.math.abs
+import android.view.ViewConfiguration
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
@@ -105,27 +108,81 @@ class ServiceAcces : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= 30) n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) else saisir("\n")
     }
 
-    /** Bandeau rouge « {technicien} voit votre écran » avec « Arrêter » (fenêtre d'accessibilité : aucune autorisation de superposition). */
-    fun montrerBandeau(texte: String, arreter: () -> Unit) = h.post {
+    // Place et forme du bandeau, gardées pendant la séance (écart au centre, hauteur depuis le bas)
+    private var decalageX = 0
+    private var decalageY = -1
+    private var reduit = false
+
+    /**
+     * Bandeau rouge « {technicien} voit votre écran » avec « Arrêter » (fenêtre d'accessibilité : aucune autorisation de
+     * superposition). On le DÉPLACE avec le doigt, et on le RÉDUIT en un rond rouge qui reste toujours visible, pour ne
+     * rien masquer (clavier d'un code ou d'un mot de passe).
+     */
+    fun montrerBandeau(texte: String, arreter: () -> Unit): Boolean = h.post {
         masquerMaintenant()
         val c: Context = this
-        val ligne = LinearLayout(c).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            background = Ui.fond(Ui.ROUGE, dp(24).toFloat())
-            setPadding(dp(14), dp(4), dp(4), dp(4))
-            addView(Ui.texte(c, "● $texte", 12f, Color.WHITE, true))
-            // Gros pictogramme « arrêt » : un seul geste pour couper la séance
-            addView(ImageView(c).apply {
-                setImageResource(R.drawable.ic_arret)
-                contentDescription = "Arrêter la séance"
-                setPadding(dp(8), dp(8), dp(8), dp(8))
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Ui.NUIT) }
-                setOnClickListener { arreter() }
-            }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { setMargins(dp(10), 0, 0, 0) })
+        if (decalageY < 0) decalageY = dp(64)
+        fun redessiner() { montrerBandeau(texte, arreter) }
+        fun picto(dessin: Int, description: String, fond: Int, action: () -> Unit) = ImageView(c).apply {
+            setImageResource(dessin)
+            contentDescription = description
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(fond) }
+            setOnClickListener { action() }
+        }
+        val ligne = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
+        if (reduit) {
+            // Rond rouge avec un œil : « on voit votre écran ». Un toucher le rouvre.
+            ligne.addView(picto(R.drawable.ic_voir, "$texte. Toucher pour agrandir.", Ui.ROUGE) { reduit = false; redessiner() },
+                LinearLayout.LayoutParams(dp(52), dp(52)))
+        } else {
+            ligne.background = Ui.fond(Ui.ROUGE, dp(28).toFloat())
+            ligne.setPadding(dp(12), dp(4), dp(4), dp(4))
+            ligne.addView(ImageView(c).apply { setImageResource(R.drawable.ic_deplacer) }, LinearLayout.LayoutParams(dp(20), dp(20)))
+            ligne.addView(Ui.texte(c, texte, 12f, Color.WHITE, true).apply { maxWidth = dp(180); setPadding(dp(8), 0, 0, 0) })
+            ligne.addView(picto(R.drawable.ic_reduire, "Réduire le bandeau", Ui.GRIS) { reduit = true; redessiner() },
+                LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(8) })
+            ligne.addView(picto(R.drawable.ic_arret, "Arrêter la séance", Ui.NUIT) { arreter() },
+                LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(8) })
         }
         val p = WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = dp(64) }
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; x = decalageX; y = decalageY
+        }
+        rendreDeplacable(ligne, p)
+        // En mode réduit, le rond lui-même sert à déplacer ; un simple toucher l'agrandit
+        if (reduit) rendreDeplacable(ligne.getChildAt(0), p, ligne)
         try { getSystemService(WindowManager::class.java).addView(ligne, p); bandeau = ligne } catch (e: Exception) { }
+    }
+
+    /** Glisser pour déplacer ; sans mouvement, le toucher reste un clic. Le bandeau ne sort jamais de l'écran. */
+    private fun rendreDeplacable(poignee: View, p: WindowManager.LayoutParams, fenetre: View = poignee) {
+        var departX = 0f
+        var departY = 0f
+        var origineX = 0
+        var origineY = 0
+        var deplace = false
+        val seuil = ViewConfiguration.get(this).scaledTouchSlop
+        poignee.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { departX = e.rawX; departY = e.rawY; origineX = p.x; origineY = p.y; deplace = false }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - departX
+                    val dy = e.rawY - departY
+                    if (deplace || abs(dx) > seuil || abs(dy) > seuil) {
+                        deplace = true
+                        val t = tailleEcran()
+                        val marge = maxOf(0, (t.x - fenetre.width) / 2)
+                        p.x = (origineX + dx.toInt()).coerceIn(-marge, marge)
+                        p.y = (origineY - dy.toInt()).coerceIn(0, maxOf(0, t.y - fenetre.height - dp(48)))
+                        decalageX = p.x; decalageY = p.y
+                        try { getSystemService(WindowManager::class.java).updateViewLayout(fenetre, p) } catch (ex: Exception) { }
+                    }
+                }
+                MotionEvent.ACTION_UP -> if (!deplace) v.performClick()
+            }
+            true
+        }
     }
 
     private fun masquerMaintenant() {
@@ -133,7 +190,7 @@ class ServiceAcces : AccessibilityService() {
         bandeau = null
     }
 
-    fun masquerBandeau() = h.post { masquerMaintenant(); secret = StringBuilder(); champSecret = null }
+    fun masquerBandeau() = h.post { masquerMaintenant(); secret = StringBuilder(); champSecret = null; reduit = false; decalageX = 0; decalageY = -1 }
 
     companion object {
         @Volatile var instance: ServiceAcces? = null

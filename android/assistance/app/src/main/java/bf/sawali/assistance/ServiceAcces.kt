@@ -109,10 +109,17 @@ class ServiceAcces : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= 30) n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) else saisir("\n")
     }
 
-    // Place et forme du bandeau, gardées pendant la séance (écart au centre, hauteur depuis le bas)
-    private var decalageX = 0
-    private var decalageY = -1
-    private var reduit = false
+    // Place et forme du bandeau (écart au centre, hauteur depuis le bas), gardées sur l'appareil d'une séance à l'autre
+    private val place by lazy { getSharedPreferences("assistance", Context.MODE_PRIVATE) }
+    private var decalageX: Int
+        get() = place.getInt("bandeau_x", 0)
+        set(v) = place.edit().putInt("bandeau_x", v).apply()
+    private var decalageY: Int
+        get() = place.getInt("bandeau_y", -1)
+        set(v) = place.edit().putInt("bandeau_y", v).apply()
+    private var reduit: Boolean
+        get() = place.getBoolean("bandeau_reduit", false)
+        set(v) = place.edit().putBoolean("bandeau_reduit", v).apply()
 
     /**
      * Bandeau rouge « {technicien} voit votre écran » avec « Arrêter » (fenêtre d'accessibilité : aucune autorisation de
@@ -150,7 +157,11 @@ class ServiceAcces : AccessibilityService() {
         }
         val p = WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; x = decalageX; y = decalageY
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            // La place gardée reste dans l'écran, même si l'appareil a été tourné entre-temps
+            val ecran = tailleEcran()
+            x = decalageX.coerceIn(-ecran.x / 3, ecran.x / 3)
+            y = decalageY.coerceIn(0, maxOf(0, ecran.y - dp(120)))
         }
         rendreDeplacable(ligne, p)
         // En mode réduit, le rond lui-même sert à déplacer ; un simple toucher l'agrandit
@@ -246,7 +257,7 @@ class ServiceAcces : AccessibilityService() {
         bandeau = null
     }
 
-    fun masquerBandeau() = h.post { masquerMessage(); masquerMaintenant(); secret = StringBuilder(); champSecret = null; reduit = false; decalageX = 0; decalageY = -1 }
+    fun masquerBandeau() = h.post { masquerMessage(); masquerMaintenant(); secret = StringBuilder(); champSecret = null }
 
     companion object {
         @Volatile var instance: ServiceAcces? = null

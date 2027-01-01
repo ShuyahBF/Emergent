@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "709", "date": "2027-01-01",
+        "titre": "🧭 Contrôle à distance : guide pas à pas pour l'appareil aidé",
+        "description": "SAWALI Assistance prévient quand le contrôle est désactivé, guide en grands caractères, et se réduit pendant la séance.",
+        "rubrique": "📱 Contrôle à distance — abonnés et appareils",
+    },
+    {
         "lot": "708", "date": "2027-01-01",
         "titre": "🖥️ Contrôle à distance : liaison directe pour les PC Windows",
         "description": "SAWALI Assistance pour Windows 1.1.0 transfère les fichiers sans passer par SAWALI quand le réseau le permet.",

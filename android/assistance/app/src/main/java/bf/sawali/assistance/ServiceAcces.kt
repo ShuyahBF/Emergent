@@ -31,7 +31,7 @@ class ServiceAcces : AccessibilityService() {
     private var champSecret: AccessibilityNodeInfo? = null
     var surFocus: ((Boolean) -> Unit)? = null
 
-    override fun onServiceConnected() { instance = this }
+    override fun onServiceConnected() { instance = this; Rappel.allume(this) }
     override fun onInterrupt() {}
     override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; return super.onUnbind(intent) }
     override fun onDestroy() { instance = null; super.onDestroy() }

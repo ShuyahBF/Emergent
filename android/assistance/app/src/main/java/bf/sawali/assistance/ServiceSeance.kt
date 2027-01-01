@@ -199,6 +199,7 @@ class ServiceSeance : Service() {
         if (terminee || capture != null) return
         val p = projection ?: return
         fichiers = Fichiers(this) { voieFichiers() }
+        Principal.reduire()   // la grande fenêtre de l'application s'efface : on voit l'écran tel qu'il est
         capture = Capture(this, p, { ws?.send(it.toByteString()) }, { ws?.queueSize() ?: 0 }) { l, h ->
             envoyer(JSONObject().put("type", "ecrans").put("actif", 0)
                 .put("liste", JSONArray().put(JSONObject().put("index", 0).put("largeur", l).put("hauteur", h).put("principal", true))))

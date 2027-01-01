@@ -15,6 +15,10 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Lecture à voix haute du guide d'activation -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
     <application android:label="SAWALI Assistance" android:icon="@mipmap/ic_launcher" android:allowBackup="false"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
@@ -27,6 +31,8 @@
         <!-- Console de pilotage (site SAWALI dans l'application) ; la rotation ne recharge pas la page -->
         <activity android:name=".Pilotage" android:exported="false" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
+        <!-- Guide en grands caractères pour rallumer le contrôle à distance -->
+        <activity android:name=".AideActivation" android:exported="false" />
         <!-- Demande d'accord : jamais lancée par une autre application -->
         <activity android:name=".Accord" android:exported="false" android:launchMode="singleTask" android:excludeFromRecents="true"
             android:showWhenLocked="false" android:taskAffinity="" />

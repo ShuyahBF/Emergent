@@ -30,6 +30,7 @@ class Principal : Activity() {
         super.onCreate(etat)
         stockage = Stockage(this)
         window.statusBarColor = Ui.NUIT
+        courante = this
         etat?.getString("onglet")?.let { onglet = it }
     }
 
@@ -72,6 +73,7 @@ class Principal : Activity() {
         page.addView(Ui.onglets(this, onglets, onglet) { onglet = it; dessiner() })
 
         val corps = Ui.colonne(this).apply { setPadding(dp(16), dp(16), dp(16), dp(16)) }
+        if (rattache && onglet != "piloter") rappelControle(corps)
         when (onglet) {
             "reglages" -> reglages(corps)
             "fichiers" -> fichiers(corps)
@@ -129,6 +131,7 @@ class Principal : Activity() {
                     codeDemande = false
                     ServiceVeille.demarrer(this)
                     dessiner()
+                    if (!ServiceAcces.active()) aideActivation()   // on guide tout de suite la personne
                 }
             }))
         }
@@ -152,12 +155,7 @@ class Principal : Activity() {
             addView(Ui.texte(context, if (acces) "Activé : le technicien peut toucher l'écran pendant une séance que vous acceptez."
                 else "Désactivé : le technicien pourra seulement VOIR votre écran."))
             val actions = mutableListOf<View>(Ui.picto(context, if (acces) R.drawable.ic_reglages else R.drawable.ic_controle,
-                if (acces) "Accessibilité" else "Activer Le Contrôle", if (acces) Ui.GRIS else Ui.ORANGE) { expliquerAcces() })
-            // Android 13+ grise l'accessibilité d'une application installée hors Play Store tant qu'elle n'est pas autorisée
-            if (!acces && Build.VERSION.SDK_INT >= 33) {
-                addView(Ui.texte(context, "Ligne grisée « paramètres restreints » ? 1. Touchez-la une fois. 2. Ici : « Fiche Appli », menu ⋮, « Autoriser les paramètres restreints ». 3. Recommencez « Activer Le Contrôle ».", 12f, Ui.GRIS).apply { setPadding(0, dp(8), 0, 0) })
-                actions.add(Ui.picto(context, R.drawable.ic_info, "Fiche Appli", Ui.GRIS) { ouvrir(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) })
-            }
+                if (acces) "Accessibilité" else "Activer Le Contrôle", if (acces) Ui.GRIS else Ui.ORANGE) { aideActivation() })
             addView(Ui.rangee(context, *actions.toTypedArray()))
         })
         val reveil = reveilPermis()
@@ -206,14 +204,27 @@ class Principal : Activity() {
             .setPositiveButton("Détacher") { _, _ -> detacher() }.setNegativeButton("Annuler", null).show()
     }
 
-    private fun expliquerAcces() {
-        AlertDialog.Builder(this).setTitle("Service d'accessibilité")
-            .setMessage("SAWALI Assistance utilise le service d'accessibilité d'Android pour que le technicien puisse toucher l'écran et saisir du texte, " +
-                "UNIQUEMENT pendant une séance que vous avez acceptée en mode « Contrôler ». Rien n'est enregistré sur l'appareil.\n\n" +
-                "Dans l'écran suivant : « Applications téléchargées » (ou « Applications installées ») › faites défiler JUSQU'EN BAS › « SAWALI Assistance » › activer.\n\n" +
-                "Ligne grisée (« paramètres restreints ») ? Touchez-la une fois, revenez ici, « Fiche Appli » › menu ⋮ › « Autoriser les paramètres restreints », puis recommencez.")
-            .setPositiveButton("Continuer") { _, _ -> ouvrir(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-            .setNegativeButton("Pas maintenant", null).show()
+    private fun aideActivation() = startActivity(Intent(this, AideActivation::class.java))
+
+    override fun onDestroy() {
+        if (courante === this) courante = null
+        super.onDestroy()
+    }
+
+    /** Contrôle éteint : en haut de chaque onglet, un grand rappel et un seul geste pour être guidé. */
+    private fun rappelControle(corps: LinearLayout) {
+        if (ServiceAcces.active()) return
+        corps.addView(Ui.carte(this, "⚠️ Le contrôle à distance est désactivé", Ui.ORANGE).apply {
+            addView(Ui.texte(context, "La personne qui vous aide ne pourra que regarder votre écran.", 18f))
+            addView(Ui.rangee(context, Ui.picto(context, R.drawable.ic_controle, "Réparer, Pas À Pas", Ui.ORANGE) { aideActivation() }))
+        })
+    }
+
+    companion object {
+        /** La fenêtre principale ouverte, s'il y en a une. */
+        private var courante: Principal? = null
+        /** Début d'une séance : la fenêtre passe à l'arrière-plan (rien n'est fermé). */
+        fun reduire() { courante?.moveTaskToBack(true) }
     }
 
     private fun ouvrir(i: Intent) = try { startActivity(i) } catch (e: Exception) { message("Réglage introuvable sur cet appareil.") }

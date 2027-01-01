@@ -250,6 +250,12 @@ export default function ControleDistanceSection({ lienPage = true }) {
             <input type="checkbox" checked={Boolean(reglages.ticket_automatique)} onChange={(e) => regler("ticket_automatique", e.target.checked)} />
             Ticket automatique du client
           </label>
+          {/* Lot 713 : postes Loois sans le programme, et anciennes versions */}
+          <label className="inline-flex items-center gap-2" title="Le service Loois installe le programme s'il n'a jamais été présent et met à jour les anciennes versions. Un programme retiré par le client n'est pas réinstallé.">
+            <input type="checkbox" checked={Boolean(reglages.assistance_auto)} onChange={(e) => regler("assistance_auto", e.target.checked)}
+                   data-testid="controle-distance-assistance-auto" />
+            Installer SAWALI Assistance automatiquement sur les postes Loois
+          </label>
           {/* Lot 135.1 : durée de conservation des vidéos (purge automatique chaque nuit à 03:20) */}
           <label className="inline-flex items-center gap-2" title="Les vidéos plus anciennes sont supprimées chaque nuit à 03:20 ; le journal est conservé">
             Conserver les vidéos

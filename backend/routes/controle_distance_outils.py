@@ -227,7 +227,7 @@ def chemin_partie_video(sid: str, index: int) -> str:
 # ---------------------------------------------------------------------------------------------------------------------
 # Réglages de la rubrique
 # ---------------------------------------------------------------------------------------------------------------------
-REGLAGES_DEFAUT = {
+REGLAGES_DEFAUT = {"assistance_auto": True, 
     "enregistrement_video": True,     # vidéo de chaque session dans le journal
     "video_ips": 5,                   # images par seconde de la vidéo (1 à 15)
     "conservation_jours": 90,         # durée de conservation affichée (purge à prévoir)
@@ -238,7 +238,7 @@ REGLAGES_DEFAUT = {
 def reglages_valides(brut: Dict[str, Any]) -> Dict[str, Any]:
     """Réglages complétés par les valeurs par défaut et bornés."""
     r = dict(REGLAGES_DEFAUT)
-    for cle in ("enregistrement_video", "ticket_automatique"):
+    for cle in ("enregistrement_video", "ticket_automatique", "assistance_auto"):
         if isinstance(brut.get(cle), bool):
             r[cle] = brut[cle]
     if isinstance(brut.get("video_ips"), int) and not isinstance(brut.get("video_ips"), bool):

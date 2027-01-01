@@ -106,7 +106,7 @@ def setup_assistance_mur(*, db, router: APIRouter, demander: Callable, etat: Cal
         filtre = ({"cle_client_code": f"CAD-{user['compte']['id']}"} if user.get("role") == "abonne"
                   else {"cle_client_code": {"$nin": [None, ""]}})
         fiches = await db.support_loois_postes.find(
-            filtre, {"_id": 0, "id": 1, "nom": 1, "signal_controle_distance": 1}).sort("signal_controle_distance", -1).limit(200).to_list(200)
+            filtre, {"_id": 0, "id": 1, "nom": 1, "signal_controle_distance": 1}).sort("signal_controle_distance", -1).limit(500).to_list(500)
         limite = (_maintenant() - timedelta(minutes=2)).isoformat()
         liste = [{"poste_id": f["id"], "nom": f.get("nom"), "en_ligne": str(f.get("signal_controle_distance") or "") >= limite} for f in fiches]
         liste.sort(key=lambda x: (not x["en_ligne"], (x["nom"] or "").lower()))

@@ -110,6 +110,13 @@ def test_l_abonne_pilote_seulement_ses_appareils():
     assert client.get(f"{base_url}/sessions/{sid}", headers=p).json()["jeton"]
     assert client.post(f"{base_url}/sessions/{sid}/arreter", headers=p).status_code == 200
     assert _run(base.controle_distance_sessions.find_one({"id": sid}))["client_id"] is None
+    # Lot 716 : l'abonné retire lui-même son appareil (un inconnu est introuvable, sans accès : refusé)
+    mien = liste[0]["poste_id"].replace("cad-", "")
+    assert c.delete(f"/api/cad/pilote/appareils/{mien}").status_code == 401
+    assert c.delete("/api/cad/pilote/appareils/autre", headers=p).status_code == 404
+    assert c.delete(f"/api/cad/pilote/appareils/{mien}", headers=p).status_code == 200
+    assert client.get("/api/cad/pilote/appareils", headers=p).json()["appareils"] == []
+    assert client.get("/api/controle-distance/poste/demande", headers=entetes).status_code == 401
 
 
 def test_journal_d_activite():

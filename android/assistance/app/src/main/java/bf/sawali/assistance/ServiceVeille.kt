@@ -51,6 +51,7 @@ class ServiceVeille : Service() {
                 .put("machine", "${Build.MANUFACTURER} ${Build.MODEL}").put("systeme", "Android ${Build.VERSION.RELEASE}"))
         }
         if (ServiceSeance.active) return
+        Rappel.verifier(this)   // contrôle à distance éteint : la personne est prévenue
         val r = Api.appel("/controle-distance/poste/demande", jeton = jeton)
         if (r.code == 401) { stopSelf(); return }          // retiré ou abonnement inactif : l'écran l'explique à la prochaine ouverture
         val d = r.corps.optJSONObject("demande")

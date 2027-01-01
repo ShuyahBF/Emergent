@@ -9,6 +9,7 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.os.CountDownTimer
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.ScrollView
@@ -25,6 +26,8 @@ class Accord : Activity() {
     private var choisi = "controler"
     private var repondu = false
     private var minuterie: CountDownTimer? = null
+    private var limite = 0L                 // fin du délai de réponse (horloge de l'appareil)
+    private var controleAffiche = false     // état du contrôle tactile quand la fenêtre a été dessinée
 
     override fun onCreate(etat: Bundle?) {
         super.onCreate(etat)
@@ -33,6 +36,15 @@ class Accord : Activity() {
         if (sid.isEmpty()) { finish(); return }
         mode = d.optString("mode", "controler")
         technicien = d.optString("technicien")
+        // Le délai ne repart pas à zéro quand la fenêtre est redessinée ou rouverte après l'activation du contrôle
+        limite = intent.getLongExtra("limite", SystemClock.elapsedRealtime() + 110_000)
+        intent.putExtra("limite", limite)
+        if (SystemClock.elapsedRealtime() >= limite) {
+            Toast.makeText(this, "La demande a expiré : demandez à la personne de la relancer.", Toast.LENGTH_LONG).show()
+            startActivity(Intent(this, AideActivation::class.java))
+            finish(); return
+        }
+        controleAffiche = ServiceAcces.active()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // La demande allume l'écran, même verrouillé : la personne doit la voir (elle reste libre de refuser)
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
@@ -48,8 +60,12 @@ class Accord : Activity() {
             if (motif != null) addView(Ui.texte(context, "Motif : $motif", 14f, Ui.NUIT))
             addView(Ui.texte(context, "Demande ${d.optString("numero")}" + if (d.optBoolean("enregistree")) " · la séance est enregistrée" else "", 12f, Ui.GRIS))
             addView(Ui.texte(context, "N'acceptez que si vous avez vous-même demandé de l'aide. Fermez vos applications bancaires et de paiement.", 13f, Ui.ORANGE, true))
-            if (mode != "voir" && !ServiceAcces.active())
-                addView(Ui.texte(context, "Le contrôle tactile n'est pas activé sur cet appareil : le technicien pourra seulement voir.", 13f, Ui.GRIS))
+            if (mode != "voir" && !ServiceAcces.active()) {
+                addView(Ui.texte(context, "Le contrôle à distance est désactivé : la personne pourra seulement regarder.", 18f, Ui.ORANGE, true))
+                addView(Ui.rangee(context, Ui.picto(context, R.drawable.ic_controle, "Activer Le Contrôle", Ui.ORANGE) {
+                    startActivity(Intent(this@Accord, AideActivation::class.java).putExtra("demande", intent.getStringExtra("demande")).putExtra("limite", limite))
+                }))
+            }
             val choix = mutableListOf<android.view.View>()
             if (mode != "voir" && ServiceAcces.active())
                 choix.add(Ui.picto(context, R.drawable.ic_controle, "Autoriser Le Contrôle", Ui.VERT) { accepter("controler") })
@@ -59,11 +75,18 @@ class Accord : Activity() {
         })
         page.addView(decompte)
         setContentView(ScrollView(this).apply { setBackgroundColor(Ui.NUIT); isFillViewport = true; fitsSystemWindows = true; addView(page) })
-        try { RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))?.play() } catch (e: Exception) { }
-        minuterie = object : CountDownTimer(110_000, 1000) {
+        if (etat == null) try { RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))?.play() } catch (e: Exception) { }
+        minuterie?.cancel()
+        minuterie = object : CountDownTimer((limite - SystemClock.elapsedRealtime()).coerceIn(1000L, 110_000L), 1000) {
             override fun onTick(reste: Long) { decompte.text = "Sans réponse, la demande sera refusée dans ${reste / 1000} s." }
             override fun onFinish() { refuser() }
         }.start()
+    }
+
+    /** Retour du guide : le bouton « Autoriser Le Contrôle » apparaît si le service vient d'être allumé. */
+    override fun onResume() {
+        super.onResume()
+        if (sid.isNotEmpty() && !isFinishing && controleAffiche != ServiceAcces.active()) recreate()
     }
 
     private fun accepter(m: String) {

@@ -3,6 +3,7 @@ package bf.sawali.assistance
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -200,12 +201,17 @@ class ServiceAcces : AccessibilityService() {
             addView(Ui.texte(c, "Message de $de", 16f, Ui.NUIT, true))
             addView(Ui.texte(c, texte, 24f, Ui.TEXTE).apply { maxLines = 8; setPadding(0, dp(10), 0, dp(14)) })
             addView(LinearLayout(c).apply {
-                listOf("Oui" to Ui.VERT, "Non" to Ui.ROUGE, "J'ai lu" to Ui.BLEU).forEach { (mot, couleur) ->
+                listOf("Oui" to Ui.VERT, "Non" to Ui.ROUGE, "J'ai lu" to Ui.BLEU, "Écrire" to Ui.ORANGE).forEach { (mot, couleur) ->
                     addView(Ui.texte(c, mot, 20f, Color.WHITE, true).apply {
                         gravity = Gravity.CENTER
                         background = Ui.fond(couleur, dp(14).toFloat())
                         minHeight = dp(56)
-                        setOnClickListener { masquerMessage(); repondre(mot); Reponse.effacer(c) }
+                        setOnClickListener {
+                            masquerMessage()
+                            if (mot != "Écrire") { repondre(mot); Reponse.effacer(c) }
+                            // Réponse libre : fenêtre de saisie (la carte, elle, ne peut pas recevoir le clavier)
+                            else startActivity(Intent(c, Ecrire::class.java).putExtra("message", texte).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
                     }, LinearLayout.LayoutParams(0, dp(56), 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
                 }
             })

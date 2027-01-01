@@ -77,6 +77,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+import assistance_windows
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -755,11 +756,64 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
     _sans_demande: Dict[str, Any] = {"generation": 0, "postes": {}}
     SANS_DEMANDE_TTL_S = 60
 
+    # --- Lot 711 : installation silencieuse de SAWALI Assistance par le service Loois -----------------------------
+    ORDRE_VALIDE = timedelta(hours=24)
+
+    async def _ordre_assistance(poste_id: str) -> Dict[str, Any]:
+        """Ordre à joindre à la réponse du sondage : remis tant qu'il attend, au plus 24 h, jamais si déjà installé."""
+        p = await db.support_loois_postes.find_one({"id": poste_id}, {"_id": 0, "assistance": 1, "assistance_ordre": 1}) or {}
+        o = p.get("assistance_ordre") or {}
+        if o.get("etat") != "demandee" or p.get("assistance") != "non" or str(o.get("le")) < iso(maintenant() - ORDRE_VALIDE):
+            return {}
+        return {"installer_assistance": {"sha256": assistance_windows.SHA256}}
+
+    @router.post("/controle-distance/postes/{poste_id}/installer-assistance")
+    async def installer_assistance(poste_id: str, user: Dict[str, Any] = Depends(_technicien)):
+        # Installer un programme de prise en main chez un client : super-administrateur seul
+        if not est_super_admin(user):
+            raise HTTPException(status_code=403, detail="Installation à distance réservée au super-admin")
+        p = await db.support_loois_postes.find_one({"id": poste_id}, {"_id": 0})
+        if not p or p.get("cad") or not p.get("agent_service") or not p.get("cle_client_code"):
+            raise HTTPException(status_code=400, detail="Installation possible seulement sur une fiche « service Windows » de Loois")
+        if p.get("assistance") is None:
+            raise HTTPException(status_code=409, detail="Le service Loois de ce poste doit d'abord être mis à jour")
+        if p.get("assistance") != "non":
+            raise HTTPException(status_code=409, detail="SAWALI Assistance est déjà installé sur ce poste")
+        ordre = {"etat": "demandee", "le": iso(maintenant()), "par": user.get("full_name") or user.get("email")}
+        await db.support_loois_postes.update_one(
+            {"id": poste_id}, {"$set": {"assistance_ordre": ordre}, "$push": {"assistance_journal": {"$each": [ordre], "$slice": -20}}})
+        _derniere_fiche.pop(poste_id, None)   # remis dès le prochain sondage du poste
+        return {"assistance_ordre": ordre}
+
+    @router.post("/controle-distance/poste/assistance")
+    async def compte_rendu_assistance(request: Request, payload: Dict[str, Any] = Body(...),
+                                      identite: Dict[str, Any] = Depends(_poste_de_la_requete)):
+        from urllib.parse import unquote
+        from routes.support_loois import nettoyer
+        etat = str(payload.get("etat") or "")
+        if identite.get("appareil") or etat not in ("installee", "deja", "echec"):
+            raise HTTPException(status_code=400, detail="Compte rendu invalide")
+        # Même calcul d'identifiant que le sondage du service : un poste ne parle que pour sa propre fiche
+        h = request.headers
+        poste_id = id_fiche_service(identite.get("code"), nettoyer(unquote(h.get("x-loois-ecole") or ""), 80),
+                                    nettoyer(unquote(h.get("x-loois-poste") or ""), 60))
+        p = await db.support_loois_postes.find_one({"id": poste_id}, {"_id": 0, "assistance_ordre": 1})
+        if not p or (p.get("assistance_ordre") or {}).get("etat") != "demandee":
+            raise HTTPException(status_code=404, detail="Aucune installation demandée pour ce poste")
+        ordre = {**p["assistance_ordre"], "etat": etat, "detail": str(payload.get("detail") or "")[:200], "fini_le": iso(maintenant())}
+        maj: Dict[str, Any] = {"assistance_ordre": ordre}
+        if etat != "echec":
+            maj["assistance"] = str(payload.get("version") or "")[:30] or "oui"
+        await db.support_loois_postes.update_one(
+            {"id": poste_id}, {"$set": maj, "$push": {"assistance_journal": {"$each": [ordre], "$slice": -20}}})
+        return {"ok": True}
+
     @router.get("/controle-distance/poste/demande")
     async def demande_en_attente(request: Request, poste_id: Optional[str] = None,
                                  identite: Dict[str, Any] = Depends(_poste_de_la_requete)):
         # Sans poste_id : identifiant déduit des en-têtes X-Loois-Ecole / -Poste / -Utilisateur (même calcul
         # que le support Loois, donc le même fil de discussion et la même fiche de poste)
+        ordre: Dict[str, Any] = {}   # lot 711 : installation de SAWALI Assistance demandée pour ce poste
         if identite.get("appareil"):
             # Lot 698 : l'identifiant vient du REGISTRE, jamais de ce que l'appareil déclare
             a = identite["appareil"]
@@ -819,13 +873,17 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                               # Lot 676 : version de Loois annoncée par le poste (postes à jour du lot 676)
                               **({"version_poste": (h.get("x-loois-version") or "").strip()[:30]} if h.get("x-loois-version") else {}),
                               "sans_surveillance": bool(identite.get("sans_surveillance")),
+                              # Lot 711 : SAWALI Assistance sur ce poste (« non » ou sa version) ; absent = service trop ancien
+                              **({"assistance": h.get("x-loois-assistance").strip()[:30]} if agent_service and h.get("x-loois-assistance") else {}),
                               "signal_controle_distance": iso(maintenant())},
                      "$setOnInsert": nouveaux},
                     upsert=True)
+                if agent_service:
+                    ordre = await _ordre_assistance(poste_id)
         cle_cache = (poste_id, identite.get("code"))
         vu = _sans_demande["postes"].get(cle_cache)
         if vu is not None and time.monotonic() - vu < SANS_DEMANDE_TTL_S:
-            return {"demande": None}                      # lot 515 : aucune demande créée depuis la dernière vérification
+            return {"demande": None, **ordre}                      # lot 515 : aucune demande créée depuis la dernière vérification
         generation = _sans_demande["generation"]
         s = await db.controle_distance_sessions.find_one(
             {"poste_id": poste_id, "statut": "demandee", "cle_client_code": identite.get("code")}, {"_id": 0},
@@ -837,8 +895,8 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
                 if len(_sans_demande["postes"]) > 5000:       # garde-fou mémoire
                     _sans_demande["postes"].clear()
                 _sans_demande["postes"][cle_cache] = time.monotonic()
-            return {"demande": None}
-        return {"demande": {"session_id": s["id"], "technicien": s.get("technicien_nom"), "mode": s.get("mode"),
+            return {"demande": None, **ordre}
+        return {**ordre, "demande": {"session_id": s["id"], "technicien": s.get("technicien_nom"), "mode": s.get("mode"),
                             "motif": s.get("motif"), "expire_le": s.get("expire_le"),
                             "numero": s.get("numero"),   # lot 135 : affiché dans la fenêtre d'accord
                             "enregistree": bool(not s.get("sans_video") and (await _reglages())["enregistrement_video"]),   # lot 135 : bandeau « REC »
@@ -1096,6 +1154,8 @@ def creer_routeur(*, db, get_current_user: Callable[..., Awaitable[Dict[str, Any
              "signal_controle_distance": 1, "dernier_contact": 1,
              # Lot 135 : agent du service Windows, site, ordinateur, client
              "agent_service": 1, "ecole": 1, "poste": 1, "client_id": 1, "type_poste": 1,
+             # Lot 711 : SAWALI Assistance sur le poste et installation demandée
+             "assistance": 1, "assistance_ordre": 1,
              # Lot 676 : version de Loois du poste
              "version_poste": 1, "version_loois": 1}).sort("signal_controle_distance", -1).limit(500)
         # Lot 581 : dernière prise en main DU technicien connecté (machine à mettre en évidence dans la liste, même après la fin)

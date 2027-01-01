@@ -140,7 +140,7 @@ class ServiceAcces : AccessibilityService() {
             ligne.setPadding(dp(12), dp(4), dp(4), dp(4))
             ligne.addView(ImageView(c).apply { setImageResource(R.drawable.ic_deplacer) }, LinearLayout.LayoutParams(dp(20), dp(20)))
             ligne.addView(Ui.texte(c, texte, 12f, Color.WHITE, true).apply { maxWidth = dp(180); setPadding(dp(8), 0, 0, 0) })
-            ligne.addView(picto(R.drawable.ic_reduire, "Réduire le bandeau", Ui.GRIS) { reduit = true; redessiner() },
+            ligne.addView(picto(R.drawable.ic_reduire, "Réduire le bandeau", Ui.BLEU) { reduit = true; redessiner() },
                 LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(8) })
             ligne.addView(picto(R.drawable.ic_arret, "Arrêter la séance", Ui.NUIT) { arreter() },
                 LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(8) })

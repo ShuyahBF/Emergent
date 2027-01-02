@@ -26,6 +26,7 @@ FICHIERS_PERMIS = ("Loois.zip", "LooisSyncService.zip")
 ADRESSE_PUBLIQUE = "https://api.sawalismartsystems.com/api/loois-maj"
 # Lot 717 : composant .NET 8 (bureau) demandé par SAWALI Assistance — adresse FIXE chez Microsoft, jamais reçue de l'appelant
 URL_DOTNET = "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe"
+URL_VC_REDIST = "https://aka.ms/vs/16/release/vc_redist.x64.exe"     # lot 723 : version indiquée par Microsoft pour .NET sur ces serveurs
 DUREE_CACHE = 300                       # la liste des publications est relue au plus toutes les 5 minutes
 OCTETS_PAR_HEURE = 700 * 1024 * 1024    # par adresse IP : de quoi faire plusieurs mises à jour complètes, pas plus
 
@@ -165,19 +166,27 @@ def setup_loois_relais_maj_routes(*, api: APIRouter, get_current_user) -> None:
     @api.get("/loois-maj/dotnet-bureau")
     async def dotnet_bureau(request: Request):
         """Lot 717 — relais quand un poste ne joint pas aka.ms. Le service Loois vérifie la signature Microsoft avant tout lancement."""
+        return await _relais_microsoft(request, URL_DOTNET)
+
+    @api.get("/loois-maj/vc-redist")
+    async def vc_redist(request: Request):
+        """Lot 723 — composant Visual C++ x64 exigé par .NET 8 sur Windows Server 2012 / 2012 R2 (adresse Microsoft FIXE)."""
+        return await _relais_microsoft(request, URL_VC_REDIST)
+
+    async def _relais_microsoft(request: Request, adresse: str):
         client = httpx.AsyncClient(timeout=httpx.Timeout(60, read=120), follow_redirects=True)
         entetes = {"User-Agent": "SAWALI-relais-Loois", "Accept-Encoding": "identity"}
         plage = request.headers.get("range", "")
         if plage.startswith("bytes=") and "," not in plage:
             entetes["Range"] = plage
         try:
-            amont = await client.send(client.build_request("GET", URL_DOTNET, headers=entetes), stream=True)
+            amont = await client.send(client.build_request("GET", adresse, headers=entetes), stream=True)
         except Exception:
             await client.aclose()
             raise HTTPException(status_code=502, detail="Microsoft ne répond pas au serveur : réessayez plus tard.")
         try:
             if amont.status_code not in (200, 206):
-                raise HTTPException(status_code=502, detail="Composant .NET indisponible chez Microsoft")
+                raise HTTPException(status_code=502, detail="Composant indisponible chez Microsoft")
             taille = int(amont.headers.get("content-length") or 0)
             _reserver(request.client.host if request.client else "inconnue", taille)
         except BaseException:

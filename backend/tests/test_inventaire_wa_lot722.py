@@ -265,3 +265,33 @@ def test_client_de_l_inventaire_et_dossier_des_pages():
         assert cree["client"] is None
         r = client.put(f"/api/admin/inventaire-wa/{cree['id']}", json={"client_id": "u1"})
         assert r.status_code == 200 and r.json()["client"]["code"] == "WDD"
+
+
+def test_image_reprise_sans_redessin_et_doublon_ecarte():
+    """Lot 739 : la photo sort du PDF sans rendu à 200 points ; une arrivée traitée deux fois ne donne qu'une photo."""
+    import ocr_pointage as O
+    sortie = io.BytesIO()
+    Image.new("RGB", (1200, 1600), "white").save(sortie, "JPEG")
+    pdf, mime = O.photos_en_pdf([sortie.getvalue()]), "application/pdf"
+    images = R.images_legeres(pdf, mime)
+    assert len(images) == 1 and max(Image.open(io.BytesIO(images[0])).size) <= 1600
+
+    async def dire(to, texte):
+        pass
+
+    async def lire(images, nom):
+        return [{"pied": "1/117", "lignes": [_l(1, "ALPHA 500", sv=5)]}], {"erreurs_pages": []}
+
+    db = AsyncMongoMockClient()["essai"]
+    app, api = FastAPI(), APIRouter(prefix="/api")
+    R.setup_inventaire_wa_routes(db=db, api=api, get_current_user=lambda: {"role": "admin", "email": "a@b.c"}, wa_send_text=dire, lire_pages=lire)
+    app.include_router(api)
+    with TestClient(app) as client:
+        cid = client.post("/api/admin/inventaire-wa", data={"nom": "Essai", "correspondants": "70000001 ; Awa"},
+                          files={"fichier": ("inv.json", json.dumps(JSON).encode(), "application/json")}).json()["id"]
+        for i in (1, 2):
+            client.portal.call(db.inventaire_wa_photos.insert_one, {"id": f"p{i}", "campagne": cid, "rang": i, "numero": "22670000001", "nom": "Awa",
+                                                                    "mime": mime, "contenu": pdf, "etat": "lue", "pages": [], "wa_msg_id": "m1"})
+        client.get(f"/api/admin/inventaire-wa/{cid}")
+        assert client.portal.call(db.inventaire_wa_photos.count_documents, {"campagne": cid, "ecartee": True}) == 1
+        assert len(client.get(f"/api/admin/inventaire-wa/{cid}/vignettes").json()["vignettes"]) == 2

@@ -117,7 +117,9 @@ def assembler(json_bytes: bytes, photos: List[dict], nom_json: str) -> Dict[str,
     # Lot 733 — chaque feuille lue : qui l'a envoyée et les N° de ses lignes numérotées
     feuilles = [{"expediteur": photo.get("expediteur") or photo["nom"], "pied": page.get("pied"),
                  "chronos": [c for c in (_chrono(l) for l in page.get("lignes") or [] if O._entier(l.get("n_ordre")) is not None) if c is not None],
-                 "sans_numero": any(O._entier(l.get("n_ordre")) is None for l in page.get("lignes") or [])}
+                 "sans_numero": any(O._entier(l.get("n_ordre")) is None for l in page.get("lignes") or []),
+                 # lot 750 : tous les produits de la feuille, numérotée ou non (question « saisie » par WhatsApp)
+                 "tous": [c for c in (_chrono(l) for l in page.get("lignes") or []) if c is not None]}
                 for photo in photos for page in photo.get("pages") or []]
     total = len(doc[O.CLE_TABLE])
     pointes = set(rapport.chronos_pointes)

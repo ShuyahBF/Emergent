@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "750", "date": "2027-01-02",
+        "titre": "💬 Inventaire : questions #Aizenta",
+        "description": "Responsable et super-administrateur demandent par WhatsApp le stock, les saisies avec leurs pages, ou les péremptions.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "749", "date": "2027-01-02",
         "titre": "✍️ Inventaire : pages d'écarts",
         "description": "Seules les écritures manuscrites sont lues ; chaque correction est validée à la main avant d'être envoyée dans Aizenta.",

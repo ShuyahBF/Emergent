@@ -56,7 +56,7 @@ def fusionner_lectures(photos: List[dict], resoudre: Optional[Callable[[dict], O
 
 
 def comptee(ligne: dict) -> bool:
-    return ligne.get("inv_mag") is not None or ligne.get("inv_sv") is not None
+    return any(ligne.get(c) is not None for c in ("inv_mag", "inv_sv", "quantite"))
 
 
 def bilan_photo(pages: List[dict]) -> Dict[str, Any]:
@@ -64,7 +64,8 @@ def bilan_photo(pages: List[dict]) -> Dict[str, Any]:
     lignes = [l for p in pages for l in (p.get("lignes") or [])]
     numeros = sorted(n for n in (O._entier(l.get("n_ordre")) for l in lignes) if n is not None)
     douteux = sorted(n for n in (O._entier(l.get("n_ordre")) for l in lignes if l.get("incertain")) if n is not None)
-    return {"lues": len(lignes), "comptees": sum(1 for l in lignes if comptee(l)),
+    sans_titre = any(any(l.get("quantite") is not None for l in p.get("lignes") or []) and not O.zone_du_titre(p.get("titre")) for p in pages)
+    return {"sans_titre": sans_titre, "lues": len(lignes), "comptees": sum(1 for l in lignes if comptee(l)),
             "premier": numeros[0] if numeros else None, "dernier": numeros[-1] if numeros else None, "douteux": douteux}
 
 
@@ -73,6 +74,8 @@ def message_photo(numero: int, b: Dict[str, Any]) -> str:
         return (f"Photo {numero} : je n'ai reconnu aucune ligne de la liste. Reprenez la page entière, bien à plat et nette, puis renvoyez-la.")
     etendue = f" (N° {b['premier']} à {b['dernier']})" if b["premier"] is not None else ""
     texte = f"Photo {numero} lue : {b['lues']} lignes{etendue}, {b['comptees']} avec une quantité."
+    if b.get("sans_titre"):
+        texte += "\nCette page n'a pas de titre : la zone (magasin ou salle) est celle de votre page titrée. Envoyez la page 1 si ce n'est pas fait."
     if b["douteux"]:
         texte += "\nÀ vérifier sur la feuille : N° " + ", ".join(map(str, b["douteux"][:20])) + (" …" if len(b["douteux"]) > 20 else "") + "."
     if b["comptees"] == 0:
@@ -89,12 +92,33 @@ def assembler(json_bytes: bytes, photos: List[dict], nom_json: str) -> Dict[str,
         cible = index.trouver(str(lue.get("libelle") or ""), O._entier(lue.get("n_ordre")))[0]
         return cible["Chrono"] if cible else None
 
-    pages, desaccords = fusionner_lectures(photos, _chrono)
+    # Lot 728 — la zone d'une liste simple vient du titre, page après page d'un MÊME compteur
+    par_compteur: Dict[Any, List[Tuple[int, int, dict]]] = {}
+    for i, photo in enumerate(photos):
+        for j, page in enumerate(photo.get("pages") or []):
+            par_compteur.setdefault(photo.get("qui"), []).append((i, j, page))
+    zonees: Dict[Tuple[int, int], dict] = {}
+    for suite in par_compteur.values():
+        for (i, j, _), page in zip(suite, O.repartir_quantites([p for _, _, p in suite])):
+            zonees[(i, j)] = page
+    sans_zone: List[Tuple[str, str]] = []
+    preparees = []
+    for i, photo in enumerate(photos):
+        pages_ = []
+        for j in range(len(photo.get("pages") or [])):
+            page = zonees[(i, j)]
+            sans_zone += [(str(l.get("libelle") or ""), photo["nom"]) for l in page.get("lignes") or [] if l.get("sans_zone")]
+            pages_.append({**page, "lignes": [l for l in page.get("lignes") or [] if not l.get("sans_zone")]})
+        preparees.append({**photo, "pages": pages_})
+    pages, desaccords = fusionner_lectures(preparees, _chrono)
     complet, rapport = O.appliquer_lectures(doc, pages, code_attendu=nom_json)
     for d in desaccords:
         texte = (f"N° {d['n_ordre']} « {d['libelle']} » : deux photos différentes en {d['champ']} ({d['avant']} puis {d['apres']}, "
                  f"{' et '.join(d['photos'])}) ; la dernière est gardée")
         rapport.ajouter("a_verifier", texte, d["n_ordre"], d["photos"][1], type="note", texte=texte)
+    for libelle, nom in sans_zone:
+        rapport.ajouter("bloquant", f"« {libelle} » ({nom}) non appliqué : la page n'a pas de titre disant quelle zone est comptée.",
+                        None, nom, type="sans_zone", lu=libelle)
     total = len(doc[O.CLE_TABLE])
     pointes = set(rapport.chronos_pointes)
     restants = [l["Chrono"] for l in doc[O.CLE_TABLE] if l["Chrono"] not in pointes]

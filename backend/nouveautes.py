@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "728", "date": "2027-01-02",
+        "titre": "🏷️ Inventaire : la zone vient du titre",
+        "description": "Magasin ou salle de vente : lu dans le titre du document ; sans titre du compteur, rien n'est reporté.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "727", "date": "2027-01-02",
         "titre": "📋 Inventaire : listes sans numéro",
         "description": "La liste « Description / Quantité / Péremption » est lue et rapprochée du JSON par le nom du produit.",

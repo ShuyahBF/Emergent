@@ -159,3 +159,38 @@ def test_recuperation_des_photos_manquantes(tmp_path):
         assert r["expediteurs"] == [{"nom": "Awa", "recus": 2, "deja": 0, "recuperees": 1, "illisibles": 1}]
         r = client.post(f"/api/admin/inventaire-wa/{cid}/recuperer").json()
         assert r["expediteurs"][0]["deja"] == 1 and r["recuperees"] == 0
+
+
+def test_lecture_coupee_reprise_sans_message():
+    """Lot 735 : une photo restée « recue » (redémarrage) est relue à la demande d'« état », sans accusé à l'expéditeur."""
+    textes = []
+
+    async def dire(to, texte):
+        textes.append(texte)
+
+    async def lire(images, nom):
+        return [{"pied": "1/117", "lignes": [_l(1, "ALPHA 500", sv=5)]}], {"erreurs_pages": []}
+
+    db = AsyncMongoMockClient()["essai"]
+    app, api = FastAPI(), APIRouter(prefix="/api")
+    R.setup_inventaire_wa_routes(db=db, api=api, get_current_user=lambda: {"role": "admin", "email": "a@b.c"}, wa_send_text=dire, lire_pages=lire)
+
+    @api.post("/essai/etat")
+    async def etat():
+        return {"pris": await R.texte_recu(numero="22670000001", texte="état")}
+
+    app.include_router(api)
+    image = io.BytesIO()
+    Image.new("RGB", (60, 80), "white").save(image, "JPEG")
+    with TestClient(app) as client:
+        cid = client.post("/api/admin/inventaire-wa", data={"nom": "Essai", "correspondants": "70000001 ; Awa"},
+                          files={"fichier": ("inv.json", json.dumps(JSON).encode(), "application/json")}).json()["id"]
+        client.portal.call(db.inventaire_wa_photos.insert_one, {"id": "p1", "campagne": cid, "rang": 1, "numero": "22670000001", "nom": "Awa",
+                                                                "mime": "image/jpeg", "contenu": image.getvalue(), "etat": "recue"})
+        client.post("/api/essai/etat")
+        for _ in range(100):
+            if client.portal.call(db.inventaire_wa_photos.find_one, {"id": "p1"})["etat"] == "lue":
+                break
+            time.sleep(0.05)
+        assert client.portal.call(db.inventaire_wa_photos.find_one, {"id": "p1"})["etat"] == "lue"
+        assert len(textes) == 1 and "1 photo(s) en cours de lecture" in textes[0]

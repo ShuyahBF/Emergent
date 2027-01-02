@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "735", "date": "2027-01-02",
+        "titre": "🔁 Inventaire : les lectures coupées reprennent",
+        "description": "Les photos restées non lues après un redémarrage sont relues ; le serveur utilise moins de mémoire.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "734", "date": "2027-01-02",
         "titre": "📄 Inventaire : page lue en bas de la feuille",
         "description": "Les pages reçues viennent du numéro imprimé en bas de chaque feuille : aucune liste PDF à charger.",

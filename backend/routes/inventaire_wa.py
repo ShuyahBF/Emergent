@@ -33,6 +33,7 @@ INTERNE: Dict[str, Any] = {}          # `media` et `texte` : appelées par le we
 class CorpsCampagne(BaseModel):
     correspondants: Optional[str] = Field(default=None, max_length=4000)
     ouverte: Optional[bool] = None
+    responsable: Optional[str] = Field(default=None, max_length=120)
 
 
 def _normaliser(numero: str) -> str:
@@ -219,7 +220,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
             raise HTTPException(status_code=403, detail="Réservé à l'administrateur")
 
     async def _campagne(cid: str, avec_json: bool = False) -> dict:
-        c = await campagnes.find_one({"id": cid}, {"_id": 0} if avec_json else {"_id": 0, "json": 0})
+        c = await campagnes.find_one({"id": cid}, {"_id": 0, "pdf_cloture": 0} if avec_json else {"_id": 0, "json": 0, "pdf_cloture": 0})
         if not c:
             raise HTTPException(status_code=404, detail="Inventaire introuvable")
         return c
@@ -233,10 +234,10 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
     @api.get("/admin/inventaire-wa", tags=[TAG])
     async def lister(user: dict = Depends(get_current_user)):
         _admin(user)
-        return {"campagnes": await campagnes.find({}, {"_id": 0, "json": 0}).sort("cree_le", -1).to_list(100)}
+        return {"campagnes": await campagnes.find({}, {"_id": 0, "json": 0, "pdf_cloture": 0}).sort("cree_le", -1).to_list(100)}
 
     @api.post("/admin/inventaire-wa", tags=[TAG], status_code=201)
-    async def creer(fichier: UploadFile = File(...), nom: str = Form(...), correspondants: str = Form(...), user: dict = Depends(get_current_user)):
+    async def creer(fichier: UploadFile = File(...), nom: str = Form(...), correspondants: str = Form(...), responsable: str = Form(""), user: dict = Depends(get_current_user)):
         _admin(user)
         octets = await fichier.read()
         if len(octets) > 5_000_000:
@@ -247,21 +248,26 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         c = {"id": uuid.uuid4().hex, "nom": nom.strip()[:80] or "Inventaire", "fichier": (fichier.filename or "inventaire.json")[:120],
              "lignes": len(doc[O.CLE_TABLE]), "correspondants": _correspondants(correspondants), "ouverte": True,
-             "cree_le": _maintenant(), "cree_par": user.get("email")}
+             "cree_le": _maintenant(), "cree_par": user.get("email"),
+             "responsable": _correspondants(responsable)[0] if responsable.strip() else None}
         await campagnes.insert_one({**c, "json": octets})
         return c
 
     @api.put("/admin/inventaire-wa/{cid}", tags=[TAG])
     async def modifier(cid: str, d: CorpsCampagne, user: dict = Depends(get_current_user)):
         _admin(user)
-        await _campagne(cid)
+        avant = await _campagne(cid)
         maj: Dict[str, Any] = {}
+        if d.responsable is not None:
+            maj["responsable"] = _correspondants(d.responsable)[0] if d.responsable.strip() else None
         if d.correspondants is not None:
             maj["correspondants"] = _correspondants(d.correspondants)
         if d.ouverte is not None:
             maj["ouverte"] = d.ouverte
         if maj:
             await campagnes.update_one({"id": cid}, {"$set": maj})
+        if d.ouverte is False and avant.get("ouverte") and INTERNE.get("cloture"):
+            await INTERNE["cloture"](cid)          # lot 729 : PDF puis liens, en arrière-plan
         return await _campagne(cid)
 
     @api.get("/admin/inventaire-wa/{cid}", tags=[TAG])
@@ -294,10 +300,8 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
             raise HTTPException(status_code=404, detail="Photo introuvable")
         return Response(bytes(d["contenu"]), media_type=d["mime"], headers={"Cache-Control": "no-store"})
 
-    @api.get("/admin/inventaire-wa/{cid}/vignettes", tags=[TAG])
-    async def vignettes(cid: str, user: dict = Depends(get_current_user)):
-        """Lot 726 — toutes les vignettes en un appel ; chacune est fabriquée une seule fois puis gardée avec sa photo."""
-        _admin(user)
+    async def _vignettes(cid: str) -> Dict[str, str]:
+        """Chaque vignette est fabriquée une seule fois puis gardée avec sa photo."""
         docs = await photos.find({"campagne": cid}, {"_id": 0, "id": 1, "vignette": 1}).to_list(PHOTOS_MAX)
         places = asyncio.Semaphore(4)
 
@@ -313,7 +317,19 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
                 next(x for x in docs if x["id"] == pid)["vignette"] = v
 
         await asyncio.gather(*(_fabriquer(x["id"]) for x in docs if not x.get("vignette")))
-        return {"vignettes": {x["id"]: x["vignette"] for x in docs if x.get("vignette")}}
+        return {x["id"]: x["vignette"] for x in docs if x.get("vignette")}
+
+    async def _images(contenu: bytes, mime: str) -> List[str]:
+        images = await asyncio.to_thread(O.pages_en_images, contenu, mime)
+        return ["data:image/jpeg;base64," + base64.b64encode(i).decode() for i in images]
+
+    INTERNE["assembler"], INTERNE["vignettes"], INTERNE["images"] = _assembler, _vignettes, _images
+
+    @api.get("/admin/inventaire-wa/{cid}/vignettes", tags=[TAG])
+    async def vignettes(cid: str, user: dict = Depends(get_current_user)):
+        """Lot 726 — toutes les vignettes en un appel ; chacune est fabriquée une seule fois puis gardée avec sa photo."""
+        _admin(user)
+        return {"vignettes": await _vignettes(cid)}
 
     @api.get("/admin/inventaire-wa/{cid}/photos/{pid}/images", tags=[TAG])
     async def images_photo(cid: str, pid: str, user: dict = Depends(get_current_user)):
@@ -322,8 +338,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         d = await photos.find_one({"id": pid, "campagne": cid})
         if not d:
             raise HTTPException(status_code=404, detail="Photo introuvable")
-        images = await asyncio.to_thread(O.pages_en_images, bytes(d["contenu"]), d["mime"])
-        return {"pages": ["data:image/jpeg;base64," + base64.b64encode(i).decode() for i in images]}
+        return {"pages": await _images(bytes(d["contenu"]), d["mime"])}
 
     @api.post("/admin/inventaire-wa/{cid}/photos/{pid}/{action}", tags=[TAG])
     async def agir(cid: str, pid: str, action: str, user: dict = Depends(get_current_user)):

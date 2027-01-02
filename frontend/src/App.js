@@ -80,6 +80,7 @@ const Specialisations = paresseux(() => import("@/pages/public/Specialisations")
 const Catalogue = paresseux(() => import("@/pages/public/Catalogue"));
 const AccordWhatsApp = paresseux(() => import("@/pages/public/AccordWhatsApp"));   // Lot 164 : page d'accord WhatsApp (lien personnel)
 const RessaisieRecus = paresseux(() => import("@/pages/public/RessaisieRecus"));   // Lot 580 : ressaisie des reçus perdus (lien sécurisé, code WhatsApp)
+const InventaireLien = paresseux(() => import("@/pages/public/InventaireLien"));   // Lot 729 : photos et documents d'un inventaire clôturé (lien sécurisé)
 const RessaisieRecusAdmin = paresseux(() => import("@/pages/admin/RessaisieRecusAdmin"));   // Lot 580 : campagnes de ressaisie (administrateur)
 const RemiseTelechargement = paresseux(() => import("@/pages/public/RemiseTelechargement"));   // Lot 596 : fichiers remis à un client (lien sécurisé, code WhatsApp)
 const RemiseDonneesAdmin = paresseux(() => import("@/pages/admin/RemiseDonneesAdmin"));   // Lot 596 : remise des données (administrateur)
@@ -341,6 +342,7 @@ function PagesDeLien() {
           <Route path="/historique/:jeton" element={<HistoriqueLien />} />
           <Route path="/remise/:jeton" element={<RemiseTelechargement />} />
           <Route path="/ressaisie/:jeton" element={<RessaisieRecus />} />
+          <Route path="/inventaire/:jeton" element={<InventaireLien />} />
           <Route path="/pointage-recus/:jeton" element={<PointageRecus />} />
           <Route path="/pointage/:jeton" element={<PointageTelephone />} />
         </Routes>
@@ -405,6 +407,7 @@ export default function App() {
           <Route path="/pointage/:jeton" element={<PointageTelephone />} />
           {/* Lot 580 — ressaisie des reçus et factures perdus : page plein écran ouverte par le lien sécurisé */}
           <Route path="/ressaisie/:jeton" element={<RessaisieRecus />} />
+          <Route path="/inventaire/:jeton" element={<InventaireLien />} />
           {/* Lot 596 — remise des données d'un client : page ouverte par le lien sécurisé */}
           <Route path="/remise/:jeton" element={<RemiseTelechargement />} />
           {/* Lot 602 — pointages des consultations envoyés par un correspondant autorisé */}

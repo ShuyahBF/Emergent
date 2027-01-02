@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Download, FlaskConical, GitCompareArrows, RefreshCw, Send, Square } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
+import JaugeInventaire from "./JaugeInventaire";
 
 const BOUTON = "inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-40";
 const erreurDe = (e) => e?.response?.data?.detail || "Action impossible : réessayez.";
@@ -107,6 +108,9 @@ export default function InventaireAizenta({ api }) {
         <button type="button" className={`${BOUTON} bg-slate-100 text-[#0A1E3D]`} onClick={actualiser}><RefreshCw className="h-4 w-4" /> Actualiser</button>
         <button type="button" className={`${BOUTON} bg-slate-100 text-[#0A1E3D]`} onClick={anciennes}><Download className="h-4 w-4" /> Anciennes Valeurs</button>
       </div>
+      {etat.en_cours && (
+        <JaugeInventaire titre={etat.operation === "envoi" ? "Écriture dans Aizenta" : "Lecture d'Aizenta"} fait={etat.fait} total={etat.total} debut={etat.operation === "envoi" ? etat.debut : null} />
+      )}
       {etat.message && <p className={`text-sm font-semibold ${etat.erreur ? "text-rose-700" : "text-[#0A1E3D]"}`}>{etat.message}</p>}
       {!etat.en_cours && etat.message?.startsWith("Écriture :") && <p className="text-sm text-amber-700">Envoi interrompu : cliquez « Comparer » puis « Envoyer Tout » pour le reprendre.</p>}
       {etat.exemple_peremption && <p className="text-sm text-slate-600">Péremption déjà présente dans Aizenta, pour contrôler le format : « {etat.exemple_peremption} ».</p>}

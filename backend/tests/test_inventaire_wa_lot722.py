@@ -1,0 +1,78 @@
+# Lot 722 — inventaire par photos WhatsApp : fusion des lectures, accès réservé aux numéros autorisés, JSON complété (aucun réseau).
+import io
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from fastapi import APIRouter, FastAPI  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from mongomock_motor import AsyncMongoMockClient  # noqa: E402
+from PIL import Image  # noqa: E402
+
+import inventaire_wa as I  # noqa: E402
+from routes import inventaire_wa as R  # noqa: E402
+
+JSON = {"REQ_DétailInventaire": [
+    {"Chrono": n, "Libellé": nom, "Mesure": "B/1", "IMagasin": 0, "ISalle": 0, "Peremption1": " ", "StockAvant_SV": 1, "StockAvant_MG": 0, "Diff": 0}
+    for n, nom in ((1, "ALPHA 500"), (2, "BETA SIROP"), (3, "GAMMA GEL"))]}
+
+
+def _l(n, nom, mag=None, sv=None, per=None):
+    return {"n_ordre": n, "libelle": nom, "inv_mag": mag, "inv_sv": sv, "peremption": per}
+
+
+def test_fusion_salle_puis_magasin_et_desaccord():
+    photos = [{"nom": "photo 1", "pages": [{"lignes": [_l(1, "ALPHA 500", sv=4, per="12/27"), _l(2, "BETA SIROP", sv=2)]}]},
+              {"nom": "photo 2", "pages": [{"lignes": [_l(1, "ALPHA 500", mag=10, per="06/27"), _l(2, "BETA SIROP", sv=3)]}]}]
+    r = I.assembler(json.dumps(JSON).encode(), photos, "InventaireSélectionné_WDD_INV001.json")
+    lignes = {l["Chrono"]: l for l in json.loads(r["json"])["REQ_DétailInventaire"]}
+    assert (lignes[1]["ISalle"], lignes[1]["IMagasin"], lignes[1]["Peremption1"]) == (4, 10, "20270601")
+    assert lignes[2]["ISalle"] == 3 and lignes[3]["ISalle"] == 0
+    assert r["comptees"] == 2 and r["restants"] == [3] and "deux photos différentes" in r["compte_rendu"]
+    assert I.plages([1, 2, 3, 7]) == "1 à 3, 7"
+
+
+def test_circuit_whatsapp(tmp_path):
+    textes = []
+
+    async def dire(to, texte):
+        textes.append((to, texte))
+
+    async def lire(images, nom):
+        return [{"lignes": [_l(1, "ALPHA 500", sv=5), _l(2, "BETA SIROP")]}], {"erreurs_pages": []}
+
+    db = AsyncMongoMockClient()["essai"]
+    app, api = FastAPI(), APIRouter(prefix="/api")
+    R.setup_inventaire_wa_routes(db=db, api=api, get_current_user=lambda: {"role": "admin", "email": "a@b.c"}, wa_send_text=dire, lire_pages=lire)
+
+    @api.post("/essai/{numero}")
+    async def recevoir(numero: str, texte: str = ""):
+        if texte:
+            return {"pris": await R.texte_recu(numero=numero, texte=texte)}
+        return {"pris": await R.media_recu(numero=numero, chemin=str(tmp_path / "p.jpg"), mime="image/jpeg")}
+
+    app.include_router(api)
+    Image.new("RGB", (60, 80), "white").save(tmp_path / "p.jpg")
+    with TestClient(app) as client:
+        creation = client.post("/api/admin/inventaire-wa", data={"nom": "WDD fin 2026", "correspondants": "70000001 ; Awa"},
+                               files={"fichier": ("InventaireSélectionné_WDD_INV001.json", io.BytesIO(json.dumps(JSON).encode()), "application/json")})
+        assert creation.status_code == 201, creation.text
+        cid = creation.json()["id"]
+        assert client.post("/api/essai/22670000009").json() == {"pris": False}          # numéro non autorisé
+        assert client.post("/api/essai/22670000001").json() == {"pris": True}
+        for _ in range(100):
+            d = client.get(f"/api/admin/inventaire-wa/{cid}").json()
+            if d["photos"][0]["etat"] == "lue":
+                break
+            time.sleep(0.05)
+        assert d["comptees"] == 1 and d["photos"][0]["nom"] == "Awa"
+        assert any("Photo 1 lue" in t for _, t in textes)
+        assert client.post("/api/essai/22670000001?texte=Etat").json() == {"pris": True}
+        assert "1 lignes comptées sur 3" in textes[-1][1]
+        complet = client.get(f"/api/admin/inventaire-wa/{cid}/fichier/json").json()
+        assert complet["REQ_DétailInventaire"][0]["ISalle"] == 5
+        client.put(f"/api/admin/inventaire-wa/{cid}", json={"ouverte": False})
+        assert client.post("/api/essai/22670000001").json() == {"pris": False}          # campagne close

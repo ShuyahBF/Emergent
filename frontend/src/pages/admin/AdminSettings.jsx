@@ -1200,6 +1200,8 @@ export default function AdminSettings() {
       {/* Lot 496 — pointage d'inventaire par téléphone : QR code, dictée « ligne, quantité, péremption, suivant », export pour Aizenta */}
       <Filterable title="📱 Pointage d'inventaire par téléphone" anchorId="s-pointage-inventaire" category="modules">
         <Cadre title="📱 Pointage d'inventaire par téléphone">
+          {/* Lot 722 — l'autre façon de pointer : les photos des pages envoyées à Liluvine */}
+          <a href="/admin/inventaire-wa" className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E90FF] px-3 py-2 text-sm font-semibold text-white">📷 Inventaire Par WhatsApp (photos des pages)</a>
           <PointageInventaireSection />
         </Cadre>
       </Filterable>

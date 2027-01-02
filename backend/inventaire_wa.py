@@ -1,0 +1,126 @@
+"""inventaire_wa.py — lot 722 : pointage d'inventaire par photos WhatsApp. Logique PURE (aucune base, aucun réseau).
+
+Chaque photo est lue seule ; à la fin, les lectures de TOUTES les photos sont fusionnées ligne par ligne avant d'être reportées dans le JSON
+d'Aizenta par `ocr_pointage.appliquer_lectures`. Ainsi une page reprise, ou comptée en deux passages (salle puis magasin), se complète :
+la dernière valeur NON VIDE gagne, une case vide n'efface rien, la péremption la plus proche est gardée, et un désaccord est signalé.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional, Tuple
+
+import ocr_pointage as O
+
+CHAMPS = ("inv_mag", "inv_sv")
+
+
+def _cle(ligne: dict) -> Tuple[Any, str]:
+    return (O._entier(ligne.get("n_ordre")), O._norm(str(ligne.get("libelle") or "")))
+
+
+def fusionner_lectures(photos: List[dict]) -> Tuple[List[dict], List[dict]]:
+    """photos : [{"nom": "photo 3 (Awa)", "pages": [...]}] dans l'ordre d'arrivée. Renvoie (pages à appliquer, désaccords)."""
+    lignes: Dict[Tuple[Any, str], dict] = {}
+    desaccords: List[dict] = []
+    entetes: List[dict] = []
+    for photo in photos:
+        for page in photo.get("pages") or []:
+            entetes.append({"page": photo["nom"], "titre": page.get("titre"), "compteur": page.get("compteur"),
+                            "annotations": page.get("annotations"), "nombre_de_lignes_pied": page.get("nombre_de_lignes_pied"), "lignes": []})
+            for lue in page.get("lignes") or []:
+                cle = _cle(lue)
+                ancienne = lignes.get(cle)
+                if ancienne is None:
+                    lignes[cle] = {**lue, "_page": photo["nom"]}
+                    continue
+                for champ in CHAMPS:
+                    nouvelle = lue.get(champ)
+                    if nouvelle is None:
+                        continue
+                    if ancienne.get(champ) is not None and O._entier(ancienne[champ]) != O._entier(nouvelle):
+                        desaccords.append({"n_ordre": cle[0], "libelle": lue.get("libelle"), "champ": "magasin" if champ == "inv_mag" else "salle",
+                                           "avant": ancienne[champ], "apres": nouvelle, "photos": [ancienne["_page"], photo["nom"]]})
+                    ancienne[champ] = nouvelle
+                    ancienne["_page"] = photo["nom"]
+                    ancienne["incertain"] = bool(ancienne.get("incertain") or lue.get("incertain"))
+                    ancienne["note"] = lue.get("note") or ancienne.get("note")
+                per = lue.get("peremption")
+                if per:
+                    deja = O.peremption_vers_hfsql(ancienne.get("peremption") or "")
+                    neuve = O.peremption_vers_hfsql(per)
+                    if not deja or (neuve and neuve < deja):
+                        ancienne["peremption"] = per
+    par_ligne = [{"page": l["_page"], "lignes": [l]} for l in lignes.values()]
+    return entetes + par_ligne, desaccords
+
+
+def comptee(ligne: dict) -> bool:
+    return ligne.get("inv_mag") is not None or ligne.get("inv_sv") is not None
+
+
+def bilan_photo(pages: List[dict]) -> Dict[str, Any]:
+    """Ce qu'on répond à l'expéditeur : nombre de lignes lues, comptées, N° couverts, lignes à revoir."""
+    lignes = [l for p in pages for l in (p.get("lignes") or [])]
+    numeros = sorted(n for n in (O._entier(l.get("n_ordre")) for l in lignes) if n is not None)
+    douteux = sorted(n for n in (O._entier(l.get("n_ordre")) for l in lignes if l.get("incertain")) if n is not None)
+    return {"lues": len(lignes), "comptees": sum(1 for l in lignes if comptee(l)),
+            "premier": numeros[0] if numeros else None, "dernier": numeros[-1] if numeros else None, "douteux": douteux}
+
+
+def message_photo(numero: int, b: Dict[str, Any]) -> str:
+    if not b["lues"]:
+        return (f"Photo {numero} : je n'ai reconnu aucune ligne de la liste. Reprenez la page entière, bien à plat et nette, puis renvoyez-la.")
+    etendue = f" (N° {b['premier']} à {b['dernier']})" if b["premier"] is not None else ""
+    texte = f"Photo {numero} lue : {b['lues']} lignes{etendue}, {b['comptees']} avec une quantité."
+    if b["douteux"]:
+        texte += "\nÀ vérifier sur la feuille : N° " + ", ".join(map(str, b["douteux"][:20])) + (" …" if len(b["douteux"]) > 20 else "") + "."
+    if b["comptees"] == 0:
+        texte += "\nAucune quantité lue : si la page est remplie, reprenez la photo de plus près."
+    return texte
+
+
+def assembler(json_bytes: bytes, photos: List[dict], nom_json: str) -> Dict[str, Any]:
+    """JSON complété, rapport, compte rendu et état d'avancement, à partir de toutes les photos lues."""
+    doc = O.charger_json_inventaire(json_bytes)
+    pages, desaccords = fusionner_lectures(photos)
+    complet, rapport = O.appliquer_lectures(doc, pages, code_attendu=nom_json)
+    for d in desaccords:
+        texte = (f"N° {d['n_ordre']} « {d['libelle']} » : deux photos différentes en {d['champ']} ({d['avant']} puis {d['apres']}, "
+                 f"{' et '.join(d['photos'])}) ; la dernière est gardée")
+        rapport.ajouter("a_verifier", texte, d["n_ordre"], d["photos"][1], type="note", texte=texte)
+    total = len(doc[O.CLE_TABLE])
+    pointes = set(rapport.chronos_pointes)
+    restants = [l["Chrono"] for l in doc[O.CLE_TABLE] if l["Chrono"] not in pointes]
+    return {"json": O.json_windev(complet), "rapport": rapport.as_dict(),
+            "compte_rendu": O.synthese_detaillee(rapport, doc, complet, nb_pages=len(photos)),
+            "total": total, "comptees": len(pointes), "restants": sorted(restants)}
+
+
+def plages(numeros: List[int], maximum: int = 25) -> str:
+    """[1,2,3,7] → « 1 à 3, 7 » (les trous de numérotation restent visibles)."""
+    blocs: List[List[int]] = []
+    for n in numeros:
+        if blocs and n == blocs[-1][1] + 1:
+            blocs[-1][1] = n
+        else:
+            blocs.append([n, n])
+    textes = [str(a) if a == b else f"{a} à {b}" for a, b in blocs]
+    return ", ".join(textes[:maximum]) + (" …" if len(textes) > maximum else "")
+
+
+def lire_correspondants(texte: str, normaliser) -> Tuple[List[dict], List[str]]:
+    """Une ligne « numéro ; prénom » (ou « numéro prénom ») → [{numero (chiffres), nom}], et les lignes refusées."""
+    sortie, refus, vus = [], [], set()
+    for brute in (texte or "").splitlines():
+        ligne = brute.strip()
+        if not ligne:
+            continue
+        i = 0
+        while i < len(ligne) and (ligne[i].isdigit() or ligne[i] in "+ .-()"):
+            i += 1
+        chiffres = "".join(c for c in (normaliser(ligne[:i]) or "") if c.isdigit())
+        if len(chiffres) < 10:
+            refus.append(ligne)
+        elif chiffres not in vus:
+            vus.add(chiffres)
+            sortie.append({"numero": chiffres, "nom": ligne[i:].strip(" ;:,-\t")[:60] or f"…{chiffres[-2:]}"})
+    return sortie, refus

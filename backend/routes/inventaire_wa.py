@@ -1,0 +1,261 @@
+"""routes/inventaire_wa.py — lot 722 : les compteurs d'un inventaire envoient à Liluvine (WhatsApp) les photos de leurs pages annotées.
+
+L'administrateur ouvre une campagne (JSON exporté par Aizenta, numéros autorisés avec prénom). Chaque photo reçue d'un numéro autorisé est
+gardée, lue par l'IA en arrière-plan, et l'expéditeur reçoit un accusé (lignes lues, N° à vérifier) : JAMAIS les stocks ni les valeurs.
+Le mot « état » donne l'avancement. L'écran fournit le JSON complété, le rapport CSV et le compte rendu, recalculés à la demande.
+Collections : `inventaire_wa` (campagnes), `inventaire_wa_photos` (photos et lectures).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from fastapi import Depends, File, Form, HTTPException, Response, UploadFile
+from pydantic import BaseModel, Field
+
+import centre_formation as cf
+import inventaire_wa as I
+import ocr_pointage as O
+from routes.liluvine_partage import est_admin
+
+logger = logging.getLogger("uvicorn.error")
+PHOTOS_MAX = 300
+TAG = "Inventaire par WhatsApp"
+INTERNE: Dict[str, Any] = {}          # `media` et `texte` : appelées par le webhook WhatsApp (server_parts/p12)
+
+
+class CorpsCampagne(BaseModel):
+    correspondants: Optional[str] = Field(default=None, max_length=4000)
+    ouverte: Optional[bool] = None
+
+
+def _normaliser(numero: str) -> str:
+    return cf.normaliser_whatsapp(numero, "226") or ""
+
+
+async def media_recu(*, numero: str, chemin: str, mime: str) -> bool:
+    """True si ce numéro compte dans une campagne ouverte : la photo est alors prise en charge ici."""
+    traiter = INTERNE.get("media")
+    try:
+        return bool(traiter and await traiter(numero, chemin, mime))
+    except Exception as exc:  # noqa: BLE001 — la réception WhatsApp ne doit jamais casser
+        logger.warning("[inventaire-wa] photo non prise en charge : %s", type(exc).__name__, exc_info=True)
+        return False
+
+
+async def texte_recu(*, numero: str, texte: str) -> bool:
+    """True si le message est la demande « état » d'un compteur."""
+    traiter = INTERNE.get("texte")
+    try:
+        return bool(traiter and await traiter(numero, texte))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[inventaire-wa] message non pris en charge : %s", type(exc).__name__)
+        return False
+
+
+def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_pages=None, modele: str = "") -> None:
+    campagnes, photos = db.inventaire_wa, db.inventaire_wa_photos
+    verrou = asyncio.Semaphore(4)                 # lectures par l'IA en même temps
+    taches: set = set()
+
+    def _maintenant() -> str:
+        return datetime.now(timezone.utc).isoformat()
+
+    async def _lire(images: List[bytes], nom: str):
+        if lire_pages:
+            return await lire_pages(images, nom)
+        from ocr_core import default_model_id
+        return await O.lire_pages(images, nom, modele or default_model_id())
+
+    async def _campagne_du(numero: str) -> Optional[tuple]:
+        """La campagne ouverte la plus récente dont ce numéro fait partie (comparaison sur les 8 derniers chiffres)."""
+        fin = re.sub(r"\D", "", numero or "")[-8:]
+        if len(fin) < 8:
+            return None
+        async for c in campagnes.find({"ouverte": True}, {"_id": 0, "json": 0}).sort("cree_le", -1):
+            for m in c.get("correspondants") or []:
+                if m["numero"][-8:] == fin:
+                    return c, m
+        return None
+
+    async def _dire(numero: str, texte: str) -> None:
+        try:
+            await wa_send_text(f"+{numero}", texte)
+        except Exception:  # noqa: BLE001
+            logger.warning("[inventaire-wa] réponse non envoyée", exc_info=True)
+
+    async def _traiter(ident: str) -> None:
+        doc = await photos.find_one({"id": ident})
+        if not doc:
+            return
+        async with verrou:
+            try:
+                images = await asyncio.to_thread(O.pages_en_images, bytes(doc["contenu"]), doc["mime"])
+                pages, mesures = await _lire(images, f"photo {doc['rang']}")
+                if not pages:
+                    raise ValueError("; ".join(mesures.get("erreurs_pages") or []) or "aucune page lue")
+                bilan = I.bilan_photo(pages)
+                await photos.update_one({"id": ident}, {"$set": {"etat": "lue", "pages": pages, "bilan": bilan, "erreur": "", "lue_le": _maintenant()}})
+                await _dire(doc["numero"], I.message_photo(doc["rang"], bilan))
+            except Exception as exc:  # noqa: BLE001 — IA indisponible, image illisible : la photo reste, « Relire » la reprend
+                logger.warning("[inventaire-wa] lecture impossible : %s", type(exc).__name__, exc_info=True)
+                await photos.update_one({"id": ident}, {"$set": {"etat": "echec", "erreur": str(exc)[:200]}})
+                await _dire(doc["numero"], f"Photo {doc['rang']} : la lecture n'a pas abouti. Elle est gardée ; renvoyez-la si on vous le demande.")
+
+    def _lancer(ident: str) -> None:
+        t = asyncio.create_task(_traiter(ident))
+        taches.add(t)
+        t.add_done_callback(taches.discard)
+
+    async def _media(numero: str, chemin: str, mime: str) -> bool:
+        trouve = await _campagne_du(numero)
+        if not trouve:
+            return False
+        c, m = trouve
+        mime = (mime or "").split(";")[0]
+        if mime != "application/pdf" and not mime.startswith("image/"):
+            return False
+        numero = re.sub(r"\D", "", numero)
+        deja = await photos.count_documents({"campagne": c["id"]})
+        if deja >= PHOTOS_MAX:
+            await _dire(numero, "La limite de photos de cet inventaire est atteinte. Prévenez le responsable.")
+            return True
+        try:
+            with open(chemin, "rb") as f:
+                octets = f.read()
+            if mime != "application/pdf":      # redressée et réduite : même préparation que sur le portail
+                octets, mime = await asyncio.to_thread(O.photos_en_pdf, [octets]), "application/pdf"
+        except (OSError, ValueError):
+            await _dire(numero, "Cette photo n'a pas pu être lue. Renvoyez-la, s'il vous plaît.")
+            return True
+        dernier = await photos.find({"campagne": c["id"]}, {"rang": 1}).sort("rang", -1).to_list(1)
+        ident = uuid.uuid4().hex
+        rang = (dernier[0]["rang"] if dernier else 0) + 1
+        await photos.insert_one({"id": ident, "campagne": c["id"], "rang": rang, "numero": numero, "nom": m["nom"], "mime": mime,
+                                 "contenu": octets, "etat": "recue", "recue_le": _maintenant()})
+        await _dire(numero, f"{m['nom']}, photo {rang} reçue ({c['nom']}). Je la lis…")
+        _lancer(ident)
+        return True
+
+    async def _lues(cid: str) -> List[dict]:
+        docs = await photos.find({"campagne": cid, "etat": "lue", "ecartee": {"$ne": True}}, {"_id": 0, "contenu": 0}).sort("rang", 1).to_list(PHOTOS_MAX)
+        return [{"nom": f"photo {d['rang']} ({d['nom']})", "pages": d.get("pages")} for d in docs]
+
+    async def _assembler(c: dict) -> Dict[str, Any]:
+        return await asyncio.to_thread(I.assembler, bytes(c["json"]), await _lues(c["id"]), c["fichier"])
+
+    async def _texte(numero: str, texte: str) -> bool:
+        if (texte or "").strip().lower().rstrip(" ?!.") not in ("état", "etat"):
+            return False
+        trouve = await _campagne_du(numero)
+        if not trouve:
+            return False
+        c = await campagnes.find_one({"id": trouve[0]["id"]})
+        r = await _assembler(c)
+        message = f"{c['nom']} : {r['comptees']} lignes comptées sur {r['total']}."
+        if r["restants"]:
+            message += "\nN° pas encore reçus ou sans quantité : " + I.plages(r["restants"])
+        await _dire(re.sub(r"\D", "", numero), message)
+        return True
+
+    INTERNE["media"], INTERNE["texte"] = _media, _texte
+
+    # ------------------------------------------------------------------------------------------------ écran de l'administrateur
+    def _admin(user: dict) -> None:
+        if not est_admin(user):
+            raise HTTPException(status_code=403, detail="Réservé à l'administrateur")
+
+    async def _campagne(cid: str, avec_json: bool = False) -> dict:
+        c = await campagnes.find_one({"id": cid}, {"_id": 0} if avec_json else {"_id": 0, "json": 0})
+        if not c:
+            raise HTTPException(status_code=404, detail="Inventaire introuvable")
+        return c
+
+    def _correspondants(texte: str) -> List[dict]:
+        liste, refus = I.lire_correspondants(texte, _normaliser)
+        if refus or not liste:
+            raise HTTPException(status_code=400, detail="Numéro non reconnu : " + " | ".join(refus[:5]) if refus else "Saisissez au moins un numéro.")
+        return liste[:40]
+
+    @api.get("/admin/inventaire-wa", tags=[TAG])
+    async def lister(user: dict = Depends(get_current_user)):
+        _admin(user)
+        return {"campagnes": await campagnes.find({}, {"_id": 0, "json": 0}).sort("cree_le", -1).to_list(100)}
+
+    @api.post("/admin/inventaire-wa", tags=[TAG], status_code=201)
+    async def creer(fichier: UploadFile = File(...), nom: str = Form(...), correspondants: str = Form(...), user: dict = Depends(get_current_user)):
+        _admin(user)
+        octets = await fichier.read()
+        if len(octets) > 5_000_000:
+            raise HTTPException(status_code=413, detail="Fichier trop volumineux")
+        try:
+            doc = O.charger_json_inventaire(octets)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        c = {"id": uuid.uuid4().hex, "nom": nom.strip()[:80] or "Inventaire", "fichier": (fichier.filename or "inventaire.json")[:120],
+             "lignes": len(doc[O.CLE_TABLE]), "correspondants": _correspondants(correspondants), "ouverte": True,
+             "cree_le": _maintenant(), "cree_par": user.get("email")}
+        await campagnes.insert_one({**c, "json": octets})
+        return c
+
+    @api.put("/admin/inventaire-wa/{cid}", tags=[TAG])
+    async def modifier(cid: str, d: CorpsCampagne, user: dict = Depends(get_current_user)):
+        _admin(user)
+        await _campagne(cid)
+        maj: Dict[str, Any] = {}
+        if d.correspondants is not None:
+            maj["correspondants"] = _correspondants(d.correspondants)
+        if d.ouverte is not None:
+            maj["ouverte"] = d.ouverte
+        if maj:
+            await campagnes.update_one({"id": cid}, {"$set": maj})
+        return await _campagne(cid)
+
+    @api.get("/admin/inventaire-wa/{cid}", tags=[TAG])
+    async def detail(cid: str, user: dict = Depends(get_current_user)):
+        _admin(user)
+        c = await _campagne(cid, avec_json=True)
+        recues, resultat = await asyncio.gather(
+            photos.find({"campagne": cid}, {"_id": 0, "contenu": 0, "pages": 0}).sort("rang", 1).to_list(PHOTOS_MAX), _assembler(c))
+        c.pop("json", None)
+        return {**c, "photos": recues, "comptees": resultat["comptees"], "total": resultat["total"],
+                "restants": I.plages(resultat["restants"], 60), "compte_rendu": resultat["compte_rendu"]}
+
+    @api.get("/admin/inventaire-wa/{cid}/fichier/{nature}", tags=[TAG])
+    async def telecharger(cid: str, nature: str, user: dict = Depends(get_current_user)):
+        _admin(user)
+        c = await _campagne(cid, avec_json=True)
+        r = await _assembler(c)
+        base = re.sub(r"[^A-Za-z0-9_.-]", "_", c["fichier"].rsplit(".", 1)[0])
+        if nature == "json":
+            return Response(r["json"], media_type="application/json", headers={"Content-Disposition": f'attachment; filename="{base}.complete.json"'})
+        if nature == "csv":
+            return Response(O.rapport_csv(r["rapport"]), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{base}.rapport.csv"'})
+        raise HTTPException(status_code=404, detail="Fichier inconnu")
+
+    @api.get("/admin/inventaire-wa/{cid}/photos/{pid}", tags=[TAG])
+    async def voir_photo(cid: str, pid: str, user: dict = Depends(get_current_user)):
+        _admin(user)
+        d = await photos.find_one({"id": pid, "campagne": cid})
+        if not d:
+            raise HTTPException(status_code=404, detail="Photo introuvable")
+        return Response(bytes(d["contenu"]), media_type=d["mime"], headers={"Cache-Control": "no-store"})
+
+    @api.post("/admin/inventaire-wa/{cid}/photos/{pid}/{action}", tags=[TAG])
+    async def agir(cid: str, pid: str, action: str, user: dict = Depends(get_current_user)):
+        _admin(user)
+        d = await photos.find_one({"id": pid, "campagne": cid}, {"contenu": 0})
+        if not d:
+            raise HTTPException(status_code=404, detail="Photo introuvable")
+        if action == "relire":
+            await photos.update_one({"id": pid}, {"$set": {"etat": "recue", "erreur": ""}})
+            _lancer(pid)
+        elif action in ("ecarter", "reprendre"):        # rien n'est supprimé : une photo écartée ne compte plus
+            await photos.update_one({"id": pid}, {"$set": {"ecartee": action == "ecarter"}})
+        else:
+            raise HTTPException(status_code=404, detail="Action inconnue")
+        return {"ok": True}

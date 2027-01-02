@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "732", "date": "2027-01-02",
+        "titre": "📥 Inventaire : récupérer les photos manquantes",
+        "description": "Un bouton compare les photos reçues par SAWALI avec l'inventaire, reprend les absentes et signale celles à renvoyer.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "731", "date": "2027-01-02",
         "titre": "📄 Inventaire : pages reçues et manquantes",
         "description": "Après chargement de la liste de pointage (PDF), « état » donne le nombre de photos, les pages reçues et les pages manquantes.",

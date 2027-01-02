@@ -13,6 +13,7 @@ import io
 import logging
 import re
 import uuid
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -81,7 +82,7 @@ def vignette_jpeg(contenu: bytes, mime: str) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(sortie.getvalue()).decode()
 
 
-def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_pages=None, modele: str = "") -> None:
+def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_pages=None, modele: str = "", upload_dir=None) -> None:
     campagnes, photos = db.inventaire_wa, db.inventaire_wa_photos
     verrou = asyncio.Semaphore(4)                 # lectures par l'IA en même temps
     taches: set = set()
@@ -140,7 +141,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         taches.add(t)
         t.add_done_callback(taches.discard)
 
-    async def _media(numero: str, chemin: str, mime: str) -> bool:
+    async def _media(numero: str, chemin: str, mime: str, message_id: str = "") -> bool:
         trouve = await _campagne_du(numero)
         if not trouve:
             return False
@@ -165,7 +166,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         ident = uuid.uuid4().hex
         rang = (dernier[0]["rang"] if dernier else 0) + 1
         await photos.insert_one({"id": ident, "campagne": c["id"], "rang": rang, "numero": numero, "nom": m["nom"], "mime": mime,
-                                 "contenu": octets, "etat": "recue", "recue_le": _maintenant()})
+                                 "contenu": octets, "etat": "recue", "recue_le": _maintenant(), "wa_msg_id": message_id})
         await _dire(numero, f"{m['nom']}, photo {rang} reçue ({c['nom']}). Je la lis…")
         _lancer(ident)
         return True
@@ -304,6 +305,60 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
             raise HTTPException(status_code=400, detail=f"Cette liste ne correspond pas à l'inventaire : {len(attendus & trouves)} N° communs sur {len(attendus)}.")
         await campagnes.update_one({"id": cid}, {"$set": {"plan_pages": plan}})
         return {"pages": len(plan), "numeros": len(attendus & trouves), "attendus": len(attendus)}
+
+    @api.post("/admin/inventaire-wa/{cid}/recuperer", tags=[TAG])
+    async def recuperer(cid: str, user: dict = Depends(get_current_user)):
+        """Lot 732 — compare les photos reçues par SAWALI (messagerie) avec celles de l'inventaire et reprend les manquantes."""
+        _admin(user)
+        c = await _campagne(cid)
+        if not c.get("ouverte"):
+            raise HTTPException(status_code=409, detail="Inventaire clos : rouvrez-le d'abord.")
+        noms = {m["numero"][-8:]: m["nom"] for m in c.get("correspondants") or []}
+        messages = await db.whatsapp_messages.find(
+            {"direction": "inbound", "received_at": {"$gte": c["cree_le"]}, "message_type": {"$in": ["image", "document"]}},
+            {"_id": 0}).sort("received_at", 1).to_list(3000)
+        libres = await photos.find({"campagne": cid}, {"_id": 0, "numero": 1, "recue_le": 1, "wa_msg_id": 1}).to_list(PHOTOS_MAX)
+
+        def _instant(texte: str) -> float:
+            try:
+                return datetime.fromisoformat(str(texte).replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                return 0.0
+
+        bilan: Dict[str, Dict[str, Any]] = {k: {"nom": v, "recus": 0, "deja": 0, "recuperees": 0, "illisibles": 0} for k, v in noms.items()}
+        a_reprendre = []
+        connus = {p.get("wa_msg_id") for p in libres if p.get("wa_msg_id")}
+        libres = [p for p in libres if not p.get("wa_msg_id")]
+        for m in messages:
+            cle = re.sub(r"\D", "", str(m.get("phone_digits") or m.get("from") or ""))[-8:]
+            if cle not in bilan:
+                continue
+            bilan[cle]["recus"] += 1
+            if m.get("wa_message_id") in connus:
+                bilan[cle]["deja"] += 1
+                continue
+            # Photo prise en charge à l'arrivée : même expéditeur, à moins de 3 minutes
+            quand = _instant(m.get("received_at"))
+            proches = [p for p in libres if p["numero"][-8:] == cle and abs(_instant(p["recue_le"]) - quand) < 180]
+            if proches:
+                libres.remove(min(proches, key=lambda p: abs(_instant(p["recue_le"]) - quand)))
+                bilan[cle]["deja"] += 1
+            else:
+                a_reprendre.append((cle, m))
+
+        for cle, m in a_reprendre:
+            fiche = await db.files.find_one({"id": m.get("media_id")}, {"_id": 0}) if m.get("media_id") else None
+            pris = False
+            if fiche and fiche.get("stored_name") and upload_dir:
+                chemin = Path(upload_dir) / fiche["stored_name"]
+                if not chemin.exists():
+                    from fichiers_absents import rapatrier_fichier
+                    await rapatrier_fichier(db, fiche, chemin)
+                if chemin.exists():
+                    pris = await _media(str(m.get("phone_digits") or ""), str(chemin), m.get("media_mime_type") or "",
+                                        message_id=str(m.get("wa_message_id") or ""))
+            bilan[cle]["recuperees" if pris else "illisibles"] += 1
+        return {"expediteurs": list(bilan.values()), "recuperees": sum(b["recuperees"] for b in bilan.values())}
 
     @api.get("/admin/inventaire-wa/{cid}/fichier/{nature}", tags=[TAG])
     async def telecharger(cid: str, nature: str, user: dict = Depends(get_current_user)):

@@ -22,6 +22,7 @@ export default function InventaireWaAdmin() {
   const [nom, setNom] = useState("");
   const [numeros, setNumeros] = useState("");
   const [responsable, setResponsable] = useState("");
+  const [controle, setControle] = useState(null);   // lot 732 : photos reçues par SAWALI, par expéditeur
   const [fichier, setFichier] = useState(null);
   const [liste, setListe] = useState("");          // numéros de l'inventaire affiché (modifiables)
   const [occupe, setOccupe] = useState(false);
@@ -155,6 +156,23 @@ export default function InventaireWaAdmin() {
             <button type="button" className={`${BOUTON} border`} disabled={occupe} onClick={() => telecharger("fichier/csv", `${base}.rapport.csv`)}><FileSpreadsheet className="h-4 w-4" /> Rapport CSV</button>
           </div>
           <InventaireCloture key={detail.id} api={`${API}/${detail.id}`} detail={detail} occupe={occupe} modifier={modifier} />
+
+          {/* Lot 732 — ce que SAWALI a reçu de chaque numéro, et reprise des photos absentes de l'inventaire */}
+          <div className="rounded-lg border bg-white p-3 text-sm">
+            <button type="button" className={`${BOUTON} bg-emerald-700 text-white`} disabled={occupe || !detail.ouverte}
+              onClick={() => agir("Comparaison avec les messages reçus en cours…", async () => {
+                const { data } = await apiClient.post(`${API}/${choisie}/recuperer`);
+                setControle({ cid: choisie, ...data });
+                await lireDetail(choisie);
+              })}>Récupérer Les Photos Manquantes</button>
+            {controle?.cid === choisie && (
+              <ul className="mt-2">
+                {controle.expediteurs.map((e) => (
+                  <li key={e.nom}><b className="text-[#0E1F3D]">{e.nom} : </b>{e.recus} photo(s) reçue(s) par SAWALI, {e.deja} déjà dans l'inventaire, {e.recuperees} récupérée(s){e.illisibles > 0 && <span className="text-rose-700">, {e.illisibles} à renvoyer</span>}</li>
+                ))}
+              </ul>
+            )}
+          </div>
 
           {/* Lot 731 — pages de la liste reçues et manquantes (demande la liste de pointage vierge en PDF) */}
           <div className="rounded-lg border bg-white p-3 text-sm">

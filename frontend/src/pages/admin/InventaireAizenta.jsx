@@ -108,6 +108,9 @@ export default function InventaireAizenta({ api }) {
         <button type="button" className={`${BOUTON} bg-slate-100 text-[#0A1E3D]`} onClick={actualiser}><RefreshCw className="h-4 w-4" /> Actualiser</button>
         <button type="button" className={`${BOUTON} bg-slate-100 text-[#0A1E3D]`} onClick={anciennes}><Download className="h-4 w-4" /> Anciennes Valeurs</button>
       </div>
+      {etat.client && (
+        <p className="text-sm text-slate-600">{etat.en_bloc ? "Envoi en bloc disponible : les lignes partent par paquets de 100." : "Envoi ligne par ligne : le service Loois de la pharmacie n'est pas encore à jour, ou ne répond pas."}</p>
+      )}
       {etat.en_cours && (
         <JaugeInventaire titre={etat.operation === "envoi" ? "Écriture dans Aizenta" : "Lecture d'Aizenta"} fait={etat.fait} total={etat.total} debut={etat.operation === "envoi" ? etat.debut : null} />
       )}

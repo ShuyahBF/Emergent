@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "747", "date": "2027-01-02",
+        "titre": "📦 Inventaire : envoi en bloc à Loois",
+        "description": "Avec un service Loois à jour, les lignes partent par paquets de 100 avec un journal des erreurs.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "746", "date": "2027-01-02",
         "titre": "⭕ Inventaire : jauge d'avancement",
         "description": "Une jauge montre l'avancement de la lecture des photos, de la comparaison et de l'envoi vers Aizenta.",

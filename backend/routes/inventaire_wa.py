@@ -12,6 +12,7 @@ import base64
 import io
 import logging
 import re
+import time
 import uuid
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
@@ -26,6 +27,7 @@ import ocr_pointage as O
 from routes.liluvine_partage import est_admin
 
 logger = logging.getLogger("uvicorn.error")
+LECTURES_EN_PARALLELE = 10
 PHOTOS_MAX = 600                  # un gros inventaire dépasse 100 pages, comptées en salle puis au magasin
 TAG = "Inventaire par WhatsApp"
 INTERNE: Dict[str, Any] = {}          # `media` et `texte` : appelées par le webhook WhatsApp (server_parts/p12)
@@ -124,8 +126,8 @@ def vignette_jpeg(contenu: bytes, mime: str) -> str:
 
 def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_pages=None, modele: str = "", upload_dir=None, telecharger_media=None) -> None:
     campagnes, photos = db.inventaire_wa, db.inventaire_wa_photos
-    verrou = asyncio.Semaphore(2)                 # lot 739 : deux lectures à la fois (serveur de 512 Mo)
-    une_image = asyncio.Lock()                    # lot 739 : UNE vignette à la fois pour tout le serveur
+    verrou = asyncio.Semaphore(LECTURES_EN_PARALLELE)   # lot 741 : l'attente de l'IA coûte peu de mémoire
+    une_image = asyncio.Lock()                    # lot 739 : UNE image préparée à la fois (lectures et vignettes)
     en_cours: set = set()                         # lot 735 : photos en cours de lecture sur ce serveur
     taches: set = set()
     bilans: Dict[str, tuple] = {}                 # lot 723 : dernier bilan calculé par inventaire (règle 7 : jamais refait à chaque clic)
@@ -166,8 +168,11 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
                 # Le fichier n'est chargé qu'à son tour ; chaque essai est compté (3 au plus en reprise automatique)
                 await photos.update_one({"id": ident}, {"$inc": {"essais2": 1}})
                 doc["contenu"] = (await photos.find_one({"id": ident}, {"_id": 0, "contenu": 1}))["contenu"]
-                images = await asyncio.to_thread(images_legeres, bytes(doc["contenu"]), doc["mime"])
+                async with une_image:             # lot 741 : préparation une par une, lectures en parallèle
+                    images = await asyncio.to_thread(images_legeres, bytes(doc.pop("contenu")), doc["mime"])
+                debut = time.monotonic()
                 pages, mesures = await _lire(images, f"photo {doc['rang']}")
+                logger.info("[inventaire-wa] photo %s : lecture en %.0f s (%s page(s) lue(s))", doc["rang"], time.monotonic() - debut, len(pages or []))
                 if not pages:
                     raise ValueError("; ".join(mesures.get("erreurs_pages") or []) or "aucune page lue")
                 bilan = I.bilan_photo(pages)

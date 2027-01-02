@@ -1,0 +1,110 @@
+"""inventaire_aizenta.py — lot 743 : écrire le pointage compté dans Aizenta, à distance. Logique PURE (aucune base, aucun réseau).
+
+La table d'Aizenta est « Détail_Inventaire » : une ligne par produit et par inventaire (Numero, Chrono, Code Produit, IMagasin, ISalle,
+IPeremption). Règles : seules les lignes COMPTÉES sont écrites ; une ligne déjà saisie à la pharmacie n'est jamais écrasée.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, List, Optional
+
+TABLE = "[Détail_Inventaire]"
+PAGE = 200
+CHAMPS = (("IMagasin", "magasin"), ("ISalle", "salle"))
+
+
+def _texte(valeur: Any) -> str:
+    """Texte SQL entre apostrophes (apostrophes doublées, retours à la ligne retirés)."""
+    return "'" + re.sub(r"[\r\n\t]+", " ", str(valeur)).replace("'", "''") + "'"
+
+
+def _nombre(valeur: Any) -> float:
+    try:
+        return float(str(valeur or "0").replace("\u00a0", "").replace(" ", "").replace(",", "."))
+    except ValueError:
+        return 0.0
+
+
+def _ecrit(valeur: float) -> str:
+    return str(int(valeur)) if valeur == int(valeur) else f"{valeur:.2f}"
+
+
+def numero_propre(numero: str) -> str:
+    """Numéro d'inventaire d'Aizenta (6 caractères au plus) ; chaîne vide s'il n'est pas utilisable."""
+    n = str(numero or "").strip()
+    return n if re.fullmatch(r"[A-Za-z0-9_-]{1,6}", n) else ""
+
+
+def sql_chercher_numero(code_produit: str) -> str:
+    return f"SELECT Numero, Chrono FROM {TABLE} WHERE [Code Produit] = {_texte(code_produit)}"
+
+
+def choisir_numero(lignes: List[List[str]], chrono: int, nom_campagne: str) -> List[str]:
+    """Inventaires d'Aizenta qui contiennent ce produit au même rang ; ceux dont le numéro figure dans le nom passent devant."""
+    chiffres = re.findall(r"\d+", nom_campagne or "")
+    trouves = [str(l[0]).strip() for l in lignes if len(l) > 1 and int(_nombre(l[1])) == chrono]
+    proches = [n for n in trouves if any(re.sub(r"\D", "", n).lstrip("0") == c.lstrip("0") for c in chiffres)]
+    return list(dict.fromkeys(proches or trouves))
+
+
+def sql_lire(numero: str, decalage: int) -> str:
+    return (f"SELECT Chrono, [Code Produit], IMagasin, ISalle, IPeremption, Saisie_par FROM {TABLE} "
+            f"WHERE Numero = {_texte(numero)} ORDER BY Chrono LIMIT {PAGE} OFFSET {int(decalage)}")
+
+
+def comptees(doc: Dict[str, Any], restants: List[int]) -> List[dict]:
+    """Lignes du JSON complété qui ont été comptées (les autres ne sont jamais écrites)."""
+    absents = set(restants)
+    return [l for l in doc["REQ_DétailInventaire"] if l["Chrono"] not in absents]
+
+
+def planifier(lignes: List[dict], aizenta: List[List[str]], deja_envoyees: Dict[str, dict], avec_peremption: bool = False) -> Dict[str, Any]:
+    """Compare le pointage à ce qu'Aizenta contient : quoi écrire, quoi laisser, et les anciennes valeurs (copie de sécurité)."""
+    actuelles = {int(_nombre(l[0])): {"code": str(l[1]).strip(), "IMagasin": _nombre(l[2]), "ISalle": _nombre(l[3]),
+                                      "IPeremption": str(l[4] or "").strip(), "Saisie_par": str(l[5] or "").strip()} for l in aizenta if len(l) > 5}
+    r: Dict[str, Any] = {"a_ecrire": [], "identiques": 0, "deja_saisies": [], "absentes": [], "codes_differents": []}
+    for ligne in lignes:
+        chrono, code = int(ligne["Chrono"]), str(ligne.get("Code_Produit") or "").strip()
+        a = actuelles.get(chrono)
+        if a is None:
+            r["absentes"].append(chrono)
+            continue
+        if a["code"] != code:
+            r["codes_differents"].append(chrono)
+            continue
+        voulu = {champ: _nombre(ligne.get(champ)) for champ, _ in CHAMPS}
+        # Un zéro compté n'efface jamais une valeur d'Aizenta : seules les quantités non nulles et différentes sont écrites
+        change: Dict[str, Any] = {c: v for c, v in voulu.items() if v and v != a[c]}
+        peremption = str(ligne.get("Peremption1") or "").strip()
+        if avec_peremption and peremption and peremption != a["IPeremption"]:
+            change["IPeremption"] = peremption[:10]
+        if not change:
+            r["identiques"] += 1
+            continue
+        # Saisie faite à la pharmacie : des valeurs (ou un nom) qui ne viennent pas d'un envoi précédent de SAWALI
+        envoyee = deja_envoyees.get(str(chrono)) or {}
+        saisie = any(a[c] and a[c] != envoyee.get(c) and a[c] != voulu[c] for c, _ in CHAMPS) or (a["Saisie_par"] and not envoyee)
+        if saisie:
+            r["deja_saisies"].append({"chrono": chrono, "libelle": ligne.get("Libellé"), "aizenta": [a["IMagasin"], a["ISalle"]],
+                                      "pointage": [voulu["IMagasin"], voulu["ISalle"]]})
+            continue
+        r["a_ecrire"].append({"chrono": chrono, "code": code, "libelle": ligne.get("Libellé"), "valeurs": change,
+                              "avant": {"IMagasin": a["IMagasin"], "ISalle": a["ISalle"], "IPeremption": a["IPeremption"]}})
+    return r
+
+
+def sql_ecrire(numero: str, ligne: Dict[str, Any]) -> str:
+    """Une instruction par ligne, visant UNE ligne : numéro d'inventaire + rang + code produit."""
+    poses = ", ".join(f"{champ} = {_texte(v) if champ == 'IPeremption' else _ecrit(v)}" for champ, v in ligne["valeurs"].items())
+    return f"UPDATE {TABLE} SET {poses} WHERE Numero = {_texte(numero)} AND Chrono = {int(ligne['chrono'])} AND [Code Produit] = {_texte(ligne['code'])}"
+
+
+def exemple_peremption(aizenta: List[List[str]]) -> Optional[str]:
+    """Une péremption déjà présente dans Aizenta : elle montre le format attendu."""
+    return next((str(l[4]).strip() for l in aizenta if len(l) > 5 and str(l[4] or "").strip()), None)
+
+
+def resume(plan: Dict[str, Any], numero: str, total_comptees: int) -> str:
+    return (f"Aizenta, inventaire {numero} : {total_comptees} lignes comptées. À écrire : {len(plan['a_ecrire'])}. "
+            f"Déjà identiques : {plan['identiques']}. Saisies à la pharmacie (non touchées) : {len(plan['deja_saisies'])}. "
+            f"Introuvables : {len(plan['absentes']) + len(plan['codes_differents'])}.")

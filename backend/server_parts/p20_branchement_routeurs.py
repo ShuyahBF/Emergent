@@ -1747,6 +1747,13 @@ _setup_inventaire_wa(db=db, api=api, get_current_user=get_current_user, wa_send_
 from routes.inventaire_wa import INTERNE as _INVENTAIRE  # noqa: E402
 from routes.inventaire_rapports import setup_inventaire_rapports_routes as _setup_inventaire_rapports  # noqa: E402
 _setup_inventaire_rapports(db=db, api=api, get_current_user=get_current_user, interne=_INVENTAIRE)
+
+# Lot 743 — envoi du pointage dans Aizenta par le service Loois (file « SQL à distance »)
+from auth import est_super_admin as _est_super_admin  # noqa: E402
+from routes.inventaire_aizenta import setup_inventaire_aizenta_routes as _setup_inventaire_aizenta  # noqa: E402
+from routes.loois_sql_distant import INTERNE as _LOOIS  # noqa: E402
+_setup_inventaire_aizenta(db=db, api=api, get_current_user=get_current_user, interne=_INVENTAIRE, loois=_LOOIS,
+                          est_super_admin=_est_super_admin)
 # Lot 589 — licences et codes d'activation de ShuMaint (logiciel Windows de maintenance des disques) : activation publique, preuve signée
 from routes.shumaint_licences import setup_shumaint_licences_routes as _setup_shumaint_licences  # noqa: E402
 _setup_shumaint_licences(db=db, api=api, get_current_user=get_current_user)

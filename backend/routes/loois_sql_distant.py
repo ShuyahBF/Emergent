@@ -679,7 +679,7 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
                 liste.append({"code": code, "machines": [], "en_ligne": False, "interdites": [], "favorites": noms})
         return {"clients": liste}
 
-    async def _creer_impl(corps, ip: str, auteur: str = ""):
+    async def _creer_impl(corps, ip: str, auteur: str = "", sans_quota: bool = False):
         """Dépose une requête : elle attend qu'UNE machine du client la prenne. `auteur` = compte SAWALI (page web / Android), vide pour Loois (clé)."""
         client = code_client((corps or {}).get("client"))
         if not client:
@@ -694,9 +694,11 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
         file_ = lectures_mobile[auteur] if mobile else creations
         while file_ and maintenant - file_[0] > 3600:
             file_.popleft()
-        if len(file_) >= (LECTURES_MOBILE_PAR_HEURE if mobile else CREATIONS_PAR_HEURE):
+        # Lot 743 : un travail interne du serveur (envoi d'un inventaire, des milliers de lignes, une à la fois) ne consomme pas le quota
+        if not sans_quota and len(file_) >= (LECTURES_MOBILE_PAR_HEURE if mobile else CREATIONS_PAR_HEURE):
             raise HTTPException(status_code=429, detail="Trop de requêtes envoyées cette heure.")
-        file_.append(maintenant)
+        if not sans_quota:
+            file_.append(maintenant)
         req = {"id": secrets.token_hex(6), "client": client, "sql": sql.rstrip(";").strip(), "nature": nature, "etat": "attente", "machine": None,
                "cree_le": _maintenant().isoformat(), "cree_ip": ip, "cree_par": auteur, "ok": None, "message": "", "base": "", "colonnes": [], "lignes": [],
                "tronque": False, "lignes_affectees": 0, "duree_ms": 0, "schema": [],

@@ -1,0 +1,89 @@
+# Lot 743 — envoi du pointage dans Aizenta : comparaison, écriture ligne par ligne, saisies de la pharmacie protégées (aucun réseau).
+import asyncio
+import json
+import os
+import re
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from fastapi import APIRouter, FastAPI  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from mongomock_motor import AsyncMongoMockClient  # noqa: E402
+
+import inventaire_aizenta as A  # noqa: E402
+from routes.inventaire_aizenta import setup_inventaire_aizenta_routes  # noqa: E402
+
+LIGNES = [{"Chrono": n, "Code_Produit": f"P{n}", "Libellé": f"PRODUIT {n}", "IMagasin": mg, "ISalle": sv, "Peremption1": " "}
+          for n, mg, sv in ((1, 10, 4), (2, 0, 3), (3, 0, 0), (4, 7, 0))]
+
+
+def test_plan_protege_la_pharmacie_et_sql():
+    aizenta = [["1", "P1", "0", "0", "", ""], ["2", "P2", "0", "3", "", ""], ["4", "P4", "2", "0", "", "Awa"]]
+    plan = A.planifier(LIGNES, aizenta, {})
+    assert [l["chrono"] for l in plan["a_ecrire"]] == [1]
+    assert plan["identiques"] == 1 and plan["absentes"] == [3] and [l["chrono"] for l in plan["deja_saisies"]] == [4]
+    sql = A.sql_ecrire("662", {"chrono": 1, "code": "P'1", "valeurs": {"IMagasin": 10.0, "ISalle": 4.0}})
+    assert sql == "UPDATE [Détail_Inventaire] SET IMagasin = 10, ISalle = 4 WHERE Numero = '662' AND Chrono = 1 AND [Code Produit] = 'P''1'"
+    assert A.choisir_numero([["INV662", "1"], ["INV640", "1"]], 1, "WDD - INV662 fin 2026") == ["INV662"]
+
+
+def test_circuit_comparer_puis_envoyer():
+    base = {f"P{n}": [str(n), f"P{n}", "0", "0", "", ""] for n in (1, 2, 3, 4)}
+    requetes = {}
+
+    async def creer(corps, ip, auteur="", sans_quota=False):
+        assert corps["application"] == "aizenta" and sans_quota
+        sql, rid = corps["sql"], str(len(requetes))
+        vue = {"id": rid, "etat": "terminee", "lignes": [], "lignes_affectees": 0, "tronque": False}
+        if sql.startswith("UPDATE"):
+            ligne = base[re.search(r"\[Code Produit\] = '(\w+)'", sql).group(1)]
+            for champ, position in (("IMagasin", 2), ("ISalle", 3)):
+                trouve = re.search(rf"{champ} = (\d+)", sql.split("WHERE")[0])
+                if trouve:
+                    ligne[position] = trouve.group(1)
+            vue["lignes_affectees"] = 1
+        elif sql.startswith("SELECT Numero"):
+            vue["lignes"] = [["662", "1"]]
+        else:
+            vue["lignes"] = list(base.values())[int(sql.rsplit(" ", 1)[1]):]
+        requetes[rid] = vue
+        return vue
+
+    async def detail(rid):
+        return requetes[rid]
+
+    async def assembler(c):
+        return {"json": json.dumps({"REQ_DétailInventaire": LIGNES}).encode(), "restants": [3]}
+
+    db = AsyncMongoMockClient()["essai"]
+    boucle = asyncio.new_event_loop()          # sans toucher à la boucle courante des autres tests
+    boucle.run_until_complete(db.inventaire_wa.insert_one({"id": "c1", "nom": "WDD - INV662", "client": {"code": "WDD"}}))
+    boucle.close()
+    app, api = FastAPI(), APIRouter(prefix="/api")
+    setup_inventaire_aizenta_routes(db=db, api=api, get_current_user=lambda: {"role": "admin", "email": "a@b.c"},
+                                    interne={"assembler": assembler}, loois={"creer": creer, "detail": detail},
+                                    est_super_admin=lambda u: True, pause_s=0)
+    app.include_router(api)
+    url = "/api/admin/inventaire-wa/c1/aizenta"
+    with TestClient(app) as client:
+        def attendre():
+            for _ in range(200):
+                d = client.get(url).json()
+                if not d["en_cours"]:
+                    return d
+                time.sleep(0.02)
+            raise AssertionError("trop long")
+
+        assert client.post(url + "/envoyer", json={"confirmation": "ECRIRE"}).status_code == 409   # jamais sans comparaison
+        client.post(url + "/comparer", json={})
+        d = attendre()
+        assert d["pret"] and d["numero"] == "662" and d["a_ecrire"] == 3, d
+        assert client.post(url + "/envoyer", json={}).status_code == 409                             # ni sans confirmation
+        client.post(url + "/envoyer", json={"confirmation": "ECRIRE"})
+        d = attendre()
+        assert d["faites"] == 3 and base["P1"][2:4] == ["10", "4"] and base["P4"][2] == "7", d
+        assert "1;0;0;" in client.get(url + "/anciennes-valeurs").text
+        client.post(url + "/comparer", json={})
+        assert attendre()["a_ecrire"] == 0                                                           # relancer n'écrit rien de plus

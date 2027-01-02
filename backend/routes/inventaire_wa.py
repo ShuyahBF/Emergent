@@ -391,6 +391,8 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
             logger.warning("[inventaire-wa] bilan non préparé", exc_info=True)
 
     async def _texte(numero: str, texte: str) -> bool:
+        if INTERNE.get("commande") and await INTERNE["commande"](numero, texte):   # lot 743 : « envoyer inventaire », OUI, OUI
+            return True
         if (texte or "").strip().lower().rstrip(" ?!.") not in ("état", "etat"):
             return False
         trouve = await _campagne_du(numero)
@@ -417,12 +419,15 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         return True
 
     async def _concerne(numero: str, mtype: str, texte: str, mime: str) -> bool:
+        if mtype == "text" and INTERNE.get("concerne_commande") and await INTERNE["concerne_commande"](numero, texte):
+            return True
         mime = (mime or "").split(";")[0]
         page = mtype in ("image", "document") and (mime == "application/pdf" or mime.startswith("image/"))
         etat = mtype == "text" and (texte or "").strip().lower().rstrip(" ?!.") in ("état", "etat")
         return (page or etat) and await _campagne_du(numero) is not None
 
     INTERNE["media"], INTERNE["texte"], INTERNE["concerne"] = _media, _texte, _concerne
+    INTERNE["assembler"], INTERNE["dire"] = _assembler, _dire                      # lot 743 : envoi vers Aizenta
 
     # ------------------------------------------------------------------------------------------------ écran de l'administrateur
     def _admin(user: dict) -> None:

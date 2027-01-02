@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "743", "date": "2027-01-02",
+        "titre": "📤 Inventaire : envoyer le pointage dans Aizenta",
+        "description": "Comparaison en lecture seule, essai sur 5 lignes, envoi complet par Loois ; ou « envoyer inventaire » sur WhatsApp avec deux OUI.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "742", "date": "2027-01-02",
         "titre": "⛔ Inventaire : limite du compte IA signalée",
         "description": "Un refus pour limite atteinte ne compte plus comme essai ; la réponse le dit et les photos sont reprises ensuite.",

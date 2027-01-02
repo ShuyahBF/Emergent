@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import ChampClientRecherche from "@/components/ChampClientRecherche";
 import InventaireCloture from "./InventaireCloture";
+import InventaireAizenta from "./InventaireAizenta";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const API = "/admin/inventaire-wa";
@@ -183,6 +184,7 @@ export default function InventaireWaAdmin() {
           })()}
 
           <InventaireCloture key={detail.id} api={`${API}/${detail.id}`} detail={detail} occupe={occupe} modifier={modifier} />
+          <InventaireAizenta key={`aizenta-${detail.id}`} api={`${API}/${detail.id}/aizenta`} />
 
           {/* Lot 733 — état par expéditeur : photos et pages couvertes */}
           {detail.par_expediteur?.length > 0 && (

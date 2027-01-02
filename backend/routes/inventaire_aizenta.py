@@ -1,0 +1,281 @@
+"""routes/inventaire_aizenta.py — lot 743 : envoyer le pointage dans Aizenta par le service Loois de la pharmacie.
+
+Trois temps : COMPARER (lecture seule, garde les anciennes valeurs) → ESSAYER 5 lignes → ENVOYER TOUT. Une requête à la fois, par la file
+« SQL à distance ». Une ligne sans réponse ou refusée n'est jamais rejouée dans le même envoi ; « Comparer » repart de ce qu'Aizenta contient.
+Écriture réservée au super-administrateur (écran, ou WhatsApp avec deux « OUI »)."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List
+
+from fastapi import Depends, HTTPException, Response
+from pydantic import BaseModel, Field
+
+import inventaire_aizenta as A
+from routes.liluvine_partage import est_admin
+
+logger = logging.getLogger(__name__)
+TAG = "Inventaire par WhatsApp"
+ATTENTE_S = 90            # une requête sans réponse au bout de ce délai arrête l'envoi
+ECHECS_MAX = 3            # échecs d'affilée avant l'arrêt
+COMPARAISON_VALIDE = timedelta(minutes=30)
+ESSAI_LIGNES = 5
+COMMANDE = re.compile(r"^\s*envoy(er|ez)?\s+(l['’ ]\s*)?inventaire\s*[.!]?\s*$", re.IGNORECASE)
+
+
+class Demande(BaseModel):
+    client: str = Field(default="", max_length=20)      # code de la base Loois (ex. WDD)
+    numero: str = Field(default="", max_length=6)       # numéro d'inventaire d'Aizenta, deviné s'il est vide
+    peremptions: bool = False
+
+
+class Envoi(BaseModel):
+    essai: bool = False
+    confirmation: str = ""                              # doit valoir « ECRIRE »
+
+
+def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[str, Any], loois: Dict[str, Any],
+                                    est_super_admin, attente_s: float = ATTENTE_S, pause_s: float = 0.4) -> None:
+    envois = db.inventaire_wa_envois            # une fiche par inventaire : plan, avancement, anciennes valeurs
+    campagnes = db.inventaire_wa
+    taches: Dict[str, asyncio.Task] = {}
+    propositions: Dict[str, Dict[str, Any]] = {}   # WhatsApp : étape des « OUI » par numéro
+
+    def _maintenant() -> str:
+        return datetime.now(timezone.utc).isoformat()
+
+    def _admin(user: dict) -> None:
+        if not est_admin(user):
+            raise HTTPException(status_code=403, detail="Réservé à l'administrateur")
+
+    async def _requete(client: str, sql: str, auteur: str) -> Dict[str, Any]:
+        """Dépose une requête dans la file et attend la réponse de la machine de la pharmacie."""
+        vue = await loois["creer"]({"client": client, "sql": sql, "application": "aizenta", "ephemere": True}, "serveur", auteur, sans_quota=True)
+        limite = time.monotonic() + attente_s
+        while time.monotonic() < limite:
+            await asyncio.sleep(pause_s)
+            vue = await loois["detail"](vue["id"])
+            if vue.get("etat") not in ("attente", "prise"):
+                if vue.get("etat") != "terminee":
+                    raise RuntimeError(str(vue.get("message") or f"requête {vue.get('etat')}")[-300:])
+                return vue
+        raise RuntimeError("La pharmacie ne répond pas (ordinateur éteint, sans Internet ou service Loois arrêté).")
+
+    async def _fiche(cid: str) -> dict:
+        return (await envois.find_one({"_id": cid})) or {"_id": cid}
+
+    async def _noter(cid: str, **champs: Any) -> None:
+        await envois.update_one({"_id": cid}, {"$set": champs}, upsert=True)
+
+    async def _comparer(cid: str, d: Demande) -> None:
+        """Lecture seule : retrouve l'inventaire dans Aizenta, le lit en entier et prépare le plan d'écriture."""
+        c = await campagnes.find_one({"id": cid})
+        resultat = await interne["assembler"](c)
+        lignes = A.comptees(json.loads(resultat["json"].decode("utf-8-sig")), resultat["restants"])
+        if not lignes:
+            raise RuntimeError("Aucune ligne comptée pour l'instant.")
+        client = (d.client or (c.get("client") or {}).get("code") or "").strip().upper()
+        if not client:
+            raise RuntimeError("Indiquez le code de la base Loois de la pharmacie (ex. WDD).")
+        numero = A.numero_propre(d.numero)
+        if not numero:
+            essai = lignes[0]
+            vue = await _requete(client, A.sql_chercher_numero(essai.get("Code_Produit") or ""), "Inventaire (comparaison)")
+            trouves = A.choisir_numero(vue.get("lignes") or [], int(essai["Chrono"]), c["nom"])
+            if len(trouves) != 1:
+                raise RuntimeError("Numéro d'inventaire à préciser. Trouvés dans Aizenta : " + (", ".join(trouves[:15]) or "aucun") + ".")
+            numero = A.numero_propre(trouves[0])
+        aizenta: List[List[str]] = []
+        while True:
+            vue = await _requete(client, A.sql_lire(numero, len(aizenta)), "Inventaire (comparaison)")
+            page = vue.get("lignes") or []
+            aizenta += page
+            await _noter(cid, message=f"Lecture d'Aizenta : {len(aizenta)} lignes…")
+            # Une page tronquée par la taille est reprise à la suite ; une page complète est peut-être suivie d'autres
+            if not page or (len(page) < A.PAGE and not vue.get("tronque")):
+                break
+        if not aizenta:
+            raise RuntimeError(f"Inventaire {numero} vide ou absent dans Aizenta.")
+        fiche = await _fiche(cid)
+        plan = A.planifier(lignes, aizenta, fiche.get("envoyees") or {}, d.peremptions)
+        await _noter(cid, client=client, numero=numero, plan=plan, comptees=len(lignes), lues=len(aizenta), compare_le=_maintenant(),
+                     peremptions=d.peremptions, exemple_peremption=A.exemple_peremption(aizenta),
+                     message=A.resume(plan, numero, len(lignes)), faites=0, echecs=[])
+
+    async def _ecrire(cid: str, essai: bool, auteur: str) -> None:
+        """Écrit les lignes du plan une par une ; s'arrête sur une absence de réponse ou trois échecs d'affilée."""
+        fiche = await _fiche(cid)
+        lignes = fiche["plan"]["a_ecrire"]
+        lignes = lignes[:ESSAI_LIGNES] if essai else lignes
+        faites, echecs, suite = 0, [], 0
+        for ligne in lignes:
+            if (await _fiche(cid)).get("arret"):
+                await _noter(cid, message=f"Arrêté à la demande : {faites} ligne(s) écrite(s).")
+                return
+            try:
+                vue = await _requete(fiche["client"], A.sql_ecrire(fiche["numero"], ligne), auteur)
+                if vue.get("lignes_affectees") != 1:
+                    raise ValueError(f"{vue.get('lignes_affectees')} ligne(s) modifiée(s) au lieu d'une")
+            except ValueError as exc:
+                suite += 1
+                echecs.append({"chrono": ligne["chrono"], "motif": str(exc)[:200]})
+                await _noter(cid, echecs=echecs[-50:])
+                if suite >= ECHECS_MAX:
+                    raise RuntimeError(f"Arrêt après {suite} échecs d'affilée : {echecs[-1]['motif']}") from exc
+                continue
+            faites, suite = faites + 1, 0
+            await _noter(cid, faites=faites, message=f"Écriture : {faites} / {len(lignes)}",
+                         **{f"envoyees.{ligne['chrono']}": {**ligne["valeurs"]}, f"avant.{ligne['chrono']}": ligne["avant"]})
+        reste = len(fiche["plan"]["a_ecrire"]) - faites
+        await _noter(cid, message=f"{'Essai' if essai else 'Envoi'} terminé : {faites} ligne(s) écrite(s), {len(echecs)} échec(s)"
+                                  + (f", {reste} restante(s)." if reste else "."), termine_le=_maintenant())
+
+    def _lancer(cid: str, travail, apres=None) -> None:
+        if cid in taches and not taches[cid].done():
+            raise HTTPException(status_code=409, detail="Une opération est déjà en cours pour cet inventaire.")
+
+        async def _executer() -> None:
+            try:
+                await travail
+            except Exception as exc:  # noqa: BLE001 — le motif est montré à l'écran
+                logger.warning("[inventaire-aizenta] %s", type(exc).__name__)
+                await _noter(cid, message=str(getattr(exc, "detail", exc))[:400], erreur=True)
+            finally:
+                if apres:
+                    await apres()
+
+        taches[cid] = asyncio.create_task(_executer())
+
+    def _pret(fiche: dict) -> bool:
+        compare = fiche.get("compare_le")
+        return bool(compare and not fiche.get("erreur") and datetime.fromisoformat(compare) > datetime.now(timezone.utc) - COMPARAISON_VALIDE)
+
+    def _vue(cid: str, fiche: dict) -> dict:
+        plan = fiche.get("plan") or {}
+        return {"en_cours": cid in taches and not taches[cid].done(), "pret": _pret(fiche), "erreur": bool(fiche.get("erreur")),
+                **{k: fiche.get(k) for k in ("client", "numero", "message", "comptees", "lues", "compare_le", "faites", "exemple_peremption")},
+                "a_ecrire": len(plan.get("a_ecrire") or []), "identiques": plan.get("identiques"),
+                "introuvables": len(plan.get("absentes") or []) + len(plan.get("codes_differents") or []),
+                "deja_saisies": (plan.get("deja_saisies") or [])[:30], "nb_deja_saisies": len(plan.get("deja_saisies") or []),
+                "exemples": (plan.get("a_ecrire") or [])[:ESSAI_LIGNES], "echecs": fiche.get("echecs") or []}
+
+    async def _campagne(cid: str) -> dict:
+        c = await campagnes.find_one({"id": cid}, {"_id": 0, "id": 1, "nom": 1})
+        if not c:
+            raise HTTPException(status_code=404, detail="Inventaire introuvable")
+        return c
+
+    @api.get("/admin/inventaire-wa/{cid}/aizenta", tags=[TAG])
+    async def etat(cid: str, user: dict = Depends(get_current_user)):
+        _admin(user)
+        await _campagne(cid)
+        return {**_vue(cid, await _fiche(cid)), "peut_ecrire": est_super_admin(user)}
+
+    @api.post("/admin/inventaire-wa/{cid}/aizenta/comparer", tags=[TAG])
+    async def comparer(cid: str, d: Demande, user: dict = Depends(get_current_user)):
+        _admin(user)
+        await _campagne(cid)
+        if cid in taches and not taches[cid].done():
+            raise HTTPException(status_code=409, detail="Une opération est déjà en cours pour cet inventaire.")
+        await _noter(cid, erreur=False, arret=False, compare_le=None, plan=None, message="Comparaison en cours…")
+        _lancer(cid, _comparer(cid, d))
+        return {"lance": True}
+
+    @api.post("/admin/inventaire-wa/{cid}/aizenta/envoyer", tags=[TAG])
+    async def envoyer(cid: str, d: Envoi, user: dict = Depends(get_current_user)):
+        _admin(user)
+        if not est_super_admin(user):
+            raise HTTPException(status_code=403, detail="Écriture dans Aizenta réservée au super-administrateur.")
+        await _campagne(cid)
+        fiche = await _fiche(cid)
+        if d.confirmation != "ECRIRE" or not _pret(fiche):
+            raise HTTPException(status_code=409, detail="Comparez d'abord (moins de 30 minutes), puis confirmez l'écriture.")
+        if cid in taches and not taches[cid].done():
+            raise HTTPException(status_code=409, detail="Une opération est déjà en cours pour cet inventaire.")
+        await _noter(cid, arret=False, echecs=[])
+        _lancer(cid, _ecrire(cid, d.essai, f"Inventaire ({user.get('email')})"))
+        return {"lance": True}
+
+    @api.post("/admin/inventaire-wa/{cid}/aizenta/arreter", tags=[TAG])
+    async def arreter(cid: str, user: dict = Depends(get_current_user)):
+        _admin(user)
+        await _noter(cid, arret=True)
+        return {"ok": True}
+
+    @api.get("/admin/inventaire-wa/{cid}/aizenta/anciennes-valeurs", tags=[TAG])
+    async def anciennes(cid: str, user: dict = Depends(get_current_user)):
+        """Copie de sécurité : ce que contenait Aizenta avant chaque ligne écrite."""
+        _admin(user)
+        avant = (await _fiche(cid)).get("avant") or {}
+        lignes = ["N° ordre;INV Mag avant;INV Salle avant;Péremption avant"]
+        lignes += [f"{k};{v['IMagasin']:g};{v['ISalle']:g};{v['IPeremption']}" for k, v in sorted(avant.items(), key=lambda x: int(x[0]))]
+        return Response("\ufeff" + "\r\n".join(lignes), media_type="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="aizenta.anciennes-valeurs.csv"'})
+
+    # ------------------------------------------------------------------------------------------------ WhatsApp : deux « OUI »
+    async def _est_patron(numero: str) -> bool:
+        s = await db.settings.find_one({"_id": "global"}, {"inventaire_super_admin_whatsapp": 1}) or {}
+        patron = re.sub(r"\D", "", str(s.get("inventaire_super_admin_whatsapp") or ""))
+        return len(patron) >= 8 and re.sub(r"\D", "", numero)[-8:] == patron[-8:]
+
+    async def _concerne_commande(numero: str, texte: str) -> bool:
+        if not await _est_patron(numero):
+            return False
+        propose = propositions.get(re.sub(r"\D", "", numero))
+        reponse = (texte or "").strip().lower().rstrip(" .!")
+        return bool(COMMANDE.match(texte or "") or (propose and propose["jusqua"] > time.monotonic() and reponse in ("oui", "non")))
+
+    async def _commande(numero: str, texte: str) -> bool:
+        if not await _concerne_commande(numero, texte):
+            return False
+        numero = re.sub(r"\D", "", numero)
+        dire = interne["dire"]
+        if COMMANDE.match(texte or ""):
+            ouvertes = await campagnes.find({}, {"_id": 0, "id": 1, "nom": 1}).sort("cree_le", -1).to_list(1)
+            if not ouvertes:
+                await dire(numero, "Aucun inventaire à envoyer.")
+                return True
+            cid = ouvertes[0]["id"]
+            if cid in taches and not taches[cid].done():
+                await dire(numero, "Une opération est déjà en cours : patientez.")
+                return True
+            await _noter(cid, erreur=False, arret=False, compare_le=None, plan=None, message="Comparaison en cours…")
+
+            async def _proposer() -> None:
+                fiche = await _fiche(cid)
+                if not _pret(fiche) or not fiche["plan"]["a_ecrire"]:
+                    await dire(numero, fiche.get("message") or "Rien à écrire.")
+                    return
+                propositions[numero] = {"cid": cid, "etape": 1, "jusqua": time.monotonic() + 900}
+                await dire(numero, f"{ouvertes[0]['nom']}\n{fiche['message']}\nÉcrire dans Aizenta ? Répondez OUI ou NON (15 minutes).")
+
+            await dire(numero, "Je compare le pointage avec Aizenta (lecture seule)…")
+            _lancer(cid, _comparer(cid, Demande()), _proposer)
+            return True
+        p = propositions[numero]
+        if texte.strip().lower().startswith("non"):
+            propositions.pop(numero, None)
+            await dire(numero, "Envoi annulé : rien n'a été écrit.")
+            return True
+        if p["etape"] == 1:
+            p["etape"] = 2
+            await dire(numero, "Dernière confirmation : les quantités comptées seront écrites dans Aizenta. Répondez OUI pour lancer.")
+            return True
+        cid = propositions.pop(numero)["cid"]
+        if not _pret(await _fiche(cid)) or (cid in taches and not taches[cid].done()):
+            await dire(numero, "La comparaison n'est plus valable : renvoyez « envoyer inventaire ».")
+            return True
+
+        async def _rendre_compte() -> None:
+            await dire(numero, (await _fiche(cid)).get("message") or "Envoi terminé.")
+
+        await dire(numero, "Envoi lancé. Je vous écris à la fin.")
+        _lancer(cid, _ecrire(cid, False, "Inventaire (WhatsApp)"), _rendre_compte)
+        return True
+
+    interne["concerne_commande"], interne["commande"] = _concerne_commande, _commande

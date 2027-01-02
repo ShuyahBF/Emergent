@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Download, Eye, FileJson, FileSpreadsheet, Lock, LockOpen, MinusCircle, ChevronLeft, ChevronRight, Plus, RefreshCw, RotateCcw, Save, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
+import ChampClientRecherche from "@/components/ChampClientRecherche";
 import InventaireCloture from "./InventaireCloture";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -21,6 +22,9 @@ export default function InventaireWaAdmin() {
   const [detail, setDetail] = useState(null);
   const [nom, setNom] = useState("");
   const [numeros, setNumeros] = useState("");
+  const [clients, setClients] = useState([]);       // lot 737 : client (tenant) de l'inventaire
+  const [client, setClient] = useState("");
+  const [fiche, setFiche] = useState({ client: "", nom: "" });   // saisie de l'inventaire affiché
   const [responsable, setResponsable] = useState("");
   const [controle, setControle] = useState(null);   // lot 732 : photos reçues par SAWALI, par expéditeur
   const [fichier, setFichier] = useState(null);
@@ -43,9 +47,10 @@ export default function InventaireWaAdmin() {
   }, []);
 
   useEffect(() => { lireCampagnes().catch((e) => toast.error(erreurDe(e))); }, [lireCampagnes]);
+  useEffect(() => { apiClient.get("/me/clients").then((r) => setClients(r.data || [])).catch(() => {}); }, []);
   useEffect(() => {
     // l'avancement se relit tout seul toutes les 15 s tant que la page est ouverte
-    lireDetail(choisie).then((d) => setListe(enTexte(d?.correspondants))).catch((e) => toast.error(erreurDe(e)));
+    lireDetail(choisie).then((d) => { setListe(enTexte(d?.correspondants)); setFiche({ client: d?.client?.id || "", nom: d?.nom || "" }); }).catch((e) => toast.error(erreurDe(e)));
     const t = setInterval(() => lireDetail(choisie).catch(() => {}), 15000);
     return () => clearInterval(t);
   }, [choisie, lireDetail]);
@@ -60,9 +65,9 @@ export default function InventaireWaAdmin() {
 
   const creer = () => agir("Ouverture de l'inventaire en cours…", async () => {
     const form = new FormData();
-    form.append("fichier", fichier); form.append("nom", nom); form.append("correspondants", numeros); form.append("responsable", responsable);
+    form.append("fichier", fichier); form.append("nom", nom); form.append("correspondants", numeros); form.append("responsable", responsable); form.append("client_id", client);
     const { data } = await apiClient.post(API, form, { headers: { "Content-Type": "multipart/form-data" } });
-    setNom(""); setNumeros(""); setResponsable(""); setFichier(null);
+    setNom(""); setNumeros(""); setResponsable(""); setFichier(null); setClient("");
     await lireCampagnes(); setChoisie(data.id);
   });
 
@@ -117,6 +122,9 @@ export default function InventaireWaAdmin() {
 
       <div className="rounded-xl border bg-white p-4 space-y-3">
         <h2 className="font-bold text-[#0E1F3D]">Ouvrir Un Inventaire</h2>
+        <div className="text-sm font-bold text-[#0E1F3D]">Client de l'inventaire
+          <ChampClientRecherche clients={clients} valeur={client} onChoisir={setClient} testId="inventaire-client" />
+        </div>
         <div className="grid gap-3 md:grid-cols-2">
           <label className="text-sm font-bold text-[#0E1F3D]">Nom de l'inventaire *
             <input className="mt-1 block w-full rounded-lg border px-3 py-2 font-normal" value={nom} onChange={(e) => setNom(e.target.value)} placeholder="WDD — fin d'exercice 2026" />
@@ -155,6 +163,25 @@ export default function InventaireWaAdmin() {
             <button type="button" className={`${BOUTON} bg-emerald-700 text-white`} disabled={occupe} onClick={() => telecharger("fichier/json", `${base}.complete.json`)}><FileJson className="h-4 w-4" /> JSON Complété</button>
             <button type="button" className={`${BOUTON} border`} disabled={occupe} onClick={() => telecharger("fichier/csv", `${base}.rapport.csv`)}><FileSpreadsheet className="h-4 w-4" /> Rapport CSV</button>
           </div>
+          {/* Lot 737 — client et nom : ils donnent le dossier de rangement des pages (Client / Inventaire / Numéro) */}
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="text-sm font-bold text-[#0E1F3D]">Client de l'inventaire
+              <ChampClientRecherche key={detail.id} clients={clients} valeur={fiche.client} onChoisir={(id) => setFiche((f) => ({ ...f, client: id }))} testId="inventaire-client-fiche" />
+            </div>
+            <label className="text-sm font-bold text-[#0E1F3D]">Nom de l'inventaire
+              <input className="mt-1 block w-full rounded-lg border px-3 py-2 font-normal" value={fiche.nom} onChange={(e) => setFiche((f) => ({ ...f, nom: e.target.value }))} />
+            </label>
+          </div>
+          {(() => {
+            const change = fiche.client !== (detail.client?.id || "") || (fiche.nom.trim() !== "" && fiche.nom.trim() !== detail.nom);
+            return (
+              <div className="flex items-center gap-2">
+                <button type="button" className={`${BOUTON} bg-[#1E90FF] text-white`} disabled={occupe || !change} onClick={() => modifier({ client_id: fiche.client, nom: fiche.nom })}><Save className="h-4 w-4" /> Enregistrer La Fiche</button>
+                {change && <span className="text-sm text-amber-700">modifié, non enregistré</span>}
+              </div>
+            );
+          })()}
+
           <InventaireCloture key={detail.id} api={`${API}/${detail.id}`} detail={detail} occupe={occupe} modifier={modifier} />
 
           {/* Lot 733 — état par expéditeur : photos et pages couvertes */}

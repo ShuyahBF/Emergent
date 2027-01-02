@@ -11,7 +11,7 @@
 # Outbound usage is recorded in db.sms_messages for audit + analytics.
 # ============================================================
 from routes.pointage_correspondants import photo_recue as _pointage_photo  # noqa: E402  (lot 602)
-from routes.inventaire_wa import media_recu as _inventaire_photo, message_d_inventaire as _de_inventaire, texte_recu as _inventaire_texte  # noqa: E402  (lots 722, 725)
+from routes.inventaire_wa import media_recu as _inventaire_photo, message_d_inventaire as _de_inventaire, noter_arrivees as _inventaire_arrivee, texte_recu as _inventaire_texte  # noqa: E402  (lots 722, 725)
 
 SMS_BFA_PROVIDERS = ("orange", "moov", "telecel")
 
@@ -1749,8 +1749,8 @@ async def traiter_webhook_wa_en_arriere_plan(request: Request) -> Dict[str, Any]
     """Lit le corps tout de suite (gardé en mémoire par Starlette), lance le traitement, répond « ok »."""
     # Lot 736 — les photos d'inventaire sont notées AVANT l'accusé à Meta : un redémarrage ne les perd plus
     try:
-        from routes.inventaire_wa import noter_arrivees
-        await asyncio.wait_for(noter_arrivees(json.loads(await request.body() or b"{}")), 3)
+        import json as _json
+        await asyncio.wait_for(_inventaire_arrivee(_json.loads(await request.body() or b"{}")), 3)
     except Exception as exc:  # noqa: BLE001 — ne bloque jamais la réception
         logger.warning("[inventaire-wa] arrivée non notée : %s", type(exc).__name__)
     if os.environ.get("WA_WEBHOOK_SYNCHRONE") == "1":

@@ -104,9 +104,10 @@ async def _envoyer_alerte_whatsapp(db, numero: str, texte: str) -> bool:
 
 
 async def _envoyer_code_whatsapp(db, numero: str, code: str, formule: str) -> bool:
-    """Code envoyé par la ligne WhatsApp de SAWALI (Liluvine), TOUJOURS par modèle (lot 692) : « authentification » des Paramètres,
-    sinon le modèle de la Transmission universelle. Le texte libre ne sert que si la personne a écrit depuis moins de 24 h
-    (hors de cette fenêtre, WhatsApp l'accepte puis ne le remet pas). Un numéro en liste noire ne reçoit rien."""
+    """Code envoyé par la ligne WhatsApp de SAWALI (Liluvine). Lot 724 : d'abord le modèle de la Transmission universelle (notre
+    texte), puis le texte libre si la personne a écrit depuis moins de 24 h. Le modèle « authentification » ne sert qu'en DERNIER
+    recours : WhatsApp y impose « code de vérification… expire dans 10 minutes », faux pour un code d'activation.
+    Un numéro en liste noire ne reçoit rien."""
     import httpx
     import liste_noire_wa
     from routes.liluvine_send_webhook import date_heure_affichee, fenetre_ouverte, texte_variable
@@ -125,12 +126,6 @@ async def _envoyer_code_whatsapp(db, numero: str, code: str, formule: str) -> bo
                 "template": {"name": nom, "language": {"code": langue}, "components": composants}}
 
     essais: List[dict] = []
-    otp = (s.get("wa_otp_template") or "").strip()
-    if otp:
-        langue = (s.get("wa_otp_template_lang") or "fr").strip() or "fr"
-        corps = [{"type": "body", "parameters": [{"type": "text", "text": code}]}]
-        bouton = {"type": "button", "sub_type": "url", "index": "0", "parameters": [{"type": "text", "text": code}]}
-        essais += [par_modele(otp, langue, corps + [bouton]), par_modele(otp, langue, corps)]
     transmission = (s.get("liluvine_transmission_modele") or "").strip()
     if transmission:
         valeurs = [date_heure_affichee(datetime.now(timezone.utc)), "Code d'activation ShuMaint", texte_variable(texte)]
@@ -138,6 +133,12 @@ async def _envoyer_code_whatsapp(db, numero: str, code: str, formule: str) -> bo
                                  [{"type": "body", "parameters": [{"type": "text", "text": v} for v in valeurs]}]))
     if await fenetre_ouverte(db, numero, datetime.now(timezone.utc)):
         essais.append({"messaging_product": "whatsapp", "to": numero, "type": "text", "text": {"body": texte}})
+    otp = (s.get("wa_otp_template") or "").strip()
+    if otp:
+        langue = (s.get("wa_otp_template_lang") or "fr").strip() or "fr"
+        corps = [{"type": "body", "parameters": [{"type": "text", "text": code}]}]
+        bouton = {"type": "button", "sub_type": "url", "index": "0", "parameters": [{"type": "text", "text": code}]}
+        essais += [par_modele(otp, langue, corps + [bouton]), par_modele(otp, langue, corps)]
     async with httpx.AsyncClient(timeout=10.0) as client:
         for corps_envoi in essais:
             try:

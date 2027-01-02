@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "724", "date": "2027-01-02",
+        "titre": "🛠️ Code d'activation ShuMaint : message clair",
+        "description": "Le code part avec le modèle de la Transmission universelle : plus d'expiration annoncée à tort.",
+        "rubrique": "🛠️ ShuMaint — licences et codes d'activation",
+    },
+    {
         "lot": "723", "date": "2027-01-02",
         "titre": "🖥️ SAWALI Assistance sur Windows Server 2012",
         "description": "Le service Loois pose le composant Visual C++ manquant puis réessaie. Inventaire : bilan instantané, 600 photos.",

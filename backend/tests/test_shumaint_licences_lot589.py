@@ -365,7 +365,11 @@ def test_code_envoye_par_modele_avant_tout_texte(monkeypatch):
         await db.settings.update_one({"_id": "global"}, {"$set": {"wa_otp_template": "code_essai"}})
         envois.clear()
         assert await R._envoyer_code_whatsapp(db, "22600000011", "ABCD-EFGH-JKLM", "pro") is True
-        assert envois[0]["template"]["name"] == "code_essai"
+        assert envois[0]["template"]["name"] == "modele_essai"            # lot 724 : plus de « code de vérification » qui « expire »
+        await db.settings.update_one({"_id": "global"}, {"$set": {"liluvine_transmission_modele": ""}})
+        envois.clear()
+        assert await R._envoyer_code_whatsapp(db, "22600000011", "ABCD-EFGH-JKLM", "pro") is True
+        assert envois[0]["template"]["name"] == "code_essai"              # dernier recours : le code arrive quand même
 
     asyncio.run(scenario())
 

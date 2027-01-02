@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "726", "date": "2027-01-02",
+        "titre": "🖼️ Inventaire : photos en vignettes",
+        "description": "Les photos reçues s'affichent en vignettes, avec le compteur et l'heure de réception.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "725", "date": "2027-01-02",
         "titre": "📷 Inventaire : voir les pages, sans relais",
         "description": "Les photos d'inventaire ne sont plus relayées ; chaque page s'affiche dans Inventaire Par WhatsApp.",

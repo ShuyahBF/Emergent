@@ -86,6 +86,18 @@ export default function InventaireWaAdmin() {
   });
   const rangVue = vue ? detail?.photos.findIndex((p) => p.id === vue.photo.id) : -1;
 
+  // Lot 726 — vignettes : relues seulement quand la liste des photos change
+  const [vignettes, setVignettes] = useState({});
+  const lesPhotos = (detail?.photos || []).map((p) => p.id).join(",");
+  useEffect(() => {
+    if (!choisie || !lesPhotos) { setVignettes({}); return undefined; }
+    let actif = true;
+    apiClient.get(`${API}/${choisie}/vignettes`)
+      .then(({ data }) => actif && setVignettes(data.vignettes || {}))
+      .catch((e) => toast.error(erreurDe(e)));
+    return () => { actif = false; };
+  }, [choisie, lesPhotos]);
+
   const surPhoto = (p, action) => agir("En cours…", async () => {
     await apiClient.post(`${API}/${choisie}/photos/${p.id}/${action}`);
     await lireDetail(choisie);
@@ -138,6 +150,24 @@ export default function InventaireWaAdmin() {
             <button type="button" className={`${BOUTON} border`} disabled={occupe} onClick={() => telecharger("fichier/csv", `${base}.rapport.csv`)}><FileSpreadsheet className="h-4 w-4" /> Rapport CSV</button>
           </div>
           {detail.restants && <p className="text-sm"><b className="text-[#0E1F3D]">N° sans quantité : </b>{detail.restants}</p>}
+
+          {detail.photos.length > 0 && (
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6" aria-label="Photos reçues">
+              {detail.photos.map((p) => (
+                <li key={p.id} className={p.ecartee ? "opacity-50" : ""}>
+                  <button type="button" className="w-full overflow-hidden rounded-lg border text-left hover:border-[#1E90FF]" title="Voir la photo" aria-label={`Voir la photo ${p.rang} de ${p.nom}`} onClick={() => voir(p)}>
+                    {vignettes[p.id]
+                      ? <img src={vignettes[p.id]} alt="" className="h-40 w-full bg-slate-100 object-cover object-top" />
+                      : <span className="flex h-40 items-center justify-center bg-slate-100 text-xs text-slate-600">Chargement…</span>}
+                    <span className="block px-2 py-1 text-xs">
+                      <b className="block text-[#0E1F3D]">{p.rang}. {p.nom}{p.ecartee ? " (écartée)" : ""}</b>
+                      <span className="block text-black">{new Date(p.recue_le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
 
           <div className="overflow-x-auto">
             <table className="w-full text-sm">

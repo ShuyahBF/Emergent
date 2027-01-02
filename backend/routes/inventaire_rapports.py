@@ -31,6 +31,10 @@ class DemandeCode(BaseModel):
     telephone: str = Field(min_length=8, max_length=20)
 
 
+class NumeroSuperAdmin(BaseModel):
+    numero: str = Field(default="", max_length=20)   # « » = retirer le numéro saisi ici
+
+
 class DemandeVerification(DemandeCode):
     code: str = Field(min_length=6, max_length=6)
 
@@ -111,8 +115,12 @@ def setup_inventaire_rapports_routes(*, db, api, get_current_user, interne: Dict
 
     async def _super_admins() -> List[dict]:
         email = (os.environ.get("SUPER_ADMIN_EMAIL") or "admin@sawalismartsystems.com").strip().lower()
-        u = await db.users.find_one({"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}}, {"_id": 0, "whatsapp": 1, "phone": 1})
-        brut = re.sub(r"\D", "", str((u or {}).get("whatsapp") or (u or {}).get("phone") or ""))
+        s, u = await asyncio.gather(
+            db.settings.find_one({"_id": "global"}, {"inventaire_super_admin_whatsapp": 1}),
+            db.users.find_one({"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}}, {"_id": 0, "whatsapp": 1, "whatsapp_number": 1, "phone": 1}))
+        # Lot 740 — le numéro saisi dans le module d'inventaire passe avant ceux de la fiche du compte
+        u = u or {}
+        brut = re.sub(r"\D", "", str((s or {}).get("inventaire_super_admin_whatsapp") or u.get("whatsapp") or u.get("whatsapp_number") or u.get("phone") or ""))
         if len(brut) == 8:
             brut = "226" + brut
         return [{"numero": brut, "nom": "Super-administrateur"}] if len(brut) >= 10 else []
@@ -197,13 +205,27 @@ def setup_inventaire_rapports_routes(*, db, api, get_current_user, interne: Dict
             raise HTTPException(status_code=404, detail="Document introuvable")
         return _fichier(bytes(d["contenu"]), d["fichier"])
 
+    @api.put("/admin/inventaire-wa-super-admin", tags=[TAG])
+    async def numero_super_admin(d: NumeroSuperAdmin, user: dict = Depends(get_current_user)):
+        """Lot 740 — numéro WhatsApp du super-administrateur : il reçoit le lien sécurisé à la clôture d'un inventaire."""
+        _admin(user)
+        brut = re.sub(r"\D", "", d.numero)
+        if len(brut) == 8:
+            brut = "226" + brut
+        if d.numero.strip() and not 10 <= len(brut) <= 15:
+            raise HTTPException(status_code=400, detail="Numéro non reconnu : 8 chiffres, ou le numéro avec son indicatif.")
+        await db.settings.update_one({"_id": "global"}, {"$set": {
+            "inventaire_super_admin_whatsapp": brut if d.numero.strip() else "",
+            "inventaire_super_admin_modifie": {"par": user.get("email"), "le": _maintenant()}}}, upsert=True)
+        return {"numero": brut if d.numero.strip() else ""}
+
     @api.get("/admin/inventaire-wa/{cid}/documents", tags=[TAG])
     async def documents(cid: str, user: dict = Depends(get_current_user)):
         _admin(user)
         c = await _campagne(cid)
         liste, evenements, sa = await asyncio.gather(_liste_documents(c), journal.find({"campagne": cid}, {"_id": 0}).sort("le", -1).to_list(30), _super_admins())
         return {"documents": liste, "types": C.TYPES_DOCUMENTS, "journal": evenements, "envois": c.get("envois") or [],
-                "cloture_etat": c.get("cloture_etat"), "responsable": c.get("responsable"), "super_admin_joignable": bool(sa),
+                "cloture_etat": c.get("cloture_etat"), "responsable": c.get("responsable"), "super_admin_joignable": bool(sa), "super_admin_numero": sa[0]["numero"] if sa else "",
                 "lien": _lien(c) if c.get("lien_expire") and not c.get("revoque") else None}
 
     @api.post("/admin/inventaire-wa/{cid}/documents", tags=[TAG], status_code=201)

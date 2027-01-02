@@ -17,6 +17,7 @@ export default function InventaireCloture({ api, detail, occupe, modifier }) {
   const actuel = detail.responsable ? `${detail.responsable.numero} ; ${detail.responsable.nom}` : "";
   const [responsable, setResponsable] = useState(actuel);
   const [infos, setInfos] = useState(null);
+  const [superNumero, setSuperNumero] = useState("");   // lot 740 : numéro du super-administrateur
   const [type, setType] = useState("aizenta_pdf");
   const [fichier, setFichier] = useState(null);
   const [tour, setTour] = useState(0);
@@ -25,6 +26,7 @@ export default function InventaireCloture({ api, detail, occupe, modifier }) {
   useEffect(() => { setResponsable(actuel); }, [actuel]);
   const lire = useCallback(async () => { const { data } = await apiClient.get(`${api}/documents`); setInfos(data); }, [api]);
   useEffect(() => { lire().catch((e) => toast.error(erreurDe(e))); }, [lire, detail.ouverte, detail.cloture_etat, tour]);
+  useEffect(() => { setSuperNumero(infos?.super_admin_numero || ""); }, [infos?.super_admin_numero]);
   // Tant que la clôture se prépare, on relit toutes les 5 secondes
   useEffect(() => {
     if (infos?.cloture_etat !== "en_cours") return undefined;
@@ -58,7 +60,16 @@ export default function InventaireCloture({ api, detail, occupe, modifier }) {
       </div>
       {infos && (
         <>
-          {!infos.super_admin_joignable && <p className="text-sm text-rose-700">Le super-administrateur n'a pas de numéro WhatsApp sur sa fiche : il ne recevra pas le lien.</p>}
+          {/* Lot 740 — le numéro du super-administrateur se saisit ici (commun à tous les inventaires) */}
+          <label className="block text-sm font-bold text-[#0E1F3D]">Numéro WhatsApp du super-administrateur
+            <input type="tel" inputMode="tel" className="mt-1 block w-full rounded-lg border px-3 py-2 font-mono font-normal" value={superNumero} onChange={(e) => setSuperNumero(e.target.value)} placeholder="70 00 00 00" />
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={`${BOUTON} bg-[#1E90FF] text-white`} disabled={travail || superNumero === (infos.super_admin_numero || "")}
+              onClick={() => agir("Enregistrement du numéro en cours…", () => apiClient.put("/admin/inventaire-wa-super-admin", { numero: superNumero }), "Numéro enregistré")}><Save className="h-4 w-4" /> Enregistrer Le Numéro</button>
+            {superNumero !== (infos.super_admin_numero || "") && <span className="text-sm text-amber-700">modifié, non enregistré</span>}
+          </div>
+          {!infos.super_admin_joignable && <p className="text-sm text-rose-700">Aucun numéro enregistré : le super-administrateur ne recevra pas le lien.</p>}
           <p className="text-sm">{detail.ouverte ? "À la clôture (bouton « Clore »), le PDF est généré et le lien part au super-administrateur et au responsable." : ETATS[infos.cloture_etat] || ""}</p>
           {infos.envois.length > 0 && <ul className="text-sm">{infos.envois.map((e) => <li key={e.numero + e.nom} className={e.ok ? "text-emerald-700" : "text-rose-700"}>{e.ok ? "✓" : "✗"} {e.nom} ({e.numero}) — {e.ok ? "lien envoyé" : "envoi refusé"} le {quand(e.le)}</li>)}</ul>}
           {infos.cloture_etat === "prete" && (

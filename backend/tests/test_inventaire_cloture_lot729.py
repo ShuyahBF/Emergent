@@ -54,6 +54,11 @@ def test_cloture_lien_code_galerie_et_documents(monkeypatch):
                 break
             time.sleep(0.05)
         assert docs["cloture_etat"] == "prete" and sorted(n for n, _ in liens) == ["22670000002", "22670000009"]
+        # Lot 740 : le numéro du super-administrateur se saisit dans le module et passe avant la fiche du compte
+        assert client.put("/api/admin/inventaire-wa-super-admin", json={"numero": "12"}).status_code == 400
+        assert client.put("/api/admin/inventaire-wa-super-admin", json={"numero": "71 22 33 44"}).json() == {"numero": "22671223344"}
+        assert client.get(f"/api/admin/inventaire-wa/{cid}/documents").json()["super_admin_numero"] == "22671223344"
+        assert client.put("/api/admin/inventaire-wa-super-admin", json={"numero": ""}).status_code == 200
         jeton = liens[0][1].split("/inventaire/")[1].split(" ")[0]
         base = f"/api/public/inventaire/{jeton}"
         assert client.get(base).json()["nom"] == "WDD <essai>" and client.get(base + "x").status_code == 404

@@ -21,7 +21,8 @@ def test_tele_reliee_par_code_puis_regarde():
     assert client.post("/api/cad/pilote/teles", json={"code": "000000" if tele["code"] != "000000" else "111111"}, headers=titulaire).status_code == 404
     assert client.post("/api/cad/pilote/teles", json={"code": tele["code"], "nom": "Salon"}, headers=titulaire).status_code == 200
     etat = client.get("/api/assistance-mur/etat", headers=t).json()
-    assert etat["relie"] and len(etat["appareils"]) == 1
+    assert etat["relie"] and len(etat["appareils"]) == 1 and etat["code"] == tele["code"]     # code retenu
+    assert client.get("/api/cad/pilote/teles", headers=titulaire).json()["teles"][0]["code"] == tele["code"]
     assert client.post("/api/assistance-mur/sessions", json={"poste_id": "loois-autre"}, headers=t).status_code == 404
     sid = client.post("/api/assistance-mur/sessions", json={"poste_id": etat["appareils"][0]["poste_id"]}, headers=t).json()["session_id"]
     s = _run(base.controle_distance_sessions.find_one({"id": sid}))

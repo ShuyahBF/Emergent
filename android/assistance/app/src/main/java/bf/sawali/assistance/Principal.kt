@@ -111,10 +111,20 @@ class Principal : Activity() {
 
     private fun piloter(chemin: String) = startActivity(Intent(this, Pilotage::class.java).putExtra("chemin", chemin))
 
+    private var codeSaisi = ""
+
+    /** Recopie chaque frappe : la saisie survit quand on revient dans l'application après avoir lu le code ailleurs. */
+    private fun suivre(garder: (String) -> Unit) = object : android.text.TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, d: Int, c: Int, a: Int) {}
+        override fun onTextChanged(s: CharSequence?, d: Int, b: Int, c: Int) {}
+        override fun afterTextChanged(s: android.text.Editable?) { garder(s?.toString().orEmpty()) }
+    }
+
     private fun rattachement(corps: LinearLayout) {
         val carte = Ui.carte(this, "📲 Rattacher cet appareil", etat = false, mot = "Non rattaché")
         carte.addView(Ui.texte(this, "Saisissez le numéro WhatsApp de votre abonnement SAWALI : un code à 6 chiffres vous y sera envoyé."))
         val numero = Ui.champ(this, "+226 70 00 00 00", InputType.TYPE_CLASS_PHONE).apply { setText(telephone) }
+        numero.addTextChangedListener(suivre { telephone = it.trim() })   // gardé si l'écran est redessiné
         carte.addView(numero)
         carte.addView(Ui.rangee(this, Ui.picto(this, if (codeDemande) R.drawable.ic_renvoyer else R.drawable.ic_envoyer,
             if (codeDemande) "Renvoyer Un Code" else "Recevoir Le Code") { b ->
@@ -125,10 +135,16 @@ class Principal : Activity() {
                 codeDemande = true; dessiner()
             }
         }))
-        if (codeDemande) {
-            val code = Ui.champ(this, "Code reçu sur WhatsApp", InputType.TYPE_CLASS_NUMBER)
-            carte.addView(code)
+        // Le champ du code est TOUJOURS là : le code peut venir de WhatsApp ou de « Ajouter Un Appareil » sur /piloter (sans rien redemander)
+        val code = Ui.champ(this, "Code à 6 chiffres", InputType.TYPE_CLASS_NUMBER).apply { setText(codeSaisi) }
+        code.addTextChangedListener(suivre { codeSaisi = it })
+        carte.addView(Ui.texte(this, "Code reçu sur WhatsApp, ou affiché par « Ajouter » sur la page « Mes Appareils » :"))
+        carte.addView(code)
+        run {
             carte.addView(Ui.rangee(this, Ui.picto(this, R.drawable.ic_valider, "Rattacher", Ui.VERT) { b ->
+                telephone = numero.text.toString().trim()
+                if (telephone.length < 8) { message("Numéro WhatsApp incomplet."); return@picto }
+                if (code.text.toString().trim().length != 6) { message("Le code a 6 chiffres."); return@picto }
                 val d = JSONObject().put("telephone", telephone).put("code", code.text.toString().trim()).put("empreinte", stockage.empreinte)
                     .put("nom", "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}").put("modele", Build.MODEL)
                     .put("android", Build.VERSION.RELEASE).put("version", BuildConfig.VERSION_NAME)
@@ -137,6 +153,7 @@ class Principal : Activity() {
                     noterCompte(r.corps.optJSONObject("compte"))
                     message("Appareil rattaché.")
                     codeDemande = false
+                    codeSaisi = ""
                     ServiceVeille.demarrer(this)
                     dessiner()
                     if (!ServiceAcces.active()) aideActivation()   // on guide tout de suite la personne

@@ -103,6 +103,10 @@ def setup_assistance_mur(*, db, router: APIRouter, demander: Callable, etat: Cal
         if not t.get("proprietaire"):
             return {"relie": False, "code": t.get("code")}
         user = await qui(t)
+        # Liaison retenue : tant que la télé sert, son échéance repart pour LIAISON_JOURS (au plus une écriture par jour)
+        echeance = _maintenant() + timedelta(days=LIAISON_JOURS)
+        if t.get("expire_le", "") < (echeance - timedelta(days=1)).isoformat():
+            await db.assistance_teles.update_one({"id": t["id"]}, {"$set": {"expire_le": echeance.isoformat()}})
         filtre = ({"cle_client_code": f"CAD-{user['compte']['id']}"} if user.get("role") == "abonne"
                   else {"cle_client_code": {"$nin": [None, ""]}})
         fiches = await db.support_loois_postes.find(
@@ -110,7 +114,7 @@ def setup_assistance_mur(*, db, router: APIRouter, demander: Callable, etat: Cal
         limite = (_maintenant() - timedelta(minutes=2)).isoformat()
         liste = [{"poste_id": f["id"], "nom": f.get("nom"), "en_ligne": str(f.get("signal_controle_distance") or "") >= limite} for f in fiches]
         liste.sort(key=lambda x: (not x["en_ligne"], (x["nom"] or "").lower()))
-        return {"relie": True, "nom": t.get("nom"), "appareils": liste}
+        return {"relie": True, "nom": t.get("nom"), "code": t.get("code") or "", "appareils": liste}
 
     @router.post("/assistance-mur/sessions")
     async def regarder(d: Regarder, request: Request):
@@ -140,14 +144,14 @@ def setup_assistance_mur(*, db, router: APIRouter, demander: Callable, etat: Cal
         maintenant = _maintenant()
         r = await db.assistance_teles.update_one(
             {"code": d.code, "proprietaire": None, "code_expire": {"$gte": maintenant.isoformat()}},
-            {"$set": {"proprietaire": proprietaire, "nom": d.nom.strip() or "Télé", "code": "", "relie_le": maintenant.isoformat(),
+            {"$set": {"proprietaire": proprietaire, "nom": d.nom.strip() or "Télé", "relie_le": maintenant.isoformat(),
                       "expire_le": (maintenant + timedelta(days=LIAISON_JOURS)).isoformat()}})
         if not r.modified_count:
             raise HTTPException(status_code=404, detail="Code inconnu ou périmé : relisez le code affiché sur la télé.")
         return {"ok": True}
 
     async def lister(filtre: Dict[str, Any]) -> dict:
-        lignes = await db.assistance_teles.find(filtre, {"_id": 0, "id": 1, "nom": 1, "relie_le": 1, "expire_le": 1}).to_list(50)
+        lignes = await db.assistance_teles.find(filtre, {"_id": 0, "id": 1, "nom": 1, "code": 1, "relie_le": 1, "expire_le": 1}).to_list(50)
         return {"teles": [x for x in lignes if x.get("expire_le", "") > _maintenant().isoformat()]}
 
     def super_seul(user: Dict[str, Any]) -> None:

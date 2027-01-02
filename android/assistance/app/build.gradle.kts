@@ -9,8 +9,8 @@ plugins {
 }
 
 // Version affichée dans l'application : à augmenter à CHAQUE publication
-val versionApp = "1.4.7"
-val codeVersion = 20
+val versionApp = "1.4.8"
+val codeVersion = 21
 val dateCompilation: String = SimpleDateFormat("dd/MM/yyyy HH:mm").apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
 
 android {

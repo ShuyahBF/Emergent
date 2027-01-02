@@ -122,7 +122,7 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
             raise RuntimeError(f"Inventaire {numero} vide ou absent dans Aizenta.")
         await sauvegardes.update_one({"_id": sauvegarde}, {"$set": {"aizenta": A.en_csv(aizenta), "numero": numero}})
         fiche = await _fiche(cid)
-        plan = A.planifier(lignes, aizenta, fiche.get("envoyees") or {}, d.peremptions)
+        plan = A.planifier(lignes, aizenta, fiche.get("envoyees") or {}, d.peremptions, resultat.get("corrections"))
         await _noter(cid, client=client, numero=numero, plan=plan, comptees=len(lignes), lues=len(aizenta), compare_le=_maintenant(),
                      peremptions=d.peremptions, exemple_peremption=A.exemple_peremption(aizenta),
                      message=A.resume(plan, numero, len(lignes)), faites=0, echecs=[])
@@ -158,7 +158,7 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
                 continue
             faites, suite = faites + 1, 0
             await _noter(cid, faites=faites, fait=faites, message=f"Écriture : {faites} / {len(lignes)}",
-                         **{f"envoyees.{ligne['chrono']}": {**ligne["valeurs"]}, f"avant.{ligne['chrono']}": ligne["avant"]})
+                         **{f"envoyees.{ligne['chrono']}.{k}": v for k, v in ligne["valeurs"].items()}, **{f"avant.{ligne['chrono']}": ligne["avant"]})
         reste = len(fiche["plan"]["a_ecrire"]) - faites
         await _noter(cid, message=f"{'Essai' if essai else 'Envoi'} terminé : {faites} ligne(s) écrite(s), {len(echecs)} échec(s)"
                                   + (f", {reste} restante(s)." if reste else "."), termine_le=_maintenant())
@@ -181,7 +181,8 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
                     echecs.append({"chrono": ligne["chrono"], "motif": fautes[rang]})
                 else:
                     faites += 1
-                    notes[f"envoyees.{ligne['chrono']}"], notes[f"avant.{ligne['chrono']}"] = {**ligne["valeurs"]}, ligne["avant"]
+                    notes.update({f"envoyees.{ligne['chrono']}.{k}": v for k, v in ligne["valeurs"].items()})
+                    notes[f"avant.{ligne['chrono']}"] = ligne["avant"]
             await _noter(cid, faites=faites, fait=debut + len(paquet), echecs=echecs[-50:], message=f"Écriture : {faites} / {len(lignes)}", **notes)
             if len(fautes) == len(paquet):
                 raise RuntimeError(f"Arrêt : aucune ligne du paquet n'a été écrite ({echecs[-1]['motif']})")

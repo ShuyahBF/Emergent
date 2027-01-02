@@ -226,3 +226,12 @@ def chemin_page(campagne: dict, rang: int, expediteur: str, identifiant: str, ex
     return "/".join(["inventaire-pages", dossier_sur(client.get("code") or client.get("nom"), "sans-client"),
                      f"{dossier_sur(campagne.get('nom'), 'inventaire')}-{str(campagne.get('id'))[:6]}",
                      f"{rang:03d}-{dossier_sur(expediteur)}-{identifiant[:6]}.{extension}"])
+
+
+def limite_du_compte_ia(erreur: str) -> bool:
+    """Lot 742 — refus pour limite de dépense ou crédit épuisé : la photo n'y est pour rien."""
+    t = str(erreur or "").lower()
+    return any(m in t for m in ("usage limits", "credit balance", "spending limit"))
+
+
+MESSAGE_LIMITE = "La lecture est arrêtée : la limite du compte IA est atteinte. Vos photos sont gardées ; prévenez le responsable."

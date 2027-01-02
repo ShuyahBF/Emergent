@@ -25,7 +25,7 @@ def test_plan_protege_la_pharmacie_et_sql():
     assert [l["chrono"] for l in plan["a_ecrire"]] == [1]
     assert plan["identiques"] == 1 and plan["absentes"] == [3] and [l["chrono"] for l in plan["deja_saisies"]] == [4]
     sql = A.sql_ecrire("662", {"chrono": 1, "code": "P'1", "valeurs": {"IMagasin": 10.0, "ISalle": 4.0}})
-    assert sql == "UPDATE [Détail_Inventaire] SET IMagasin = 10, ISalle = 4 WHERE Numero = '662' AND Chrono = 1 AND [Code Produit] = 'P''1'"
+    assert sql == "UPDATE [DInventaire] SET IMagasin = 10, ISalle = 4 WHERE Numero = '662' AND Chrono = 1 AND [Code Produit] = 'P''1'"
     assert A.choisir_numero([["INV662", "1"], ["INV640", "1"]], 1, "WDD - INV662 fin 2026") == ["INV662"]
 
 

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "744", "date": "2027-01-02",
+        "titre": "📤 Inventaire : table DInventaire",
+        "description": "La comparaison et l'envoi vers Aizenta utilisent la table DInventaire.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "743", "date": "2027-01-02",
         "titre": "📤 Inventaire : envoyer le pointage dans Aizenta",
         "description": "Comparaison en lecture seule, essai sur 5 lignes, envoi complet par Loois ; ou « envoyer inventaire » sur WhatsApp avec deux OUI.",

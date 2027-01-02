@@ -143,7 +143,8 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
             try:
                 await travail
             except Exception as exc:  # noqa: BLE001 — le motif est montré à l'écran
-                logger.warning("[inventaire-aizenta] %s", type(exc).__name__)
+                # La fin du message (erreur HFSQL ; mots de passe déjà masqués par Loois) sert au diagnostic
+                logger.warning("[inventaire-aizenta] %s : %s", type(exc).__name__, str(getattr(exc, "detail", exc))[-300:])
                 await _noter(cid, message=str(getattr(exc, "detail", exc))[:400], erreur=True)
             finally:
                 if apres:

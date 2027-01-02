@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "748", "date": "2027-01-02",
+        "titre": "🔒 Inventaire : rien n'est écrit s'il est clôturé",
+        "description": "La comparaison et l'envoi vérifient Inventory.Clôturé = 0 dans Aizenta avant toute écriture.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "747", "date": "2027-01-02",
         "titre": "📦 Inventaire : envoi en bloc à Loois",
         "description": "Avec un service Loois à jour, les lignes partent par paquets de 100 avec un journal des erreurs.",

@@ -77,6 +77,12 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
     async def _noter(cid: str, **champs: Any) -> None:
         await envois.update_one({"_id": cid}, {"$set": champs}, upsert=True)
 
+    async def _exiger_ouvert(client: str, numero: str, auteur: str) -> None:
+        """Lot 748 — règle du propriétaire : écriture possible seulement si Inventory.Clôturé = 0 pour ce numéro."""
+        vue = await _requete(client, A.sql_cloture(numero), auteur)
+        if not A.est_ouvert(vue.get("lignes") or []):
+            raise RuntimeError(f"Inventaire {numero} clôturé (ou absent de la table Inventory) dans Aizenta : aucune écriture possible.")
+
     async def _comparer(cid: str, d: Demande) -> None:
         """Lecture seule : retrouve l'inventaire dans Aizenta, le lit en entier et prépare le plan d'écriture."""
         c = await campagnes.find_one({"id": cid})
@@ -102,6 +108,7 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
             if len(trouves) != 1:
                 raise RuntimeError("Numéro d'inventaire à préciser. Trouvés dans Aizenta : " + (", ".join(trouves[:15]) or "aucun") + ".")
             numero = A.numero_propre(trouves[0])
+        await _exiger_ouvert(client, numero, "Inventaire (comparaison)")
         aizenta: List[List[str]] = []
         while True:
             vue = await _requete(client, A.sql_lire(numero, len(aizenta)), "Inventaire (comparaison)")
@@ -127,11 +134,14 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
         lignes = lignes[:ESSAI_LIGNES] if essai else lignes
         faites, echecs, suite = 0, [], 0
         await _noter(cid, operation="envoi", fait=0, total=len(lignes), debut=_maintenant())
+        await _exiger_ouvert(fiche["client"], fiche["numero"], auteur)
         # Lot 747 — service Loois à jour : les lignes partent par paquets, le service renvoie le journal des erreurs
         if loois.get("paquets") and loois["paquets"](fiche["client"]):
             await _ecrire_par_paquets(cid, fiche, lignes, essai, auteur)
             return
-        for ligne in lignes:
+        for rang, ligne in enumerate(lignes):
+            if rang and rang % TAILLE_PAQUET == 0:
+                await _exiger_ouvert(fiche["client"], fiche["numero"], auteur)
             if (await _fiche(cid)).get("arret"):
                 await _noter(cid, message=f"Arrêté à la demande : {faites} ligne(s) écrite(s).")
                 return
@@ -159,6 +169,8 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
             if (await _fiche(cid)).get("arret"):
                 await _noter(cid, message=f"Arrêté à la demande : {faites} ligne(s) écrite(s).")
                 return
+            if debut:
+                await _exiger_ouvert(fiche["client"], fiche["numero"], auteur)
             paquet = lignes[debut:debut + TAILLE_PAQUET]
             instructions = [A.sql_ecrire(fiche["numero"], l) for l in paquet]
             vue = await _requete(fiche["client"], instructions[0], auteur, paquet=instructions)

@@ -35,6 +35,16 @@ def numero_propre(numero: str) -> str:
     return n if re.fullmatch(r"[A-Za-z0-9_-]{1,6}", n) else ""
 
 
+def sql_cloture(numero: str) -> str:
+    """Lot 748 — l'entête de l'inventaire : on n'écrit dans DInventaire que s'il n'est pas clôturé."""
+    return f"SELECT [Clôturé] FROM [Inventory] WHERE Numero = {_texte(numero)}"
+
+
+def est_ouvert(lignes: List[List[str]]) -> bool:
+    """Vrai seulement si l'entête existe et dit « non clôturé » : au moindre doute, rien n'est écrit."""
+    return len(lignes) == 1 and bool(lignes[0]) and str(lignes[0][0]).strip().lower() in ("0", "false", "faux", "non")
+
+
 def sql_chercher_numero(code_produit: str) -> str:
     return f"SELECT Numero, Chrono FROM {TABLE} WHERE [Code Produit] = {_texte(code_produit)}"
 

@@ -22,6 +22,7 @@ from fastapi import Depends, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
 
 import centre_formation as cf
+import inventaire_corrections as IC
 import inventaire_wa as I
 import ocr_pointage as O
 from routes.liluvine_partage import est_admin
@@ -38,7 +39,16 @@ class CorpsCampagne(BaseModel):
     nom: Optional[str] = None
     client_id: Optional[str] = None                 # lot 737 : « » = aucun client
     ouverte: Optional[bool] = None
+    corrections: Optional[bool] = None             # lot 749 : les prochaines photos sont des pages d'écarts
     responsable: Optional[str] = Field(default=None, max_length=120)
+
+
+class Decision(BaseModel):
+    statut: str = Field(pattern="^(validee|refusee|a_valider)$")
+    chrono: Optional[int] = None
+    inv_mag: Optional[int] = Field(default=None, ge=0, le=1000000)
+    inv_sv: Optional[int] = Field(default=None, ge=0, le=1000000)
+    peremption: str = Field(default="", max_length=10)
 
 
 def _normaliser(numero: str) -> str:
@@ -124,8 +134,10 @@ def vignette_jpeg(contenu: bytes, mime: str) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(sortie.getvalue()).decode()
 
 
-def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_pages=None, modele: str = "", upload_dir=None, telecharger_media=None) -> None:
+def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_pages=None, modele: str = "", upload_dir=None, telecharger_media=None,
+                               lire_corrections=None) -> None:
     campagnes, photos = db.inventaire_wa, db.inventaire_wa_photos
+    corrections = db.inventaire_wa_corrections     # lot 749 : propositions lues sur les pages d'écarts, validées à la main
     verrou = asyncio.Semaphore(LECTURES_EN_PARALLELE)   # lot 741 : l'attente de l'IA coûte peu de mémoire
     une_image = asyncio.Lock()                    # lot 739 : UNE image préparée à la fois (lectures et vignettes)
     en_cours: set = set()                         # lot 735 : photos en cours de lecture sur ce serveur
@@ -175,6 +187,9 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
                 doc["contenu"] = (await photos.find_one({"id": ident}, {"_id": 0, "contenu": 1}))["contenu"]
                 async with une_image:             # lot 741 : préparation une par une, lectures en parallèle
                     images = await asyncio.to_thread(images_legeres, bytes(doc.pop("contenu")), doc["mime"])
+                if doc.get("correction"):
+                    await _lire_ecarts(doc, images, silencieux)
+                    return
                 debut = time.monotonic()
                 pages, mesures = await _lire(images, f"photo {doc['rang']}")
                 logger.info("[inventaire-wa] photo %s : lecture en %.0f s (%s page(s) lue(s))", doc["rang"], time.monotonic() - debut, len(pages or []))
@@ -200,6 +215,25 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
                     await _dire(doc["numero"], f"Photo {doc['rang']} : la lecture n'a pas abouti. Elle est gardée ; renvoyez-la si on vous le demande.")
             finally:
                 liberer_memoire()
+
+    async def _lire_ecarts(doc: dict, images: List[bytes], silencieux: bool) -> None:
+        """Lot 749 — page d'écarts : seules les écritures manuscrites, en propositions à valider."""
+        if lire_corrections:
+            lues = await lire_corrections(images, f"photo {doc['rang']}")
+        else:
+            from ocr_core import default_model_id
+            lues = await IC.lire(images, f"photo {doc['rang']}", modele or default_model_id())
+        c = await campagnes.find_one({"id": doc["campagne"]}, {"_id": 0, "json": 1})
+        propositions = IC.proposer(lues, O.charger_json_inventaire(bytes(c["json"])))
+        await corrections.delete_many({"photo": doc["id"], "statut": "a_valider"})   # relecture : pas de doublon
+        deja = {d.get("chrono") for d in await corrections.find({"photo": doc["id"]}, {"_id": 0, "chrono": 1}).to_list(1000)}
+        nouvelles = [{"_id": uuid.uuid4().hex, "campagne": doc["campagne"], "photo": doc["id"], "rang": doc["rang"], "expediteur": doc["nom"],
+                      "statut": "a_valider", "lue_le": _maintenant(), **p} for p in propositions if p["chrono"] is None or p["chrono"] not in deja]
+        if nouvelles:
+            await corrections.insert_many(nouvelles)
+        await photos.update_one({"id": doc["id"]}, {"$set": {"etat": "lue", "pages": [], "erreur": "", "lue_le": _maintenant()}})
+        if not silencieux:
+            await _dire(doc["numero"], f"Page d'écarts (photo {doc['rang']}) lue : {len(nouvelles)} correction(s) à valider dans SAWALI.")
 
     async def _relire_pied(ident: str, cid: str) -> None:
         """Lot 734 — photo lue avant la lecture du bas de page : relue sans aucun message à l'expéditeur."""
@@ -363,22 +397,30 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         ident = uuid.uuid4().hex
         rang = (dernier[0]["rang"] if dernier else 0) + 1
         await photos.insert_one({"id": ident, "campagne": c["id"], "rang": rang, "numero": numero, "nom": m["nom"], "mime": mime,
-                                 "contenu": octets, "etat": "recue", "recue_le": _maintenant(), "wa_msg_id": message_id, "archive": archive})
+                                 "contenu": octets, "etat": "recue", "recue_le": _maintenant(), "correction": bool(c.get("corrections")), "wa_msg_id": message_id, "archive": archive})
         await _dire(numero, f"{m['nom']}, photo {rang} reçue ({c['nom']}). Je la lis…")
         _lancer(ident)
         return True
 
     async def _lues(cid: str) -> List[dict]:
-        docs = await photos.find({"campagne": cid, "etat": "lue", "ecartee": {"$ne": True}}, {"_id": 0, "contenu": 0, "vignette": 0}).sort("rang", 1).to_list(PHOTOS_MAX)
+        docs = await photos.find({"campagne": cid, "etat": "lue", "ecartee": {"$ne": True}, "correction": {"$ne": True}}, {"_id": 0, "contenu": 0, "vignette": 0}).sort("rang", 1).to_list(PHOTOS_MAX)
         return [{"nom": f"photo {d['rang']} ({d['nom']})", "expediteur": d["nom"], "qui": d.get("numero"), "pages": d.get("pages")} for d in docs]
 
     async def _assembler(c: dict) -> Dict[str, Any]:
         # Plus de 10 s pour un inventaire de 3 000 lignes : on garde le résultat tant que les photos lues ne changent pas
         async with calculs.setdefault(c["id"], asyncio.Lock()):
             marques = await photos.find({"campagne": c["id"], "etat": "lue", "ecartee": {"$ne": True}}, {"_id": 0, "id": 1, "lue_le": 1}).sort("rang", 1).to_list(PHOTOS_MAX)
-            signature = tuple((m["id"], m.get("lue_le")) for m in marques)
+            validees = await corrections.find({"campagne": c["id"], "statut": "validee"}).sort("validee_le", 1).to_list(5000)
+            signature = tuple((m["id"], m.get("lue_le")) for m in marques) + tuple((v["_id"], v.get("validee_le")) for v in validees)
             if bilans.get(c["id"], (None,))[0] != signature:
-                bilans[c["id"]] = (signature, await asyncio.to_thread(I.assembler, bytes(c["json"]), await _lues(c["id"]), c["fichier"]))
+                resultat = await asyncio.to_thread(I.assembler, bytes(c["json"]), await _lues(c["id"]), c["fichier"])
+                if validees:                          # lot 749 : les corrections validées remplacent le comptage
+                    complet = O.charger_json_inventaire(resultat["json"])
+                    resultat["corrections"] = IC.appliquer(complet, validees)
+                    resultat["json"] = O.json_windev(complet)
+                    resultat["restants"] = [n for n in resultat["restants"] if n not in resultat["corrections"]]
+                    resultat["comptees"] = resultat["total"] - len(resultat["restants"])
+                bilans[c["id"]] = (signature, resultat)
             return bilans[c["id"]][1]
 
     async def _preparer_bilan(cid: str) -> None:
@@ -488,6 +530,8 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
             maj["correspondants"] = _correspondants(d.correspondants)
         if d.ouverte is not None:
             maj["ouverte"] = d.ouverte
+        if d.corrections is not None:
+            maj["corrections"] = d.corrections
         if d.nom is not None and d.nom.strip():
             maj["nom"] = d.nom.strip()[:80]
         if d.client_id is not None:
@@ -567,6 +611,38 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
             bilan[cle]["recuperees" if pris else "illisibles"] += 1
         await _completer_pieds(cid)
         return {"expediteurs": list(bilan.values()), "recuperees": sum(b["recuperees"] for b in bilan.values())}
+
+    @api.get("/admin/inventaire-wa/{cid}/corrections", tags=[TAG])
+    async def lister_corrections(cid: str, user: dict = Depends(get_current_user)):
+        _admin(user)
+        c = await _campagne(cid, avec_json=True)
+        resultat, propositions = await asyncio.gather(
+            _assembler(c), corrections.find({"campagne": cid}).sort([("rang", 1), ("n_lu", 1)]).to_list(5000))
+        valeurs = {l["Chrono"]: l for l in O.charger_json_inventaire(resultat["json"])[O.CLE_TABLE]}
+        for p in propositions:
+            p["id"] = p.pop("_id")
+            ligne = valeurs.get(p.get("chrono")) or {}
+            p["actuel"] = {"magasin": ligne.get("IMagasin"), "salle": ligne.get("ISalle"), "peremption": str(ligne.get("Peremption1") or "").strip()}
+        return {"corrections": propositions, "active": bool(c.get("corrections"))}
+
+    @api.put("/admin/inventaire-wa/{cid}/corrections/{pid}", tags=[TAG])
+    async def decider_correction(cid: str, pid: str, d: Decision, user: dict = Depends(get_current_user)):
+        _admin(user)
+        maj: Dict[str, Any] = {"statut": d.statut, "validee_le": _maintenant(), "validee_par": user.get("email")}
+        if d.statut == "validee":
+            if d.chrono is None or (d.inv_mag is None and d.inv_sv is None and not d.peremption):
+                raise HTTPException(status_code=400, detail="Indiquez le N° de la ligne et au moins une valeur.")
+            if d.peremption and not O.peremption_vers_hfsql(d.peremption):
+                raise HTTPException(status_code=400, detail="Péremption illisible : écrivez MM/AAAA.")
+            c = await _campagne(cid, avec_json=True)
+            ligne = next((l for l in O.charger_json_inventaire(bytes(c["json"]))[O.CLE_TABLE] if l["Chrono"] == d.chrono), None)
+            if not ligne:
+                raise HTTPException(status_code=400, detail="N° de ligne absent de l'inventaire.")
+            maj.update(chrono=d.chrono, libelle=ligne.get("Libellé"), inv_mag=d.inv_mag, inv_sv=d.inv_sv, peremption=d.peremption)
+        r = await corrections.update_one({"_id": pid, "campagne": cid}, {"$set": maj})
+        if not r.matched_count:
+            raise HTTPException(status_code=404, detail="Correction introuvable")
+        return {"ok": True}
 
     @api.get("/admin/inventaire-wa/{cid}/fichier/{nature}", tags=[TAG])
     async def telecharger(cid: str, nature: str, user: dict = Depends(get_current_user)):

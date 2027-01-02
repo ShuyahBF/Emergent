@@ -68,7 +68,8 @@ def comptees(doc: Dict[str, Any], restants: List[int]) -> List[dict]:
     return [l for l in doc["REQ_DétailInventaire"] if l["Chrono"] not in absents]
 
 
-def planifier(lignes: List[dict], aizenta: List[List[str]], deja_envoyees: Dict[str, dict], avec_peremption: bool = False) -> Dict[str, Any]:
+def planifier(lignes: List[dict], aizenta: List[List[str]], deja_envoyees: Dict[str, dict], avec_peremption: bool = False,
+              corrigees: Optional[Dict[int, dict]] = None) -> Dict[str, Any]:
     """Compare le pointage à ce qu'Aizenta contient : quoi écrire, quoi laisser, et les anciennes valeurs (copie de sécurité)."""
     actuelles = {int(_nombre(l[0])): {"code": str(l[1]).strip(), "IMagasin": _nombre(l[2]), "ISalle": _nombre(l[3]),
                                       "IPeremption": str(l[4] or "").strip(), "Saisie_par": str(l[5] or "").strip()} for l in aizenta if len(l) > 5}
@@ -83,6 +84,10 @@ def planifier(lignes: List[dict], aizenta: List[List[str]], deja_envoyees: Dict[
             r["codes_differents"].append(chrono)
             continue
         voulu = {champ: _nombre(ligne.get(champ)) for champ, _ in CHAMPS}
+        correction = (corrigees or {}).get(chrono)
+        if correction:                                   # lot 749 : correction validée à la main
+            _corriger(r, ligne, code, a, voulu, correction, deja_envoyees.get(str(chrono)) or {})
+            continue
         # Un zéro compté n'efface jamais une valeur d'Aizenta : seules les quantités non nulles et différentes sont écrites
         change: Dict[str, Any] = {c: v for c, v in voulu.items() if v and v != a[c]}
         peremption = str(ligne.get("Peremption1") or "").strip()
@@ -107,6 +112,31 @@ def sql_ecrire(numero: str, ligne: Dict[str, Any]) -> str:
     """Une instruction par ligne, visant UNE ligne : numéro d'inventaire + rang + code produit."""
     poses = ", ".join(f"{champ} = {_texte(v) if champ == 'IPeremption' else _ecrit(v)}" for champ, v in ligne["valeurs"].items())
     return f"UPDATE {TABLE} SET {poses} WHERE Numero = {_texte(numero)} AND Chrono = {int(ligne['chrono'])} AND [Code Produit] = {_texte(ligne['code'])}"
+
+
+def _corriger(r: Dict[str, Any], ligne: dict, code: str, a: dict, voulu: dict, correction: dict, envoyee: dict) -> None:
+    """Lot 749 — une correction validée remplace la valeur, zéro compris ; une valeur changée directement dans Aizenta est protégée."""
+    change: Dict[str, Any] = {}
+    directe = False
+    for champ, _ in CHAMPS:
+        if champ not in correction["champs"] or voulu[champ] == a[champ]:
+            continue
+        change[champ] = voulu[champ]
+        # Intacte : encore la valeur comptée avant correction, celle que SAWALI a envoyée, ou jamais remplie
+        references = {_nombre(correction["avant"].get(champ)), envoyee.get(champ)}
+        directe = directe or not (a[champ] in references or (champ not in envoyee and not a[champ]))
+    peremption = str(ligne.get("Peremption1") or "").strip()
+    if "IPeremption" in correction["champs"] and peremption != a["IPeremption"]:
+        change["IPeremption"] = peremption[:10]
+        directe = directe or a["IPeremption"] not in ("", str(correction["avant"].get("Peremption1") or "").strip(), envoyee.get("IPeremption"))
+    if not change:
+        r["identiques"] += 1
+    elif directe:
+        r["deja_saisies"].append({"chrono": int(ligne["Chrono"]), "libelle": ligne.get("Libellé"), "aizenta": [a["IMagasin"], a["ISalle"]],
+                                  "pointage": [voulu["IMagasin"], voulu["ISalle"]]})
+    else:
+        r["a_ecrire"].append({"chrono": int(ligne["Chrono"]), "code": code, "libelle": ligne.get("Libellé"), "valeurs": change,
+                              "avant": {"IMagasin": a["IMagasin"], "ISalle": a["ISalle"], "IPeremption": a["IPeremption"]}})
 
 
 def exemple_peremption(aizenta: List[List[str]]) -> Optional[str]:

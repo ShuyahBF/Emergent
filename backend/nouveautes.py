@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "749", "date": "2027-01-02",
+        "titre": "✍️ Inventaire : pages d'écarts",
+        "description": "Seules les écritures manuscrites sont lues ; chaque correction est validée à la main avant d'être envoyée dans Aizenta.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "748", "date": "2027-01-02",
         "titre": "🔒 Inventaire : rien n'est écrit s'il est clôturé",
         "description": "La comparaison et l'envoi vérifient Inventory.Clôturé = 0 dans Aizenta avant toute écriture.",

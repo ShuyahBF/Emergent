@@ -1741,7 +1741,7 @@ from routes.pointage_correspondants import setup_pointage_correspondants_routes 
 _setup_pointage_correspondants(db=db, api=api, get_current_user=get_current_user, wa_send_text=_wa_send_text, wa_send_media=_wa_send_media, wa_send_template=_wa_send_template)
 # Lot 722 — pages d'inventaire annotées envoyées à Liluvine par les compteurs (campagne ouverte par l'administrateur)
 from routes.inventaire_wa import setup_inventaire_wa_routes as _setup_inventaire_wa  # noqa: E402
-_setup_inventaire_wa(db=db, api=api, get_current_user=get_current_user, wa_send_text=_wa_send_text)
+_setup_inventaire_wa(db=db, api=api, get_current_user=get_current_user, wa_send_text=_wa_send_text, upload_dir=UPLOAD_DIR)
 # Lot 729 — responsable, clôture, lien sécurisé (code WhatsApp), galerie des photos et documents d'un inventaire
 from routes.inventaire_wa import INTERNE as _INVENTAIRE  # noqa: E402
 from routes.inventaire_rapports import setup_inventaire_rapports_routes as _setup_inventaire_rapports  # noqa: E402

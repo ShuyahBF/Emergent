@@ -142,3 +142,30 @@ def test_zone_comptee_donnee_par_le_titre():
     suite = {"nom": "photo 3", "qui": "a", "pages": [{"titre": None, "lignes": [dict(lue, quantite=4)]}]}
     r = I.assembler(json.dumps(JSON).encode(), [page1, suite], "InventaireSélectionné_WDD_INV001.json")
     assert fiche(r)["ISalle"] == 4 and titree
+
+
+def test_recuperation_des_photos_manquantes(tmp_path):
+    """Lot 732 : une photo reçue par SAWALI mais absente de l'inventaire est reprise une seule fois ; sans fichier, « à renvoyer »."""
+    async def dire(to, texte):
+        pass
+
+    async def lire(images, nom):
+        return [{"lignes": [_l(1, "ALPHA 500", sv=5)]}], {"erreurs_pages": []}
+
+    db = AsyncMongoMockClient()["essai"]
+    app, api = FastAPI(), APIRouter(prefix="/api")
+    R.setup_inventaire_wa_routes(db=db, api=api, get_current_user=lambda: {"role": "admin", "email": "a@b.c"}, wa_send_text=dire,
+                                 lire_pages=lire, upload_dir=tmp_path)
+    app.include_router(api)
+    Image.new("RGB", (60, 80), "white").save(tmp_path / "f1.jpg")
+    with TestClient(app) as client:
+        cid = client.post("/api/admin/inventaire-wa", data={"nom": "Essai", "correspondants": "70000001 ; Awa"},
+                          files={"fichier": ("inv.json", json.dumps(JSON).encode(), "application/json")}).json()["id"]
+        client.portal.call(db.files.insert_one, {"id": "f1", "stored_name": "f1.jpg"})
+        base = {"direction": "inbound", "phone_digits": "22670000001", "message_type": "image", "media_mime_type": "image/jpeg"}
+        client.portal.call(db.whatsapp_messages.insert_one, {**base, "media_id": "f1", "wa_message_id": "m1", "received_at": "2999-01-01T10:00:00+00:00"})
+        client.portal.call(db.whatsapp_messages.insert_one, {**base, "wa_message_id": "m2", "received_at": "2999-01-01T11:00:00+00:00"})
+        r = client.post(f"/api/admin/inventaire-wa/{cid}/recuperer").json()
+        assert r["expediteurs"] == [{"nom": "Awa", "recus": 2, "deja": 0, "recuperees": 1, "illisibles": 1}]
+        r = client.post(f"/api/admin/inventaire-wa/{cid}/recuperer").json()
+        assert r["expediteurs"][0]["deja"] == 1 and r["recuperees"] == 0

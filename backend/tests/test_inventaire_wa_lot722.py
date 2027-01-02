@@ -1,4 +1,5 @@
 # Lot 722 — inventaire par photos WhatsApp : fusion des lectures, accès réservé aux numéros autorisés, JSON complété (aucun réseau).
+import asyncio
 import io
 import json
 import os
@@ -74,5 +75,13 @@ def test_circuit_whatsapp(tmp_path):
         assert "1 lignes comptées sur 3" in textes[-1][1]
         complet = client.get(f"/api/admin/inventaire-wa/{cid}/fichier/json").json()
         assert complet["REQ_DétailInventaire"][0]["ISalle"] == 5
+        # Lot 725 : la photo s'affiche en image, et seuls les messages d'inventaire sont retirés des relais
+        pid = d["photos"][0]["id"]
+        pages = client.get(f"/api/admin/inventaire-wa/{cid}/photos/{pid}/images").json()["pages"]
+        assert len(pages) == 1 and pages[0].startswith("data:image/jpeg;base64,")
+        from routes.inventaire_wa import message_d_inventaire as concerne
+        essai = lambda **k: asyncio.run(concerne(**k))   # noqa: E731
+        assert essai(numero="22670000001", mtype="image", mime="image/jpeg") and essai(numero="22670000001", mtype="text", texte="État ?")
+        assert not essai(numero="22670000001", mtype="text", texte="Bonjour") and not essai(numero="22670000009", mtype="image", mime="image/jpeg")
         client.put(f"/api/admin/inventaire-wa/{cid}", json={"ouverte": False})
         assert client.post("/api/essai/22670000001").json() == {"pris": False}          # campagne close

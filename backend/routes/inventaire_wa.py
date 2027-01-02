@@ -8,6 +8,7 @@ Collections : `inventaire_wa` (campagnes), `inventaire_wa_photos` (photos et lec
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import re
 import uuid
@@ -54,6 +55,17 @@ async def texte_recu(*, numero: str, texte: str) -> bool:
         return bool(traiter and await traiter(numero, texte))
     except Exception as exc:  # noqa: BLE001
         logger.warning("[inventaire-wa] message non pris en charge : %s", type(exc).__name__)
+        return False
+
+
+async def message_d_inventaire(*, numero: str, mtype: str, texte: str = "", mime: str = "") -> bool:
+    """Lot 725 — ce message appartient-il à un inventaire ouvert (page photographiée ou « état » d'un compteur) ?
+    Le webhook s'en sert pour ne RIEN relayer. En cas de doute (erreur), comportement habituel."""
+    try:
+        concerne = INTERNE.get("concerne")
+        return bool(concerne and await concerne(numero, mtype, texte, mime))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[inventaire-wa] contrôle impossible : %s", type(exc).__name__)
         return False
 
 
@@ -182,7 +194,13 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         await _dire(re.sub(r"\D", "", numero), message)
         return True
 
-    INTERNE["media"], INTERNE["texte"] = _media, _texte
+    async def _concerne(numero: str, mtype: str, texte: str, mime: str) -> bool:
+        mime = (mime or "").split(";")[0]
+        page = mtype in ("image", "document") and (mime == "application/pdf" or mime.startswith("image/"))
+        etat = mtype == "text" and (texte or "").strip().lower().rstrip(" ?!.") in ("état", "etat")
+        return (page or etat) and await _campagne_du(numero) is not None
+
+    INTERNE["media"], INTERNE["texte"], INTERNE["concerne"] = _media, _texte, _concerne
 
     # ------------------------------------------------------------------------------------------------ écran de l'administrateur
     def _admin(user: dict) -> None:
@@ -264,6 +282,16 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         if not d:
             raise HTTPException(status_code=404, detail="Photo introuvable")
         return Response(bytes(d["contenu"]), media_type=d["mime"], headers={"Cache-Control": "no-store"})
+
+    @api.get("/admin/inventaire-wa/{cid}/photos/{pid}/images", tags=[TAG])
+    async def images_photo(cid: str, pid: str, user: dict = Depends(get_current_user)):
+        """Lot 725 — les pages en images, affichables dans l'écran (un téléphone n'affiche pas un PDF dans la page)."""
+        _admin(user)
+        d = await photos.find_one({"id": pid, "campagne": cid})
+        if not d:
+            raise HTTPException(status_code=404, detail="Photo introuvable")
+        images = await asyncio.to_thread(O.pages_en_images, bytes(d["contenu"]), d["mime"])
+        return {"pages": ["data:image/jpeg;base64," + base64.b64encode(i).decode() for i in images]}
 
     @api.post("/admin/inventaire-wa/{cid}/photos/{pid}/{action}", tags=[TAG])
     async def agir(cid: str, pid: str, action: str, user: dict = Depends(get_current_user)):

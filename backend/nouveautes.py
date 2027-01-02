@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "741", "date": "2027-01-02",
+        "titre": "⚡ Inventaire : dix pages lues à la fois",
+        "description": "Les photos sont lues par dix en parallèle au lieu de deux.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "740", "date": "2027-01-02",
         "titre": "📞 Inventaire : numéro du super-administrateur",
         "description": "Saisi dans le module d'inventaire, il reçoit le lien sécurisé à la clôture.",

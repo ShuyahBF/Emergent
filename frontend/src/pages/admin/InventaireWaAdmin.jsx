@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Download, Eye, FileJson, FileSpreadsheet, Lock, LockOpen, MinusCircle, ChevronLeft, ChevronRight, Plus, RefreshCw, RotateCcw, Save, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
+import InventaireCloture from "./InventaireCloture";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const API = "/admin/inventaire-wa";
@@ -20,6 +21,7 @@ export default function InventaireWaAdmin() {
   const [detail, setDetail] = useState(null);
   const [nom, setNom] = useState("");
   const [numeros, setNumeros] = useState("");
+  const [responsable, setResponsable] = useState("");
   const [fichier, setFichier] = useState(null);
   const [liste, setListe] = useState("");          // numéros de l'inventaire affiché (modifiables)
   const [occupe, setOccupe] = useState(false);
@@ -57,9 +59,9 @@ export default function InventaireWaAdmin() {
 
   const creer = () => agir("Ouverture de l'inventaire en cours…", async () => {
     const form = new FormData();
-    form.append("fichier", fichier); form.append("nom", nom); form.append("correspondants", numeros);
+    form.append("fichier", fichier); form.append("nom", nom); form.append("correspondants", numeros); form.append("responsable", responsable);
     const { data } = await apiClient.post(API, form, { headers: { "Content-Type": "multipart/form-data" } });
-    setNom(""); setNumeros(""); setFichier(null);
+    setNom(""); setNumeros(""); setResponsable(""); setFichier(null);
     await lireCampagnes(); setChoisie(data.id);
   });
 
@@ -125,6 +127,9 @@ export default function InventaireWaAdmin() {
         <label className="block text-sm font-bold text-[#0E1F3D]">Numéros WhatsApp autorisés * (un par ligne : numéro ; prénom)
           <textarea rows={4} className="mt-1 block w-full rounded-lg border px-3 py-2 font-mono font-normal" value={numeros} onChange={(e) => setNumeros(e.target.value)} placeholder="70 00 00 00 ; Awa" />
         </label>
+        <label className="block text-sm font-bold text-[#0E1F3D]">Responsable de l'inventaire (numéro ; nom) — reçoit le lien à la clôture
+          <input className="mt-1 block w-full rounded-lg border px-3 py-2 font-mono font-normal" value={responsable} onChange={(e) => setResponsable(e.target.value)} placeholder="70 00 00 00 ; BADINI Awa" />
+        </label>
         <button type="button" className={`${BOUTON} bg-[#1E90FF] text-white`} disabled={occupe || !nom.trim() || !fichier || !numeros.trim()} onClick={creer}><Plus className="h-4 w-4" /> Ouvrir L'Inventaire</button>
       </div>
 
@@ -149,6 +154,8 @@ export default function InventaireWaAdmin() {
             <button type="button" className={`${BOUTON} bg-emerald-700 text-white`} disabled={occupe} onClick={() => telecharger("fichier/json", `${base}.complete.json`)}><FileJson className="h-4 w-4" /> JSON Complété</button>
             <button type="button" className={`${BOUTON} border`} disabled={occupe} onClick={() => telecharger("fichier/csv", `${base}.rapport.csv`)}><FileSpreadsheet className="h-4 w-4" /> Rapport CSV</button>
           </div>
+          <InventaireCloture key={detail.id} api={`${API}/${detail.id}`} detail={detail} occupe={occupe} modifier={modifier} />
+
           {detail.restants && <p className="text-sm"><b className="text-[#0E1F3D]">N° sans quantité : </b>{detail.restants}</p>}
 
           {detail.photos.length > 0 && (

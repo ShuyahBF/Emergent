@@ -1742,6 +1742,10 @@ _setup_pointage_correspondants(db=db, api=api, get_current_user=get_current_user
 # Lot 722 — pages d'inventaire annotées envoyées à Liluvine par les compteurs (campagne ouverte par l'administrateur)
 from routes.inventaire_wa import setup_inventaire_wa_routes as _setup_inventaire_wa  # noqa: E402
 _setup_inventaire_wa(db=db, api=api, get_current_user=get_current_user, wa_send_text=_wa_send_text)
+# Lot 729 — responsable, clôture, lien sécurisé (code WhatsApp), galerie des photos et documents d'un inventaire
+from routes.inventaire_wa import INTERNE as _INVENTAIRE  # noqa: E402
+from routes.inventaire_rapports import setup_inventaire_rapports_routes as _setup_inventaire_rapports  # noqa: E402
+_setup_inventaire_rapports(db=db, api=api, get_current_user=get_current_user, interne=_INVENTAIRE)
 # Lot 589 — licences et codes d'activation de ShuMaint (logiciel Windows de maintenance des disques) : activation publique, preuve signée
 from routes.shumaint_licences import setup_shumaint_licences_routes as _setup_shumaint_licences  # noqa: E402
 _setup_shumaint_licences(db=db, api=api, get_current_user=get_current_user)

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "745", "date": "2027-01-02",
+        "titre": "🗂️ Inventaire : pages manquantes et sauvegardes",
+        "description": "« état » nomme les pages manquantes ; avant chaque comparaison, le JSON initial et celui à comparer sont gardés et téléchargeables.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "744", "date": "2027-01-02",
         "titre": "📤 Inventaire : table DInventaire",
         "description": "La comparaison et l'envoi vers Aizenta utilisent la table DInventaire.",

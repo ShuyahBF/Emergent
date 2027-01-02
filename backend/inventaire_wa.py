@@ -141,20 +141,28 @@ def etat_des_pages(feuilles: List[dict]) -> Dict[str, Any]:
     « magasin » (sans numéro de ligne) ont chacune leur propre pagination."""
     principales = [_pied(f) for f in feuilles if f["chronos"]]
     magasin = [_pied(f) for f in feuilles if not f["chronos"] and f["sans_numero"]]
+    totaux_mag = [t for _, t in magasin if t]
+    total_mag = max(set(totaux_mag), key=totaux_mag.count) if totaux_mag else 0
+    manque_mag = sorted(set(range(1, total_mag + 1)) - {p for p, t in magasin if p and t == total_mag})
     totaux = [t for _, t in principales if t]
     total = max(set(totaux), key=totaux.count) if totaux else 0
     recues = sorted({p for p, t in principales if p and t == total})
     return {"total": total, "recues": len(recues), "liste": plages(recues, 120),
             "manquantes": plages(sorted(set(range(1, total + 1)) - set(recues)), 60),
             "magasin": ", ".join(f"{p}/{t}" for p, t in sorted({x for x in magasin if x[0]})),
+            "magasin_manquantes": plages(manque_mag, 60), "magasin_total": total_mag,
             "sans_numero_de_page": sum(1 for p, _ in principales + magasin if not p)}
 
 
 def texte_des_pages(e: Dict[str, Any]) -> str:
-    """Réponse à « état » : la liste des pages reçues, rien de plus."""
+    """Réponse à « état » : pages reçues puis pages manquantes, nommées une à une (lot 745)."""
     texte = f"\nPages reçues ({e['recues']} sur {e['total']}) : {e['liste']}" if e["total"] else "\nPages reçues : aucun numéro de page lu"
+    if e["total"]:
+        texte += f"\nPages manquantes : {e['manquantes'] or 'aucune'}"
     if e["magasin"]:
         texte += f"\nListe magasin : pages {e['magasin']}"
+        if e["magasin_total"]:
+            texte += f"\nMagasin, pages manquantes : {e['magasin_manquantes'] or 'aucune'}"
     if e["sans_numero_de_page"]:
         texte += f"\n{e['sans_numero_de_page']} feuille(s) dont le bas de page n'a pas été lu."
     return texte

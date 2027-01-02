@@ -57,9 +57,11 @@ def test_circuit_comparer_puis_envoyer():
     async def assembler(c):
         return {"json": json.dumps({"REQ_DétailInventaire": LIGNES}).encode(), "restants": [3]}
 
+    originale = json.dumps({"REQ_DétailInventaire": LIGNES}).encode()
+
     db = AsyncMongoMockClient()["essai"]
     boucle = asyncio.new_event_loop()          # sans toucher à la boucle courante des autres tests
-    boucle.run_until_complete(db.inventaire_wa.insert_one({"id": "c1", "nom": "WDD - INV662", "client": {"code": "WDD"}}))
+    boucle.run_until_complete(db.inventaire_wa.insert_one({"id": "c1", "nom": "WDD - INV662", "client": {"code": "WDD"}, "json": originale}))
     boucle.close()
     app, api = FastAPI(), APIRouter(prefix="/api")
     setup_inventaire_aizenta_routes(db=db, api=api, get_current_user=lambda: {"role": "admin", "email": "a@b.c"},
@@ -85,5 +87,9 @@ def test_circuit_comparer_puis_envoyer():
         d = attendre()
         assert d["faites"] == 3 and base["P1"][2:4] == ["10", "4"] and base["P4"][2] == "7", d
         assert "1;0;0;" in client.get(url + "/anciennes-valeurs").text
+        # Lot 745 : JSON initial, JSON à comparer et contenu d'Aizenta sauvegardés à la comparaison
+        copie = client.get(url).json()["sauvegardes"][0]
+        for nature, attendu in (("initial", "REQ_D"), ("complet", "REQ_D"), ("aizenta", "Chrono;Code Produit")):
+            assert attendu in client.get(f"{url}/sauvegardes/{copie['id']}/{nature}").text
         client.post(url + "/comparer", json={})
         assert attendre()["a_ecrire"] == 0                                                           # relancer n'écrit rien de plus

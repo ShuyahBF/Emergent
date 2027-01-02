@@ -65,6 +65,21 @@ export default function InventaireAizenta({ api }) {
     } catch (e) { toast.error(erreurDe(e), { id }); }
   };
 
+  // Lot 745 : JSON initial, JSON à comparer et contenu d'Aizenta gardés à chaque comparaison
+  const telechargerCopie = async (copie, nature) => {
+    const id = toast.loading("Préparation du fichier en cours…");
+    try {
+      const { data, headers } = await apiClient.get(`${api}/sauvegardes/${copie.id}/${nature}`, { responseType: "blob" });
+      const url = URL.createObjectURL(data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = /filename="([^"]+)"/.exec(headers["content-disposition"] || "")?.[1] || `${nature}.${nature === "aizenta" ? "csv" : "json"}`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("Fichier téléchargé.", { id });
+    } catch (e) { toast.error(erreurDe(e), { id }); }
+  };
+
   if (!etat) return null;
   const libre = !etat.en_cours;
   const pretAEcrire = libre && etat.pret && etat.a_ecrire > 0 && etat.peut_ecrire;
@@ -110,6 +125,19 @@ export default function InventaireAizenta({ api }) {
         <p className="text-sm text-amber-700">{etat.nb_deja_saisies} ligne(s) déjà saisie(s) à la pharmacie, non touchée(s) : N° {etat.deja_saisies.map((l) => l.chrono).join(", ")}{etat.nb_deja_saisies > 30 ? " …" : ""}</p>
       )}
       {etat.echecs?.length > 0 && <p className="text-sm text-rose-700">Échecs : {etat.echecs.map((e) => `N° ${e.chrono} (${e.motif})`).join(" ; ")}</p>}
+      {etat.sauvegardes?.length > 0 && (
+        <div className="space-y-1">
+          <h4 className="text-sm font-bold text-[#0A1E3D]">Sauvegardes Avant Comparaison</h4>
+          {etat.sauvegardes.map((s) => (
+            <div key={s.id} className="boutons-distincts flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-black">{new Date(s.le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</span>
+              <button type="button" className={`${BOUTON} bg-slate-100 text-[#0A1E3D]`} onClick={() => telechargerCopie(s, "initial")}><Download className="h-4 w-4" /> JSON Initial</button>
+              <button type="button" className={`${BOUTON} bg-slate-100 text-[#0A1E3D]`} onClick={() => telechargerCopie(s, "complet")}><Download className="h-4 w-4" /> JSON À Comparer</button>
+              {s.aizenta && <button type="button" className={`${BOUTON} bg-slate-100 text-[#0A1E3D]`} onClick={() => telechargerCopie(s, "aizenta")}><Download className="h-4 w-4" /> Aizenta Lu (CSV)</button>}
+            </div>
+          ))}
+        </div>
+      )}
       {!etat.peut_ecrire && <p className="text-sm text-slate-500">L'écriture est réservée au super-administrateur.</p>}
     </section>
   );

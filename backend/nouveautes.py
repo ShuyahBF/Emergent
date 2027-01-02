@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "725", "date": "2027-01-02",
+        "titre": "📷 Inventaire : voir les pages, sans relais",
+        "description": "Les photos d'inventaire ne sont plus relayées ; chaque page s'affiche dans Inventaire Par WhatsApp.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "724", "date": "2027-01-02",
         "titre": "🛠️ Code d'activation ShuMaint : message clair",
         "description": "Le code part avec le modèle de la Transmission universelle : plus d'expiration annoncée à tort.",

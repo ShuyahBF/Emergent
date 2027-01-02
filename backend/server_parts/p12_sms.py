@@ -11,7 +11,7 @@
 # Outbound usage is recorded in db.sms_messages for audit + analytics.
 # ============================================================
 from routes.pointage_correspondants import photo_recue as _pointage_photo  # noqa: E402  (lot 602)
-from routes.inventaire_wa import media_recu as _inventaire_photo, texte_recu as _inventaire_texte  # noqa: E402  (lot 722)
+from routes.inventaire_wa import media_recu as _inventaire_photo, message_d_inventaire as _de_inventaire, texte_recu as _inventaire_texte  # noqa: E402  (lots 722, 725)
 
 SMS_BFA_PROVIDERS = ("orange", "moov", "telecel")
 
@@ -2395,6 +2395,11 @@ async def whatsapp_webhook_incoming(request: Request):
                             _sur_ligne_dediee = True
                     except Exception:  # noqa: BLE001 — en cas de doute, comportement habituel
                         pass
+                    # Lot 725 — page d'inventaire (ou « état ») d'un compteur : traitée par Liluvine seule, jamais relayée
+                    _page_inventaire = await _de_inventaire(numero=digits_only, mtype=mtype, texte=text_body or "",
+                                                            mime=(media_info or {}).get("mime_type") or "")
+                    if _page_inventaire:
+                        _sur_ligne_dediee = True   # ni relais à l'administrateur, ni appel propriétaire, ni Alexa
                     # 2026-02 fork (P3b) — Emit `whatsapp.received` automation
                     # event. Create a short-lived reply-router token so an admin
                     # can respond via WhatsApp using `#R<code> <reply>` and
@@ -2790,7 +2795,7 @@ async def whatsapp_webhook_incoming(request: Request):
                     # envoyé pour une plateforme (relayée à celle-ci), ou STOP / REPRENDRE.
                     # Liluvine ne répond alors pas elle-même.
                     relais_plateforme = False
-                    if not skip_autoreply and not hr_handled:
+                    if not _page_inventaire and (not skip_autoreply and not hr_handled):
                         try:
                             from routes.liluvine_relais import traiter_message_entrant as _liluvine_relais_entrant
                             _ctx = msg.get("context") or {}
@@ -2843,7 +2848,7 @@ async def whatsapp_webhook_incoming(request: Request):
                     # elle-même ; le texte « transfert aux agents » (réglable) est envoyé depuis la ligne VIP et le
                     # message reste dans la boîte de SAWALI pour les agents.
                     vip_refuse = False
-                    if not (skip_autoreply or hr_handled or relais_plateforme):
+                    if not (skip_autoreply or hr_handled or relais_plateforme or _page_inventaire):
                         try:
                             from routes.vip_contrat import traiter_message_entrant as _vip_entrant
                             _s_vip = await db.settings.find_one({"_id": "global"}) or {}
@@ -2914,7 +2919,7 @@ async def whatsapp_webhook_incoming(request: Request):
                             ar_result = {"ok": False, "reason": f"crash: {str(exc)[:160]}"}
                     # Lot 74 — message d'absence (texte fixe hors heures d'ouverture, une fois par contact).
                     # Pas pour les accusés de tâche, commandes RH ni réponses relayées à une plateforme.
-                    if not (skip_autoreply or hr_handled or relais_plateforme or vip_refuse):
+                    if not (skip_autoreply or hr_handled or relais_plateforme or vip_refuse or _page_inventaire):
                         try:
                             from routes.message_absence import traiter_message_entrant as _absence_entrant
                             _s_abs = await db.settings.find_one({"_id": "global"}, {"_id": 0, "wa_absence_actif": 1,

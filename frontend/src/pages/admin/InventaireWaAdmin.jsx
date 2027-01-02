@@ -4,9 +4,10 @@
   API : /admin/inventaire-wa (backend/routes/inventaire_wa.py).
 */
 import React, { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Download, Eye, FileJson, FileSpreadsheet, Lock, LockOpen, MinusCircle, Plus, RefreshCw, RotateCcw, Save, Undo2 } from "lucide-react";
+import { CheckCircle2, Download, Eye, FileJson, FileSpreadsheet, Lock, LockOpen, MinusCircle, ChevronLeft, ChevronRight, Plus, RefreshCw, RotateCcw, Save, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const API = "/admin/inventaire-wa";
 const BOUTON = "inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-40";
@@ -22,6 +23,8 @@ export default function InventaireWaAdmin() {
   const [fichier, setFichier] = useState(null);
   const [liste, setListe] = useState("");          // numéros de l'inventaire affiché (modifiables)
   const [occupe, setOccupe] = useState(false);
+  const [vue, setVue] = useState(null);            // lot 725 : photo affichée { photo, pages }
+  const [grand, setGrand] = useState(false);       // image agrandie (on la fait défiler du doigt)
 
   const lireCampagnes = useCallback(async () => {
     const { data } = await apiClient.get(API);
@@ -74,6 +77,14 @@ export default function InventaireWaAdmin() {
     lien.click();
     setTimeout(() => URL.revokeObjectURL(lien.href), 60000);
   });
+
+  // Lot 725 — la page photographiée s'affiche dans une fenêtre, avec passage à la photo précédente / suivante
+  const voir = (p) => agir("Chargement de la photo…", async () => {
+    const { data } = await apiClient.get(`${API}/${choisie}/photos/${p.id}/images`);
+    setGrand(false);
+    setVue({ photo: p, pages: data.pages });
+  });
+  const rangVue = vue ? detail?.photos.findIndex((p) => p.id === vue.photo.id) : -1;
 
   const surPhoto = (p, action) => agir("En cours…", async () => {
     await apiClient.post(`${API}/${choisie}/photos/${p.id}/${action}`);
@@ -137,13 +148,14 @@ export default function InventaireWaAdmin() {
               <tbody>
                 {detail.photos.map((p) => (
                   <tr key={p.id} className={`border-t ${p.ecartee ? "opacity-50 line-through" : ""}`}>
-                    <td className="p-2 text-right tabular-nums">{p.rang}</td><td className="p-2">{p.nom}</td>
+                    <td className="p-2 text-right tabular-nums">
+                      <button type="button" title="Voir la photo" aria-label={`Voir la photo ${p.rang}`} className="inline-flex items-center gap-1 p-2 font-semibold text-[#1E90FF]" onClick={() => voir(p)}><Eye className="h-4 w-4" />{p.rang}</button>
+                    </td><td className="p-2">{p.nom}</td>
                     <td className="p-2">{new Date(p.recue_le).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</td>
                     <td className={`p-2 ${p.etat === "echec" ? "text-rose-700" : ""}`}>{p.ecartee ? "Écartée" : p.etat === "lue" ? "Lue" : p.etat === "echec" ? `Échec : ${p.erreur}` : "Lecture en cours…"}</td>
                     <td className="p-2">{p.bilan?.premier != null ? `${p.bilan.premier} à ${p.bilan.dernier}` : "—"}</td>
                     <td className="p-2 text-right tabular-nums">{p.bilan?.lues ?? "—"}</td><td className="p-2 text-right tabular-nums">{p.bilan?.comptees ?? "—"}</td>
                     <td className="p-2 whitespace-nowrap">
-                      <button type="button" title="Voir la photo" aria-label="Voir la photo" className="p-2 text-[#1E90FF]" onClick={() => telecharger(`photos/${p.id}`)}><Eye className="h-4 w-4" /></button>
                       <button type="button" title="Relire la photo" aria-label="Relire la photo" className="p-2 text-[#0E1F3D]" disabled={occupe} onClick={() => surPhoto(p, "relire")}><RotateCcw className="h-4 w-4" /></button>
                       <button type="button" title={p.ecartee ? "Reprendre la photo" : "Écarter la photo"} aria-label={p.ecartee ? "Reprendre la photo" : "Écarter la photo"} className="p-2 text-rose-700" disabled={occupe}
                         onClick={() => surPhoto(p, p.ecartee ? "reprendre" : "ecarter")}>{p.ecartee ? <Undo2 className="h-4 w-4" /> : <MinusCircle className="h-4 w-4" />}</button>
@@ -175,6 +187,29 @@ export default function InventaireWaAdmin() {
           </details>
         </div>
       )}
+      <Dialog open={!!vue} onOpenChange={(ouvert) => !ouvert && setVue(null)}>
+        <DialogContent className="max-w-xl max-h-[85dvh] gap-2 p-3">
+          {vue && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="text-base text-[#0E1F3D]">
+                  Photo {vue.photo.rang} — {vue.photo.nom}{vue.photo.bilan?.premier != null && ` — N° ${vue.photo.bilan.premier} à ${vue.photo.bilan.dernier}`}
+                </DialogTitle>
+              </DialogHeader>
+              <p className="text-xs text-slate-600">Touchez l'image pour {grand ? "la réduire" : "l'agrandir"}.</p>
+              <div className="max-h-[60dvh] overflow-auto">
+                {vue.pages.map((src, i) => (
+                  <img key={i} src={src} alt={`Photo ${vue.photo.rang}, page ${i + 1}`} onClick={() => setGrand(!grand)} className={grand ? "w-[250%] max-w-none" : "w-full"} />
+                ))}
+              </div>
+              <div className="flex justify-between">
+                <button type="button" className={`${BOUTON} border`} disabled={occupe || rangVue <= 0} onClick={() => voir(detail.photos[rangVue - 1])}><ChevronLeft className="h-4 w-4" /> Précédente</button>
+                <button type="button" className={`${BOUTON} border`} disabled={occupe || rangVue < 0 || rangVue >= detail.photos.length - 1} onClick={() => voir(detail.photos[rangVue + 1])}>Suivante <ChevronRight className="h-4 w-4" /></button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

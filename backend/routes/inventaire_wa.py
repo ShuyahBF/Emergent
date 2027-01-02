@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import logging
 import re
 import uuid
@@ -67,6 +68,16 @@ async def message_d_inventaire(*, numero: str, mtype: str, texte: str = "", mime
     except Exception as exc:  # noqa: BLE001
         logger.warning("[inventaire-wa] contrôle impossible : %s", type(exc).__name__)
         return False
+
+
+def vignette_jpeg(contenu: bytes, mime: str) -> str:
+    """Lot 726 — petite image (360 px au plus) de la première page, en « data URL »."""
+    from PIL import Image
+    image = Image.open(io.BytesIO(O.pages_en_images(contenu, mime)[0])).convert("RGB")
+    image.thumbnail((360, 360))
+    sortie = io.BytesIO()
+    image.save(sortie, "JPEG", quality=70)
+    return "data:image/jpeg;base64," + base64.b64encode(sortie.getvalue()).decode()
 
 
 def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_pages=None, modele: str = "") -> None:
@@ -258,7 +269,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         _admin(user)
         c = await _campagne(cid, avec_json=True)
         recues, resultat = await asyncio.gather(
-            photos.find({"campagne": cid}, {"_id": 0, "contenu": 0, "pages": 0}).sort("rang", 1).to_list(PHOTOS_MAX), _assembler(c))
+            photos.find({"campagne": cid}, {"_id": 0, "contenu": 0, "pages": 0, "vignette": 0}).sort("rang", 1).to_list(PHOTOS_MAX), _assembler(c))
         c.pop("json", None)
         return {**c, "photos": recues, "comptees": resultat["comptees"], "total": resultat["total"],
                 "restants": I.plages(resultat["restants"], 60), "compte_rendu": resultat["compte_rendu"]}
@@ -282,6 +293,27 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         if not d:
             raise HTTPException(status_code=404, detail="Photo introuvable")
         return Response(bytes(d["contenu"]), media_type=d["mime"], headers={"Cache-Control": "no-store"})
+
+    @api.get("/admin/inventaire-wa/{cid}/vignettes", tags=[TAG])
+    async def vignettes(cid: str, user: dict = Depends(get_current_user)):
+        """Lot 726 — toutes les vignettes en un appel ; chacune est fabriquée une seule fois puis gardée avec sa photo."""
+        _admin(user)
+        docs = await photos.find({"campagne": cid}, {"_id": 0, "id": 1, "vignette": 1}).to_list(PHOTOS_MAX)
+        places = asyncio.Semaphore(4)
+
+        async def _fabriquer(pid: str) -> None:
+            async with places:
+                d = await photos.find_one({"id": pid}, {"_id": 0, "contenu": 1, "mime": 1})
+                try:
+                    v = await asyncio.to_thread(vignette_jpeg, bytes(d["contenu"]), d["mime"])
+                except Exception:  # noqa: BLE001 — image illisible : pas de vignette, les autres s'affichent
+                    logger.warning("[inventaire-wa] vignette impossible", exc_info=True)
+                    return
+                await photos.update_one({"id": pid}, {"$set": {"vignette": v}})
+                next(x for x in docs if x["id"] == pid)["vignette"] = v
+
+        await asyncio.gather(*(_fabriquer(x["id"]) for x in docs if not x.get("vignette")))
+        return {"vignettes": {x["id"]: x["vignette"] for x in docs if x.get("vignette")}}
 
     @api.get("/admin/inventaire-wa/{cid}/photos/{pid}/images", tags=[TAG])
     async def images_photo(cid: str, pid: str, user: dict = Depends(get_current_user)):

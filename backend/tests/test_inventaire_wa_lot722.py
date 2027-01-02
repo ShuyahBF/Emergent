@@ -79,6 +79,10 @@ def test_circuit_whatsapp(tmp_path):
         pid = d["photos"][0]["id"]
         pages = client.get(f"/api/admin/inventaire-wa/{cid}/photos/{pid}/images").json()["pages"]
         assert len(pages) == 1 and pages[0].startswith("data:image/jpeg;base64,")
+        for _ in range(2):                                   # lot 726 : vignette fabriquée puis relue
+            v = client.get(f"/api/admin/inventaire-wa/{cid}/vignettes").json()["vignettes"]
+            assert v[pid].startswith("data:image/jpeg;base64,")
+        assert "vignette" not in client.get(f"/api/admin/inventaire-wa/{cid}").json()["photos"][0]
         from routes.inventaire_wa import message_d_inventaire as concerne
         essai = lambda **k: asyncio.run(concerne(**k))   # noqa: E731
         assert essai(numero="22670000001", mtype="image", mime="image/jpeg") and essai(numero="22670000001", mtype="text", texte="État ?")

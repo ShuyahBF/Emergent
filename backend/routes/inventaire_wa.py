@@ -136,6 +136,34 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
                 await photos.update_one({"id": ident}, {"$set": {"etat": "echec", "erreur": str(exc)[:200]}})
                 await _dire(doc["numero"], f"Photo {doc['rang']} : la lecture n'a pas abouti. Elle est gardée ; renvoyez-la si on vous le demande.")
 
+    async def _relire_pied(ident: str, cid: str) -> None:
+        """Lot 734 — photo lue avant la lecture du bas de page : relue sans aucun message à l'expéditeur."""
+        async with verrou:
+            try:
+                doc = await photos.find_one({"id": ident})
+                images = await asyncio.to_thread(O.pages_en_images, bytes(doc["contenu"]), doc["mime"])
+                pages, _ = await _lire(images, f"photo {doc['rang']}")
+                if not pages:
+                    return
+                for page in pages:
+                    page.setdefault("pied", None)
+                await photos.update_one({"id": ident}, {"$set": {"pages": pages, "bilan": I.bilan_photo(pages), "lue_le": _maintenant()}})
+                await _preparer_bilan(cid)
+            except Exception:  # noqa: BLE001 — l'ancienne lecture reste
+                logger.warning("[inventaire-wa] numéro de page non relu", exc_info=True)
+
+    en_relecture: set = set()
+
+    async def _completer_pieds(cid: str) -> None:
+        lues = await photos.find({"campagne": cid, "etat": "lue", "ecartee": {"$ne": True}}, {"_id": 0, "id": 1, "pages": 1}).to_list(PHOTOS_MAX)
+        for d in lues:
+            if d["id"] not in en_relecture and any("pied" not in p for p in d.get("pages") or []):
+                en_relecture.add(d["id"])
+                t = asyncio.create_task(_relire_pied(d["id"], cid))
+                taches.add(t)
+                t.add_done_callback(taches.discard)
+                t.add_done_callback(lambda _, i=d["id"]: en_relecture.discard(i))
+
     def _lancer(ident: str) -> None:
         t = asyncio.create_task(_traiter(ident))
         taches.add(t)
@@ -204,13 +232,11 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         # Lot 733 — seulement les pages reçues, au total puis par expéditeur (demande du propriétaire)
         envois = await photos.find({"campagne": c["id"], "ecartee": {"$ne": True}}, {"_id": 0, "nom": 1, "etat": 1}).sort("rang", 1).to_list(PHOTOS_MAX)
         message = f"{c['nom']} : {r['comptees']} lignes comptées sur {r['total']}."
-        if c.get("plan_pages"):
-            message += I.texte_des_pages(I.etat_des_pages(c["plan_pages"], r["numerotes"]))
-        else:
-            message += "\nPages inconnues : la liste de pointage (PDF) n'est pas encore chargée dans SAWALI."
-        detail_envois = I.par_expediteur(envois, r["feuilles"], c.get("plan_pages"), avec_photos=False)
+        message += I.texte_des_pages(I.etat_des_pages(r["feuilles"]))
+        detail_envois = I.par_expediteur(envois, r["feuilles"], avec_photos=False)
         if detail_envois:
             message += "\n\nPar expéditeur :\n" + "\n".join("• " + ligne for ligne in detail_envois)
+        await _completer_pieds(c["id"])
         # WhatsApp refuse un texte de plus de 4096 caractères
         await _dire(re.sub(r"\D", "", numero), message if len(message) <= 4000 else message[:3999] + "…")
         return True
@@ -286,28 +312,9 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         recues, resultat = await asyncio.gather(
             photos.find({"campagne": cid}, {"_id": 0, "contenu": 0, "pages": 0, "vignette": 0}).sort("rang", 1).to_list(PHOTOS_MAX), _assembler(c))
         c.pop("json", None)
-        plan = c.pop("plan_pages", None)
-        return {**c, "par_expediteur": I.par_expediteur([p for p in recues if not p.get("ecartee")], resultat["feuilles"], plan), "pages_liste": I.etat_des_pages(plan, resultat["numerotes"]) if plan else None, "photos": recues, "comptees": resultat["comptees"], "total": resultat["total"],
+        c.pop("plan_pages", None)
+        return {**c, "par_expediteur": I.par_expediteur([p for p in recues if not p.get("ecartee")], resultat["feuilles"]), "pages_liste": I.etat_des_pages(resultat["feuilles"]), "photos": recues, "comptees": resultat["comptees"], "total": resultat["total"],
                 "restants": I.plages(resultat["restants"], 60), "compte_rendu": resultat["compte_rendu"]}
-
-    @api.post("/admin/inventaire-wa/{cid}/liste", tags=[TAG])
-    async def charger_liste(cid: str, fichier: UploadFile = File(...), user: dict = Depends(get_current_user)):
-        """Lot 731 — la liste de pointage vierge (PDF) dit quels N° sont sur quelle page : « état » nomme les pages manquantes."""
-        _admin(user)
-        c = await _campagne(cid, avec_json=True)
-        octets = await fichier.read()
-        if len(octets) > 14_000_000:
-            raise HTTPException(status_code=413, detail="Fichier trop volumineux")
-        try:
-            plan = await asyncio.to_thread(I.lire_plan_pages, octets)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        attendus = {l["Chrono"] for l in O.charger_json_inventaire(bytes(c["json"]))[O.CLE_TABLE]}
-        trouves = {n for page in plan for n in page}
-        if len(attendus & trouves) < 0.95 * len(attendus):
-            raise HTTPException(status_code=400, detail=f"Cette liste ne correspond pas à l'inventaire : {len(attendus & trouves)} N° communs sur {len(attendus)}.")
-        await campagnes.update_one({"id": cid}, {"$set": {"plan_pages": plan}})
-        return {"pages": len(plan), "numeros": len(attendus & trouves), "attendus": len(attendus)}
 
     @api.post("/admin/inventaire-wa/{cid}/recuperer", tags=[TAG])
     async def recuperer(cid: str, user: dict = Depends(get_current_user)):
@@ -361,6 +368,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
                     pris = await _media(str(m.get("phone_digits") or ""), str(chemin), m.get("media_mime_type") or "",
                                         message_id=str(m.get("wa_message_id") or ""))
             bilan[cle]["recuperees" if pris else "illisibles"] += 1
+        await _completer_pieds(cid)
         return {"expediteurs": list(bilan.values()), "recuperees": sum(b["recuperees"] for b in bilan.values())}
 
     @api.get("/admin/inventaire-wa/{cid}/fichier/{nature}", tags=[TAG])

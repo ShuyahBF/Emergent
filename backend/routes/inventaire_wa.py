@@ -84,7 +84,8 @@ def vignette_jpeg(contenu: bytes, mime: str) -> str:
 
 def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_pages=None, modele: str = "", upload_dir=None) -> None:
     campagnes, photos = db.inventaire_wa, db.inventaire_wa_photos
-    verrou = asyncio.Semaphore(4)                 # lectures par l'IA en même temps
+    verrou = asyncio.Semaphore(2)                 # lot 735 : deux lectures à la fois (serveur de 512 Mo, coupé à 4)
+    en_cours: set = set()                         # lot 735 : photos en cours de lecture sur ce serveur
     taches: set = set()
     bilans: Dict[str, tuple] = {}                 # lot 723 : dernier bilan calculé par inventaire (règle 7 : jamais refait à chaque clic)
     calculs: Dict[str, asyncio.Lock] = {}
@@ -115,26 +116,31 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         except Exception:  # noqa: BLE001
             logger.warning("[inventaire-wa] réponse non envoyée", exc_info=True)
 
-    async def _traiter(ident: str) -> None:
-        doc = await photos.find_one({"id": ident})
+    async def _traiter(ident: str, silencieux: bool = False) -> None:
+        doc = await photos.find_one({"id": ident}, {"_id": 0, "contenu": 0, "vignette": 0, "pages": 0})
         if not doc:
             return
         async with verrou:
             try:
+                # Le fichier n'est chargé qu'à son tour ; chaque essai est compté (3 au plus en reprise automatique)
+                await photos.update_one({"id": ident}, {"$inc": {"essais": 1}})
+                doc["contenu"] = (await photos.find_one({"id": ident}, {"_id": 0, "contenu": 1}))["contenu"]
                 images = await asyncio.to_thread(O.pages_en_images, bytes(doc["contenu"]), doc["mime"])
                 pages, mesures = await _lire(images, f"photo {doc['rang']}")
                 if not pages:
                     raise ValueError("; ".join(mesures.get("erreurs_pages") or []) or "aucune page lue")
                 bilan = I.bilan_photo(pages)
                 await photos.update_one({"id": ident}, {"$set": {"etat": "lue", "pages": pages, "bilan": bilan, "erreur": "", "lue_le": _maintenant()}})
-                await _dire(doc["numero"], I.message_photo(doc["rang"], bilan))
+                if not silencieux:
+                    await _dire(doc["numero"], I.message_photo(doc["rang"], bilan))
                 t = asyncio.create_task(_preparer_bilan(doc["campagne"]))
                 taches.add(t)
                 t.add_done_callback(taches.discard)
             except Exception as exc:  # noqa: BLE001 — IA indisponible, image illisible : la photo reste, « Relire » la reprend
                 logger.warning("[inventaire-wa] lecture impossible : %s", type(exc).__name__, exc_info=True)
                 await photos.update_one({"id": ident}, {"$set": {"etat": "echec", "erreur": str(exc)[:200]}})
-                await _dire(doc["numero"], f"Photo {doc['rang']} : la lecture n'a pas abouti. Elle est gardée ; renvoyez-la si on vous le demande.")
+                if not silencieux:
+                    await _dire(doc["numero"], f"Photo {doc['rang']} : la lecture n'a pas abouti. Elle est gardée ; renvoyez-la si on vous le demande.")
 
     async def _relire_pied(ident: str, cid: str) -> None:
         """Lot 734 — photo lue avant la lecture du bas de page : relue sans aucun message à l'expéditeur."""
@@ -164,10 +170,21 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
                 t.add_done_callback(taches.discard)
                 t.add_done_callback(lambda _, i=d["id"]: en_relecture.discard(i))
 
-    def _lancer(ident: str) -> None:
-        t = asyncio.create_task(_traiter(ident))
+    def _lancer(ident: str, silencieux: bool = False) -> None:
+        if ident in en_cours:
+            return
+        en_cours.add(ident)
+        t = asyncio.create_task(_traiter(ident, silencieux))
         taches.add(t)
         t.add_done_callback(taches.discard)
+        t.add_done_callback(lambda _: en_cours.discard(ident))
+
+    async def _reprendre(cid: str) -> None:
+        """Lot 735 — un redémarrage du serveur coupe les lectures : les photos restées non lues sont relancées."""
+        restees = await photos.find({"campagne": cid, "etat": {"$in": ["recue", "echec"]}, "ecartee": {"$ne": True},
+                                     "essais": {"$not": {"$gte": 3}}}, {"_id": 0, "id": 1}).sort("rang", 1).to_list(PHOTOS_MAX)
+        for d in restees:
+            _lancer(d["id"], silencieux=True)
 
     async def _media(numero: str, chemin: str, mime: str, message_id: str = "") -> bool:
         trouve = await _campagne_du(numero)
@@ -200,7 +217,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         return True
 
     async def _lues(cid: str) -> List[dict]:
-        docs = await photos.find({"campagne": cid, "etat": "lue", "ecartee": {"$ne": True}}, {"_id": 0, "contenu": 0}).sort("rang", 1).to_list(PHOTOS_MAX)
+        docs = await photos.find({"campagne": cid, "etat": "lue", "ecartee": {"$ne": True}}, {"_id": 0, "contenu": 0, "vignette": 0}).sort("rang", 1).to_list(PHOTOS_MAX)
         return [{"nom": f"photo {d['rang']} ({d['nom']})", "expediteur": d["nom"], "qui": d.get("numero"), "pages": d.get("pages")} for d in docs]
 
     async def _assembler(c: dict) -> Dict[str, Any]:
@@ -236,6 +253,10 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         detail_envois = I.par_expediteur(envois, r["feuilles"], avec_photos=False)
         if detail_envois:
             message += "\n\nPar expéditeur :\n" + "\n".join("• " + ligne for ligne in detail_envois)
+        en_attente = sum(1 for e in envois if e.get("etat") != "lue")
+        if en_attente:
+            message += f"\n\n{en_attente} photo(s) en cours de lecture : renvoyez « état » dans quelques minutes."
+        await _reprendre(c["id"])
         await _completer_pieds(c["id"])
         # WhatsApp refuse un texte de plus de 4096 caractères
         await _dire(re.sub(r"\D", "", numero), message if len(message) <= 4000 else message[:3999] + "…")
@@ -309,6 +330,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
     async def detail(cid: str, user: dict = Depends(get_current_user)):
         _admin(user)
         c = await _campagne(cid, avec_json=True)
+        await _reprendre(cid)
         recues, resultat = await asyncio.gather(
             photos.find({"campagne": cid}, {"_id": 0, "contenu": 0, "pages": 0, "vignette": 0}).sort("rang", 1).to_list(PHOTOS_MAX), _assembler(c))
         c.pop("json", None)
@@ -394,7 +416,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
     async def _vignettes(cid: str) -> Dict[str, str]:
         """Chaque vignette est fabriquée une seule fois puis gardée avec sa photo."""
         docs = await photos.find({"campagne": cid}, {"_id": 0, "id": 1, "vignette": 1}).to_list(PHOTOS_MAX)
-        places = asyncio.Semaphore(4)
+        places = asyncio.Semaphore(1)        # lot 735 : une image décodée à la fois (mémoire)
 
         async def _fabriquer(pid: str) -> None:
             async with places:

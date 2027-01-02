@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "738", "date": "2027-01-02",
+        "titre": "📖 Inventaire : pages denses lues en entier",
+        "description": "La réponse de l'IA n'est plus coupée ; les photos restées non lues sont relues.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "737", "date": "2027-01-02",
         "titre": "🏷️ Inventaire rattaché à un client",
         "description": "À la création ou après : le client choisi donne le dossier des pages (Client / Inventaire / Numéro).",

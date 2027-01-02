@@ -115,7 +115,8 @@ def _usage_of(raw: Any) -> Tuple[int, int]:
     return int(tin), int(tout)
 
 
-async def call_llm(model: OcrModel, system_prompt: str, text: str, images: List[bytes], filename: str) -> Tuple[str, int, int]:
+async def call_llm(model: OcrModel, system_prompt: str, text: str, images: List[bytes], filename: str,
+                   max_tokens: int = MAX_OUTPUT_TOKENS) -> Tuple[str, int, int]:
     """Envoie texte ou images au modèle ; renvoie (réponse, tokens_entrée, tokens_sortie)."""
     # Lot 53 : client IA local (SDK officiel anthropic, clé ANTHROPIC_API_KEY) au lieu d'Emergent
     from ia_client import ImageContent, LlmChat, UserMessage, cle_ia
@@ -127,7 +128,7 @@ async def call_llm(model: OcrModel, system_prompt: str, text: str, images: List[
         api_key=api_key,
         session_id=f"ocr-core-{secrets.token_urlsafe(8)}",
         system_message=system_prompt,
-    ).with_model(MODEL_PROVIDER, model.id).with_params(max_tokens=MAX_OUTPUT_TOKENS)
+    ).with_model(MODEL_PROVIDER, model.id).with_params(max_tokens=max_tokens)
 
     if images:
         message = UserMessage(

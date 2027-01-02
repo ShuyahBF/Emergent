@@ -97,7 +97,7 @@ def vignette_jpeg(contenu: bytes, mime: str) -> str:
 
 def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_pages=None, modele: str = "", upload_dir=None, telecharger_media=None) -> None:
     campagnes, photos = db.inventaire_wa, db.inventaire_wa_photos
-    verrou = asyncio.Semaphore(2)                 # lot 735 : deux lectures à la fois (serveur de 512 Mo, coupé à 4)
+    verrou = asyncio.Semaphore(3)                 # lot 738 : trois lectures à la fois (serveur de 512 Mo)
     en_cours: set = set()                         # lot 735 : photos en cours de lecture sur ce serveur
     taches: set = set()
     bilans: Dict[str, tuple] = {}                 # lot 723 : dernier bilan calculé par inventaire (règle 7 : jamais refait à chaque clic)
@@ -136,7 +136,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         async with verrou:
             try:
                 # Le fichier n'est chargé qu'à son tour ; chaque essai est compté (3 au plus en reprise automatique)
-                await photos.update_one({"id": ident}, {"$inc": {"essais": 1}})
+                await photos.update_one({"id": ident}, {"$inc": {"essais2": 1}})
                 doc["contenu"] = (await photos.find_one({"id": ident}, {"_id": 0, "contenu": 1}))["contenu"]
                 images = await asyncio.to_thread(O.pages_en_images, bytes(doc["contenu"]), doc["mime"])
                 pages, mesures = await _lire(images, f"photo {doc['rang']}")
@@ -255,7 +255,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
     async def _reprendre(cid: str) -> None:
         """Lot 735 — un redémarrage du serveur coupe les lectures : les photos restées non lues sont relancées."""
         restees = await photos.find({"campagne": cid, "etat": {"$in": ["recue", "echec"]}, "ecartee": {"$ne": True},
-                                     "essais": {"$not": {"$gte": 3}}}, {"_id": 0, "id": 1}).sort("rang", 1).to_list(PHOTOS_MAX)
+                                     "essais2": {"$not": {"$gte": 3}}}, {"_id": 0, "id": 1}).sort("rang", 1).to_list(PHOTOS_MAX)
         for d in restees:
             _lancer(d["id"], silencieux=True)
         if cid not in rattrapages:                    # en arrière-plan : jamais d'attente pour l'écran

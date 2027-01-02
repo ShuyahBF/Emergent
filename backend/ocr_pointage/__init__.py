@@ -92,6 +92,9 @@ PDF_RENDER_DPI = 200
 MAX_PAGES = 60
 # Pages analysées en parallèle (limite la charge sur le proxy IA).
 PARALLELE = 4
+# Lot 738 — la réflexion de l'IA compte dans la limite : à 8 192, les pages manuscrites denses revenaient coupées,
+# donc illisibles. Limite large (au-delà de 16 000, la réponse arrive en flux continu).
+JETONS_PAR_PAGE = 32000
 # Photos de téléphone assemblées en PDF (lot 32) : plus grand côté conservé et
 # qualité JPEG — assez pour relire l'écriture à l'écran, ~0,5 Mo par page.
 PHOTO_MAX_PX = 2400
@@ -785,7 +788,7 @@ async def lire_pages(images: List[bytes], filename: str, model_id: str) -> Tuple
         nom = f"p.{i}"
         async with sem:
             try:
-                reply, tin, tout = await call_llm(model, SYSTEM_PROMPT, "", [img], f"{filename} {nom}")
+                reply, tin, tout = await call_llm(model, SYSTEM_PROMPT, "", [img], f"{filename} {nom}", max_tokens=JETONS_PAR_PAGE)
             except Exception as exc:  # noqa: BLE001 — réseau, quota, proxy…
                 logger.exception("[ocr_pointage] appel IA impossible %s %s", filename, nom)
                 return nom, None, 0, 0, f"{nom} : erreur d'analyse ({exc})"

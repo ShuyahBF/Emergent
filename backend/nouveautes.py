@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "723", "date": "2027-01-02",
+        "titre": "🖥️ SAWALI Assistance sur Windows Server 2012",
+        "description": "Le service Loois pose le composant Visual C++ manquant puis réessaie. Inventaire : bilan instantané, 600 photos.",
+        "rubrique": "🖥️ Contrôle à distance Loois",
+    },
+    {
         "lot": "722", "date": "2027-01-02",
         "titre": "📷 Inventaire : pages annotées envoyées à Liluvine",
         "description": "Les compteurs autorisés envoient les photos par WhatsApp ; SAWALI complète le JSON d'Aizenta.",

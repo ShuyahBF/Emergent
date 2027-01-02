@@ -23,7 +23,7 @@ import ocr_pointage as O
 from routes.liluvine_partage import est_admin
 
 logger = logging.getLogger("uvicorn.error")
-PHOTOS_MAX = 300
+PHOTOS_MAX = 600                  # un gros inventaire dépasse 100 pages, comptées en salle puis au magasin
 TAG = "Inventaire par WhatsApp"
 INTERNE: Dict[str, Any] = {}          # `media` et `texte` : appelées par le webhook WhatsApp (server_parts/p12)
 
@@ -61,6 +61,8 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
     campagnes, photos = db.inventaire_wa, db.inventaire_wa_photos
     verrou = asyncio.Semaphore(4)                 # lectures par l'IA en même temps
     taches: set = set()
+    bilans: Dict[str, tuple] = {}                 # lot 723 : dernier bilan calculé par inventaire (règle 7 : jamais refait à chaque clic)
+    calculs: Dict[str, asyncio.Lock] = {}
 
     def _maintenant() -> str:
         return datetime.now(timezone.utc).isoformat()
@@ -101,6 +103,9 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
                 bilan = I.bilan_photo(pages)
                 await photos.update_one({"id": ident}, {"$set": {"etat": "lue", "pages": pages, "bilan": bilan, "erreur": "", "lue_le": _maintenant()}})
                 await _dire(doc["numero"], I.message_photo(doc["rang"], bilan))
+                t = asyncio.create_task(_preparer_bilan(doc["campagne"]))
+                taches.add(t)
+                t.add_done_callback(taches.discard)
             except Exception as exc:  # noqa: BLE001 — IA indisponible, image illisible : la photo reste, « Relire » la reprend
                 logger.warning("[inventaire-wa] lecture impossible : %s", type(exc).__name__, exc_info=True)
                 await photos.update_one({"id": ident}, {"$set": {"etat": "echec", "erreur": str(exc)[:200]}})
@@ -146,7 +151,22 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         return [{"nom": f"photo {d['rang']} ({d['nom']})", "pages": d.get("pages")} for d in docs]
 
     async def _assembler(c: dict) -> Dict[str, Any]:
-        return await asyncio.to_thread(I.assembler, bytes(c["json"]), await _lues(c["id"]), c["fichier"])
+        # Plus de 10 s pour un inventaire de 3 000 lignes : on garde le résultat tant que les photos lues ne changent pas
+        async with calculs.setdefault(c["id"], asyncio.Lock()):
+            marques = await photos.find({"campagne": c["id"], "etat": "lue", "ecartee": {"$ne": True}}, {"_id": 0, "id": 1, "lue_le": 1}).sort("rang", 1).to_list(PHOTOS_MAX)
+            signature = tuple((m["id"], m.get("lue_le")) for m in marques)
+            if bilans.get(c["id"], (None,))[0] != signature:
+                bilans[c["id"]] = (signature, await asyncio.to_thread(I.assembler, bytes(c["json"]), await _lues(c["id"]), c["fichier"]))
+            return bilans[c["id"]][1]
+
+    async def _preparer_bilan(cid: str) -> None:
+        """Après chaque photo lue : le bilan est calculé d'avance, l'écran et « état » répondent tout de suite."""
+        try:
+            c = await campagnes.find_one({"id": cid})
+            if c:
+                await _assembler(c)
+        except Exception:  # noqa: BLE001 — il sera recalculé à la demande
+            logger.warning("[inventaire-wa] bilan non préparé", exc_info=True)
 
     async def _texte(numero: str, texte: str) -> bool:
         if (texte or "").strip().lower().rstrip(" ?!.") not in ("état", "etat"):

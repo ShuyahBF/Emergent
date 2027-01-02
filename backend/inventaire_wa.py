@@ -75,7 +75,7 @@ def message_photo(numero: int, b: Dict[str, Any]) -> str:
     etendue = f" (N° {b['premier']} à {b['dernier']})" if b["premier"] is not None else ""
     texte = f"Photo {numero} lue : {b['lues']} lignes{etendue}, {b['comptees']} avec une quantité."
     if b.get("sans_titre"):
-        texte += "\nCette page n'a pas de titre : la zone (magasin ou salle) est celle de votre page titrée. Envoyez la page 1 si ce n'est pas fait."
+        texte += "\nCette page ne dit pas la zone : elle est comptée au MAGASIN, sauf si votre page titrée dit la salle de vente."
     if b["douteux"]:
         texte += "\nÀ vérifier sur la feuille : N° " + ", ".join(map(str, b["douteux"][:20])) + (" …" if len(b["douteux"]) > 20 else "") + "."
     if b["comptees"] == 0:
@@ -101,24 +101,13 @@ def assembler(json_bytes: bytes, photos: List[dict], nom_json: str) -> Dict[str,
     for suite in par_compteur.values():
         for (i, j, _), page in zip(suite, O.repartir_quantites([p for _, _, p in suite])):
             zonees[(i, j)] = page
-    sans_zone: List[Tuple[str, str]] = []
-    preparees = []
-    for i, photo in enumerate(photos):
-        pages_ = []
-        for j in range(len(photo.get("pages") or [])):
-            page = zonees[(i, j)]
-            sans_zone += [(str(l.get("libelle") or ""), photo["nom"]) for l in page.get("lignes") or [] if l.get("sans_zone")]
-            pages_.append({**page, "lignes": [l for l in page.get("lignes") or [] if not l.get("sans_zone")]})
-        preparees.append({**photo, "pages": pages_})
+    preparees = [{**photo, "pages": [zonees[(i, j)] for j in range(len(photo.get("pages") or []))]} for i, photo in enumerate(photos)]
     pages, desaccords = fusionner_lectures(preparees, _chrono)
     complet, rapport = O.appliquer_lectures(doc, pages, code_attendu=nom_json)
     for d in desaccords:
         texte = (f"N° {d['n_ordre']} « {d['libelle']} » : deux photos différentes en {d['champ']} ({d['avant']} puis {d['apres']}, "
                  f"{' et '.join(d['photos'])}) ; la dernière est gardée")
         rapport.ajouter("a_verifier", texte, d["n_ordre"], d["photos"][1], type="note", texte=texte)
-    for libelle, nom in sans_zone:
-        rapport.ajouter("bloquant", f"« {libelle} » ({nom}) non appliqué : la page n'a pas de titre disant quelle zone est comptée.",
-                        None, nom, type="sans_zone", lu=libelle)
     total = len(doc[O.CLE_TABLE])
     pointes = set(rapport.chronos_pointes)
     restants = [l["Chrono"] for l in doc[O.CLE_TABLE] if l["Chrono"] not in pointes]

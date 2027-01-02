@@ -390,7 +390,7 @@ def zone_du_titre(titre: Any) -> Optional[str]:
 
 def repartir_quantites(pages: List[dict]) -> List[dict]:
     """Lot 728 — listes simples (« quantite » sans colonne de zone). Une page sans titre reprend la zone de la page titrée
-    PRÉCÉDENTE du même lot de pages, sinon de la suivante. Zone introuvable : ligne marquée « sans_zone », rien n'est reporté."""
+    PRÉCÉDENTE du même lot de pages, sinon de la suivante. Aucune zone précisée : MAGASIN (lot 730, demande du propriétaire)."""
     def _simple(page: dict) -> bool:
         return any(l.get("quantite") is not None for l in page.get("lignes") or [])
 
@@ -400,16 +400,13 @@ def repartir_quantites(pages: List[dict]) -> List[dict]:
         if not _simple(page):
             sortie.append(page)
             continue
-        zone = zones[i] or next((z for z in reversed(zones[:i]) if z), None) or next((z for z in zones[i + 1:] if z), None)
+        zone = zones[i] or next((z for z in reversed(zones[:i]) if z), None) or next((z for z in zones[i + 1:] if z), "inv_mag")
         lignes = []
         for lue in page.get("lignes") or []:
             l = dict(lue)
             q = l.pop("quantite", None)
             if q is not None and l.get("inv_mag") is None and l.get("inv_sv") is None:
-                if zone:
-                    l[zone] = q
-                else:
-                    l["sans_zone"] = True
+                l[zone] = q
             lignes.append(l)
         sortie.append({**page, "lignes": lignes})
     return sortie
@@ -462,10 +459,6 @@ def appliquer_lectures(data: dict, pages: List[dict], code_attendu: Optional[str
         for lu in page.get("lignes") or []:
             rapport.lignes_lues += 1
             libelle_lu = str(lu.get("libelle") or "")
-            if lu.get("sans_zone"):
-                rapport.ajouter("bloquant", f"« {libelle_lu} » non appliqué : la page ne dit pas quelle zone est comptée "
-                                "(titre « Magasin » ou « Salle de vente » absent).", None, nom_page, type="sans_zone", lu=libelle_lu)
-                continue
             n_lu = _entier(lu.get("n_ordre"))
             cible, methode, echec = index.trouver(libelle_lu, n_lu)
             if cible is None:

@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "730", "date": "2027-01-02",
+        "titre": "🏬 Inventaire : sans zone, c'est le magasin",
+        "description": "Liste sans numéro de ligne : quand aucune zone n'est précisée, les quantités vont au magasin.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "729", "date": "2027-01-02",
         "titre": "🔐 Inventaire : lien sécurisé à la clôture",
         "description": "Le responsable et le super-administrateur reçoivent par WhatsApp la galerie des photos, le PDF et les documents (code reçu).",

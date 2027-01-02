@@ -93,3 +93,49 @@ def test_circuit_comparer_puis_envoyer():
             assert attendu in client.get(f"{url}/sauvegardes/{copie['id']}/{nature}").text
         client.post(url + "/comparer", json={})
         assert attendre()["a_ecrire"] == 0                                                           # relancer n'écrit rien de plus
+
+
+def test_paquets_et_journal():
+    """Lot 747 : avec un service capable, un seul dépôt par paquet ; les erreurs du journal sont reportées."""
+    depots = []
+
+    async def creer(corps, ip, auteur="", sans_quota=False, paquet=None):
+        sql = corps["sql"]
+        vue = {"id": str(len(depots)), "etat": "terminee", "lignes": [], "journal": []}
+        if paquet:
+            vue["journal"] = [{"i": 1, "message": "Fichier bloqué"}]
+        elif sql.startswith("SELECT Numero"):
+            vue["lignes"] = [["662", "1"]]
+        elif sql.endswith("OFFSET 0"):
+            vue["lignes"] = [[str(n), f"P{n}", "0", "0", "", ""] for n in (1, 2, 3, 4)]
+        depots.append((paquet, vue))
+        return vue
+
+    async def detail(rid):
+        return depots[int(rid)][1]
+
+    async def assembler(c):
+        return {"json": json.dumps({"REQ_DétailInventaire": LIGNES}).encode(), "restants": [3]}
+
+    db = AsyncMongoMockClient()["essai"]
+    boucle = asyncio.new_event_loop()
+    boucle.run_until_complete(db.inventaire_wa.insert_one({"id": "c1", "nom": "INV662", "client": {"code": "WDD"}, "json": b"{}"}))
+    boucle.close()
+    app, api = FastAPI(), APIRouter(prefix="/api")
+    setup_inventaire_aizenta_routes(db=db, api=api, get_current_user=lambda: {"role": "admin"}, interne={"assembler": assembler},
+                                    loois={"creer": creer, "detail": detail, "paquets": lambda c: True}, est_super_admin=lambda u: True, pause_s=0)
+    app.include_router(api)
+    url = "/api/admin/inventaire-wa/c1/aizenta"
+    with TestClient(app) as client:
+        def attendre():
+            for _ in range(200):
+                d = client.get(url).json()
+                if not d["en_cours"]:
+                    return d
+                time.sleep(0.02)
+            raise AssertionError("trop long")
+        client.post(url + "/comparer", json={})
+        assert attendre()["a_ecrire"] == 3
+        client.post(url + "/envoyer", json={"confirmation": "ECRIRE"})
+        d = attendre()
+        assert [len(p) for p, _ in depots if p] == [3] and d["faites"] == 2 and d["echecs"][0]["motif"] == "Fichier bloqué", d

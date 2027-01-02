@@ -27,6 +27,7 @@ ECHECS_MAX = 3            # échecs d'affilée avant l'arrêt
 COMPARAISON_VALIDE = timedelta(minutes=30)
 ESSAI_LIGNES = 5
 COPIES_MAX = 10            # comparaisons sauvegardées par inventaire
+TAILLE_PAQUET = 100        # lot 747 : lignes envoyées d'un coup au service Loois
 COMMANDE = re.compile(r"^\s*envoy(er|ez)?\s+(l['’ ]\s*)?inventaire\s*[.!]?\s*$", re.IGNORECASE)
 
 
@@ -56,10 +57,11 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
         if not est_admin(user):
             raise HTTPException(status_code=403, detail="Réservé à l'administrateur")
 
-    async def _requete(client: str, sql: str, auteur: str) -> Dict[str, Any]:
+    async def _requete(client: str, sql: str, auteur: str, paquet: Any = None) -> Dict[str, Any]:
         """Dépose une requête dans la file et attend la réponse de la machine de la pharmacie."""
-        vue = await loois["creer"]({"client": client, "sql": sql, "application": "aizenta", "ephemere": True}, "serveur", auteur, sans_quota=True)
-        limite = time.monotonic() + attente_s
+        corps = {"client": client, "sql": sql, "application": "aizenta", "ephemere": True}
+        vue = await loois["creer"](corps, "serveur", auteur, sans_quota=True, **({"paquet": paquet} if paquet else {}))
+        limite = time.monotonic() + attente_s * (4 if paquet else 1)     # un paquet a droit à plus de temps
         while time.monotonic() < limite:
             await asyncio.sleep(pause_s)
             vue = await loois["detail"](vue["id"])
@@ -125,6 +127,10 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
         lignes = lignes[:ESSAI_LIGNES] if essai else lignes
         faites, echecs, suite = 0, [], 0
         await _noter(cid, operation="envoi", fait=0, total=len(lignes), debut=_maintenant())
+        # Lot 747 — service Loois à jour : les lignes partent par paquets, le service renvoie le journal des erreurs
+        if loois.get("paquets") and loois["paquets"](fiche["client"]):
+            await _ecrire_par_paquets(cid, fiche, lignes, essai, auteur)
+            return
         for ligne in lignes:
             if (await _fiche(cid)).get("arret"):
                 await _noter(cid, message=f"Arrêté à la demande : {faites} ligne(s) écrite(s).")
@@ -143,6 +149,30 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
             faites, suite = faites + 1, 0
             await _noter(cid, faites=faites, fait=faites, message=f"Écriture : {faites} / {len(lignes)}",
                          **{f"envoyees.{ligne['chrono']}": {**ligne["valeurs"]}, f"avant.{ligne['chrono']}": ligne["avant"]})
+        reste = len(fiche["plan"]["a_ecrire"]) - faites
+        await _noter(cid, message=f"{'Essai' if essai else 'Envoi'} terminé : {faites} ligne(s) écrite(s), {len(echecs)} échec(s)"
+                                  + (f", {reste} restante(s)." if reste else "."), termine_le=_maintenant())
+
+    async def _ecrire_par_paquets(cid: str, fiche: dict, lignes: List[dict], essai: bool, auteur: str) -> None:
+        faites, echecs = 0, []
+        for debut in range(0, len(lignes), TAILLE_PAQUET):
+            if (await _fiche(cid)).get("arret"):
+                await _noter(cid, message=f"Arrêté à la demande : {faites} ligne(s) écrite(s).")
+                return
+            paquet = lignes[debut:debut + TAILLE_PAQUET]
+            instructions = [A.sql_ecrire(fiche["numero"], l) for l in paquet]
+            vue = await _requete(fiche["client"], instructions[0], auteur, paquet=instructions)
+            fautes = {int(e["i"]): e["message"] for e in vue.get("journal") or []}
+            notes: Dict[str, Any] = {}
+            for rang, ligne in enumerate(paquet):
+                if rang in fautes:
+                    echecs.append({"chrono": ligne["chrono"], "motif": fautes[rang]})
+                else:
+                    faites += 1
+                    notes[f"envoyees.{ligne['chrono']}"], notes[f"avant.{ligne['chrono']}"] = {**ligne["valeurs"]}, ligne["avant"]
+            await _noter(cid, faites=faites, fait=debut + len(paquet), echecs=echecs[-50:], message=f"Écriture : {faites} / {len(lignes)}", **notes)
+            if len(fautes) == len(paquet):
+                raise RuntimeError(f"Arrêt : aucune ligne du paquet n'a été écrite ({echecs[-1]['motif']})")
         reste = len(fiche["plan"]["a_ecrire"]) - faites
         await _noter(cid, message=f"{'Essai' if essai else 'Envoi'} terminé : {faites} ligne(s) écrite(s), {len(echecs)} échec(s)"
                                   + (f", {reste} restante(s)." if reste else "."), termine_le=_maintenant())
@@ -190,7 +220,7 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
         fiche, copies = await asyncio.gather(
             _fiche(cid), sauvegardes.find({"campagne": cid}, {"initial": 0, "complet": 0}).sort("le", -1).to_list(COPIES_MAX))
         liste = [{"id": x["_id"], "le": x["le"], "aizenta": bool(x.get("aizenta"))} for x in copies]
-        return {**_vue(cid, fiche), "peut_ecrire": est_super_admin(user), "sauvegardes": liste}
+        return {**_vue(cid, fiche), "en_bloc": bool(loois.get("paquets") and loois["paquets"](fiche.get("client") or "")), "peut_ecrire": est_super_admin(user), "sauvegardes": liste}
 
     @api.post("/admin/inventaire-wa/{cid}/aizenta/comparer", tags=[TAG])
     async def comparer(cid: str, d: Demande, user: dict = Depends(get_current_user)):

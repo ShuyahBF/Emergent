@@ -165,6 +165,16 @@ def _date(texte: Optional[str]) -> Optional[datetime]:
         return None
 
 
+LOT_MAX = 200                      # lot 747 : instructions par paquet (même limite dans le service Loois)
+CAPABLE_LOT_S = 90                 # un service capable de paquets vu depuis moins de 90 s
+
+
+def journal_borne(valeurs: Any) -> List[Dict[str, Any]]:
+    """Journal des erreurs d'un paquet, borné avant d'être gardé."""
+    return [{"i": int(e.get("i") or 0), "message": str(e.get("message") or "")[:200]}
+            for e in (valeurs if isinstance(valeurs, list) else [])[:LOT_MAX] if isinstance(e, dict)]
+
+
 def vieillir(req: Dict[str, Any], maintenant: datetime) -> Dict[str, Any]:
     """Applique les délais : « attente » trop longue → expirée ; « prise » sans réponse → sans_reponse. Rend les champs à écrire (vide si rien ne change)."""
     if req.get("etat") == "attente":
@@ -211,7 +221,7 @@ def resultat_borne(corps: Dict[str, Any]) -> Dict[str, Any]:
 
 def vue_requete(req: Dict[str, Any], avec_lignes: bool = True) -> Dict[str, Any]:
     """Représentation envoyée à Loois (jamais l'adresse IP ni l'identifiant de clé)."""
-    sortie = {k: req.get(k) for k in ("id", "client", "application", "sql", "etat", "machine", "cree_le", "prise_le", "fin_le", "ok", "message", "base",
+    sortie = {k: req.get(k) for k in ("id", "client", "application", "sql", "etat", "machine", "journal", "cree_le", "prise_le", "fin_le", "ok", "message", "base",
                                        "colonnes", "tronque", "lignes_affectees", "duree_ms", "schema", "machine_ip")}
     sortie["colonnes"] = sortie["colonnes"] or []
     sortie["schema"] = sortie["schema"] or []
@@ -493,6 +503,7 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
     creations: Deque[float] = deque()
     lectures_mobile: Dict[str, Deque[float]] = defaultdict(deque)   # lot 670 : un compteur par téléphone
     scrutations: Dict[str, Dict[str, float]] = defaultdict(dict)   # lot 448.2 : code client → {machine : instant du dernier « prochaine »} (mémoire seulement)
+    capables: Dict[str, float] = {}                # lot 747 : dernier passage d'un service qui accepte les paquets
 
     def _ip(request: Request) -> str:
         return request.client.host if request.client else "inconnue"
@@ -679,7 +690,7 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
                 liste.append({"code": code, "machines": [], "en_ligne": False, "interdites": [], "favorites": noms})
         return {"clients": liste}
 
-    async def _creer_impl(corps, ip: str, auteur: str = "", sans_quota: bool = False):
+    async def _creer_impl(corps, ip: str, auteur: str = "", sans_quota: bool = False, paquet: Optional[List[str]] = None):
         """Dépose une requête : elle attend qu'UNE machine du client la prenne. `auteur` = compte SAWALI (page web / Android), vide pour Loois (clé)."""
         client = code_client((corps or {}).get("client"))
         if not client:
@@ -688,6 +699,10 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
         ok, nature, raison = verifier(sql)
         if not ok:
             raise HTTPException(status_code=422, detail=raison)
+        # Lot 747 — paquet (travail interne seulement, jamais depuis le corps d'une requête web) : des UPDATE avec WHERE, contrôlés un à un
+        if paquet is not None:
+            if not 0 < len(paquet) <= LOT_MAX or any(not verifier(i)[0] or not i.lstrip().upper().startswith("UPDATE") for i in paquet):
+                raise HTTPException(status_code=422, detail="Paquet refusé : des UPDATE avec WHERE seulement.")
         maintenant = time.monotonic()
         # Lot 670 : lecture venant d'un téléphone Loois Mobile → son compteur ; tout le reste (modifications comprises) → compteur commun
         mobile = nature == "SELECT" and auteur.startswith("Android ")
@@ -704,6 +719,8 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
                "tronque": False, "lignes_affectees": 0, "duree_ms": 0, "schema": [],
                "application": application_demandee((corps or {}).get("application")),      # lot 671 : clinique ou pharmacie
                "ephemere": bool((corps or {}).get("ephemere"))}
+        if paquet is not None:
+            req["lot"] = paquet
         sessions[client] = time.monotonic()                      # envoyer une requête vaut signal de session
         await db.loois_reglages.update_one({"id": ID_DOC}, {"$push": {"requetes": {"$each": [req], "$slice": -MAX_REQUETES}}}, upsert=True)
         logger.info("[loois-sql] requête %s déposée pour le client %s (%s)", req["id"], client, nature)
@@ -729,6 +746,11 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
             await db.loois_reglages.update_one({"id": ID_DOC, "requetes.id": requete_id}, {"$set": {"requetes.$.lignes": []}})
         return vue
 
+    def _paquets_possibles(client: str) -> bool:
+        """Lot 747 — un service de ce client, capable de paquets, a-t-il interrogé SAWALI récemment ?"""
+        return time.monotonic() - capables.get(code_client(client), -10 ** 9) < CAPABLE_LOT_S
+
+    INTERNE["paquets"] = _paquets_possibles
     INTERNE["proprietaire"] = _proprietaire          # lot 684 : contrôle de la clé du propriétaire, réutilisé par l'historique à distance
     INTERNE.update(creer=_creer_impl, detail=_detail_impl, clients=_clients_impl)      # lot 458 : utilisés par `commande_hfsql_wa`
 
@@ -987,10 +1009,15 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
         scrutations[poste["base"]][poste["machine"]] = time.monotonic()      # lot 448.2 : cette machine répond en ce moment (jamais écrit en base)
         if precedent is None or time.monotonic() - precedent > 120:           # lot 508 : reprise de l'interrogation après un silence (ou premier appel depuis le démarrage de SAWALI) : tracé une fois
             await _tracer(poste["base"], "", "ecoute", poste["machine"], "interroge la file des requêtes" + (" (première fois depuis le démarrage de SAWALI)" if precedent is None else " (reprise après un silence)"), _ip(request))
+        accepte_paquets = request.headers.get("X-Loois-Lot") == "1"
+        if accepte_paquets:
+            capables[poste["base"]] = time.monotonic()
         doc = await _lire_file_sans_resultats()          # lot 515 : sans les résultats (inutiles ici)
         await _vieillir_tout(doc)
         for r in doc.get("requetes", []):
             if r.get("etat") != "attente" or r.get("client") != poste["base"]:
+                continue
+            if r.get("lot") and not accepte_paquets:     # lot 747 : un paquet n'est jamais donné à un ancien service
                 continue
             # Lot 449 : une machine FAVORITE en ligne a la priorité pendant DELAI_FAVORITE_S ; passé ce délai (ou sans favorite en ligne), la machine qui réclame la prend
             favorites_client = (await _favorites_doc()).get(poste["base"], [])
@@ -1028,7 +1055,7 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
                 await _tracer(poste["base"], r["id"], "prise", poste["machine"], "", _ip(request))
                 # Lot 449.1 : la réponse « 200 » porte AUSSI l'en-tête X-Sql-Rapide (session ouverte) : sans lui, le service Windows retombait à 5 s d'attente
                 # après CHAQUE requête exécutée (≈ 6 s par requête mesurées chez IPM le 18/11/2026) au lieu de 1 s.
-                return JSONResponse({"id": r["id"], "sql": r["sql"], "application": application}, headers={"X-Sql-Rapide": "1"} if _rapide(poste["base"]) else {})
+                return JSONResponse({"id": r["id"], "sql": r["sql"], "application": application, **({"lot": r["lot"]} if r.get("lot") else {})}, headers={"X-Sql-Rapide": "1"} if _rapide(poste["base"]) else {})
         # Lot 444 : rien à faire ; si une session Loois est ouverte pour ce client, on dit au service d'interroger toutes les secondes
         return Response(status_code=204, headers={"X-Sql-Rapide": "1"} if _rapide(poste["base"]) else {})
 
@@ -1083,6 +1110,8 @@ def setup_loois_sql_distant_routes(*, db, api, get_current_user=None, identifier
         if refus:
             champs.update(ok=False, message=refus, colonnes=[], lignes=[], schema=[], tronque=False)
         # Lot 445 : adresse IP vue par SAWALI pour la machine qui répond (journal du client distant de Loois)
+        if (demande or {}).get("lot"):                   # lot 747 : journal du paquet ; les instructions ne sont plus gardées
+            champs.update(journal=journal_borne((corps or {}).get("journal")), lot=[])
         maj = {"etat": "terminee" if champs["ok"] else "echec", "fin_le": _maintenant().isoformat(), "machine_ip": _ip(request), **champs}
         res = await db.loois_reglages.update_one(
             {"id": ID_DOC, "requetes": {"$elemMatch": {"id": rid, "etat": "prise", "machine": poste["machine"], "client": poste["base"]}}},

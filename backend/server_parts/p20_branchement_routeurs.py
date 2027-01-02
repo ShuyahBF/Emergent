@@ -1135,7 +1135,7 @@ async def proxy_file_download(file_path: str, request: Request):
     if not file_path or ".." in file_path:
         raise HTTPException(status_code=400, detail="Chemin invalide")
     # Lot 596 — les fichiers de la « Remise des données » ne sortent JAMAIS par cette adresse publique (lien signé + code WhatsApp seulement)
-    if "remise-donnees/" in file_path:
+    if "remise-donnees/" in file_path or "inventaire-pages/" in file_path:   # lot 736 : pages d'inventaire jamais servies ici
         raise HTTPException(status_code=404, detail="Fichier introuvable")
     # Objet déjà en mémoire (lot 474) : ni lecture de la base ni téléchargement
     garde = _CACHE_OBJETS.lire(file_path)
@@ -1741,7 +1741,8 @@ from routes.pointage_correspondants import setup_pointage_correspondants_routes 
 _setup_pointage_correspondants(db=db, api=api, get_current_user=get_current_user, wa_send_text=_wa_send_text, wa_send_media=_wa_send_media, wa_send_template=_wa_send_template)
 # Lot 722 — pages d'inventaire annotées envoyées à Liluvine par les compteurs (campagne ouverte par l'administrateur)
 from routes.inventaire_wa import setup_inventaire_wa_routes as _setup_inventaire_wa  # noqa: E402
-_setup_inventaire_wa(db=db, api=api, get_current_user=get_current_user, wa_send_text=_wa_send_text, upload_dir=UPLOAD_DIR)
+_setup_inventaire_wa(db=db, api=api, get_current_user=get_current_user, wa_send_text=_wa_send_text, upload_dir=UPLOAD_DIR,
+                     telecharger_media=_wa_download_inbound_media)
 # Lot 729 — responsable, clôture, lien sécurisé (code WhatsApp), galerie des photos et documents d'un inventaire
 from routes.inventaire_wa import INTERNE as _INVENTAIRE  # noqa: E402
 from routes.inventaire_rapports import setup_inventaire_rapports_routes as _setup_inventaire_rapports  # noqa: E402

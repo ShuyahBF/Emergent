@@ -14,7 +14,7 @@ import logging
 import re
 import uuid
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import Depends, File, Form, HTTPException, Response, UploadFile
@@ -41,11 +41,22 @@ def _normaliser(numero: str) -> str:
     return cf.normaliser_whatsapp(numero, "226") or ""
 
 
-async def media_recu(*, numero: str, chemin: str, mime: str) -> bool:
+async def noter_arrivees(corps: Any) -> None:
+    """Lot 736 — appelé par le webhook AVANT tout traitement : les photos d'un compteur sont notées, rien n'est perdu
+    si le serveur est coupé ensuite. Ne lève jamais."""
+    noter = INTERNE.get("noter")
+    try:
+        if noter:
+            await noter(corps)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[inventaire-wa] arrivée non notée : %s", type(exc).__name__)
+
+
+async def media_recu(*, numero: str, chemin: str, mime: str, message_id: str = "") -> bool:
     """True si ce numéro compte dans une campagne ouverte : la photo est alors prise en charge ici."""
     traiter = INTERNE.get("media")
     try:
-        return bool(traiter and await traiter(numero, chemin, mime))
+        return bool(traiter and await traiter(numero, chemin, mime, message_id))
     except Exception as exc:  # noqa: BLE001 — la réception WhatsApp ne doit jamais casser
         logger.warning("[inventaire-wa] photo non prise en charge : %s", type(exc).__name__, exc_info=True)
         return False
@@ -82,7 +93,7 @@ def vignette_jpeg(contenu: bytes, mime: str) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(sortie.getvalue()).decode()
 
 
-def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_pages=None, modele: str = "", upload_dir=None) -> None:
+def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_pages=None, modele: str = "", upload_dir=None, telecharger_media=None) -> None:
     campagnes, photos = db.inventaire_wa, db.inventaire_wa_photos
     verrou = asyncio.Semaphore(2)                 # lot 735 : deux lectures à la fois (serveur de 512 Mo, coupé à 4)
     en_cours: set = set()                         # lot 735 : photos en cours de lecture sur ce serveur
@@ -179,12 +190,77 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         t.add_done_callback(taches.discard)
         t.add_done_callback(lambda _: en_cours.discard(ident))
 
+    arrivees = db.inventaire_wa_arrivees
+    rattrapages: set = set()
+
+    async def _archiver(chemin_r2: str, octets: bytes, mime: str) -> str:
+        """Lot 736 — la page est mise à l'abri sur R2 avant toute lecture ; « » si R2 n'a pas répondu."""
+        try:
+            import storage
+            if not storage.config_r2():
+                return ""
+            ecrit = await asyncio.wait_for(storage.aupload_bytes(chemin_r2, octets, mime), 30)
+            logger.info("[inventaire-wa] page rangée sur R2 : %s", ecrit)
+            return ecrit
+        except Exception as exc:  # noqa: BLE001 — la copie en base reste, le rangement sera retenté
+            logger.warning("[inventaire-wa] rangement R2 impossible : %s", type(exc).__name__)
+            return ""
+
+    async def _noter(corps: Any) -> None:
+        nouvelles = set()
+        for entree in (corps or {}).get("entry") or []:
+            for changement in entree.get("changes") or []:
+                for msg in (changement.get("value") or {}).get("messages") or []:
+                    media = msg.get(msg.get("type") or "") if msg.get("type") in ("image", "document") else None
+                    if not media or not media.get("id") or not msg.get("id"):
+                        continue
+                    numero = re.sub(r"\D", "", str(msg.get("from") or ""))
+                    trouve = await _campagne_du(numero)
+                    if not trouve:
+                        continue
+                    await arrivees.update_one({"_id": msg["id"]}, {"$setOnInsert": {
+                        "campagne": trouve[0]["id"], "numero": numero, "media_id": media["id"], "recu_le": _maintenant(), "essais": 0}}, upsert=True)
+                    nouvelles.add(trouve[0]["id"])
+        for cid in nouvelles:
+            await _reprendre(cid)
+
+    INTERNE["noter"] = _noter
+
+    async def _rattraper(cid: str) -> None:
+        """Arrivées restées sans photo (traitement coupé) : retéléchargées chez WhatsApp ; photos sans copie R2 : rangées."""
+        try:
+            limite = (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat()
+            for a in await arrivees.find({"campagne": cid, "fait": {"$ne": True}, "essais": {"$lt": 3}, "recu_le": {"$lt": limite}}).to_list(PHOTOS_MAX):
+                if await photos.find_one({"campagne": cid, "wa_msg_id": a["_id"]}, {"_id": 0, "id": 1}):
+                    await arrivees.update_one({"_id": a["_id"]}, {"$set": {"fait": True}})
+                    continue
+                if not telecharger_media or not upload_dir:
+                    continue
+                await arrivees.update_one({"_id": a["_id"]}, {"$inc": {"essais": 1}})
+                recu = await telecharger_media(a["media_id"])
+                if recu.get("ok"):
+                    await _media(a["numero"], str(Path(upload_dir) / recu["stored_name"]), recu.get("mime_type") or "", message_id=a["_id"])
+            for d in await photos.find({"campagne": cid, "archive": {"$in": [None, ""]}}, {"_id": 0, "id": 1, "rang": 1}).to_list(PHOTOS_MAX):
+                plein = await photos.find_one({"id": d["id"]}, {"_id": 0, "contenu": 1, "mime": 1})
+                chemin = await _archiver(f"inventaire-pages/{cid}/{d['rang']}-{d['id']}.pdf", bytes(plein["contenu"]), plein["mime"])
+                if not chemin:
+                    break
+                await photos.update_one({"id": d["id"]}, {"$set": {"archive": chemin}})
+        except Exception:  # noqa: BLE001 — retenté à la prochaine demande
+            logger.warning("[inventaire-wa] rattrapage interrompu", exc_info=True)
+
     async def _reprendre(cid: str) -> None:
         """Lot 735 — un redémarrage du serveur coupe les lectures : les photos restées non lues sont relancées."""
         restees = await photos.find({"campagne": cid, "etat": {"$in": ["recue", "echec"]}, "ecartee": {"$ne": True},
                                      "essais": {"$not": {"$gte": 3}}}, {"_id": 0, "id": 1}).sort("rang", 1).to_list(PHOTOS_MAX)
         for d in restees:
             _lancer(d["id"], silencieux=True)
+        if cid not in rattrapages:                    # en arrière-plan : jamais d'attente pour l'écran
+            rattrapages.add(cid)
+            t = asyncio.create_task(_rattraper(cid))
+            taches.add(t)
+            t.add_done_callback(taches.discard)
+            t.add_done_callback(lambda _: rattrapages.discard(cid))
 
     async def _media(numero: str, chemin: str, mime: str, message_id: str = "") -> bool:
         trouve = await _campagne_du(numero)
@@ -195,6 +271,8 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         if mime != "application/pdf" and not mime.startswith("image/"):
             return False
         numero = re.sub(r"\D", "", numero)
+        if message_id and await photos.find_one({"campagne": c["id"], "wa_msg_id": message_id}, {"_id": 0, "id": 1}):
+            return True                               # déjà prise (rattrapage et webhook en même temps)
         deja = await photos.count_documents({"campagne": c["id"]})
         if deja >= PHOTOS_MAX:
             await _dire(numero, "La limite de photos de cet inventaire est atteinte. Prévenez le responsable.")
@@ -202,6 +280,9 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         try:
             with open(chemin, "rb") as f:
                 octets = f.read()
+            # Lot 736 — l'original est rangé sur R2 AVANT toute préparation ou lecture
+            extension = {"application/pdf": "pdf", "image/png": "png", "image/webp": "webp"}.get(mime, "jpg")
+            archive = await _archiver(f"inventaire-pages/{c['id']}/{uuid.uuid4().hex}.{extension}", octets, mime)
             if mime != "application/pdf":      # redressée et réduite : même préparation que sur le portail
                 octets, mime = await asyncio.to_thread(O.photos_en_pdf, [octets]), "application/pdf"
         except (OSError, ValueError):
@@ -211,7 +292,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         ident = uuid.uuid4().hex
         rang = (dernier[0]["rang"] if dernier else 0) + 1
         await photos.insert_one({"id": ident, "campagne": c["id"], "rang": rang, "numero": numero, "nom": m["nom"], "mime": mime,
-                                 "contenu": octets, "etat": "recue", "recue_le": _maintenant(), "wa_msg_id": message_id})
+                                 "contenu": octets, "etat": "recue", "recue_le": _maintenant(), "wa_msg_id": message_id, "archive": archive})
         await _dire(numero, f"{m['nom']}, photo {rang} reçue ({c['nom']}). Je la lis…")
         _lancer(ident)
         return True

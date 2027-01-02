@@ -194,3 +194,49 @@ def test_lecture_coupee_reprise_sans_message():
             time.sleep(0.05)
         assert client.portal.call(db.inventaire_wa_photos.find_one, {"id": "p1"})["etat"] == "lue"
         assert len(textes) == 1 and "1 photo(s) en cours de lecture" in textes[0]
+
+
+def test_arrivee_notee_puis_rattrapee_et_rangee(tmp_path, monkeypatch):
+    """Lot 736 : le serveur coupé après l'arrivée → la photo est retéléchargée une seule fois, rangée sur R2 avant lecture."""
+    import storage
+    ranges = []
+
+    async def ranger(chemin, octets, mime):
+        ranges.append(chemin)
+        return chemin
+
+    monkeypatch.setattr(storage, "config_r2", lambda: {"bucket": "x"})
+    monkeypatch.setattr(storage, "aupload_bytes", ranger)
+    Image.new("RGB", (60, 80), "white").save(tmp_path / "f.jpg")
+
+    async def telecharger(media_id):
+        return {"ok": True, "stored_name": "f.jpg", "mime_type": "image/jpeg"}
+
+    async def dire(to, texte):
+        pass
+
+    async def lire(images, nom):
+        assert ranges, "la page doit être rangée avant la lecture"
+        return [{"pied": "1/117", "lignes": [_l(1, "ALPHA 500", sv=5)]}], {"erreurs_pages": []}
+
+    db = AsyncMongoMockClient()["essai"]
+    app, api = FastAPI(), APIRouter(prefix="/api")
+    R.setup_inventaire_wa_routes(db=db, api=api, get_current_user=lambda: {"role": "admin", "email": "a@b.c"}, wa_send_text=dire,
+                                 lire_pages=lire, upload_dir=tmp_path, telecharger_media=telecharger)
+    corps = {"entry": [{"changes": [{"value": {"messages": [{"id": "m1", "from": "22670000001", "type": "image", "image": {"id": "med"}}]}}]}]}
+
+    @api.post("/essai/arrivee")
+    async def arrivee():
+        await R.noter_arrivees(corps)
+
+    app.include_router(api)
+    with TestClient(app) as client:
+        cid = client.post("/api/admin/inventaire-wa", data={"nom": "Essai", "correspondants": "70000001 ; Awa"},
+                          files={"fichier": ("inv.json", json.dumps(JSON).encode(), "application/json")}).json()["id"]
+        client.post("/api/essai/arrivee")
+        client.portal.call(db.inventaire_wa_arrivees.update_one, {"_id": "m1"}, {"$set": {"recu_le": "2000-01-01T00:00:00+00:00"}})
+        for _ in range(3):
+            client.get(f"/api/admin/inventaire-wa/{cid}")
+            time.sleep(0.2)
+        assert client.portal.call(db.inventaire_wa_photos.count_documents, {"campagne": cid}) == 1
+        assert ranges and ranges[0].startswith(f"inventaire-pages/{cid}/")

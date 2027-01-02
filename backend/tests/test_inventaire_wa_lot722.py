@@ -239,4 +239,29 @@ def test_arrivee_notee_puis_rattrapee_et_rangee(tmp_path, monkeypatch):
             client.get(f"/api/admin/inventaire-wa/{cid}")
             time.sleep(0.2)
         assert client.portal.call(db.inventaire_wa_photos.count_documents, {"campagne": cid}) == 1
-        assert ranges and ranges[0].startswith(f"inventaire-pages/{cid}/")
+        assert ranges and ranges[0].startswith(f"inventaire-pages/sans-client/Essai-{cid[:6]}/001-Awa-")
+
+
+def test_client_de_l_inventaire_et_dossier_des_pages():
+    """Lot 737 : Client / Inventaire / Numéro, sans numéro de téléphone ni accents ; un client inconnu est refusé."""
+    import inventaire_wa as I
+    camp = {"id": "abcdef123456", "nom": "Fin d'exercice 2026 — Dépôt", "client": {"code": "WDD", "nom": "Pharmacie"}}
+    assert I.chemin_page(camp, 7, "Jonathan", "0123456789", "jpg") == "inventaire-pages/WDD/Fin-d-exercice-2026-Depot-abcdef/007-Jonathan-012345.jpg"
+    assert I.chemin_page({"id": "x", "nom": "A"}, 1, "", "1", "pdf").startswith("inventaire-pages/sans-client/")
+
+    async def dire(to, texte):
+        pass
+
+    db = AsyncMongoMockClient()["essai"]
+    app, api = FastAPI(), APIRouter(prefix="/api")
+    R.setup_inventaire_wa_routes(db=db, api=api, get_current_user=lambda: {"role": "admin", "email": "a@b.c"}, wa_send_text=dire)
+    app.include_router(api)
+    with TestClient(app) as client:
+        client.portal.call(db.users.insert_one, {"id": "u1", "client_code": "WDD", "company": "Pharmacie"})
+        fichiers = {"fichier": ("inv.json", json.dumps(JSON).encode(), "application/json")}
+        donnees = {"nom": "Essai", "correspondants": "70000001 ; Awa"}
+        assert client.post("/api/admin/inventaire-wa", data={**donnees, "client_id": "nul"}, files=fichiers).status_code == 400
+        cree = client.post("/api/admin/inventaire-wa", data=donnees, files=fichiers).json()
+        assert cree["client"] is None
+        r = client.put(f"/api/admin/inventaire-wa/{cree['id']}", json={"client_id": "u1"})
+        assert r.status_code == 200 and r.json()["client"]["code"] == "WDD"

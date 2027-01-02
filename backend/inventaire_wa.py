@@ -7,6 +7,7 @@ la dernière valeur NON VIDE gagne, une case vide n'efface rien, la péremption 
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -211,3 +212,17 @@ def lire_correspondants(texte: str, normaliser) -> Tuple[List[dict], List[str]]:
             vus.add(chiffres)
             sortie.append({"numero": chiffres, "nom": ligne[i:].strip(" ;:,-\t")[:60] or f"…{chiffres[-2:]}"})
     return sortie, refus
+
+
+def dossier_sur(texte: str, secours: str = "sans-nom") -> str:
+    """Lot 737 — nom de dossier ou de fichier sans accents ni signes (rangement R2)."""
+    brut = unicodedata.normalize("NFD", str(texte or "")).encode("ascii", "ignore").decode()
+    return re.sub(r"[^A-Za-z0-9]+", "-", brut).strip("-")[:60] or secours
+
+
+def chemin_page(campagne: dict, rang: int, expediteur: str, identifiant: str, extension: str) -> str:
+    """Lot 737 — inventaire-pages/<client>/<inventaire>/<numéro>-<compteur>-<suffixe>.<extension>."""
+    client = campagne.get("client") or {}
+    return "/".join(["inventaire-pages", dossier_sur(client.get("code") or client.get("nom"), "sans-client"),
+                     f"{dossier_sur(campagne.get('nom'), 'inventaire')}-{str(campagne.get('id'))[:6]}",
+                     f"{rang:03d}-{dossier_sur(expediteur)}-{identifiant[:6]}.{extension}"])

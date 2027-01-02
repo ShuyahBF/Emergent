@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "737", "date": "2027-01-02",
+        "titre": "🏷️ Inventaire rattaché à un client",
+        "description": "À la création ou après : le client choisi donne le dossier des pages (Client / Inventaire / Numéro).",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "736", "date": "2027-01-02",
         "titre": "🗄️ Inventaire : pages rangées avant lecture",
         "description": "Chaque photo est notée à son arrivée et rangée sur R2 avant d'être lue ; une photo coupée est retéléchargée.",

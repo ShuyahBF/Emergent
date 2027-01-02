@@ -33,6 +33,8 @@ INTERNE: Dict[str, Any] = {}          # `media` et `texte` : appelées par le we
 
 class CorpsCampagne(BaseModel):
     correspondants: Optional[str] = Field(default=None, max_length=4000)
+    nom: Optional[str] = None
+    client_id: Optional[str] = None                 # lot 737 : « » = aucun client
     ouverte: Optional[bool] = None
     responsable: Optional[str] = Field(default=None, max_length=120)
 
@@ -240,9 +242,10 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
                 recu = await telecharger_media(a["media_id"])
                 if recu.get("ok"):
                     await _media(a["numero"], str(Path(upload_dir) / recu["stored_name"]), recu.get("mime_type") or "", message_id=a["_id"])
-            for d in await photos.find({"campagne": cid, "archive": {"$in": [None, ""]}}, {"_id": 0, "id": 1, "rang": 1}).to_list(PHOTOS_MAX):
+            campagne = await campagnes.find_one({"id": cid}, {"_id": 0, "id": 1, "nom": 1, "client": 1})
+            for d in await photos.find({"campagne": cid, "archive": {"$in": [None, ""]}}, {"_id": 0, "id": 1, "rang": 1, "nom": 1}).to_list(PHOTOS_MAX):
                 plein = await photos.find_one({"id": d["id"]}, {"_id": 0, "contenu": 1, "mime": 1})
-                chemin = await _archiver(f"inventaire-pages/{cid}/{d['rang']}-{d['id']}.pdf", bytes(plein["contenu"]), plein["mime"])
+                chemin = await _archiver(I.chemin_page(campagne, d["rang"], d["nom"], d["id"], "pdf"), bytes(plein["contenu"]), plein["mime"])
                 if not chemin:
                     break
                 await photos.update_one({"id": d["id"]}, {"$set": {"archive": chemin}})
@@ -282,7 +285,9 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
                 octets = f.read()
             # Lot 736 — l'original est rangé sur R2 AVANT toute préparation ou lecture
             extension = {"application/pdf": "pdf", "image/png": "png", "image/webp": "webp"}.get(mime, "jpg")
-            archive = await _archiver(f"inventaire-pages/{c['id']}/{uuid.uuid4().hex}.{extension}", octets, mime)
+            dernier = await photos.find({"campagne": c["id"]}, {"rang": 1}).sort("rang", -1).to_list(1)
+            prevu = (dernier[0]["rang"] if dernier else 0) + 1
+            archive = await _archiver(I.chemin_page(c, prevu, m["nom"], uuid.uuid4().hex, extension), octets, mime)
             if mime != "application/pdf":      # redressée et réduite : même préparation que sur le portail
                 octets, mime = await asyncio.to_thread(O.photos_en_pdf, [octets]), "application/pdf"
         except (OSError, ValueError):
@@ -368,13 +373,22 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
             raise HTTPException(status_code=400, detail="Numéro non reconnu : " + " | ".join(refus[:5]) if refus else "Saisissez au moins un numéro.")
         return liste[:40]
 
+    async def _client(client_id: str) -> Optional[dict]:
+        """Lot 737 — le client (tenant) de l'inventaire, relu dans les comptes : on ne croit pas le texte de l'écran."""
+        if not client_id.strip():
+            return None
+        u = await db.users.find_one({"id": client_id.strip()}, {"_id": 0, "id": 1, "client_code": 1, "full_name": 1, "company": 1})
+        if not u:
+            raise HTTPException(status_code=400, detail="Client introuvable")
+        return {"id": u["id"], "code": u.get("client_code") or "", "nom": u.get("company") or u.get("full_name") or ""}
+
     @api.get("/admin/inventaire-wa", tags=[TAG])
     async def lister(user: dict = Depends(get_current_user)):
         _admin(user)
         return {"campagnes": await campagnes.find({}, {"_id": 0, "json": 0, "pdf_cloture": 0, "plan_pages": 0}).sort("cree_le", -1).to_list(100)}
 
     @api.post("/admin/inventaire-wa", tags=[TAG], status_code=201)
-    async def creer(fichier: UploadFile = File(...), nom: str = Form(...), correspondants: str = Form(...), responsable: str = Form(""), user: dict = Depends(get_current_user)):
+    async def creer(fichier: UploadFile = File(...), nom: str = Form(...), correspondants: str = Form(...), responsable: str = Form(""), client_id: str = Form(""), user: dict = Depends(get_current_user)):
         _admin(user)
         octets = await fichier.read()
         if len(octets) > 5_000_000:
@@ -386,7 +400,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         c = {"id": uuid.uuid4().hex, "nom": nom.strip()[:80] or "Inventaire", "fichier": (fichier.filename or "inventaire.json")[:120],
              "lignes": len(doc[O.CLE_TABLE]), "correspondants": _correspondants(correspondants), "ouverte": True,
              "cree_le": _maintenant(), "cree_par": user.get("email"),
-             "responsable": _correspondants(responsable)[0] if responsable.strip() else None}
+             "responsable": _correspondants(responsable)[0] if responsable.strip() else None, "client": await _client(client_id)}
         await campagnes.insert_one({**c, "json": octets})
         return c
 
@@ -401,8 +415,15 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
             maj["correspondants"] = _correspondants(d.correspondants)
         if d.ouverte is not None:
             maj["ouverte"] = d.ouverte
+        if d.nom is not None and d.nom.strip():
+            maj["nom"] = d.nom.strip()[:80]
+        if d.client_id is not None:
+            maj["client"] = await _client(d.client_id)
         if maj:
             await campagnes.update_one({"id": cid}, {"$set": maj})
+        if maj.get("client", avant.get("client")) != avant.get("client") or maj.get("nom", avant.get("nom")) != avant.get("nom"):
+            await photos.update_many({"campagne": cid}, {"$set": {"archive": ""}})   # rangées à nouveau sous le bon dossier
+            await _reprendre(cid)
         if d.ouverte is False and avant.get("ouverte") and INTERNE.get("cloture"):
             await INTERNE["cloture"](cid)          # lot 729 : PDF puis liens, en arrière-plan
         return await _campagne(cid)

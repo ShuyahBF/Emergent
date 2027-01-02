@@ -122,7 +122,17 @@ def test_plan_des_pages_et_etat():
     assert plan == [[1, 1162], [2, 3, 4], [5]]
     e = I.etat_des_pages(plan, [1, 2])
     assert (e["recues"], e["total"], e["incompletes"], e["manquantes"]) == (1, 3, "2", "3")
-    assert "1 reçues sur 3" in I.texte_des_pages(e)
+    assert "Pages reçues (1 sur 3) : 1" in I.texte_des_pages(e) and "manquantes" not in I.texte_des_pages(e)
+
+
+def test_etat_par_expediteur():
+    """Lot 733 : photos et pages de la liste par personne."""
+    import inventaire_wa as I
+    photos = [{"nom": "Awa", "etat": "lue"}, {"nom": "Awa", "etat": "echec"}, {"nom": "Ali", "etat": "lue"}]
+    feuilles = [{"expediteur": "Awa", "chronos": [2, 3], "sans_numero": False}, {"expediteur": "Ali", "chronos": [], "sans_numero": True}]
+    assert I.par_expediteur(photos, feuilles, [[1], [2, 3, 4]]) == [
+        "Awa : 2 photo(s) — page(s) 2 ; 1 non lue(s)", "Ali : 1 photo(s) — 1 feuille(s) sans numéro"]
+    assert I.par_expediteur(photos, feuilles, None)[0] == "Awa : 2 photo(s) — N° 2 à 3 ; 1 non lue(s)"
 
 
 def test_zone_comptee_donnee_par_le_titre():

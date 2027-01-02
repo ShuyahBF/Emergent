@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "733", "date": "2027-01-02",
+        "titre": "👥 Inventaire : état par expéditeur",
+        "description": "« État » donne la liste des pages reçues, au total et par personne.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "732", "date": "2027-01-02",
         "titre": "📥 Inventaire : récupérer les photos manquantes",
         "description": "Un bouton compare les photos reçues par SAWALI avec l'inventaire, reprend les absentes et signale celles à renvoyer.",

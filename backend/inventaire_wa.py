@@ -111,12 +111,17 @@ def assembler(json_bytes: bytes, photos: List[dict], nom_json: str) -> Dict[str,
     # Lot 731 — N° lus sur des pages numérotées (avec ou sans quantité) : ils disent quelles pages de la liste sont arrivées
     numerotes = {_chrono(l) for photo in photos for page in photo.get("pages") or [] for l in page.get("lignes") or []
                  if O._entier(l.get("n_ordre")) is not None} - {None}
+    # Lot 733 — chaque feuille lue : qui l'a envoyée et les N° de ses lignes numérotées
+    feuilles = [{"expediteur": photo.get("expediteur") or photo["nom"],
+                 "chronos": [c for c in (_chrono(l) for l in page.get("lignes") or [] if O._entier(l.get("n_ordre")) is not None) if c is not None],
+                 "sans_numero": any(O._entier(l.get("n_ordre")) is None for l in page.get("lignes") or [])}
+                for photo in photos for page in photo.get("pages") or []]
     total = len(doc[O.CLE_TABLE])
     pointes = set(rapport.chronos_pointes)
     restants = [l["Chrono"] for l in doc[O.CLE_TABLE] if l["Chrono"] not in pointes]
     return {"json": O.json_windev(complet), "rapport": rapport.as_dict(),
             "compte_rendu": O.synthese_detaillee(rapport, doc, complet, nb_pages=len(photos)),
-            "total": total, "comptees": len(pointes), "restants": sorted(restants), "numerotes": sorted(numerotes)}
+            "total": total, "comptees": len(pointes), "restants": sorted(restants), "numerotes": sorted(numerotes), "feuilles": feuilles}
 
 
 def lire_plan_pages(pdf: bytes) -> List[List[int]]:
@@ -156,16 +161,47 @@ def etat_des_pages(plan: List[List[int]], lus: List[int]) -> Dict[str, Any]:
         n = len(vus.intersection(numeros))
         (recues if 2 * n >= len(numeros) else incompletes if n else manquantes).append(rang)
     return {"total": len(recues) + len(incompletes) + len(manquantes), "recues": len(recues),
-            "incompletes": plages(incompletes, 60), "manquantes": plages(manquantes, 60)}
+            "liste": plages(recues, 120), "incompletes": plages(incompletes, 60), "manquantes": plages(manquantes, 60)}
 
 
 def texte_des_pages(e: Dict[str, Any]) -> str:
-    texte = f"\nPages de la liste : {e['recues']} reçues sur {e['total']}."
+    """Lot 733 — réponse à « état » : la liste des pages reçues (et celles à reprendre), rien de plus."""
+    texte = f"\nPages reçues ({e['recues']} sur {e['total']}) : {e['liste'] or 'aucune'}"
     if e["incompletes"]:
         texte += f"\nPages incomplètes (à reprendre) : {e['incompletes']}"
-    if e["manquantes"]:
-        texte += f"\nPages manquantes : {e['manquantes']}"
     return texte
+
+
+def par_expediteur(photos: List[dict], feuilles: List[dict], plan: Optional[List[List[int]]], avec_photos: bool = True) -> List[str]:
+    """Lot 733 — une ligne par expéditeur : nombre de photos, pages de la liste couvertes (ou N° si la liste PDF manque),
+    feuilles sans numéro (liste magasin) et photos non lues. Une feuille compte pour la page qui contient le plus de ses N°."""
+    noms = list(dict.fromkeys(p["nom"] for p in photos))
+    sortie = []
+    for nom in noms:
+        siennes = [p for p in photos if p["nom"] == nom]
+        lues = [f for f in feuilles if f["expediteur"] == nom]
+        details = []
+        numerotees = [f for f in lues if f["chronos"]]
+        if plan and numerotees:
+            pages = set()
+            for f in numerotees:
+                communs = [len(set(f["chronos"]).intersection(numeros)) for numeros in plan]
+                if max(communs, default=0):
+                    pages.add(communs.index(max(communs)) + 1)
+            details.append("page(s) " + plages(sorted(pages), 40))
+        elif numerotees:
+            details.append("N° " + plages(sorted({c for f in numerotees for c in f["chronos"]}), 12))
+        simples = sum(1 for f in lues if not f["chronos"] and f["sans_numero"])
+        if simples:
+            details.append(f"{simples} feuille(s) sans numéro")
+        non_lues = sum(1 for p in siennes if p.get("etat") != "lue")
+        if non_lues:
+            details.append(f"{non_lues} non lue(s)")
+        if avec_photos:
+            sortie.append(f"{nom} : {len(siennes)} photo(s)" + (" — " + " ; ".join(details) if details else ""))
+        elif details:
+            sortie.append(f"{nom} : " + " ; ".join(details))
+    return sortie
 
 
 def plages(numeros: List[int], maximum: int = 25) -> str:

@@ -173,7 +173,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
 
     async def _lues(cid: str) -> List[dict]:
         docs = await photos.find({"campagne": cid, "etat": "lue", "ecartee": {"$ne": True}}, {"_id": 0, "contenu": 0}).sort("rang", 1).to_list(PHOTOS_MAX)
-        return [{"nom": f"photo {d['rang']} ({d['nom']})", "qui": d.get("numero"), "pages": d.get("pages")} for d in docs]
+        return [{"nom": f"photo {d['rang']} ({d['nom']})", "expediteur": d["nom"], "qui": d.get("numero"), "pages": d.get("pages")} for d in docs]
 
     async def _assembler(c: dict) -> Dict[str, Any]:
         # Plus de 10 s pour un inventaire de 3 000 lignes : on garde le résultat tant que les photos lues ne changent pas
@@ -201,15 +201,18 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
             return False
         c = await campagnes.find_one({"id": trouve[0]["id"]})
         r = await _assembler(c)
-        recues = await photos.count_documents({"campagne": c["id"], "ecartee": {"$ne": True}})
-        message = f"{c['nom']} : {r['comptees']} lignes comptées sur {r['total']}.\nPhotos reçues : {recues}."
+        # Lot 733 — seulement les pages reçues, au total puis par expéditeur (demande du propriétaire)
+        envois = await photos.find({"campagne": c["id"], "ecartee": {"$ne": True}}, {"_id": 0, "nom": 1, "etat": 1}).sort("rang", 1).to_list(PHOTOS_MAX)
+        message = f"{c['nom']} : {r['comptees']} lignes comptées sur {r['total']}."
         if c.get("plan_pages"):
             message += I.texte_des_pages(I.etat_des_pages(c["plan_pages"], r["numerotes"]))
         else:
-            message += "\nPages manquantes : la liste de pointage (PDF) n'est pas encore chargée dans SAWALI."
-        if r["restants"]:
-            message += "\nN° pas encore reçus ou sans quantité : " + I.plages(r["restants"])
-        await _dire(re.sub(r"\D", "", numero), message)
+            message += "\nPages inconnues : la liste de pointage (PDF) n'est pas encore chargée dans SAWALI."
+        detail_envois = I.par_expediteur(envois, r["feuilles"], c.get("plan_pages"), avec_photos=False)
+        if detail_envois:
+            message += "\n\nPar expéditeur :\n" + "\n".join("• " + ligne for ligne in detail_envois)
+        # WhatsApp refuse un texte de plus de 4096 caractères
+        await _dire(re.sub(r"\D", "", numero), message if len(message) <= 4000 else message[:3999] + "…")
         return True
 
     async def _concerne(numero: str, mtype: str, texte: str, mime: str) -> bool:
@@ -284,7 +287,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
             photos.find({"campagne": cid}, {"_id": 0, "contenu": 0, "pages": 0, "vignette": 0}).sort("rang", 1).to_list(PHOTOS_MAX), _assembler(c))
         c.pop("json", None)
         plan = c.pop("plan_pages", None)
-        return {**c, "pages_liste": I.etat_des_pages(plan, resultat["numerotes"]) if plan else None, "photos": recues, "comptees": resultat["comptees"], "total": resultat["total"],
+        return {**c, "par_expediteur": I.par_expediteur([p for p in recues if not p.get("ecartee")], resultat["feuilles"], plan), "pages_liste": I.etat_des_pages(plan, resultat["numerotes"]) if plan else None, "photos": recues, "comptees": resultat["comptees"], "total": resultat["total"],
                 "restants": I.plages(resultat["restants"], 60), "compte_rendu": resultat["compte_rendu"]}
 
     @api.post("/admin/inventaire-wa/{cid}/liste", tags=[TAG])

@@ -157,6 +157,14 @@ export default function InventaireWaAdmin() {
           </div>
           <InventaireCloture key={detail.id} api={`${API}/${detail.id}`} detail={detail} occupe={occupe} modifier={modifier} />
 
+          {/* Lot 733 — état par expéditeur : photos et pages couvertes */}
+          {detail.par_expediteur?.length > 0 && (
+            <div className="rounded-lg border bg-white p-3 text-sm">
+              <b className="text-[#0E1F3D]">Par expéditeur</b>
+              <ul>{detail.par_expediteur.map((l) => <li key={l}>{l}</li>)}</ul>
+            </div>
+          )}
+
           {/* Lot 732 — ce que SAWALI a reçu de chaque numéro, et reprise des photos absentes de l'inventaire */}
           <div className="rounded-lg border bg-white p-3 text-sm">
             <button type="button" className={`${BOUTON} bg-emerald-700 text-white`} disabled={occupe || !detail.ouverte}
@@ -178,7 +186,7 @@ export default function InventaireWaAdmin() {
           <div className="rounded-lg border bg-white p-3 text-sm">
             {detail.pages_liste ? (
               <>
-                <p><b className="text-[#0E1F3D]">Pages de la liste : </b>{detail.pages_liste.recues} reçues sur {detail.pages_liste.total}</p>
+                <p><b className="text-[#0E1F3D]">Pages de la liste : </b>{detail.pages_liste.recues} reçues sur {detail.pages_liste.total}{detail.pages_liste.liste && ` : ${detail.pages_liste.liste}`}</p>
                 {detail.pages_liste.incompletes && <p className="text-amber-700"><b>Incomplètes : </b>{detail.pages_liste.incompletes}</p>}
                 {detail.pages_liste.manquantes && <p><b className="text-[#0E1F3D]">Manquantes : </b>{detail.pages_liste.manquantes}</p>}
               </>

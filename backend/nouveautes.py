@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "727", "date": "2027-01-02",
+        "titre": "📋 Inventaire : listes sans numéro",
+        "description": "La liste « Description / Quantité / Péremption » est lue et rapprochée du JSON par le nom du produit.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "726", "date": "2027-01-02",
         "titre": "🖼️ Inventaire : photos en vignettes",
         "description": "Les photos reçues s'affichent en vignettes, avec le compteur et l'heure de réception.",

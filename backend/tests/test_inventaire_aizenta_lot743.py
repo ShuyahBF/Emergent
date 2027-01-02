@@ -32,6 +32,7 @@ def test_plan_protege_la_pharmacie_et_sql():
 def test_circuit_comparer_puis_envoyer():
     base = {f"P{n}": [str(n), f"P{n}", "0", "0", "", ""] for n in (1, 2, 3, 4)}
     requetes = {}
+    cloture = ["False"]                  # Inventory.Clôturé, tel que le service Loois le rend
 
     async def creer(corps, ip, auteur="", sans_quota=False):
         assert corps["application"] == "aizenta" and sans_quota
@@ -46,6 +47,8 @@ def test_circuit_comparer_puis_envoyer():
             vue["lignes_affectees"] = 1
         elif sql.startswith("SELECT Numero"):
             vue["lignes"] = [["662", "1"]]
+        elif sql.startswith("SELECT [Clôturé]"):
+            vue["lignes"] = [[cloture[0]]]
         else:
             vue["lignes"] = list(base.values())[int(sql.rsplit(" ", 1)[1]):]
         requetes[rid] = vue
@@ -79,6 +82,12 @@ def test_circuit_comparer_puis_envoyer():
             raise AssertionError("trop long")
 
         assert client.post(url + "/envoyer", json={"confirmation": "ECRIRE"}).status_code == 409   # jamais sans comparaison
+        cloture[0] = "True"                                                                          # lot 748 : clôturé = rien
+        client.post(url + "/comparer", json={})
+        d = attendre()
+        assert d["erreur"] and "clôturé" in d["message"] and not d["pret"], d
+        assert base["P1"][2:4] == ["0", "0"]
+        cloture[0] = "False"
         client.post(url + "/comparer", json={})
         d = attendre()
         assert d["pret"] and d["numero"] == "662" and d["a_ecrire"] == 3, d
@@ -106,6 +115,8 @@ def test_paquets_et_journal():
             vue["journal"] = [{"i": 1, "message": "Fichier bloqué"}]
         elif sql.startswith("SELECT Numero"):
             vue["lignes"] = [["662", "1"]]
+        elif sql.startswith("SELECT [Clôturé]"):
+            vue["lignes"] = [["False"]]
         elif sql.endswith("OFFSET 0"):
             vue["lignes"] = [[str(n), f"P{n}", "0", "0", "", ""] for n in (1, 2, 3, 4)]
         depots.append((paquet, vue))

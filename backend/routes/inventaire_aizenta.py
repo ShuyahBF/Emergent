@@ -299,6 +299,7 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
     # ---- Lot 750 : questions « #Aizenta … » du responsable ou du super-administrateur (lecture seule)
     questions: Dict[str, List[float]] = {}
     reponses: set = set()
+    listes: Dict[str, Dict[str, Any]] = {}     # lot 751 : dernière liste envoyée à chaque numéro (10 minutes)
 
     async def _campagnes_de(numero: str) -> List[dict]:
         """Inventaires dont ce numéro peut interroger la base : tous pour le super-administrateur, sinon ceux dont il est responsable."""
@@ -330,14 +331,38 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
             inventaire = f"INV{q['numero'].zfill(3)}"
             if voulu and str(fiche.get("numero") or "").endswith(q["numero"]):
                 inventaire = fiche["numero"]
+            entete = await _requete(client, Q.sql_entete(inventaire), "Inventaire (question WhatsApp)")
             vue = await _requete(client, Q.sql(q["sujet"], q["terme"], inventaire), "Inventaire (question WhatsApp)")
-            feuilles = (await interne["assembler"](voulu))["feuilles"] if voulu and q["sujet"] == "saisie" else []
-            await dire(numero, Q.reponse(q, inventaire, vue.get("lignes") or [], feuilles))
+            lignes = vue.get("lignes") or []
+            feuilles = (await interne["assembler"](voulu))["feuilles"] if voulu else []
+            listes[numero] = {"produits": Q.produits(q, lignes), "inventaire": inventaire, "client": client, "feuilles": feuilles,
+                              "jusqua": time.monotonic() + 600}
+            texte = Q.entete(inventaire, entete.get("lignes") or []) + "\n" + Q.reponse(q, inventaire, lignes, feuilles)
+            await dire(numero, texte if len(texte) <= 4000 else texte[:3999] + "…")
         except Exception as exc:  # noqa: BLE001
             logger.warning("[inventaire-questions] %s : %s", type(exc).__name__, str(getattr(exc, "detail", exc))[-300:])
             await dire(numero, "La pharmacie n'a pas pu répondre : ordinateur allumé, Internet et service Loois nécessaires.")
 
+    def _choix(numero: str, texte: str) -> Any:
+        """Le numéro répondu correspond-il à un produit de la dernière liste ?"""
+        liste = listes.get(re.sub(r"\D", "", numero))
+        t = (texte or "").strip().rstrip(".")
+        if not liste or liste["jusqua"] < time.monotonic() or not t.isdigit() or not 0 < int(t) <= len(liste["produits"]):
+            return None
+        return liste, liste["produits"][int(t) - 1]
+
+    async def _fiche_produit(numero: str, liste: dict, produit: dict) -> None:
+        try:
+            stock = await _requete(liste["client"], Q.sql_produit(produit["code"]), "Inventaire (question WhatsApp)")
+            saisies = await _requete(liste["client"], Q.sql_saisie_produit(produit["code"], liste["inventaire"]), "Inventaire (question WhatsApp)")
+            await interne["dire"](numero, Q.fiche_produit(produit, liste["inventaire"], stock.get("lignes") or [], saisies.get("lignes") or [], liste["feuilles"]))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[inventaire-questions] %s : %s", type(exc).__name__, str(getattr(exc, "detail", exc))[-300:])
+            await interne["dire"](numero, "La pharmacie n'a pas pu répondre : ordinateur allumé, Internet et service Loois nécessaires.")
+
     async def _concerne_commande(numero: str, texte: str) -> bool:
+        if _choix(numero, texte):
+            return True
         if re.match(r"^\s*#\s*aizenta\b", texte or "", re.IGNORECASE):
             return bool(await _campagnes_de(numero))
         if not await _est_patron(numero):
@@ -351,6 +376,12 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
             return False
         numero = re.sub(r"\D", "", numero)
         dire = interne["dire"]
+        choisi = _choix(numero, texte)
+        if choisi:
+            tache = asyncio.create_task(_fiche_produit(numero, *choisi))
+            reponses.add(tache)
+            tache.add_done_callback(reponses.discard)
+            return True
         if re.match(r"^\s*#\s*aizenta\b", texte or "", re.IGNORECASE):
             tache = asyncio.create_task(_repondre(numero, texte, await _campagnes_de(numero)))   # en arrière-plan
             reponses.add(tache)

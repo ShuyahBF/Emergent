@@ -1747,6 +1747,12 @@ _TRAITEMENTS_WEBHOOK_WA: set = set()   # tâches en cours (référence gardée j
 
 async def traiter_webhook_wa_en_arriere_plan(request: Request) -> Dict[str, Any]:
     """Lit le corps tout de suite (gardé en mémoire par Starlette), lance le traitement, répond « ok »."""
+    # Lot 736 — les photos d'inventaire sont notées AVANT l'accusé à Meta : un redémarrage ne les perd plus
+    try:
+        from routes.inventaire_wa import noter_arrivees
+        await asyncio.wait_for(noter_arrivees(json.loads(await request.body() or b"{}")), 3)
+    except Exception as exc:  # noqa: BLE001 — ne bloque jamais la réception
+        logger.warning("[inventaire-wa] arrivée non notée : %s", type(exc).__name__)
     if os.environ.get("WA_WEBHOOK_SYNCHRONE") == "1":
         return await whatsapp_webhook_incoming(request)
     await request.body()
@@ -2875,7 +2881,7 @@ async def whatsapp_webhook_incoming(request: Request):
                         ar_result = await _accuser_clic(db, inbound_doc=doc, wa_send_text=_wa_send_text, reglages=_s_clic)
                     elif mtype in ("image", "document") and (media_info or {}).get("stored_name") and await _inventaire_photo(
                             numero=digits_only, chemin=str(UPLOAD_DIR / media_info["stored_name"]),
-                            mime=media_info.get("mime_type") or ""):
+                            mime=media_info.get("mime_type") or "", message_id=msg.get("id") or ""):
                         # Lot 722 — page d'inventaire annotée envoyée par un compteur autorisé : lue à part
                         ar_result = {"ok": True, "reason": "inventaire_wa"}
                     elif mtype == "text" and text_body and await _inventaire_texte(numero=digits_only, texte=text_body):

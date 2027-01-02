@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "736", "date": "2027-01-02",
+        "titre": "🗄️ Inventaire : pages rangées avant lecture",
+        "description": "Chaque photo est notée à son arrivée et rangée sur R2 avant d'être lue ; une photo coupée est retéléchargée.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "735", "date": "2027-01-02",
         "titre": "🔁 Inventaire : les lectures coupées reprennent",
         "description": "Les photos restées non lues après un redémarrage sont relues ; le serveur utilise moins de mémoire.",

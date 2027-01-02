@@ -105,7 +105,7 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
             vue = await _requete(client, A.sql_lire(numero, len(aizenta)), "Inventaire (comparaison)")
             page = vue.get("lignes") or []
             aizenta += page
-            await _noter(cid, message=f"Lecture d'Aizenta : {len(aizenta)} lignes…")
+            await _noter(cid, message=f"Lecture d'Aizenta : {len(aizenta)} lignes…", fait=len(aizenta), total=c.get("lignes") or 0)
             # Une page tronquée par la taille est reprise à la suite ; une page complète est peut-être suivie d'autres
             if not page or (len(page) < A.PAGE and not vue.get("tronque")):
                 break
@@ -124,6 +124,7 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
         lignes = fiche["plan"]["a_ecrire"]
         lignes = lignes[:ESSAI_LIGNES] if essai else lignes
         faites, echecs, suite = 0, [], 0
+        await _noter(cid, operation="envoi", fait=0, total=len(lignes), debut=_maintenant())
         for ligne in lignes:
             if (await _fiche(cid)).get("arret"):
                 await _noter(cid, message=f"Arrêté à la demande : {faites} ligne(s) écrite(s).")
@@ -140,7 +141,7 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
                     raise RuntimeError(f"Arrêt après {suite} échecs d'affilée : {echecs[-1]['motif']}") from exc
                 continue
             faites, suite = faites + 1, 0
-            await _noter(cid, faites=faites, message=f"Écriture : {faites} / {len(lignes)}",
+            await _noter(cid, faites=faites, fait=faites, message=f"Écriture : {faites} / {len(lignes)}",
                          **{f"envoyees.{ligne['chrono']}": {**ligne["valeurs"]}, f"avant.{ligne['chrono']}": ligne["avant"]})
         reste = len(fiche["plan"]["a_ecrire"]) - faites
         await _noter(cid, message=f"{'Essai' if essai else 'Envoi'} terminé : {faites} ligne(s) écrite(s), {len(echecs)} échec(s)"
@@ -170,7 +171,7 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
     def _vue(cid: str, fiche: dict) -> dict:
         plan = fiche.get("plan") or {}
         return {"en_cours": cid in taches and not taches[cid].done(), "pret": _pret(fiche), "erreur": bool(fiche.get("erreur")),
-                **{k: fiche.get(k) for k in ("client", "numero", "message", "comptees", "lues", "compare_le", "faites", "exemple_peremption")},
+                **{k: fiche.get(k) for k in ("client", "numero", "message", "comptees", "lues", "compare_le", "faites", "exemple_peremption", "operation", "fait", "total", "debut")},
                 "a_ecrire": len(plan.get("a_ecrire") or []), "identiques": plan.get("identiques"),
                 "introuvables": len(plan.get("absentes") or []) + len(plan.get("codes_differents") or []),
                 "deja_saisies": (plan.get("deja_saisies") or [])[:30], "nb_deja_saisies": len(plan.get("deja_saisies") or []),
@@ -197,7 +198,7 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
         await _campagne(cid)
         if cid in taches and not taches[cid].done():
             raise HTTPException(status_code=409, detail="Une opération est déjà en cours pour cet inventaire.")
-        await _noter(cid, erreur=False, arret=False, compare_le=None, plan=None, message="Comparaison en cours…")
+        await _noter(cid, erreur=False, arret=False, compare_le=None, plan=None, message="Comparaison en cours…", operation="comparaison", fait=0, total=0)
         _lancer(cid, _comparer(cid, d))
         return {"lance": True}
 
@@ -272,7 +273,7 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
             if cid in taches and not taches[cid].done():
                 await dire(numero, "Une opération est déjà en cours : patientez.")
                 return True
-            await _noter(cid, erreur=False, arret=False, compare_le=None, plan=None, message="Comparaison en cours…")
+            await _noter(cid, erreur=False, arret=False, compare_le=None, plan=None, message="Comparaison en cours…", operation="comparaison", fait=0, total=0)
 
             async def _proposer() -> None:
                 fiche = await _fiche(cid)

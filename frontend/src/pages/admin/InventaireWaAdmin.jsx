@@ -10,6 +10,7 @@ import { apiClient } from "@/lib/api";
 import ChampClientRecherche from "@/components/ChampClientRecherche";
 import InventaireCloture from "./InventaireCloture";
 import InventaireAizenta from "./InventaireAizenta";
+import JaugeInventaire from "./JaugeInventaire";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const API = "/admin/inventaire-wa";
@@ -183,6 +184,10 @@ export default function InventaireWaAdmin() {
             );
           })()}
 
+          {/* Lot 746 — avancement de la lecture des photos (relu toutes les 15 s) */}
+          {detail.photos?.some((p) => !p.ecartee && p.etat === "recue") && (
+            <JaugeInventaire titre="Lecture des photos" fait={detail.photos.filter((p) => !p.ecartee && p.etat === "lue").length} total={detail.photos.filter((p) => !p.ecartee).length} />
+          )}
           <InventaireCloture key={detail.id} api={`${API}/${detail.id}`} detail={detail} occupe={occupe} modifier={modifier} />
           <InventaireAizenta key={`aizenta-${detail.id}`} api={`${API}/${detail.id}/aizenta`} />
 

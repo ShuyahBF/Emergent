@@ -1,0 +1,180 @@
+/*
+  Lot 722 — INVENTAIRE PAR WHATSAPP : les compteurs envoient à Liluvine les photos de leurs pages annotées.
+  Ici : ouvrir un inventaire (JSON exporté par Aizenta + numéros autorisés), suivre les photos reçues, récupérer le JSON complété.
+  API : /admin/inventaire-wa (backend/routes/inventaire_wa.py).
+*/
+import React, { useCallback, useEffect, useState } from "react";
+import { CheckCircle2, Download, Eye, FileJson, FileSpreadsheet, Lock, LockOpen, MinusCircle, Plus, RefreshCw, RotateCcw, Save, Undo2 } from "lucide-react";
+import { toast } from "sonner";
+import { apiClient } from "@/lib/api";
+
+const API = "/admin/inventaire-wa";
+const BOUTON = "inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-40";
+const erreurDe = (e) => e?.response?.data?.detail || "Action impossible : réessayez.";
+const enTexte = (liste) => (liste || []).map((m) => `${m.numero} ; ${m.nom}`).join("\n");
+
+export default function InventaireWaAdmin() {
+  const [campagnes, setCampagnes] = useState([]);
+  const [choisie, setChoisie] = useState("");
+  const [detail, setDetail] = useState(null);
+  const [nom, setNom] = useState("");
+  const [numeros, setNumeros] = useState("");
+  const [fichier, setFichier] = useState(null);
+  const [liste, setListe] = useState("");          // numéros de l'inventaire affiché (modifiables)
+  const [occupe, setOccupe] = useState(false);
+
+  const lireCampagnes = useCallback(async () => {
+    const { data } = await apiClient.get(API);
+    setCampagnes(data.campagnes || []);
+    setChoisie((c) => c || data.campagnes?.[0]?.id || "");
+  }, []);
+
+  const lireDetail = useCallback(async (id) => {
+    if (!id) { setDetail(null); return null; }
+    const { data } = await apiClient.get(`${API}/${id}`);
+    setDetail(data);
+    return data;
+  }, []);
+
+  useEffect(() => { lireCampagnes().catch((e) => toast.error(erreurDe(e))); }, [lireCampagnes]);
+  useEffect(() => {
+    // l'avancement se relit tout seul toutes les 15 s tant que la page est ouverte
+    lireDetail(choisie).then((d) => setListe(enTexte(d?.correspondants))).catch((e) => toast.error(erreurDe(e)));
+    const t = setInterval(() => lireDetail(choisie).catch(() => {}), 15000);
+    return () => clearInterval(t);
+  }, [choisie, lireDetail]);
+
+  const agir = async (enCours, travail) => {
+    setOccupe(true);
+    const id = toast.loading(enCours);
+    try { await travail(); toast.success("C'est fait.", { id }); }
+    catch (e) { toast.error(erreurDe(e), { id }); }
+    finally { setOccupe(false); }
+  };
+
+  const creer = () => agir("Ouverture de l'inventaire en cours…", async () => {
+    const form = new FormData();
+    form.append("fichier", fichier); form.append("nom", nom); form.append("correspondants", numeros);
+    const { data } = await apiClient.post(API, form, { headers: { "Content-Type": "multipart/form-data" } });
+    setNom(""); setNumeros(""); setFichier(null);
+    await lireCampagnes(); setChoisie(data.id);
+  });
+
+  const modifier = (corps) => agir("Enregistrement en cours…", async () => {
+    const { data } = await apiClient.put(`${API}/${choisie}`, corps);
+    setListe(enTexte(data.correspondants));
+    await Promise.all([lireCampagnes(), lireDetail(choisie)]);
+  });
+
+  const telecharger = (chemin, nomFichier) => agir("Préparation du fichier en cours…", async () => {
+    const { data } = await apiClient.get(`${API}/${choisie}/${chemin}`, { responseType: "blob" });
+    const lien = document.createElement("a");
+    lien.href = URL.createObjectURL(data);
+    if (nomFichier) { lien.download = nomFichier; } else { lien.target = "_blank"; }
+    lien.click();
+    setTimeout(() => URL.revokeObjectURL(lien.href), 60000);
+  });
+
+  const surPhoto = (p, action) => agir("En cours…", async () => {
+    await apiClient.post(`${API}/${choisie}/photos/${p.id}/${action}`);
+    await lireDetail(choisie);
+  });
+
+  const base = (detail?.fichier || "inventaire").replace(/\.json$/i, "");
+
+  return (
+    <div className="space-y-4" data-testid="inventaire-wa">
+      <div>
+        <h1 className="text-2xl font-bold text-[#0E1F3D]">Inventaire Par WhatsApp</h1>
+        <p className="text-sm text-slate-700">Les compteurs envoient à Liluvine les photos de leurs pages annotées. Le mot « état » leur donne ce qui reste à recevoir.</p>
+      </div>
+
+      <div className="rounded-xl border bg-white p-4 space-y-3">
+        <h2 className="font-bold text-[#0E1F3D]">Ouvrir Un Inventaire</h2>
+        <div className="grid gap-3 md:grid-cols-2">
+          <label className="text-sm font-bold text-[#0E1F3D]">Nom de l'inventaire *
+            <input className="mt-1 block w-full rounded-lg border px-3 py-2 font-normal" value={nom} onChange={(e) => setNom(e.target.value)} placeholder="WDD — fin d'exercice 2026" />
+          </label>
+          <label className="text-sm font-bold text-[#0E1F3D]">JSON exporté par Aizenta *
+            <input type="file" accept=".json,application/json" className="mt-1 block w-full text-sm font-normal" onChange={(e) => setFichier(e.target.files?.[0] || null)} />
+          </label>
+        </div>
+        <label className="block text-sm font-bold text-[#0E1F3D]">Numéros WhatsApp autorisés * (un par ligne : numéro ; prénom)
+          <textarea rows={4} className="mt-1 block w-full rounded-lg border px-3 py-2 font-mono font-normal" value={numeros} onChange={(e) => setNumeros(e.target.value)} placeholder="70 00 00 00 ; Awa" />
+        </label>
+        <button type="button" className={`${BOUTON} bg-[#1E90FF] text-white`} disabled={occupe || !nom.trim() || !fichier || !numeros.trim()} onClick={creer}><Plus className="h-4 w-4" /> Ouvrir L'Inventaire</button>
+      </div>
+
+      {campagnes.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="text-sm font-bold text-[#0E1F3D]">Inventaire
+            <select className="ml-2 rounded-lg border px-3 py-2 font-normal" value={choisie} onChange={(e) => setChoisie(e.target.value)}>
+              {campagnes.map((c) => <option key={c.id} value={c.id}>{c.nom}{c.ouverte ? "" : " (clos)"}</option>)}
+            </select>
+          </label>
+          <button type="button" className={`${BOUTON} border`} disabled={occupe} onClick={() => agir("Actualisation en cours…", () => lireDetail(choisie))}><RefreshCw className="h-4 w-4" /> Actualiser</button>
+        </div>
+      )}
+
+      {detail && (
+        <div className="rounded-xl border bg-white p-4 space-y-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-lg font-bold text-[#0E1F3D]"><CheckCircle2 className="mr-1 inline h-5 w-5 text-emerald-700" />{detail.comptees} lignes comptées sur {detail.total}</span>
+            <button type="button" className={`${BOUTON} border`} disabled={occupe} onClick={() => modifier({ ouverte: !detail.ouverte })}>
+              {detail.ouverte ? <><Lock className="h-4 w-4" /> Clore</> : <><LockOpen className="h-4 w-4" /> Rouvrir</>}
+            </button>
+            <button type="button" className={`${BOUTON} bg-emerald-700 text-white`} disabled={occupe} onClick={() => telecharger("fichier/json", `${base}.complete.json`)}><FileJson className="h-4 w-4" /> JSON Complété</button>
+            <button type="button" className={`${BOUTON} border`} disabled={occupe} onClick={() => telecharger("fichier/csv", `${base}.rapport.csv`)}><FileSpreadsheet className="h-4 w-4" /> Rapport CSV</button>
+          </div>
+          {detail.restants && <p className="text-sm"><b className="text-[#0E1F3D]">N° sans quantité : </b>{detail.restants}</p>}
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left font-bold text-[#0E1F3D]">
+                <th className="p-2 text-right">Photo</th><th className="p-2">Envoyée par</th><th className="p-2">Reçue à</th><th className="p-2">État</th>
+                <th className="p-2">N° couverts</th><th className="p-2 text-right">Lues</th><th className="p-2 text-right">Comptées</th><th className="p-2">Actions</th>
+              </tr></thead>
+              <tbody>
+                {detail.photos.map((p) => (
+                  <tr key={p.id} className={`border-t ${p.ecartee ? "opacity-50 line-through" : ""}`}>
+                    <td className="p-2 text-right tabular-nums">{p.rang}</td><td className="p-2">{p.nom}</td>
+                    <td className="p-2">{new Date(p.recue_le).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</td>
+                    <td className={`p-2 ${p.etat === "echec" ? "text-rose-700" : ""}`}>{p.ecartee ? "Écartée" : p.etat === "lue" ? "Lue" : p.etat === "echec" ? `Échec : ${p.erreur}` : "Lecture en cours…"}</td>
+                    <td className="p-2">{p.bilan?.premier != null ? `${p.bilan.premier} à ${p.bilan.dernier}` : "—"}</td>
+                    <td className="p-2 text-right tabular-nums">{p.bilan?.lues ?? "—"}</td><td className="p-2 text-right tabular-nums">{p.bilan?.comptees ?? "—"}</td>
+                    <td className="p-2 whitespace-nowrap">
+                      <button type="button" title="Voir la photo" aria-label="Voir la photo" className="p-2 text-[#1E90FF]" onClick={() => telecharger(`photos/${p.id}`)}><Eye className="h-4 w-4" /></button>
+                      <button type="button" title="Relire la photo" aria-label="Relire la photo" className="p-2 text-[#0E1F3D]" disabled={occupe} onClick={() => surPhoto(p, "relire")}><RotateCcw className="h-4 w-4" /></button>
+                      <button type="button" title={p.ecartee ? "Reprendre la photo" : "Écarter la photo"} aria-label={p.ecartee ? "Reprendre la photo" : "Écarter la photo"} className="p-2 text-rose-700" disabled={occupe}
+                        onClick={() => surPhoto(p, p.ecartee ? "reprendre" : "ecarter")}>{p.ecartee ? <Undo2 className="h-4 w-4" /> : <MinusCircle className="h-4 w-4" />}</button>
+                    </td>
+                  </tr>
+                ))}
+                {detail.photos.length === 0 && <tr><td colSpan={8} className="p-3 text-center text-slate-600">Aucune photo reçue.</td></tr>}
+              </tbody>
+              {detail.photos.length > 0 && (
+                <tfoot><tr className="border-t font-bold">
+                  <td className="p-2" colSpan={5}>{detail.photos.length} photo(s)</td>
+                  <td className="p-2 text-right tabular-nums">{detail.photos.reduce((s, p) => s + (p.bilan?.lues || 0), 0)}</td>
+                  <td className="p-2 text-right tabular-nums">{detail.photos.reduce((s, p) => s + (p.bilan?.comptees || 0), 0)}</td><td />
+                </tr></tfoot>
+              )}
+            </table>
+          </div>
+
+          <label className="block text-sm font-bold text-[#0E1F3D]">Numéros autorisés
+            <textarea rows={4} className="mt-1 block w-full rounded-lg border px-3 py-2 font-mono font-normal" value={liste} onChange={(e) => setListe(e.target.value)} />
+          </label>
+          <div className="flex items-center gap-2">
+            <button type="button" className={`${BOUTON} bg-[#1E90FF] text-white`} disabled={occupe || liste === enTexte(detail.correspondants)} onClick={() => modifier({ correspondants: liste })}><Save className="h-4 w-4" /> Enregistrer Les Numéros</button>
+            {liste !== enTexte(detail.correspondants) && <span className="text-sm text-amber-700">modifié, non enregistré</span>}
+          </div>
+
+          <details><summary className="cursor-pointer text-sm font-bold text-[#0E1F3D]"><Download className="mr-1 inline h-4 w-4" />Compte rendu du pointage</summary>
+            <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm">{detail.compte_rendu}</pre>
+          </details>
+        </div>
+      )}
+    </div>
+  );
+}

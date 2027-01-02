@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "722", "date": "2027-01-02",
+        "titre": "📷 Inventaire : pages annotées envoyées à Liluvine",
+        "description": "Les compteurs autorisés envoient les photos par WhatsApp ; SAWALI complète le JSON d'Aizenta.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "721", "date": "2027-01-02",
         "titre": "📺 Mur d'écrans : code de liaison retenu et affiché",
         "description": "La télé garde sa liaison et montre son code ; la liste des télés reliées l'affiche aussi.",

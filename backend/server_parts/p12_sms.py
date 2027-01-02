@@ -11,6 +11,7 @@
 # Outbound usage is recorded in db.sms_messages for audit + analytics.
 # ============================================================
 from routes.pointage_correspondants import photo_recue as _pointage_photo  # noqa: E402  (lot 602)
+from routes.inventaire_wa import media_recu as _inventaire_photo, texte_recu as _inventaire_texte  # noqa: E402  (lot 722)
 
 SMS_BFA_PROVIDERS = ("orange", "moov", "telecel")
 
@@ -2867,6 +2868,13 @@ async def whatsapp_webhook_incoming(request: Request):
                         from routes.wa_clic_bouton import accuser_clic as _accuser_clic
                         _s_clic = await db.settings.find_one({"_id": "global"}, {"_id": 0, "liluvine_wa_clic_bouton_reponse": 1}) or {}
                         ar_result = await _accuser_clic(db, inbound_doc=doc, wa_send_text=_wa_send_text, reglages=_s_clic)
+                    elif mtype in ("image", "document") and (media_info or {}).get("stored_name") and await _inventaire_photo(
+                            numero=digits_only, chemin=str(UPLOAD_DIR / media_info["stored_name"]),
+                            mime=media_info.get("mime_type") or ""):
+                        # Lot 722 — page d'inventaire annotée envoyée par un compteur autorisé : lue à part
+                        ar_result = {"ok": True, "reason": "inventaire_wa"}
+                    elif mtype == "text" and text_body and await _inventaire_texte(numero=digits_only, texte=text_body):
+                        ar_result = {"ok": True, "reason": "inventaire_wa"}
                     elif mtype in ("image", "document") and (media_info or {}).get("stored_name") and await _pointage_photo(
                             numero=digits_only, chemin=str(UPLOAD_DIR / media_info["stored_name"]),
                             mime=media_info.get("mime_type") or "", legende=media_caption or ""):

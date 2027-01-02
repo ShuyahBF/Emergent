@@ -302,3 +302,12 @@ def test_limite_du_compte_ia_reconnue():
     import inventaire_wa as I
     assert I.limite_du_compte_ia("API Anthropic 400 : You have reached your specified workspace API usage limits.")
     assert not I.limite_du_compte_ia("réponse de l'IA inexploitable")
+
+
+def test_etat_nomme_les_pages_manquantes():
+    """Lot 745 : « état » nomme les pages non reçues, liste principale et magasin."""
+    import inventaire_wa as I
+    feuilles = [{"pied": "1/4", "chronos": [1], "sans_numero": False}, {"pied": "3/4", "chronos": [9], "sans_numero": False},
+                {"pied": "2/3", "chronos": [], "sans_numero": True}]
+    texte = I.texte_des_pages(I.etat_des_pages(feuilles))
+    assert "Pages manquantes : 2, 4" in texte and "Magasin, pages manquantes : 1, 3" in texte

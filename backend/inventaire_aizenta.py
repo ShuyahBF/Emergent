@@ -108,3 +108,12 @@ def resume(plan: Dict[str, Any], numero: str, total_comptees: int) -> str:
     return (f"Aizenta, inventaire {numero} : {total_comptees} lignes comptées. À écrire : {len(plan['a_ecrire'])}. "
             f"Déjà identiques : {plan['identiques']}. Saisies à la pharmacie (non touchées) : {len(plan['deja_saisies'])}. "
             f"Introuvables : {len(plan['absentes']) + len(plan['codes_differents'])}.")
+
+
+def en_csv(aizenta: List[List[str]]) -> bytes:
+    """Lot 745 — contenu d'Aizenta lu à la comparaison, ouvrable dans Excel (les débuts de formule sont neutralisés)."""
+    def _cellule(v: Any) -> str:
+        t = re.sub(r"[;\r\n]+", " ", str(v if v is not None else ""))
+        return "'" + t if t[:1] in ("=", "+", "@") else t
+    lignes = ["Chrono;Code Produit;IMagasin;ISalle;IPeremption;Saisie_par"] + [";".join(_cellule(v) for v in l) for l in aizenta]
+    return ("\ufeff" + "\r\n".join(lignes)).encode("utf-8")

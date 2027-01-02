@@ -10,6 +10,7 @@ import json
 import logging
 import re
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 
@@ -25,6 +26,7 @@ ATTENTE_S = 90            # une requête sans réponse au bout de ce délai arr�
 ECHECS_MAX = 3            # échecs d'affilée avant l'arrêt
 COMPARAISON_VALIDE = timedelta(minutes=30)
 ESSAI_LIGNES = 5
+COPIES_MAX = 10            # comparaisons sauvegardées par inventaire
 COMMANDE = re.compile(r"^\s*envoy(er|ez)?\s+(l['’ ]\s*)?inventaire\s*[.!]?\s*$", re.IGNORECASE)
 
 
@@ -43,6 +45,7 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
                                     est_super_admin, attente_s: float = ATTENTE_S, pause_s: float = 0.4) -> None:
     envois = db.inventaire_wa_envois            # une fiche par inventaire : plan, avancement, anciennes valeurs
     campagnes = db.inventaire_wa
+    sauvegardes = db.inventaire_wa_sauvegardes  # lot 745 : JSON initial, JSON à comparer et contenu d'Aizenta, à chaque comparaison
     taches: Dict[str, asyncio.Task] = {}
     propositions: Dict[str, Dict[str, Any]] = {}   # WhatsApp : étape des « OUI » par numéro
 
@@ -82,6 +85,13 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
         client = (d.client or (c.get("client") or {}).get("code") or "").strip().upper()
         if not client:
             raise RuntimeError("Indiquez le code de la base Loois de la pharmacie (ex. WDD).")
+        # Lot 745 — AVANT de comparer : le JSON initial et le JSON à comparer sont sauvegardés (téléchargeables même si la lecture échoue)
+        sauvegarde = uuid.uuid4().hex
+        await sauvegardes.insert_one({"_id": sauvegarde, "campagne": cid, "le": _maintenant(), "fichier": c.get("fichier") or "inventaire.json",
+                                      "initial": bytes(c["json"]), "complet": resultat["json"]})
+        anciennes_copies = await sauvegardes.find({"campagne": cid}, {"_id": 1}).sort("le", -1).skip(COPIES_MAX).to_list(100)
+        for copie in anciennes_copies:
+            await sauvegardes.delete_one({"_id": copie["_id"]})
         numero = A.numero_propre(d.numero)
         if not numero:
             essai = lignes[0]
@@ -101,6 +111,7 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
                 break
         if not aizenta:
             raise RuntimeError(f"Inventaire {numero} vide ou absent dans Aizenta.")
+        await sauvegardes.update_one({"_id": sauvegarde}, {"$set": {"aizenta": A.en_csv(aizenta), "numero": numero}})
         fiche = await _fiche(cid)
         plan = A.planifier(lignes, aizenta, fiche.get("envoyees") or {}, d.peremptions)
         await _noter(cid, client=client, numero=numero, plan=plan, comptees=len(lignes), lues=len(aizenta), compare_le=_maintenant(),
@@ -175,7 +186,10 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
     async def etat(cid: str, user: dict = Depends(get_current_user)):
         _admin(user)
         await _campagne(cid)
-        return {**_vue(cid, await _fiche(cid)), "peut_ecrire": est_super_admin(user)}
+        fiche, copies = await asyncio.gather(
+            _fiche(cid), sauvegardes.find({"campagne": cid}, {"initial": 0, "complet": 0}).sort("le", -1).to_list(COPIES_MAX))
+        liste = [{"id": x["_id"], "le": x["le"], "aizenta": bool(x.get("aizenta"))} for x in copies]
+        return {**_vue(cid, fiche), "peut_ecrire": est_super_admin(user), "sauvegardes": liste}
 
     @api.post("/admin/inventaire-wa/{cid}/aizenta/comparer", tags=[TAG])
     async def comparer(cid: str, d: Demande, user: dict = Depends(get_current_user)):
@@ -217,6 +231,19 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
         lignes += [f"{k};{v['IMagasin']:g};{v['ISalle']:g};{v['IPeremption']}" for k, v in sorted(avant.items(), key=lambda x: int(x[0]))]
         return Response("\ufeff" + "\r\n".join(lignes), media_type="text/csv",
                         headers={"Content-Disposition": 'attachment; filename="aizenta.anciennes-valeurs.csv"'})
+
+    @api.get("/admin/inventaire-wa/{cid}/aizenta/sauvegardes/{sid}/{nature}", tags=[TAG])
+    async def sauvegarde_telecharger(cid: str, sid: str, nature: str, user: dict = Depends(get_current_user)):
+        """Lot 745 — JSON initial, JSON à comparer, ou contenu d'Aizenta au moment de la comparaison."""
+        _admin(user)
+        x = await sauvegardes.find_one({"_id": sid, "campagne": cid})
+        if not x or nature not in ("initial", "complet", "aizenta") or not x.get(nature):
+            raise HTTPException(status_code=404, detail="Sauvegarde introuvable")
+        base = re.sub(r"[^A-Za-z0-9_.-]", "_", x["fichier"].rsplit(".", 1)[0])
+        quand = re.sub(r"\D", "", x["le"])[:14]
+        nom = f"{base}.{quand}.{nature}." + ("csv" if nature == "aizenta" else "json")
+        return Response(bytes(x[nature]), media_type="text/csv" if nature == "aizenta" else "application/json",
+                        headers={"Content-Disposition": f'attachment; filename="{nom}"'})
 
     # ------------------------------------------------------------------------------------------------ WhatsApp : deux « OUI »
     async def _est_patron(numero: str) -> bool:

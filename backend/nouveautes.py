@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "740", "date": "2027-01-02",
+        "titre": "📞 Inventaire : numéro du super-administrateur",
+        "description": "Saisi dans le module d'inventaire, il reçoit le lien sécurisé à la clôture.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "739", "date": "2027-01-02",
         "titre": "🧠 Inventaire : plus de coupure avec beaucoup de photos",
         "description": "Images préparées avec beaucoup moins de mémoire ; une photo enregistrée deux fois est écartée.",

@@ -102,37 +102,17 @@ def test_liste_magasin_sans_numero_completee_avec_la_salle():
     assert fiche["ISalle"] == 5 and fiche["IMagasin"] == 7 and r["comptees"] == 1
 
 
-def test_plan_des_pages_et_etat():
-    """Lot 731 : la liste PDF dit les N° de chaque page ; page reçue, incomplète ou manquante d'après les N° lus."""
-    import io
-
-    import inventaire_wa as I
-    from reportlab.pdfgen import canvas
-
-    sortie = io.BytesIO()
-    pdf = canvas.Canvas(sortie)
-    for numeros in (["1", "1 162"], ["2", "3", "4"], ["5"]):
-        for i, n in enumerate(numeros):
-            pdf.drawString(50, 700 - 20 * i, "PRODUIT [B/1]  10 500")
-            pdf.drawString(300, 700 - 20 * i, "__/__")
-            pdf.drawString(360, 700 - 20 * i, n)
-        pdf.showPage()
-    pdf.save()
-    plan = I.lire_plan_pages(sortie.getvalue())
-    assert plan == [[1, 1162], [2, 3, 4], [5]]
-    e = I.etat_des_pages(plan, [1, 2])
-    assert (e["recues"], e["total"], e["incompletes"], e["manquantes"]) == (1, 3, "2", "3")
-    assert "Pages reçues (1 sur 3) : 1" in I.texte_des_pages(e) and "manquantes" not in I.texte_des_pages(e)
-
-
-def test_etat_par_expediteur():
-    """Lot 733 : photos et pages de la liste par personne."""
+def test_pages_lues_en_bas_de_feuille():
+    """Lot 734 : le numéro imprimé en bas dit la page ; la liste magasin a sa propre pagination."""
     import inventaire_wa as I
     photos = [{"nom": "Awa", "etat": "lue"}, {"nom": "Awa", "etat": "echec"}, {"nom": "Ali", "etat": "lue"}]
-    feuilles = [{"expediteur": "Awa", "chronos": [2, 3], "sans_numero": False}, {"expediteur": "Ali", "chronos": [], "sans_numero": True}]
-    assert I.par_expediteur(photos, feuilles, [[1], [2, 3, 4]]) == [
-        "Awa : 2 photo(s) — page(s) 2 ; 1 non lue(s)", "Ali : 1 photo(s) — 1 feuille(s) sans numéro"]
-    assert I.par_expediteur(photos, feuilles, None)[0] == "Awa : 2 photo(s) — N° 2 à 3 ; 1 non lue(s)"
+    feuilles = [{"expediteur": "Awa", "pied": "MAGASIN (ALV 02)  2/117", "chronos": [2, 3], "sans_numero": False},
+                {"expediteur": "Ali", "pied": "1/12", "chronos": [], "sans_numero": True},
+                {"expediteur": "Ali", "pied": None, "chronos": [9], "sans_numero": False}]
+    e = I.etat_des_pages(feuilles)
+    assert (e["recues"], e["total"], e["liste"], e["magasin"], e["sans_numero_de_page"]) == (1, 117, "2", "1/12", 1)
+    assert "Pages reçues (1 sur 117) : 2" in I.texte_des_pages(e)
+    assert I.par_expediteur(photos, feuilles, avec_photos=False) == ["Awa : pages 2 ; 1 non lue(s)", "Ali : magasin 1/12 ; 1 sans numéro de page"]
 
 
 def test_zone_comptee_donnee_par_le_titre():

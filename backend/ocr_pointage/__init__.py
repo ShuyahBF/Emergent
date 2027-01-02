@@ -123,6 +123,7 @@ de code, au format :
 {
   "titre": "<titre imprimé en haut de la page, ou null>",
   "compteur": "<nom(s) écrit(s) à la main en haut de la page (ex. « Dr Gacko / Inès »), ou null>",
+  "pied": "<numéro de page imprimé EN BAS de la feuille, ex. « 2/117 », recopié tel quel, ou null s'il n'est pas visible>",
   "nombre_de_lignes_pied": <nombre après « Nombre de lignes : » s'il figure sur la page, sinon null>,
   "annotations": ["<toute note manuscrite HORS des cellules du tableau, recopiée telle quelle (ex. « Sonde armée 7,5 => 9 »)>"],
   "lignes": [

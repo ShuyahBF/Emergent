@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "734", "date": "2027-01-02",
+        "titre": "📄 Inventaire : page lue en bas de la feuille",
+        "description": "Les pages reçues viennent du numéro imprimé en bas de chaque feuille : aucune liste PDF à charger.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "733", "date": "2027-01-02",
         "titre": "👥 Inventaire : état par expéditeur",
         "description": "« État » donne la liste des pages reçues, au total et par personne.",

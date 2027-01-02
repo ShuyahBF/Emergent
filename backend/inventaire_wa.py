@@ -6,6 +6,8 @@ la dernière valeur NON VIDE gagne, une case vide n'efface rien, la péremption 
 """
 from __future__ import annotations
 
+import re
+
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import ocr_pointage as O
@@ -112,7 +114,7 @@ def assembler(json_bytes: bytes, photos: List[dict], nom_json: str) -> Dict[str,
     numerotes = {_chrono(l) for photo in photos for page in photo.get("pages") or [] for l in page.get("lignes") or []
                  if O._entier(l.get("n_ordre")) is not None} - {None}
     # Lot 733 — chaque feuille lue : qui l'a envoyée et les N° de ses lignes numérotées
-    feuilles = [{"expediteur": photo.get("expediteur") or photo["nom"],
+    feuilles = [{"expediteur": photo.get("expediteur") or photo["nom"], "pied": page.get("pied"),
                  "chronos": [c for c in (_chrono(l) for l in page.get("lignes") or [] if O._entier(l.get("n_ordre")) is not None) if c is not None],
                  "sans_numero": any(O._entier(l.get("n_ordre")) is None for l in page.get("lignes") or [])}
                 for photo in photos for page in photo.get("pages") or []]
@@ -124,76 +126,52 @@ def assembler(json_bytes: bytes, photos: List[dict], nom_json: str) -> Dict[str,
             "total": total, "comptees": len(pointes), "restants": sorted(restants), "numerotes": sorted(numerotes), "feuilles": feuilles}
 
 
-def lire_plan_pages(pdf: bytes) -> List[List[int]]:
-    """Lot 731 — « Liste de pointage » vierge (PDF) → les N° Ordre imprimés sur chaque page. Le N° est à droite de « __/__ »
-    (il peut être coupé en deux : « 1 162 »). Lève ValueError si le fichier n'est pas cette liste."""
-    import fitz
-    try:
-        document = fitz.open(stream=pdf, filetype="pdf")
-    except Exception as exc:  # noqa: BLE001 — PyMuPDF a ses propres erreurs
-        raise ValueError("Ce fichier n'est pas un PDF lisible.") from exc
-    plan: List[List[int]] = []
-    with document:
-        for page in document:
-            mots = page.get_text("words")          # (x0, y0, x1, y1, mot, …)
-            numeros = []
-            for m in mots:
-                if m[4] != "__/__":
-                    continue
-                milieu = (m[1] + m[3]) / 2
-                droite = sorted((d for d in mots if d[0] >= m[2] and abs((d[1] + d[3]) / 2 - milieu) < 4), key=lambda d: d[0])
-                chiffres = "".join(d[4] for d in droite if d[4].isdigit())
-                if chiffres:
-                    numeros.append(int(chiffres))
-            plan.append(numeros)
-    if not any(plan):
-        raise ValueError("Aucun N° Ordre trouvé : chargez la « Liste de pointage » vierge imprimée par Aizenta.")
-    return plan
+def _pied(feuille: dict) -> Tuple[Optional[int], Optional[int]]:
+    """« 2/117 » (imprimé en bas de la feuille) → (2, 117) ; (None, None) si absent ou incohérent."""
+    trouve = re.search(r"(\d{1,4})\s*/\s*(\d{1,4})\s*$", str(feuille.get("pied") or ""))
+    if not trouve:
+        return None, None
+    page, total = int(trouve.group(1)), int(trouve.group(2))
+    return (page, total) if 1 <= page <= total else (None, None)
 
 
-def etat_des_pages(plan: List[List[int]], lus: List[int]) -> Dict[str, Any]:
-    """Page reçue : au moins la moitié de ses lignes lues. Moins : incomplète. Aucune : manquante."""
-    vus = set(lus)
-    recues, incompletes, manquantes = [], [], []
-    for rang, numeros in enumerate(plan, 1):
-        if not numeros:
-            continue
-        n = len(vus.intersection(numeros))
-        (recues if 2 * n >= len(numeros) else incompletes if n else manquantes).append(rang)
-    return {"total": len(recues) + len(incompletes) + len(manquantes), "recues": len(recues),
-            "liste": plages(recues, 120), "incompletes": plages(incompletes, 60), "manquantes": plages(manquantes, 60)}
+def etat_des_pages(feuilles: List[dict]) -> Dict[str, Any]:
+    """Lot 734 — pages reçues d'après le bas de chaque feuille. La liste d'inventaire (avec N° Ordre) et la liste
+    « magasin » (sans numéro de ligne) ont chacune leur propre pagination."""
+    principales = [_pied(f) for f in feuilles if f["chronos"]]
+    magasin = [_pied(f) for f in feuilles if not f["chronos"] and f["sans_numero"]]
+    totaux = [t for _, t in principales if t]
+    total = max(set(totaux), key=totaux.count) if totaux else 0
+    recues = sorted({p for p, t in principales if p and t == total})
+    return {"total": total, "recues": len(recues), "liste": plages(recues, 120),
+            "manquantes": plages(sorted(set(range(1, total + 1)) - set(recues)), 60),
+            "magasin": ", ".join(f"{p}/{t}" for p, t in sorted({x for x in magasin if x[0]})),
+            "sans_numero_de_page": sum(1 for p, _ in principales + magasin if not p)}
 
 
 def texte_des_pages(e: Dict[str, Any]) -> str:
-    """Lot 733 — réponse à « état » : la liste des pages reçues (et celles à reprendre), rien de plus."""
-    texte = f"\nPages reçues ({e['recues']} sur {e['total']}) : {e['liste'] or 'aucune'}"
-    if e["incompletes"]:
-        texte += f"\nPages incomplètes (à reprendre) : {e['incompletes']}"
+    """Réponse à « état » : la liste des pages reçues, rien de plus."""
+    texte = f"\nPages reçues ({e['recues']} sur {e['total']}) : {e['liste']}" if e["total"] else "\nPages reçues : aucun numéro de page lu"
+    if e["magasin"]:
+        texte += f"\nListe magasin : pages {e['magasin']}"
+    if e["sans_numero_de_page"]:
+        texte += f"\n{e['sans_numero_de_page']} feuille(s) dont le bas de page n'a pas été lu."
     return texte
 
 
-def par_expediteur(photos: List[dict], feuilles: List[dict], plan: Optional[List[List[int]]], avec_photos: bool = True) -> List[str]:
-    """Lot 733 — une ligne par expéditeur : nombre de photos, pages de la liste couvertes (ou N° si la liste PDF manque),
-    feuilles sans numéro (liste magasin) et photos non lues. Une feuille compte pour la page qui contient le plus de ses N°."""
-    noms = list(dict.fromkeys(p["nom"] for p in photos))
+def par_expediteur(photos: List[dict], feuilles: List[dict], avec_photos: bool = True) -> List[str]:
+    """Une ligne par expéditeur : pages reçues (liste d'inventaire, puis liste magasin), et photos non lues."""
     sortie = []
-    for nom in noms:
+    for nom in dict.fromkeys(p["nom"] for p in photos):
         siennes = [p for p in photos if p["nom"] == nom]
-        lues = [f for f in feuilles if f["expediteur"] == nom]
+        e = etat_des_pages([f for f in feuilles if f["expediteur"] == nom])
         details = []
-        numerotees = [f for f in lues if f["chronos"]]
-        if plan and numerotees:
-            pages = set()
-            for f in numerotees:
-                communs = [len(set(f["chronos"]).intersection(numeros)) for numeros in plan]
-                if max(communs, default=0):
-                    pages.add(communs.index(max(communs)) + 1)
-            details.append("page(s) " + plages(sorted(pages), 40))
-        elif numerotees:
-            details.append("N° " + plages(sorted({c for f in numerotees for c in f["chronos"]}), 12))
-        simples = sum(1 for f in lues if not f["chronos"] and f["sans_numero"])
-        if simples:
-            details.append(f"{simples} feuille(s) sans numéro")
+        if e["liste"]:
+            details.append("pages " + e["liste"])
+        if e["magasin"]:
+            details.append("magasin " + e["magasin"])
+        if e["sans_numero_de_page"]:
+            details.append(f"{e['sans_numero_de_page']} sans numéro de page")
         non_lues = sum(1 for p in siennes if p.get("etat") != "lue")
         if non_lues:
             details.append(f"{non_lues} non lue(s)")

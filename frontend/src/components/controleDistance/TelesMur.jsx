@@ -42,7 +42,7 @@ export default function TelesMur({ client, base, adressePage }) {
       <ul className="mt-2 space-y-1">
         {teles.map((t) => (
           <li key={t.id} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1 text-xs">
-            <span className="min-w-0 flex-1"><b>{t.nom}</b> · jusqu'au {new Date(t.expire_le).toLocaleDateString("fr-FR")}</span>
+            <span className="min-w-0 flex-1"><b>{t.nom}</b>{t.code ? ` · code ${t.code}` : ""} · jusqu'au {new Date(t.expire_le).toLocaleDateString("fr-FR")}</span>
             <button type="button" onClick={() => retirer(t)} title="Détacher cette télé" aria-label={`Détacher la télé ${t.nom}`}
                     className="grid h-11 w-11 place-items-center rounded-full bg-rose-600 text-white"><Trash2 className="h-5 w-5" aria-hidden="true" /></button>
           </li>

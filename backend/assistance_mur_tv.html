@@ -27,6 +27,7 @@
   .case canvas{position:absolute;left:0;top:0}
   .case .zone{position:absolute;left:0;right:0;top:0;bottom:0;width:100%;background:transparent;border:0;color:#B8C7E0;font-size:3.4vh;text-align:center;padding:2vh;z-index:2}
   .case .titre{position:absolute;left:0;top:0;max-width:100%;background:rgba(10,23,48,.85);padding:.6vh 1vw;font-size:2.4vh;font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom-right-radius:1vh}
+  #repere{position:absolute;left:0;bottom:0;z-index:4;background:rgba(10,23,48,.85);color:#B8C7E0;font-size:2vh;padding:.4vh 1vw;border-top-right-radius:1vh}
   #bulle{position:absolute;right:1.6vw;bottom:2.4vh;width:11vh;height:11vh;border-radius:50%;border:0;background:#1E90FF;color:#fff;z-index:5;box-shadow:0 .6vh 2vh rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}
   #bulle svg{width:6vh;height:6vh}
   #menu{position:absolute;left:0;right:0;top:0;bottom:0;background:rgba(5,12,28,.88);z-index:8;display:none;align-items:center;justify-content:center}
@@ -48,6 +49,7 @@
 </div>
 <div id="mur">
   <div id="cases"></div>
+  <div id="repere"></div>
   <button id="bulle" title="Ajouter un écran" aria-label="Ajouter un écran">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
   </button>
@@ -58,7 +60,13 @@
 (function () {
   var API = location.pathname.replace(/\/assistance-mur\/tv.*$/, "");
   var secret = "", appareils = [], cases = [{}], grande = -1, menuOuvert = false, minuterie = null;
+  // La liaison est retenue deux fois : certains navigateurs de télé vident l'une des deux mémoires à la fermeture
+  function retenir(v) {
+    try { if (v) localStorage.setItem("mur_secret", v); else localStorage.removeItem("mur_secret"); } catch (e) {}
+    document.cookie = "mur_secret=" + v + "; path=/; max-age=" + (v ? 31536000 : 0) + "; SameSite=Strict" + (location.protocol === "https:" ? "; Secure" : "");
+  }
   try { secret = localStorage.getItem("mur_secret") || ""; } catch (e) {}
+  if (!secret) { var m = document.cookie.match(/(?:^|; )mur_secret=([^;]+)/); secret = m ? m[1] : ""; }
 
   function $(id) { return document.getElementById(id); }
 
@@ -85,17 +93,19 @@
     secret = "";
     appel("POST", "/assistance-mur/nouveau", null, function (s, d) {
       if (s !== 200) { $("info").textContent = "Serveur injoignable, nouvel essai…"; return; }
-      secret = d.secret; try { localStorage.setItem("mur_secret", secret); } catch (e) {}
+      secret = d.secret; retenir(secret);
       $("info").textContent = ""; montrerCode(d.code);
     });
   }
   function relire() {
     if (!secret) { nouvelleTele(); return; }
     appel("GET", "/assistance-mur/etat", null, function (s, d) {
-      if (s === 401) { fermerTout(); try { localStorage.removeItem("mur_secret"); } catch (e) {} nouvelleTele(); return; }
+      if (s === 401) { fermerTout(); retenir(""); nouvelleTele(); return; }
       if (s !== 200) return;
       if (!d.relie) { montrerCode(d.code); return; }
       appareils = d.appareils || [];
+      retenir(secret);
+      $("repere").textContent = (d.nom || "Télé") + (d.code ? " · code " + d.code : "");
       if ($("code").style.display !== "none") { $("code").style.display = "none"; $("mur").style.display = "block"; dessiner(); }
     });
   }

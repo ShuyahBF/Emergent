@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "721", "date": "2027-01-02",
+        "titre": "📺 Mur d'écrans : code de liaison retenu et affiché",
+        "description": "La télé garde sa liaison et montre son code ; la liste des télés reliées l'affiche aussi.",
+        "rubrique": "🖥️ Contrôle à distance Loois",
+    },
+    {
         "lot": "720", "date": "2027-01-01",
         "titre": "📺 Mur d'écrans : images sans déformation",
         "description": "Sur la télé, chaque appareil garde ses proportions.",

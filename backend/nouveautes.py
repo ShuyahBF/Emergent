@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "742", "date": "2027-01-02",
+        "titre": "⛔ Inventaire : limite du compte IA signalée",
+        "description": "Un refus pour limite atteinte ne compte plus comme essai ; la réponse le dit et les photos sont reprises ensuite.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "741", "date": "2027-01-02",
         "titre": "⚡ Inventaire : dix pages lues à la fois",
         "description": "Les photos sont lues par dix en parallèle au lieu de deux.",

@@ -295,3 +295,10 @@ def test_image_reprise_sans_redessin_et_doublon_ecarte():
         client.get(f"/api/admin/inventaire-wa/{cid}")
         assert client.portal.call(db.inventaire_wa_photos.count_documents, {"campagne": cid, "ecartee": True}) == 1
         assert len(client.get(f"/api/admin/inventaire-wa/{cid}/vignettes").json()["vignettes"]) == 2
+
+
+def test_limite_du_compte_ia_reconnue():
+    """Lot 742 : le refus pour limite de dépense est distingué d'une photo illisible."""
+    import inventaire_wa as I
+    assert I.limite_du_compte_ia("API Anthropic 400 : You have reached your specified workspace API usage limits.")
+    assert not I.limite_du_compte_ia("réponse de l'IA inexploitable")

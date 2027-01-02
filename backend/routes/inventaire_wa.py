@@ -129,6 +129,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
     verrou = asyncio.Semaphore(LECTURES_EN_PARALLELE)   # lot 741 : l'attente de l'IA coûte peu de mémoire
     une_image = asyncio.Lock()                    # lot 739 : UNE image préparée à la fois (lectures et vignettes)
     en_cours: set = set()                         # lot 735 : photos en cours de lecture sur ce serveur
+    limite = {"jusqua": 0.0}                      # lot 742 : pause quand le compte IA refuse pour limite atteinte
     taches: set = set()
     bilans: Dict[str, tuple] = {}                 # lot 723 : dernier bilan calculé par inventaire (règle 7 : jamais refait à chaque clic)
     calculs: Dict[str, asyncio.Lock] = {}
@@ -164,9 +165,13 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         if not doc:
             return
         async with verrou:
+            if time.monotonic() < limite["jusqua"]:   # lot 742 : inutile d'insister pendant la pause
+                if not silencieux:
+                    await _dire(doc["numero"], f"Photo {doc['rang']} reçue. " + I.MESSAGE_LIMITE)
+                return
             try:
                 # Le fichier n'est chargé qu'à son tour ; chaque essai est compté (3 au plus en reprise automatique)
-                await photos.update_one({"id": ident}, {"$inc": {"essais2": 1}})
+                await photos.update_one({"id": ident}, {"$inc": {"essais3": 1}})
                 doc["contenu"] = (await photos.find_one({"id": ident}, {"_id": 0, "contenu": 1}))["contenu"]
                 async with une_image:             # lot 741 : préparation une par une, lectures en parallèle
                     images = await asyncio.to_thread(images_legeres, bytes(doc.pop("contenu")), doc["mime"])
@@ -186,7 +191,12 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
             except Exception as exc:  # noqa: BLE001 — IA indisponible, image illisible : la photo reste, « Relire » la reprend
                 logger.warning("[inventaire-wa] lecture impossible : %s", type(exc).__name__, exc_info=True)
                 await photos.update_one({"id": ident}, {"$set": {"etat": "echec", "erreur": str(exc)[:200]}})
-                if not silencieux:
+                if I.limite_du_compte_ia(str(exc)):       # lot 742 : l'essai ne compte pas, reprise plus tard
+                    limite["jusqua"] = time.monotonic() + 300
+                    await photos.update_one({"id": ident}, {"$inc": {"essais3": -1}})
+                    if not silencieux:
+                        await _dire(doc["numero"], f"Photo {doc['rang']} reçue. " + I.MESSAGE_LIMITE)
+                elif not silencieux:
                     await _dire(doc["numero"], f"Photo {doc['rang']} : la lecture n'a pas abouti. Elle est gardée ; renvoyez-la si on vous le demande.")
             finally:
                 liberer_memoire()
@@ -305,7 +315,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         """Lot 735 — un redémarrage du serveur coupe les lectures : les photos restées non lues sont relancées."""
         await _ecarter_doublons(cid)
         restees = await photos.find({"campagne": cid, "etat": {"$in": ["recue", "echec"]}, "ecartee": {"$ne": True},
-                                     "essais2": {"$not": {"$gte": 3}}}, {"_id": 0, "id": 1}).sort("rang", 1).to_list(PHOTOS_MAX)
+                                     "essais3": {"$not": {"$gte": 3}}}, {"_id": 0, "id": 1}).sort("rang", 1).to_list(PHOTOS_MAX)
         for d in restees:
             _lancer(d["id"], silencieux=True)
         if cid not in rattrapages:                    # en arrière-plan : jamais d'attente pour l'écran
@@ -396,7 +406,9 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         if detail_envois:
             message += "\n\nPar expéditeur :\n" + "\n".join("• " + ligne for ligne in detail_envois)
         en_attente = sum(1 for e in envois if e.get("etat") != "lue")
-        if en_attente:
+        if en_attente and time.monotonic() < limite["jusqua"]:
+            message += f"\n\n{en_attente} photo(s) non lue(s). " + I.MESSAGE_LIMITE
+        elif en_attente:
             message += f"\n\n{en_attente} photo(s) en cours de lecture : renvoyez « état » dans quelques minutes."
         await _reprendre(c["id"])
         await _completer_pieds(c["id"])

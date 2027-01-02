@@ -280,7 +280,7 @@ def fake_llm(monkeypatch):
     }
     appels = []
 
-    async def fake_call_llm(model, system_prompt, text, images, filename):
+    async def fake_call_llm(model, system_prompt, text, images, filename, max_tokens=8192):
         assert "Liste pointage" in system_prompt and len(images) == 1 and text == ""
         appels.append((model.id, filename))
         page = reponses[filename.rsplit(" ", 1)[-1]]

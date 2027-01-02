@@ -1,6 +1,6 @@
 """inventaire_aizenta.py — lot 743 : écrire le pointage compté dans Aizenta, à distance. Logique PURE (aucune base, aucun réseau).
 
-La table d'Aizenta est « Détail_Inventaire » : une ligne par produit et par inventaire (Numero, Chrono, Code Produit, IMagasin, ISalle,
+La table d'Aizenta est « DInventaire » (précisé par le propriétaire, lot 744) : une ligne par produit et par inventaire (Numero, Chrono, Code Produit, IMagasin, ISalle,
 IPeremption). Règles : seules les lignes COMPTÉES sont écrites ; une ligne déjà saisie à la pharmacie n'est jamais écrasée.
 """
 from __future__ import annotations
@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
-TABLE = "[Détail_Inventaire]"
+TABLE = "[DInventaire]"
 PAGE = 200
 CHAMPS = (("IMagasin", "magasin"), ("ISalle", "salle"))
 

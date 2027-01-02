@@ -85,10 +85,37 @@ async def message_d_inventaire(*, numero: str, mtype: str, texte: str = "", mime
         return False
 
 
+def images_legeres(contenu: bytes, mime: str) -> List[bytes]:
+    """Lot 739 — une photo est déjà un JPEG rangé dans son PDF : on le reprend tel quel au lieu de redessiner la page
+    à 200 points par pouce (le serveur, 512 Mo, était coupé). Autre PDF : préparation habituelle."""
+    if mime == "application/pdf":
+        import fitz  # PyMuPDF
+        from ocr_core.prepare import shrink_image
+        with fitz.open(stream=contenu, filetype="pdf") as pdf:
+            if 0 < pdf.page_count <= 5:
+                incluses = [p.get_images(full=True) for p in pdf]
+                if all(len(i) == 1 and not p.rotation and not p.get_text().strip() for i, p in zip(incluses, pdf)):
+                    brutes = [pdf.extract_image(i[0][0]) for i in incluses]
+                    if all(b.get("ext") in ("jpeg", "jpg") for b in brutes):
+                        return [shrink_image(b["image"]) for b in brutes]
+    return O.pages_en_images(contenu, mime)
+
+
+def liberer_memoire() -> None:
+    """Lot 739 — rend au système la mémoire laissée par le traitement des images (Linux)."""
+    try:
+        import ctypes
+        import gc
+        gc.collect()
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:  # noqa: BLE001 — autre système : rien à faire
+        pass
+
+
 def vignette_jpeg(contenu: bytes, mime: str) -> str:
     """Lot 726 — petite image (360 px au plus) de la première page, en « data URL »."""
     from PIL import Image
-    image = Image.open(io.BytesIO(O.pages_en_images(contenu, mime)[0])).convert("RGB")
+    image = Image.open(io.BytesIO(images_legeres(contenu, mime)[0])).convert("RGB")
     image.thumbnail((360, 360))
     sortie = io.BytesIO()
     image.save(sortie, "JPEG", quality=70)
@@ -97,7 +124,8 @@ def vignette_jpeg(contenu: bytes, mime: str) -> str:
 
 def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_pages=None, modele: str = "", upload_dir=None, telecharger_media=None) -> None:
     campagnes, photos = db.inventaire_wa, db.inventaire_wa_photos
-    verrou = asyncio.Semaphore(3)                 # lot 738 : trois lectures à la fois (serveur de 512 Mo)
+    verrou = asyncio.Semaphore(2)                 # lot 739 : deux lectures à la fois (serveur de 512 Mo)
+    une_image = asyncio.Lock()                    # lot 739 : UNE vignette à la fois pour tout le serveur
     en_cours: set = set()                         # lot 735 : photos en cours de lecture sur ce serveur
     taches: set = set()
     bilans: Dict[str, tuple] = {}                 # lot 723 : dernier bilan calculé par inventaire (règle 7 : jamais refait à chaque clic)
@@ -138,7 +166,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
                 # Le fichier n'est chargé qu'à son tour ; chaque essai est compté (3 au plus en reprise automatique)
                 await photos.update_one({"id": ident}, {"$inc": {"essais2": 1}})
                 doc["contenu"] = (await photos.find_one({"id": ident}, {"_id": 0, "contenu": 1}))["contenu"]
-                images = await asyncio.to_thread(O.pages_en_images, bytes(doc["contenu"]), doc["mime"])
+                images = await asyncio.to_thread(images_legeres, bytes(doc["contenu"]), doc["mime"])
                 pages, mesures = await _lire(images, f"photo {doc['rang']}")
                 if not pages:
                     raise ValueError("; ".join(mesures.get("erreurs_pages") or []) or "aucune page lue")
@@ -146,21 +174,24 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
                 await photos.update_one({"id": ident}, {"$set": {"etat": "lue", "pages": pages, "bilan": bilan, "erreur": "", "lue_le": _maintenant()}})
                 if not silencieux:
                     await _dire(doc["numero"], I.message_photo(doc["rang"], bilan))
-                t = asyncio.create_task(_preparer_bilan(doc["campagne"]))
-                taches.add(t)
-                t.add_done_callback(taches.discard)
+                if len(en_cours) <= 1:            # lot 739 : une fois la file lue, pas après chaque photo
+                    t = asyncio.create_task(_preparer_bilan(doc["campagne"]))
+                    taches.add(t)
+                    t.add_done_callback(taches.discard)
             except Exception as exc:  # noqa: BLE001 — IA indisponible, image illisible : la photo reste, « Relire » la reprend
                 logger.warning("[inventaire-wa] lecture impossible : %s", type(exc).__name__, exc_info=True)
                 await photos.update_one({"id": ident}, {"$set": {"etat": "echec", "erreur": str(exc)[:200]}})
                 if not silencieux:
                     await _dire(doc["numero"], f"Photo {doc['rang']} : la lecture n'a pas abouti. Elle est gardée ; renvoyez-la si on vous le demande.")
+            finally:
+                liberer_memoire()
 
     async def _relire_pied(ident: str, cid: str) -> None:
         """Lot 734 — photo lue avant la lecture du bas de page : relue sans aucun message à l'expéditeur."""
         async with verrou:
             try:
                 doc = await photos.find_one({"id": ident})
-                images = await asyncio.to_thread(O.pages_en_images, bytes(doc["contenu"]), doc["mime"])
+                images = await asyncio.to_thread(images_legeres, bytes(doc["contenu"]), doc["mime"])
                 pages, _ = await _lire(images, f"photo {doc['rang']}")
                 if not pages:
                     return
@@ -252,8 +283,22 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         except Exception:  # noqa: BLE001 — retenté à la prochaine demande
             logger.warning("[inventaire-wa] rattrapage interrompu", exc_info=True)
 
+    async def _ecarter_doublons(cid: str) -> None:
+        """Lot 739 — une même photo enregistrée deux fois : la seconde est écartée (elle reste visible et rétablissable)."""
+        vus: Dict[str, str] = {}
+        docs = await photos.find({"campagne": cid, "ecartee": {"$ne": True}}, {"_id": 0, "id": 1, "wa_msg_id": 1, "etat": 1, "rang": 1}).to_list(PHOTOS_MAX)
+        for d in sorted(docs, key=lambda x: (x.get("etat") != "lue", x.get("rang", 0))):
+            message = d.get("wa_msg_id")
+            if not message:
+                continue
+            if message in vus:
+                await photos.update_one({"id": d["id"]}, {"$set": {"ecartee": True, "doublon": True}})
+            else:
+                vus[message] = d["id"]
+
     async def _reprendre(cid: str) -> None:
         """Lot 735 — un redémarrage du serveur coupe les lectures : les photos restées non lues sont relancées."""
+        await _ecarter_doublons(cid)
         restees = await photos.find({"campagne": cid, "etat": {"$in": ["recue", "echec"]}, "ecartee": {"$ne": True},
                                      "essais2": {"$not": {"$gte": 3}}}, {"_id": 0, "id": 1}).sort("rang", 1).to_list(PHOTOS_MAX)
         for d in restees:
@@ -276,6 +321,12 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         numero = re.sub(r"\D", "", numero)
         if message_id and await photos.find_one({"campagne": c["id"], "wa_msg_id": message_id}, {"_id": 0, "id": 1}):
             return True                               # déjà prise (rattrapage et webhook en même temps)
+        if message_id:
+            libre = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+            await arrivees.update_one({"_id": message_id}, {"$setOnInsert": {"campagne": c["id"], "numero": numero, "recu_le": _maintenant(), "essais": 3}}, upsert=True)
+            pris = await arrivees.update_one({"_id": message_id, "$or": [{"pris_le": None}, {"pris_le": {"$lt": libre}}]}, {"$set": {"pris_le": _maintenant()}})
+            if not pris.modified_count:
+                return True                           # un autre traitement s'en occupe
         deja = await photos.count_documents({"campagne": c["id"]})
         if deja >= PHOTOS_MAX:
             await _dire(numero, "La limite de photos de cet inventaire est atteinte. Prévenez le responsable.")
@@ -518,11 +569,12 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
     async def _vignettes(cid: str) -> Dict[str, str]:
         """Chaque vignette est fabriquée une seule fois puis gardée avec sa photo."""
         docs = await photos.find({"campagne": cid}, {"_id": 0, "id": 1, "vignette": 1}).to_list(PHOTOS_MAX)
-        places = asyncio.Semaphore(1)        # lot 735 : une image décodée à la fois (mémoire)
-
         async def _fabriquer(pid: str) -> None:
-            async with places:
-                d = await photos.find_one({"id": pid}, {"_id": 0, "contenu": 1, "mime": 1})
+            async with une_image:
+                d = await photos.find_one({"id": pid}, {"_id": 0, "contenu": 1, "mime": 1, "vignette": 1})
+                if d.get("vignette"):               # faite entre-temps par une autre demande
+                    next(x for x in docs if x["id"] == pid)["vignette"] = d["vignette"]
+                    return
                 try:
                     v = await asyncio.to_thread(vignette_jpeg, bytes(d["contenu"]), d["mime"])
                 except Exception:  # noqa: BLE001 — image illisible : pas de vignette, les autres s'affichent
@@ -531,11 +583,13 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
                 await photos.update_one({"id": pid}, {"$set": {"vignette": v}})
                 next(x for x in docs if x["id"] == pid)["vignette"] = v
 
-        await asyncio.gather(*(_fabriquer(x["id"]) for x in docs if not x.get("vignette")))
+        for x in [d for d in docs if not d.get("vignette")]:
+            await _fabriquer(x["id"])
+        liberer_memoire()
         return {x["id"]: x["vignette"] for x in docs if x.get("vignette")}
 
     async def _images(contenu: bytes, mime: str) -> List[str]:
-        images = await asyncio.to_thread(O.pages_en_images, contenu, mime)
+        images = await asyncio.to_thread(images_legeres, contenu, mime)
         return ["data:image/jpeg;base64," + base64.b64encode(i).decode() for i in images]
 
     INTERNE["assembler"], INTERNE["vignettes"], INTERNE["images"] = _assembler, _vignettes, _images

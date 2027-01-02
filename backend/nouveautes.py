@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "739", "date": "2027-01-02",
+        "titre": "🧠 Inventaire : plus de coupure avec beaucoup de photos",
+        "description": "Images préparées avec beaucoup moins de mémoire ; une photo enregistrée deux fois est écartée.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "738", "date": "2027-01-02",
         "titre": "📖 Inventaire : pages denses lues en entier",
         "description": "La réponse de l'IA n'est plus coupée ; les photos restées non lues sont relues.",

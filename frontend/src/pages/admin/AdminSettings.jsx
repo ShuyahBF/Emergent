@@ -140,7 +140,8 @@ import FileAttenteEcransSection from "@/pages/admin/sections/FileAttenteEcransSe
 import CadAbonnesSection from "@/pages/admin/sections/CadAbonnesSection";   // lot 698 — abonnés au contrôle à distance
 import ShuMaintLicencesSection from "@/pages/admin/sections/ShuMaintLicencesSection";   // lot 589 — licences et codes d'activation de ShuMaint
 import JournalVoirEnTantQueSection from "@/pages/admin/sections/JournalVoirEnTantQueSection";   // lot 44
-import { BandeauVersion } from "@/components/EtatConnexion";   // lot 57.2 — version détaillée
+import { BandeauVersion } from "@/components/EtatConnexion";
+import TelechargementsWindows from "./sections/TelechargementsWindows";   // lot 57.2 — version détaillée
 import INDEX_PARAMETRES from "@/pages/admin/settingsIndex.json";   // lot 203 : index de recherche en texte intégral
 import { correspondanceRecherche as correspondance_ } from "@/pages/admin/rechercheParametres";
 
@@ -1143,6 +1144,8 @@ export default function AdminSettings() {
         <BandeauVersion className="mt-1" />
       </div>
       <SettingsToolbar />
+      {/* Lot 752 — téléchargements Windows, avant les cartes des nouveautés */}
+      <TelechargementsWindows />
       {/* Lot 64 — nouveautés de la semaine : cartes cliquables */}
       <CartesNouveautes />
       {/* Lot 79.8 — jauge du nombre de collections du cluster Atlas (limite 500 sur Flex / M0) —

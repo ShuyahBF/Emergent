@@ -18,6 +18,7 @@ from fastapi import Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 import inventaire_aizenta as A
+import inventaire_questions as Q
 from routes.liluvine_partage import est_admin
 
 logger = logging.getLogger(__name__)
@@ -295,7 +296,50 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
         patron = re.sub(r"\D", "", str(s.get("inventaire_super_admin_whatsapp") or ""))
         return len(patron) >= 8 and re.sub(r"\D", "", numero)[-8:] == patron[-8:]
 
+    # ---- Lot 750 : questions « #Aizenta … » du responsable ou du super-administrateur (lecture seule)
+    questions: Dict[str, List[float]] = {}
+    reponses: set = set()
+
+    async def _campagnes_de(numero: str) -> List[dict]:
+        """Inventaires dont ce numéro peut interroger la base : tous pour le super-administrateur, sinon ceux dont il est responsable."""
+        patron = await _est_patron(numero)
+        fin = re.sub(r"\D", "", numero)[-8:]
+        liste = await campagnes.find({}, {"_id": 0, "pdf_cloture": 0, "plan_pages": 0}).sort("cree_le", -1).to_list(100)
+        return [c for c in liste if patron or (len(fin) == 8 and str((c.get("responsable") or {}).get("numero") or "")[-8:] == fin)]
+
+    async def _repondre(numero: str, texte: str, siennes: List[dict]) -> None:
+        dire = interne["dire"]
+        q = Q.analyser(texte)
+        if not q:
+            await dire(numero, Q.AIDE)
+            return
+        recentes = questions[numero] = [t for t in questions.get(numero, []) if time.monotonic() - t < 3600]
+        if len(recentes) >= 60:
+            await dire(numero, "Trop de questions cette heure : réessayez plus tard.")
+            return
+        recentes.append(time.monotonic())
+        try:
+            # L'inventaire demandé, sinon le plus récent où ce numéro est autorisé (pour la base à interroger)
+            voulu = next((c for c in siennes if q["numero"] in [x.lstrip("0") for x in re.findall(r"\d+", c.get("nom") or "")]), None)
+            c = voulu or siennes[0]
+            fiche = await _fiche(c["id"])
+            client = (fiche.get("client") or (c.get("client") or {}).get("code") or "").strip().upper()
+            if not client:
+                await dire(numero, "La base de la pharmacie n'est pas renseignée pour cet inventaire.")
+                return
+            inventaire = f"INV{q['numero'].zfill(3)}"
+            if voulu and str(fiche.get("numero") or "").endswith(q["numero"]):
+                inventaire = fiche["numero"]
+            vue = await _requete(client, Q.sql(q["sujet"], q["terme"], inventaire), "Inventaire (question WhatsApp)")
+            feuilles = (await interne["assembler"](voulu))["feuilles"] if voulu and q["sujet"] == "saisie" else []
+            await dire(numero, Q.reponse(q, inventaire, vue.get("lignes") or [], feuilles))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[inventaire-questions] %s : %s", type(exc).__name__, str(getattr(exc, "detail", exc))[-300:])
+            await dire(numero, "La pharmacie n'a pas pu répondre : ordinateur allumé, Internet et service Loois nécessaires.")
+
     async def _concerne_commande(numero: str, texte: str) -> bool:
+        if re.match(r"^\s*#\s*aizenta\b", texte or "", re.IGNORECASE):
+            return bool(await _campagnes_de(numero))
         if not await _est_patron(numero):
             return False
         propose = propositions.get(re.sub(r"\D", "", numero))
@@ -307,6 +351,11 @@ def setup_inventaire_aizenta_routes(*, db, api, get_current_user, interne: Dict[
             return False
         numero = re.sub(r"\D", "", numero)
         dire = interne["dire"]
+        if re.match(r"^\s*#\s*aizenta\b", texte or "", re.IGNORECASE):
+            tache = asyncio.create_task(_repondre(numero, texte, await _campagnes_de(numero)))   # en arrière-plan
+            reponses.add(tache)
+            tache.add_done_callback(reponses.discard)
+            return True
         if COMMANDE.match(texte or ""):
             ouvertes = await campagnes.find({}, {"_id": 0, "id": 1, "nom": 1}).sort("cree_le", -1).to_list(1)
             if not ouvertes:

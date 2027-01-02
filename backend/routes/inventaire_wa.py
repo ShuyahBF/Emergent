@@ -200,7 +200,12 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
             return False
         c = await campagnes.find_one({"id": trouve[0]["id"]})
         r = await _assembler(c)
-        message = f"{c['nom']} : {r['comptees']} lignes comptées sur {r['total']}."
+        recues = await photos.count_documents({"campagne": c["id"], "ecartee": {"$ne": True}})
+        message = f"{c['nom']} : {r['comptees']} lignes comptées sur {r['total']}.\nPhotos reçues : {recues}."
+        if c.get("plan_pages"):
+            message += I.texte_des_pages(I.etat_des_pages(c["plan_pages"], r["numerotes"]))
+        else:
+            message += "\nPages manquantes : la liste de pointage (PDF) n'est pas encore chargée dans SAWALI."
         if r["restants"]:
             message += "\nN° pas encore reçus ou sans quantité : " + I.plages(r["restants"])
         await _dire(re.sub(r"\D", "", numero), message)
@@ -234,7 +239,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
     @api.get("/admin/inventaire-wa", tags=[TAG])
     async def lister(user: dict = Depends(get_current_user)):
         _admin(user)
-        return {"campagnes": await campagnes.find({}, {"_id": 0, "json": 0, "pdf_cloture": 0}).sort("cree_le", -1).to_list(100)}
+        return {"campagnes": await campagnes.find({}, {"_id": 0, "json": 0, "pdf_cloture": 0, "plan_pages": 0}).sort("cree_le", -1).to_list(100)}
 
     @api.post("/admin/inventaire-wa", tags=[TAG], status_code=201)
     async def creer(fichier: UploadFile = File(...), nom: str = Form(...), correspondants: str = Form(...), responsable: str = Form(""), user: dict = Depends(get_current_user)):
@@ -277,8 +282,28 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
         recues, resultat = await asyncio.gather(
             photos.find({"campagne": cid}, {"_id": 0, "contenu": 0, "pages": 0, "vignette": 0}).sort("rang", 1).to_list(PHOTOS_MAX), _assembler(c))
         c.pop("json", None)
-        return {**c, "photos": recues, "comptees": resultat["comptees"], "total": resultat["total"],
+        plan = c.pop("plan_pages", None)
+        return {**c, "pages_liste": I.etat_des_pages(plan, resultat["numerotes"]) if plan else None, "photos": recues, "comptees": resultat["comptees"], "total": resultat["total"],
                 "restants": I.plages(resultat["restants"], 60), "compte_rendu": resultat["compte_rendu"]}
+
+    @api.post("/admin/inventaire-wa/{cid}/liste", tags=[TAG])
+    async def charger_liste(cid: str, fichier: UploadFile = File(...), user: dict = Depends(get_current_user)):
+        """Lot 731 — la liste de pointage vierge (PDF) dit quels N° sont sur quelle page : « état » nomme les pages manquantes."""
+        _admin(user)
+        c = await _campagne(cid, avec_json=True)
+        octets = await fichier.read()
+        if len(octets) > 14_000_000:
+            raise HTTPException(status_code=413, detail="Fichier trop volumineux")
+        try:
+            plan = await asyncio.to_thread(I.lire_plan_pages, octets)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        attendus = {l["Chrono"] for l in O.charger_json_inventaire(bytes(c["json"]))[O.CLE_TABLE]}
+        trouves = {n for page in plan for n in page}
+        if len(attendus & trouves) < 0.95 * len(attendus):
+            raise HTTPException(status_code=400, detail=f"Cette liste ne correspond pas à l'inventaire : {len(attendus & trouves)} N° communs sur {len(attendus)}.")
+        await campagnes.update_one({"id": cid}, {"$set": {"plan_pages": plan}})
+        return {"pages": len(plan), "numeros": len(attendus & trouves), "attendus": len(attendus)}
 
     @api.get("/admin/inventaire-wa/{cid}/fichier/{nature}", tags=[TAG])
     async def telecharger(cid: str, nature: str, user: dict = Depends(get_current_user)):

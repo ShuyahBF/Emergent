@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "731", "date": "2027-01-02",
+        "titre": "📄 Inventaire : pages reçues et manquantes",
+        "description": "Après chargement de la liste de pointage (PDF), « état » donne le nombre de photos, les pages reçues et les pages manquantes.",
+        "rubrique": "📱 Pointage d'inventaire par téléphone",
+    },
+    {
         "lot": "730", "date": "2027-01-02",
         "titre": "🏬 Inventaire : sans zone, c'est le magasin",
         "description": "Liste sans numéro de ligne : quand aucune zone n'est précisée, les quantités vont au magasin.",

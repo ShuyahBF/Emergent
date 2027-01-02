@@ -108,12 +108,64 @@ def assembler(json_bytes: bytes, photos: List[dict], nom_json: str) -> Dict[str,
         texte = (f"N° {d['n_ordre']} « {d['libelle']} » : deux photos différentes en {d['champ']} ({d['avant']} puis {d['apres']}, "
                  f"{' et '.join(d['photos'])}) ; la dernière est gardée")
         rapport.ajouter("a_verifier", texte, d["n_ordre"], d["photos"][1], type="note", texte=texte)
+    # Lot 731 — N° lus sur des pages numérotées (avec ou sans quantité) : ils disent quelles pages de la liste sont arrivées
+    numerotes = {_chrono(l) for photo in photos for page in photo.get("pages") or [] for l in page.get("lignes") or []
+                 if O._entier(l.get("n_ordre")) is not None} - {None}
     total = len(doc[O.CLE_TABLE])
     pointes = set(rapport.chronos_pointes)
     restants = [l["Chrono"] for l in doc[O.CLE_TABLE] if l["Chrono"] not in pointes]
     return {"json": O.json_windev(complet), "rapport": rapport.as_dict(),
             "compte_rendu": O.synthese_detaillee(rapport, doc, complet, nb_pages=len(photos)),
-            "total": total, "comptees": len(pointes), "restants": sorted(restants)}
+            "total": total, "comptees": len(pointes), "restants": sorted(restants), "numerotes": sorted(numerotes)}
+
+
+def lire_plan_pages(pdf: bytes) -> List[List[int]]:
+    """Lot 731 — « Liste de pointage » vierge (PDF) → les N° Ordre imprimés sur chaque page. Le N° est à droite de « __/__ »
+    (il peut être coupé en deux : « 1 162 »). Lève ValueError si le fichier n'est pas cette liste."""
+    import fitz
+    try:
+        document = fitz.open(stream=pdf, filetype="pdf")
+    except Exception as exc:  # noqa: BLE001 — PyMuPDF a ses propres erreurs
+        raise ValueError("Ce fichier n'est pas un PDF lisible.") from exc
+    plan: List[List[int]] = []
+    with document:
+        for page in document:
+            mots = page.get_text("words")          # (x0, y0, x1, y1, mot, …)
+            numeros = []
+            for m in mots:
+                if m[4] != "__/__":
+                    continue
+                milieu = (m[1] + m[3]) / 2
+                droite = sorted((d for d in mots if d[0] >= m[2] and abs((d[1] + d[3]) / 2 - milieu) < 4), key=lambda d: d[0])
+                chiffres = "".join(d[4] for d in droite if d[4].isdigit())
+                if chiffres:
+                    numeros.append(int(chiffres))
+            plan.append(numeros)
+    if not any(plan):
+        raise ValueError("Aucun N° Ordre trouvé : chargez la « Liste de pointage » vierge imprimée par Aizenta.")
+    return plan
+
+
+def etat_des_pages(plan: List[List[int]], lus: List[int]) -> Dict[str, Any]:
+    """Page reçue : au moins la moitié de ses lignes lues. Moins : incomplète. Aucune : manquante."""
+    vus = set(lus)
+    recues, incompletes, manquantes = [], [], []
+    for rang, numeros in enumerate(plan, 1):
+        if not numeros:
+            continue
+        n = len(vus.intersection(numeros))
+        (recues if 2 * n >= len(numeros) else incompletes if n else manquantes).append(rang)
+    return {"total": len(recues) + len(incompletes) + len(manquantes), "recues": len(recues),
+            "incompletes": plages(incompletes, 60), "manquantes": plages(manquantes, 60)}
+
+
+def texte_des_pages(e: Dict[str, Any]) -> str:
+    texte = f"\nPages de la liste : {e['recues']} reçues sur {e['total']}."
+    if e["incompletes"]:
+        texte += f"\nPages incomplètes (à reprendre) : {e['incompletes']}"
+    if e["manquantes"]:
+        texte += f"\nPages manquantes : {e['manquantes']}"
+    return texte
 
 
 def plages(numeros: List[int], maximum: int = 25) -> str:

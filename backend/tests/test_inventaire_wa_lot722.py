@@ -102,6 +102,29 @@ def test_liste_magasin_sans_numero_completee_avec_la_salle():
     assert fiche["ISalle"] == 5 and fiche["IMagasin"] == 7 and r["comptees"] == 1
 
 
+def test_plan_des_pages_et_etat():
+    """Lot 731 : la liste PDF dit les N° de chaque page ; page reçue, incomplète ou manquante d'après les N° lus."""
+    import io
+
+    import inventaire_wa as I
+    from reportlab.pdfgen import canvas
+
+    sortie = io.BytesIO()
+    pdf = canvas.Canvas(sortie)
+    for numeros in (["1", "1 162"], ["2", "3", "4"], ["5"]):
+        for i, n in enumerate(numeros):
+            pdf.drawString(50, 700 - 20 * i, "PRODUIT [B/1]  10 500")
+            pdf.drawString(300, 700 - 20 * i, "__/__")
+            pdf.drawString(360, 700 - 20 * i, n)
+        pdf.showPage()
+    pdf.save()
+    plan = I.lire_plan_pages(sortie.getvalue())
+    assert plan == [[1, 1162], [2, 3, 4], [5]]
+    e = I.etat_des_pages(plan, [1, 2])
+    assert (e["recues"], e["total"], e["incompletes"], e["manquantes"]) == (1, 3, "2", "3")
+    assert "1 reçues sur 3" in I.texte_des_pages(e)
+
+
 def test_zone_comptee_donnee_par_le_titre():
     """Lot 728 : le titre dit la zone ; la page 2 sans titre reprend celle du même compteur ; sans zone précisée : magasin (lot 730)."""
     import inventaire_wa as I

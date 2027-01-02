@@ -156,6 +156,30 @@ export default function InventaireWaAdmin() {
           </div>
           <InventaireCloture key={detail.id} api={`${API}/${detail.id}`} detail={detail} occupe={occupe} modifier={modifier} />
 
+          {/* Lot 731 — pages de la liste reçues et manquantes (demande la liste de pointage vierge en PDF) */}
+          <div className="rounded-lg border bg-white p-3 text-sm">
+            {detail.pages_liste ? (
+              <>
+                <p><b className="text-[#0E1F3D]">Pages de la liste : </b>{detail.pages_liste.recues} reçues sur {detail.pages_liste.total}</p>
+                {detail.pages_liste.incompletes && <p className="text-amber-700"><b>Incomplètes : </b>{detail.pages_liste.incompletes}</p>}
+                {detail.pages_liste.manquantes && <p><b className="text-[#0E1F3D]">Manquantes : </b>{detail.pages_liste.manquantes}</p>}
+              </>
+            ) : <p className="text-amber-700">Chargez la liste de pointage vierge (PDF) pour connaître les pages manquantes.</p>}
+            <label className="mt-2 block font-bold text-[#0E1F3D]">Liste de pointage vierge (PDF)
+              <input type="file" accept="application/pdf" className="mt-1 block font-normal" disabled={occupe} onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) agir("Lecture de la liste en cours…", async () => {
+                  const form = new FormData();
+                  form.append("fichier", f);
+                  const { data } = await apiClient.post(`${API}/${choisie}/liste`, form, { headers: { "Content-Type": "multipart/form-data" } });
+                  toast.success(`${data.pages} pages, ${data.numeros} N° reconnus sur ${data.attendus}`);
+                  await lireDetail(choisie);
+                });
+              }} />
+            </label>
+          </div>
+
           {detail.restants && <p className="text-sm"><b className="text-[#0E1F3D]">N° sans quantité : </b>{detail.restants}</p>}
 
           {detail.photos.length > 0 && (

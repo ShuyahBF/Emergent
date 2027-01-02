@@ -111,6 +111,13 @@ Colonnes imprimées, de gauche à droite :
 Libellé, Px Public et N°Ordre sont IMPRIMÉS. « INV Mag », « INV SV » et
 « Pérempt° » (modèle imprimé « __/__ ») sont remplies au stylo.
 
+SECOND MODÈLE (liste simple, ex. « Listing des produits Magasin ») : trois colonnes
+Description | Quantité | Date Péremp, SANS N°Ordre ni CIP. Dans ce cas : n_ordre = null,
+« libelle » = la Description recopiée tel quel, la Quantité va dans inv_sv SEULEMENT si le
+titre de la page dit salle ou vente, sinon (magasin, ou page sans titre) dans inv_mag ;
+« Date Péremp » va dans « peremption ». La feuille est souvent photographiée de travers :
+associe chaque quantité à sa description en SUIVANT les traits du tableau.
+
 Réponds UNIQUEMENT avec un objet JSON strict, sans texte avant ou après ni bloc
 de code, au format :
 {

@@ -6,7 +6,7 @@ la dernière valeur NON VIDE gagne, une case vide n'efface rien, la péremption 
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import ocr_pointage as O
 
@@ -17,7 +17,7 @@ def _cle(ligne: dict) -> Tuple[Any, str]:
     return (O._entier(ligne.get("n_ordre")), O._norm(str(ligne.get("libelle") or "")))
 
 
-def fusionner_lectures(photos: List[dict]) -> Tuple[List[dict], List[dict]]:
+def fusionner_lectures(photos: List[dict], resoudre: Optional[Callable[[dict], Optional[int]]] = None) -> Tuple[List[dict], List[dict]]:
     """photos : [{"nom": "photo 3 (Awa)", "pages": [...]}] dans l'ordre d'arrivée. Renvoie (pages à appliquer, désaccords)."""
     lignes: Dict[Tuple[Any, str], dict] = {}
     desaccords: List[dict] = []
@@ -27,7 +27,9 @@ def fusionner_lectures(photos: List[dict]) -> Tuple[List[dict], List[dict]]:
             entetes.append({"page": photo["nom"], "titre": page.get("titre"), "compteur": page.get("compteur"),
                             "annotations": page.get("annotations"), "nombre_de_lignes_pied": page.get("nombre_de_lignes_pied"), "lignes": []})
             for lue in page.get("lignes") or []:
-                cle = _cle(lue)
+                # Lot 727 — un même produit lu sur la liste numérotée (salle) et sur une liste sans N° (magasin) = UNE ligne
+                chrono = resoudre(lue) if resoudre else None
+                cle = (chrono, "") if chrono is not None else _cle(lue)
                 ancienne = lignes.get(cle)
                 if ancienne is None:
                     lignes[cle] = {**lue, "_page": photo["nom"]}
@@ -81,7 +83,13 @@ def message_photo(numero: int, b: Dict[str, Any]) -> str:
 def assembler(json_bytes: bytes, photos: List[dict], nom_json: str) -> Dict[str, Any]:
     """JSON complété, rapport, compte rendu et état d'avancement, à partir de toutes les photos lues."""
     doc = O.charger_json_inventaire(json_bytes)
-    pages, desaccords = fusionner_lectures(photos)
+    index = O.IndexInventaire(doc[O.CLE_TABLE])
+
+    def _chrono(lue: dict) -> Optional[int]:
+        cible = index.trouver(str(lue.get("libelle") or ""), O._entier(lue.get("n_ordre")))[0]
+        return cible["Chrono"] if cible else None
+
+    pages, desaccords = fusionner_lectures(photos, _chrono)
     complet, rapport = O.appliquer_lectures(doc, pages, code_attendu=nom_json)
     for d in desaccords:
         texte = (f"N° {d['n_ordre']} « {d['libelle']} » : deux photos différentes en {d['champ']} ({d['avant']} puis {d['apres']}, "

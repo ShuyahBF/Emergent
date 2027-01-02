@@ -89,3 +89,14 @@ def test_circuit_whatsapp(tmp_path):
         assert not essai(numero="22670000001", mtype="text", texte="Bonjour") and not essai(numero="22670000009", mtype="image", mime="image/jpeg")
         client.put(f"/api/admin/inventaire-wa/{cid}", json={"ouverte": False})
         assert client.post("/api/essai/22670000001").json() == {"pris": False}          # campagne close
+
+
+def test_liste_magasin_sans_numero_completee_avec_la_salle():
+    """Lot 727 : salle lue avec N° d'ordre, magasin lu sur une liste sans N° : les deux quantités sont reportées."""
+    import inventaire_wa as I
+    ligne = JSON["REQ_DétailInventaire"][0]
+    salle = {"nom": "photo 1", "pages": [{"lignes": [{"n_ordre": ligne["Chrono"], "libelle": ligne["Libellé"], "inv_sv": 5}]}]}
+    magasin = {"nom": "photo 2", "pages": [{"lignes": [{"n_ordre": None, "libelle": ligne["Libellé"] + " [B/1]", "inv_mag": 7}]}]}
+    r = I.assembler(json.dumps(JSON).encode(), [salle, magasin], "InventaireSélectionné_WDD_INV001.json")
+    fiche = json.loads(r["json"].decode("utf-8-sig"))["REQ_DétailInventaire"][0]
+    assert fiche["ISalle"] == 5 and fiche["IMagasin"] == 7 and r["comptees"] == 1

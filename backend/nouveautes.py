@@ -18,6 +18,12 @@
 
 NOUVEAUTES = [
     {
+        "lot": "752", "date": "2027-01-02",
+        "titre": "⬇️ Téléchargements Windows",
+        "description": "En haut des Paramètres : Loois, son service et ShuMaint, toujours dans leur dernière version.",
+        "lien": "/admin/settings",
+    },
+    {
         "lot": "751", "date": "2027-01-02",
         "titre": "🔢 Inventaire : réponses #Aizenta numérotées",
         "description": "La réponse commence par l'état de l'inventaire ; chaque produit est numéroté, répondre le numéro donne sa fiche.",

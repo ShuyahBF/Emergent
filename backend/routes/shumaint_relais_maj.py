@@ -6,8 +6,12 @@ volume plafonné par adresse IP ; ShuMaint vérifie ensuite l'empreinte et la si
 """
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import io
 import re
 import time
+import zipfile
 from collections import defaultdict, deque
 from typing import Deque, Dict, Tuple
 
@@ -19,6 +23,30 @@ RACINE = "https://raw.githubusercontent.com/ShuyahBF/ShuMaint-MAJ/main"
 FICHIERS_PERMIS = ("ShuMaint.exe", "ShuMaint.exe.config", "ShuMaint.Logique.dll")
 OCTETS_PAR_HEURE = 100 * 1024 * 1024
 TAILLE_MAX = 20 * 1024 * 1024
+
+
+def lire_fiche(texte: str) -> Tuple[str, Dict[str, str]]:
+    """version.txt → (version, {nom: empreinte SHA-256}) des seuls fichiers permis."""
+    version, fichiers = "", {}
+    for ligne in texte.splitlines():
+        if ligne.startswith("version="):
+            version = ligne[8:].strip()
+        elif ligne.startswith("fichier="):
+            morceaux = ligne[8:].split("|")
+            if len(morceaux) == 3 and morceaux[0] in FICHIERS_PERMIS:
+                fichiers[morceaux[0]] = morceaux[2].strip().lower()
+    return version, fichiers
+
+
+def fabriquer_zip(fichiers: Dict[str, bytes], empreintes: Dict[str, str]) -> bytes:
+    """Archive du programme ; un fichier dont l'empreinte ne correspond pas à la fiche fait tout refuser."""
+    sortie = io.BytesIO()
+    with zipfile.ZipFile(sortie, "w", zipfile.ZIP_DEFLATED) as archive:
+        for nom, contenu in fichiers.items():
+            if hashlib.sha256(contenu).hexdigest() != empreintes.get(nom):
+                raise ValueError(f"empreinte différente : {nom}")
+            archive.writestr(nom, contenu)
+    return sortie.getvalue()
 
 
 def setup_shumaint_relais_maj_routes(*, api: APIRouter) -> None:
@@ -40,6 +68,21 @@ def setup_shumaint_relais_maj_routes(*, api: APIRouter) -> None:
             raise HTTPException(status_code=404 if amont.status_code == 404 else 502, detail="Fichier indisponible")
         file.append((time.monotonic(), len(amont.content)))
         return Response(content=amont.content, media_type=type_mime)
+
+    @api.get("/shumaint-maj/ShuMaint.zip")
+    async def archive(request: Request):
+        """Lot 752 — téléchargement de la dernière version pour une première installation (les trois fichiers en un)."""
+        fiche_txt = (await _relayer("version.txt", request, "text/plain")).body.decode("utf-8", "replace")
+        version, empreintes = lire_fiche(fiche_txt)
+        if not re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", version) or len(empreintes) != len(FICHIERS_PERMIS):
+            raise HTTPException(status_code=502, detail="Fiche de version illisible")
+        reponses = await asyncio.gather(*(_relayer(f"versions/{version}/{nom}", request, "application/octet-stream") for nom in FICHIERS_PERMIS))
+        try:
+            contenu = await asyncio.to_thread(fabriquer_zip, {nom: r.body for nom, r in zip(FICHIERS_PERMIS, reponses)}, empreintes)
+        except ValueError:
+            raise HTTPException(status_code=502, detail="Fichiers publiés incohérents : réessayez plus tard.")
+        return Response(content=contenu, media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="ShuMaint-{version}.zip"'})
 
     @api.get("/shumaint-maj/version.txt")
     async def fiche(request: Request):

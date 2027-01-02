@@ -100,3 +100,22 @@ def test_liste_magasin_sans_numero_completee_avec_la_salle():
     r = I.assembler(json.dumps(JSON).encode(), [salle, magasin], "InventaireSélectionné_WDD_INV001.json")
     fiche = json.loads(r["json"].decode("utf-8-sig"))["REQ_DétailInventaire"][0]
     assert fiche["ISalle"] == 5 and fiche["IMagasin"] == 7 and r["comptees"] == 1
+
+
+def test_zone_comptee_donnee_par_le_titre():
+    """Lot 728 : le titre dit la zone ; la page 2 sans titre reprend celle du même compteur ; sans titre du tout, rien."""
+    import inventaire_wa as I
+    ligne = JSON["REQ_DétailInventaire"][0]
+    lue = {"n_ordre": None, "libelle": ligne["Libellé"], "quantite": 7}
+    titree = {"nom": "photo 1", "qui": "a", "pages": [{"titre": "Listing des produits Magasin / 2 JANVIER 2027", "lignes": []},
+                                                       {"titre": None, "lignes": [dict(lue)]}]}
+    fiche = lambda r: json.loads(r["json"].decode("utf-8-sig"))["REQ_DétailInventaire"][0]   # noqa: E731
+    seule = {"nom": "photo 2", "qui": "b", "pages": [{"titre": None, "lignes": [dict(lue)]}]}
+    r = I.assembler(json.dumps(JSON).encode(), [seule], "InventaireSélectionné_WDD_INV001.json")
+    assert r["comptees"] == 0
+    page1 = {"nom": "photo 1", "qui": "a", "pages": [{"titre": "Listing des produits Salle de vente", "lignes": [dict(lue, quantite=3)]}]}
+    r = I.assembler(json.dumps(JSON).encode(), [page1], "InventaireSélectionné_WDD_INV001.json")
+    assert fiche(r)["ISalle"] == 3 and r["comptees"] == 1
+    suite = {"nom": "photo 3", "qui": "a", "pages": [{"titre": None, "lignes": [dict(lue, quantite=4)]}]}
+    r = I.assembler(json.dumps(JSON).encode(), [page1, suite], "InventaireSélectionné_WDD_INV001.json")
+    assert fiche(r)["ISalle"] == 4 and titree

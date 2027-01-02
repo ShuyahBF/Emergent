@@ -113,9 +113,9 @@ Libellé, Px Public et N°Ordre sont IMPRIMÉS. « INV Mag », « INV SV » et
 
 SECOND MODÈLE (liste simple, ex. « Listing des produits Magasin ») : trois colonnes
 Description | Quantité | Date Péremp, SANS N°Ordre ni CIP. Dans ce cas : n_ordre = null,
-« libelle » = la Description recopiée tel quel, la Quantité va dans inv_sv SEULEMENT si le
-titre de la page dit salle ou vente, sinon (magasin, ou page sans titre) dans inv_mag ;
-« Date Péremp » va dans « peremption ». La feuille est souvent photographiée de travers :
+« libelle » = la Description recopiée tel quel, la Quantité va dans « quantite » (NE remplis NI
+inv_mag NI inv_sv : la zone est donnée par le titre) ; « titre » = le titre imprimé recopié en
+entier, ou null si la page n'en a pas (n'en invente jamais) ; « Date Péremp » va dans « peremption ». La feuille est souvent photographiée de travers :
 associe chaque quantité à sa description en SUIVANT les traits du tableau.
 
 Réponds UNIQUEMENT avec un objet JSON strict, sans texte avant ou après ni bloc
@@ -379,6 +379,42 @@ def json_windev(doc: dict) -> bytes:
 # ---------------------------------------------------------------------------
 # Report des valeurs lues dans le JSON (aucun appel IA : testable seul)
 # ---------------------------------------------------------------------------
+def zone_du_titre(titre: Any) -> Optional[str]:
+    """Lot 728 — la zone comptée est celle que dit le TITRE du document : « Magasin » → inv_mag ; « Salle », « Vente » ou
+    « Rayon » → inv_sv. Aucun de ces mots (ou les deux zones) : None, rien n'est supposé."""
+    t = str(titre or "").lower()
+    magasin = "magasin" in t
+    salle = any(m in t for m in ("salle", "vente", "rayon"))
+    return "inv_mag" if magasin and not salle else "inv_sv" if salle and not magasin else None
+
+
+def repartir_quantites(pages: List[dict]) -> List[dict]:
+    """Lot 728 — listes simples (« quantite » sans colonne de zone). Une page sans titre reprend la zone de la page titrée
+    PRÉCÉDENTE du même lot de pages, sinon de la suivante. Zone introuvable : ligne marquée « sans_zone », rien n'est reporté."""
+    def _simple(page: dict) -> bool:
+        return any(l.get("quantite") is not None for l in page.get("lignes") or [])
+
+    zones = [zone_du_titre(p.get("titre")) if _simple(p) else None for p in pages]
+    sortie = []
+    for i, page in enumerate(pages):
+        if not _simple(page):
+            sortie.append(page)
+            continue
+        zone = zones[i] or next((z for z in reversed(zones[:i]) if z), None) or next((z for z in zones[i + 1:] if z), None)
+        lignes = []
+        for lue in page.get("lignes") or []:
+            l = dict(lue)
+            q = l.pop("quantite", None)
+            if q is not None and l.get("inv_mag") is None and l.get("inv_sv") is None:
+                if zone:
+                    l[zone] = q
+                else:
+                    l["sans_zone"] = True
+            lignes.append(l)
+        sortie.append({**page, "lignes": lignes})
+    return sortie
+
+
 def appliquer_lectures(data: dict, pages: List[dict], code_attendu: Optional[str] = None,
                        saisie_par: Optional[str] = SAISIE_PAR,
                        maintenant: Optional[datetime] = None) -> Tuple[dict, RapportPointage]:
@@ -395,7 +431,7 @@ def appliquer_lectures(data: dict, pages: List[dict], code_attendu: Optional[str
 
     # --- En-tête / pied de page ---------------------------------------------
     titres = [p["titre"] for p in pages if p.get("titre")]
-    if titres and not any("pointage" in t.lower() for t in titres):
+    if titres and not any("pointage" in t.lower() or "listing des produits" in t.lower() for t in titres):   # lot 728 : liste simple admise
         rapport.ajouter("bloquant", f"Le document ne semble pas être une liste de pointage (titre lu : « {titres[0]} »).",
                         type="titre")
     code_lu = next((code_inventaire(t) for t in titres if code_inventaire(t)), None)
@@ -420,11 +456,16 @@ def appliquer_lectures(data: dict, pages: List[dict], code_attendu: Optional[str
 
     # --- Report ligne à ligne -------------------------------------------------
     vus: Dict[int, str] = {}
+    pages = repartir_quantites(pages)   # lot 728 : listes sans colonne de zone
     for page in pages:
         nom_page = page.get("page")
         for lu in page.get("lignes") or []:
             rapport.lignes_lues += 1
             libelle_lu = str(lu.get("libelle") or "")
+            if lu.get("sans_zone"):
+                rapport.ajouter("bloquant", f"« {libelle_lu} » non appliqué : la page ne dit pas quelle zone est comptée "
+                                "(titre « Magasin » ou « Salle de vente » absent).", None, nom_page, type="sans_zone", lu=libelle_lu)
+                continue
             n_lu = _entier(lu.get("n_ordre"))
             cible, methode, echec = index.trouver(libelle_lu, n_lu)
             if cible is None:

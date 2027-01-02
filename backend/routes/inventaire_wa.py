@@ -171,7 +171,7 @@ def setup_inventaire_wa_routes(*, db, api, get_current_user, wa_send_text, lire_
 
     async def _lues(cid: str) -> List[dict]:
         docs = await photos.find({"campagne": cid, "etat": "lue", "ecartee": {"$ne": True}}, {"_id": 0, "contenu": 0}).sort("rang", 1).to_list(PHOTOS_MAX)
-        return [{"nom": f"photo {d['rang']} ({d['nom']})", "pages": d.get("pages")} for d in docs]
+        return [{"nom": f"photo {d['rang']} ({d['nom']})", "qui": d.get("numero"), "pages": d.get("pages")} for d in docs]
 
     async def _assembler(c: dict) -> Dict[str, Any]:
         # Plus de 10 s pour un inventaire de 3 000 lignes : on garde le résultat tant que les photos lues ne changent pas
